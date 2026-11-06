@@ -1,0 +1,316 @@
+{
+  "version": 1,
+  "id": "revision6-digital-toggle-compact",
+  "name": "QA6 · DFF divisor de reloj por dos",
+  "description": "D = /Q; CLK 20 Hz; VCC 5 V; PRE y CLR inactivos. Q debe conmutar una vez por flanco, produciendo 10 Hz.",
+  "components": [
+    {
+      "type": "dc",
+      "name": "Fuente de tensión DC",
+      "category": "Fuentes",
+      "symbol": "source",
+      "value": 5,
+      "unit": "V",
+      "prefix": "V",
+      "model": "linear",
+      "id": "toggle-0",
+      "ref": "V1",
+      "x": 250,
+      "y": 180,
+      "rotation": 180
+    },
+    {
+      "type": "clock",
+      "name": "Reloj digital",
+      "category": "Digitales",
+      "symbol": "pulse",
+      "value": 5,
+      "unit": "V",
+      "prefix": "CLK",
+      "model": "linear",
+      "frequency": 20,
+      "duty": 0.5,
+      "id": "toggle-1",
+      "ref": "CLK1",
+      "x": 250,
+      "y": 390,
+      "rotation": 180
+    },
+    {
+      "type": "dff",
+      "name": "Flip-flop D",
+      "category": "Digitales",
+      "symbol": "box",
+      "value": 5,
+      "unit": "V",
+      "prefix": "U",
+      "model": "dynamic",
+      "outputResistance": 50,
+      "id": "toggle-2",
+      "ref": "U1",
+      "x": 800,
+      "y": 400,
+      "rotation": 0
+    },
+    {
+      "type": "resistor",
+      "name": "Resistencia",
+      "category": "Pasivos",
+      "symbol": "resistor",
+      "value": 1000,
+      "unit": "Ω",
+      "prefix": "R",
+      "model": "linear",
+      "id": "toggle-3",
+      "ref": "R1",
+      "x": 1400,
+      "y": 370,
+      "rotation": 0
+    },
+    {
+      "type": "resistor",
+      "name": "Resistencia",
+      "category": "Pasivos",
+      "symbol": "resistor",
+      "value": 1000,
+      "unit": "Ω",
+      "prefix": "R",
+      "model": "linear",
+      "id": "toggle-4",
+      "ref": "R2",
+      "x": 1400,
+      "y": 510,
+      "rotation": 0
+    },
+    {
+      "type": "ground",
+      "name": "Tierra / referencia",
+      "category": "Fuentes",
+      "symbol": "ground",
+      "value": 0,
+      "unit": "",
+      "prefix": "GND",
+      "model": "linear",
+      "id": "toggle-5",
+      "ref": "GND1",
+      "x": 200,
+      "y": 210,
+      "rotation": 0
+    },
+    {
+      "type": "ground",
+      "name": "Tierra / referencia",
+      "category": "Fuentes",
+      "symbol": "ground",
+      "value": 0,
+      "unit": "",
+      "prefix": "GND",
+      "model": "linear",
+      "id": "toggle-6",
+      "ref": "GND2",
+      "x": 200,
+      "y": 420,
+      "rotation": 0
+    },
+    {
+      "type": "ground",
+      "name": "Tierra / referencia",
+      "category": "Fuentes",
+      "symbol": "ground",
+      "value": 0,
+      "unit": "",
+      "prefix": "GND",
+      "model": "linear",
+      "id": "toggle-7",
+      "ref": "GND3",
+      "x": 1450,
+      "y": 400,
+      "rotation": 0
+    },
+    {
+      "type": "ground",
+      "name": "Tierra / referencia",
+      "category": "Fuentes",
+      "symbol": "ground",
+      "value": 0,
+      "unit": "",
+      "prefix": "GND",
+      "model": "linear",
+      "id": "toggle-8",
+      "ref": "GND4",
+      "x": 1450,
+      "y": 540,
+      "rotation": 0
+    },
+    {
+      "type": "ground",
+      "name": "Tierra / referencia",
+      "category": "Fuentes",
+      "symbol": "ground",
+      "value": 0,
+      "unit": "",
+      "prefix": "GND",
+      "model": "linear",
+      "id": "toggle-9",
+      "ref": "GND5",
+      "x": 1050,
+      "y": 460,
+      "rotation": 0
+    }
+  ],
+  "wires": [
+    {
+      "id": "wire-0",
+      "points": [
+        {
+          "x": 300,
+          "y": 180
+        },
+        {
+          "x": 1100,
+          "y": 180
+        },
+        {
+          "x": 1100,
+          "y": 410
+        },
+        {
+          "x": 860,
+          "y": 410
+        }
+      ]
+    },
+    {
+      "id": "wire-1",
+      "points": [
+        {
+          "x": 740,
+          "y": 410
+        },
+        {
+          "x": 650,
+          "y": 410
+        },
+        {
+          "x": 650,
+          "y": 180
+        }
+      ]
+    },
+    {
+      "id": "wire-2",
+      "points": [
+        {
+          "x": 740,
+          "y": 430
+        },
+        {
+          "x": 600,
+          "y": 430
+        },
+        {
+          "x": 600,
+          "y": 180
+        }
+      ]
+    },
+    {
+      "id": "wire-3",
+      "points": [
+        {
+          "x": 300,
+          "y": 390
+        },
+        {
+          "x": 740,
+          "y": 390
+        }
+      ]
+    },
+    {
+      "id": "wire-4",
+      "points": [
+        {
+          "x": 740,
+          "y": 370
+        },
+        {
+          "x": 700,
+          "y": 370
+        },
+        {
+          "x": 700,
+          "y": 300
+        },
+        {
+          "x": 1000,
+          "y": 300
+        },
+        {
+          "x": 1000,
+          "y": 390
+        },
+        {
+          "x": 860,
+          "y": 390
+        }
+      ]
+    },
+    {
+      "id": "wire-5",
+      "points": [
+        {
+          "x": 860,
+          "y": 370
+        },
+        {
+          "x": 1350,
+          "y": 370
+        }
+      ]
+    },
+    {
+      "id": "wire-6",
+      "points": [
+        {
+          "x": 1000,
+          "y": 390
+        },
+        {
+          "x": 1200,
+          "y": 390
+        },
+        {
+          "x": 1200,
+          "y": 510
+        },
+        {
+          "x": 1350,
+          "y": 510
+        }
+      ]
+    },
+    {
+      "id": "wire-7",
+      "points": [
+        {
+          "x": 860,
+          "y": 430
+        },
+        {
+          "x": 1050,
+          "y": 430
+        }
+      ]
+    }
+  ],
+  "simulation": {
+    "mode": "transient",
+    "duration": 0.12,
+    "steps": 240,
+    "channelA": "U1",
+    "channelB": "CLK1",
+    "quantityA": "voltage",
+    "quantityB": "voltage"
+  }
+}

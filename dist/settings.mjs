@@ -1,0 +1,32 @@
+import {parseValue} from './catalog.mjs';
+import {settingValue} from './setting-inputs.mjs';
+import {normalizeSignal,signalChoice,choiceSignal} from './net-ui.mjs';
+// One schema for imports, presets and every visible instrument control.
+const volts=[1e-6,2e-6,5e-6,1e-5,2e-5,5e-5,.0001,.0002,.0005,.001,.002,.005,.01,.02,.05,.1,.2,.5,1,2,2.5,5,10,20,50,100];
+const time=Array.from({length:10},(_,i)=>[1,2,5].map(n=>n*10**(i-9))).flat().filter(n=>n<=1);
+const amps=[1e-6,1e-5,.0001,.001,.002,.005,.01,.02,.05,.1,.2,.5,1,2,5,10];
+export const settingFields={playback:['simulation-playback','enum','live',['live','single']],duration:['duration','number',.02],steps:['steps','number',400],mode:['analysis','enum','transient',['transient','dc']],speed:['live-speed','enum','auto',['auto','0.001','0.01','0.1','1','10']],timeDiv:['time-div','scale','auto',time],voltsA:['volts-a','scale','auto',volts],voltsB:['volts-b','scale','auto',volts],ampsDiv:['amps-div','scale','auto',amps],offsetA:['offset-a','number',0],offsetB:['offset-b','number',0],quantityA:['quantity-a','enum','voltage',['voltage','current','aw','wb','iw','din','dout','data']],quantityB:['quantity-b','enum','voltage',['voltage','current','aw','wb','iw','din','dout','data']],math:['scope-math','enum','none',['none','sum','subtract','reverse']],layout:['scope-layout','enum','together',['together','separate']],view:['scope-view','enum','time',['time','xy','fft']],cursorMode:['cursor-mode','enum','off',['off','time','level']],cursorActive:['cursor-active','enum','0',['0','1']],measureChannel:['measure-channel','enum','B',['A','B','M']],fftWindow:['fft-window','enum','hann',['hann','rectangular']],fftScale:['fft-scale','enum','linear',['linear','db']],fftMax:['fft-max','frequency','auto'],fftDC:['fft-dc','boolean',true],statistics:['scope-statistics','boolean',false],faults:['faults-toggle','boolean',true],automaticReference:['automatic-reference','boolean',true]};
+export function normalizeSimulation(input={}){
+ const out={};for(const [key,[,type,fallback,allowed]] of Object.entries(settingFields)){const v=input[key];
+  if(type==='enum')out[key]=allowed.includes(v)?v:fallback;
+  else if(type==='scale')out[key]=v==='auto'||(typeof v==='string'&&allowed.some(n=>Math.abs(n-Number(v))<=Math.abs(n)*1e-12))?v:fallback;
+  else if(type==='boolean')out[key]=typeof v==='boolean'?v:fallback;
+  else if(type==='frequency'){try{out[key]=typeof v==='string'&&(v==='auto'||parseValue(v)>0)?v:fallback;}catch{out[key]=fallback;}}
+  else out[key]=Number.isFinite(v)&&Math.abs(v)<=1e12?v:fallback;
+ }
+ if(!(out.duration>0&&out.duration<=10))out.duration=.02;if(!Number.isInteger(out.steps)||out.steps<2||out.steps>2000)out.steps=400;
+ for(const key of ['channelA','channelB'])out[key]=typeof input[key]==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,24}$/.test(input[key])?input[key]:'';
+ for(const key of ['signalA','signalB'])if(input[key]!==undefined)out[key]=normalizeSignal(input[key]);
+ out.cursors={};for(const key of ['time','level'])out.cursors[key]=Array.isArray(input.cursors?.[key])&&input.cursors[key].length===2&&input.cursors[key].every(n=>Number.isFinite(n)&&n>=0&&n<=1)?[...input.cursors[key]]:key==='time'?[.25,.75]:[.35,.65];
+ return out;
+}
+export function captureSimulation(get,components,positions,previous={}){
+ const out={...previous};for(const [key,[id,type]] of Object.entries(settingFields)){const el=get(id),value=settingValue(el);try{out[key]=type==='boolean'?el.checked:type==='number'?parseValue(value):value;}catch{}}
+ for(const suffix of ['a','b']){const key=suffix.toUpperCase(),choice=get('channel-'+suffix).value;out['channel'+key]=components.find(c=>c.id===choice)?.ref||'';const signal=choiceSignal(choice);if(signal)out['signal'+key]=signal;else delete out['signal'+key];}
+ out.cursors=structuredClone(positions);return normalizeSimulation(out);
+}
+export function restoreSimulation(get,components,positions,input){
+ const out=normalizeSimulation(input);for(const [key,[id,type]] of Object.entries(settingFields)){const el=get(id);if(type==='boolean')el.checked=out[key];else{const value=String(out[key]);el.value=type==='scale'&&value!=='auto'?[...el.options].find(o=>Number(o.value)===Number(value))?.value||'auto':value;}}
+ for(const suffix of ['a','b']){const key=suffix.toUpperCase(),c=components.find(c=>c.ref===out['channel'+key]);if(out['signal'+key]){const el=get('channel-'+suffix),choice=signalChoice(out['signal'+key]);if(![...el.options].some(o=>o.value===choice))el.innerHTML+=`<option value="${choice.replaceAll('&','&amp;').replaceAll('"','&quot;')}">Punto de medición guardado</option>`;el.value=choice;}else if(c)get('channel-'+suffix).value=c.id;}
+ positions.time=[...out.cursors.time];positions.level=[...out.cursors.level];get('duration').disabled=get('steps').disabled=out.mode==='dc';return out;
+}

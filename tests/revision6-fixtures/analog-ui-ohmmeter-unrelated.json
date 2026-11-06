@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "id": "revision6-analog-ui-ohmmeter-unrelated",
+  "name": "QA6 · Ohmímetro y rama independiente",
+  "components": [
+    {
+      "type": "ohmmeter",
+      "name": "Ohmímetro",
+      "category": "Instrumentos",
+      "symbol": "meter",
+      "value": 0,
+      "unit": "Ω",
+      "prefix": "OM",
+      "model": "dynamic",
+      "testCurrent": 0.001,
+      "id": "ohmmeter-0",
+      "ref": "OM1",
+      "x": 300,
+      "y": 200,
+      "rotation": 0
+    },
+    {
+      "type": "resistor",
+      "name": "Resistencia",
+      "category": "Pasivos",
+      "symbol": "resistor",
+      "value": 1000,
+      "unit": "Ω",
+      "prefix": "R",
+      "model": "linear",
+      "id": "resistor-1",
+      "ref": "R1",
+      "x": 300,
+      "y": 350,
+      "rotation": 0
+    },
+    {
+      "type": "dc",
+      "name": "Fuente de tensión DC",
+      "category": "Fuentes",
+      "symbol": "source",
+      "value": 5,
+      "unit": "V",
+      "prefix": "V",
+      "model": "linear",
+      "id": "dc-2",
+      "ref": "V1",
+      "x": 650,
+      "y": 200,
+      "rotation": 90
+    },
+    {
+      "type": "resistor",
+      "name": "Resistencia",
+      "category": "Pasivos",
+      "symbol": "resistor",
+      "value": 2000,
+      "unit": "Ω",
+      "prefix": "R",
+      "model": "linear",
+      "id": "resistor-3",
+      "ref": "R2",
+      "x": 800,
+      "y": 200,
+      "rotation": 90
+    },
+    {
+      "type": "ground",
+      "name": "Tierra / referencia",
+      "category": "Fuentes",
+      "symbol": "ground",
+      "value": 0,
+      "unit": "",
+      "prefix": "GND",
+      "model": "linear",
+      "id": "ground-4",
+      "ref": "GND1",
+      "x": 350,
+      "y": 430,
+      "rotation": 0
+    }
+  ],
+  "wires": [
+    {
+      "id": "w-0",
+      "points": [
+        {
+          "x": 250,
+          "y": 200
+        },
+        {
+          "x": 250,
+          "y": 350
+        }
+      ]
+    },
+    {
+      "id": "w-1",
+      "points": [
+        {
+          "x": 350,
+          "y": 200
+        },
+        {
+          "x": 350,
+          "y": 350
+        },
+        {
+          "x": 350,
+          "y": 400
+        }
+      ]
+    },
+    {
+      "id": "w-2",
+      "points": [
+        {
+          "x": 650,
+          "y": 150
+        },
+        {
+          "x": 800,
+          "y": 150
+        }
+      ]
+    },
+    {
+      "id": "w-3",
+      "points": [
+        {
+          "x": 650,
+          "y": 250
+        },
+        {
+          "x": 800,
+          "y": 250
+        },
+        {
+          "x": 800,
+          "y": 350
+        },
+        {
+          "x": 350,
+          "y": 350
+        }
+      ]
+    }
+  ],
+  "simulation": {
+    "mode": "dc",
+    "duration": 0.02,
+    "steps": 400,
+    "speed": "auto",
+    "channelA": "OM1",
+    "channelB": "R1"
+  }
+}

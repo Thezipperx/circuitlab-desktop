@@ -1,0 +1,37 @@
+import {channelRange} from './sampling.mjs';
+export function measure(reading,quantity='voltage'){
+ if(!reading)return 0;
+ if(quantity==='din')return (reading.pinVoltages?.[1]||0)-(reading.pinVoltages?.[2]||0);
+ if(quantity==='dout')return (reading.pinVoltages?.[3]||0)-(reading.pinVoltages?.[2]||0);
+ if(quantity==='data')return (reading.pinVoltages?.[2]||0)-(reading.pinVoltages?.[1]||0);
+ if(quantity==='aw')return (reading.pinVoltages?.[0]||0)-(reading.pinVoltages?.[2]||0);
+ if(quantity==='wb')return (reading.pinVoltages?.[2]||0)-(reading.pinVoltages?.[1]||0);
+ if(quantity==='iw')return reading.terminalCurrents?.[2]||0;
+ return reading[quantity]||0;
+}
+export const measurementUnit=q=>['current','iw'].includes(q)?'A':'V';
+const extendedMeasurement={relay:[0,1,0],transformer:[2,3,0],motor:[0,1,0],ohmmeter:[0,1,0],crystal:[0,1,0],speaker:[0,1,0],buzzer:[0,1,0],servo:[0,1,0],connector:[0,1,0],dip:[0,1,0],jfet:[0,2,0],scr:[0,1,0],triac:[0,1,0],bridge:[1,3,0],optocoupler:[2,3,2],regulator:[1,2,1],'555':[2,0,2],dff:[4,7,6],counter:[4,3,4],mux:[6,-1,6],display:[0,-1,0],seven:[6,-1,6],adc:[0,3,0],dac:[4,6,7]};
+const digitalOutputs={wscontroller:[2],ws2812:[3],ws2811:[3],cd4017:[5,6,7,8,9,10,11,12,13,14,15],hc595:[7,8,9,10,11,12,13,14,15],hc165:[14,15],hc14:[3],dff:[4,5],counter:[4,5,6,7],mux:[6],seven:[6,7,8,9,10,11,12],adc:[4,5,6,7],'555':[2]};
+const digitalTypes=['wscontroller','cd4017','hc595','hc165','hc14','dff','counter','mux','seven','555','pulse','clock','logic','and','or','not','xor','nand','nor','xnor','buffer','comparator'];
+export function digitalTrace(trace,project){
+ if(trace.key==='M')return false;
+ const signal=choiceSignal(trace.id||'');
+ if(!signal)return digitalTypes.includes(project.components.find(c=>c.id===trace.id)?.type);
+ const view=netView(project);if(!view)return false;
+ const nodes=[signal.positive,signal.negative].map(a=>anchorNode(a,view));
+ // A source's differential waveform is digital even on an analog return net.
+ if(nodes.every(n=>n!==null)&&project.components.some(c=>{if(!['pulse','clock','logic'].includes(c.type))return false;const [p,n]=view.top.cp[c.id];return nodes[0]===p&&nodes[1]===n||nodes[0]===n&&nodes[1]===p;}))return true;
+ const driven=new Set(project.components.flatMap(c=>{const ns=view.top.cp[c.id];if(digitalOutputs[c.type])return digitalOutputs[c.type].map(i=>ns[i]);if(!digitalTypes.includes(c.type))return [];return [c.type==='logic'?ns[1]:['pulse','clock'].includes(c.type)?ns[0]:ns.at(-1)];}));
+ return nodes.some(n=>n!==null&&n!==-1&&driven.has(n))&&nodes.every(n=>n!==null&&(n===-1||driven.has(n)));
+}
+export function scopeTraces(series,channels,operation='none',context={}){
+ const colors=['#4bd3b6','#e7ba66','#bb9bff'];
+ const traces=channels.map((c,i)=>{const signal=choiceSignal(c.id||'');const values=signal?signalValues(signal,context.project,context.result,series):series.map(s=>measure(Object.hasOwn(s.readings,c.id)?s.readings[c.id]:undefined,c.quantity));const available=signal?context.result?values!==null:!!context.project&&[signal.positive,signal.negative].every(a=>anchorNode(a,netView(context.project))!==null):!context.project||context.project.components.some(component=>component.id===c.id);return {...c,name:i?'B':'A',key:i?'B':'A',color:colors[i],unit:signal?'V':measurementUnit(c.quantity),label:signal?signalLabel(signal,context.project):context.project?componentSignalLabel(c,context.project):'',available,values:available?values||[]:[]};});
+ const incompatibility=traces.some(t=>!t.available)?'unavailable':traces[0].unit!==traces[1].unit?'units':null,compatible=incompatibility===null;
+ if(operation!=='none'&&compatible){const a=traces[0].values,b=traces[1].values,first=traces[operation==='reverse'?1:0],second=traces[operation==='reverse'?0:1];traces.push({name:operation==='sum'?'A+B':operation==='subtract'?'A−B':'B−A',key:'M',label:`(${first.label||first.name}) ${operation==='sum'?'+':'−'} (${second.label||second.name})`,unit:traces[0].unit,color:colors[2],available:true,values:a.map((v,i)=>operation==='sum'?v+b[i]:operation==='subtract'?v-b[i]:b[i]-v)});}
+ return {traces,compatible,incompatibility};
+}
+export function selectedTrace(traces,selection){const trace=selection==='M'?traces.find(t=>t.key==='M'):['A','B'].includes(selection)?traces.find(t=>t.name===selection):null;return trace?.available===false?null:trace||null;}
+export function componentSignalLabel(channel,project){const c=project.components.find(c=>c.id===channel.id);if(!c)return 'Señal no disponible';if(['din','dout','data'].includes(channel.quantity)){const [p,n]=channel.quantity==='data'?[2,1]:[channel.quantity==='din'?1:3,2];return `V(${c.ref}.${p+1} ${channel.quantity.toUpperCase()}, ${c.ref}.${n+1} GND)`;}const output=['opamp','comparator','and','or','not','nand','nor','xor','xnor','buffer'].includes(c.type);if(extendedMeasurement[c.type]&&channel.quantity==='current')return `I(${c.ref}.${extendedMeasurement[c.type][2]+1})`;if(extendedMeasurement[c.type]&&channel.quantity==='voltage'){const [p,n]=extendedMeasurement[c.type];return `V(${c.ref}.${p+1}, ${n<0?'REF':c.ref+'.'+(n+1)})`;}if(channel.quantity==='current')return `I(${c.ref}.${output?'salida':c.type==='logic'?2:1})`;if(channel.quantity==='iw')return `I(${c.ref}.W)`;if(['aw','wb'].includes(channel.quantity))return `V(${c.ref}.${channel.quantity==='aw'?'A, '+c.ref+'.W':'W, '+c.ref+'.B'})`;if(output)return `V(${c.ref}.salida, REF)`;if(c.type==='probe')return `V(${c.ref}.1, REF)`;if(c.type==='logic')return `V(${c.ref}.2, ${c.ref}.1)`;return `V(${c.ref}.1, ${c.ref}.${['npn','pnp','nmos','pmos'].includes(c.type)?3:2})`;}
+export function sharedRanges(traces,scale=null,offset=0,currentScale=null){const values=function*(unit){for(const t of traces)if(t.unit===unit)yield* t.values;};return Object.fromEntries([...new Set(traces.map(t=>t.unit))].map(unit=>[unit,channelRange(values(unit),unit==='A'?currentScale:scale,unit==='V'?offset:0)]));}
+import {choiceSignal,signalValues,signalLabel,anchorNode,netView} from './net-ui.mjs';

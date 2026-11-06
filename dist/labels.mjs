@@ -1,0 +1,58 @@
+import {resistance} from './controls.mjs';
+import {pins,format} from './catalog.mjs';
+import {symbolBounds} from './symbol-layout.mjs';
+const overlaps=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
+export function componentBounds(c){const b=symbolBounds(c),angle=(c.rotation||0)*Math.PI/180,co=Math.cos(angle),si=Math.sin(angle),corners=[[b.x,b.y],[b.x+b.w,b.y],[b.x,b.y+b.h],[b.x+b.w,b.y+b.h]].map(([x,y])=>({x:c.x+x*co-y*si,y:c.y+x*si+y*co})),ps=[...corners,...pins(c)],xs=ps.map(p=>p.x),ys=ps.map(p=>p.y),x=Math.min(...xs),y=Math.min(...ys);return {x,y,w:Math.max(...xs)-x,h:Math.max(...ys)-y};}
+const textWidth=text=>Array.from(text).reduce((width,char)=>width+(/[WM@%—]/u.test(char)?11:/[ilI1 .·,:;'’]/u.test(char)?4:/[A-Z]/u.test(char)?8:7),0);
+function annotationLines(c,r){
+ const lines=[c.ref,c.type==='ground'?'GND':['npn','pnp'].includes(c.type)?'β = '+format(c.value):['switch','button'].includes(c.type)?c.value?'Cerrado':'Abierto':format(c.value,c.unit)];
+ if(c.type==='rgbstrip')lines[1]=`${c.ledCount??12} LED · ${Number(((c.ledCount??12)/60).toFixed(3))} m`;
+ if(c.type==='ws2811')lines[1]=`${c.ledCount??36} LED · ${(c.ledCount??36)/3} píxeles`;
+ if(c.type==='ws2812')lines[1]=`${c.ledCount??12} píxeles`;
+ if(c.type==='wscontroller')lines[1]=`${c.ledCount??12} píxeles · ${['Color fijo','Barrido','Arcoíris'][c.pattern??1]||'Color fijo'}`;
+ if(['ldr','thermistor'].includes(c.type)){lines[1]=format(resistance(c),'Ω');lines.push(c.type==='ldr'?(c.illumination??100)+' lx':(c.temperature??25)+' °C');}
+ if(r&&c.type==='pot'){const v=r.pinVoltages||[0,0,0];lines.push('A–W '+format(v[0]-v[2],'V'),'W–B '+format(v[2]-v[1],'V'));}
+ if(r&&c.type!=='pot'&&c.type!=='ground'&&format(r.voltage,'V')!==lines[1])lines.push(format(r.voltage,'V'));
+ if(r?.effect?.failed)lines.push('DAÑADO');return lines;
+}
+function annotationPosition(c,b,width,height,gap,bodies,placed,wireBoxes){
+ const choices=[{x:b.x+b.w+gap,y:c.y-height/2},{x:c.x-width/2,y:b.y-gap-height},{x:c.x-width/2,y:b.y+b.h+gap},{x:b.x-gap-width,y:c.y-height/2}],obstacles=[...bodies,...placed];
+ const blocked=q=>obstacles.some(o=>overlaps(q,o));
+ const score=(q,distance,side)=>wireBoxes.filter(o=>overlaps(q,o)).length*50+distance+side;
+ let best=null;
+ // Bodies and annotations are exclusions, not soft penalties. A high cable
+ // count must never make a label over a chip cheaper than a clear position.
+ for(let step=0;step<5;step++)for(let side=0;side<choices.length;side++){
+  const q={...choices[side],w:width,h:height};
+  if(side===0)q.x+=step*30;else if(side===3)q.x-=step*30;else q.y+=(side===1?-1:1)*step*25;
+  if(blocked(q))continue;q.score=score(q,step*25,side);if(!best||q.score<best.score)best=q;
+ }
+ if(best)return best;
+ // Dense layouts can occupy all twenty nearby positions. Follow each ray,
+ // jumping past every intersecting obstacle. Each step moves monotonically
+ // beyond at least one box, so the search terminates after at most N+1 jumps.
+ for(let side=0;side<choices.length;side++){
+  const q={...choices[side],w:width,h:height};
+  for(let jumps=0;jumps<=obstacles.length;jumps++){
+   const hits=obstacles.filter(o=>overlaps(q,o));if(!hits.length)break;
+   if(side===0)q.x=Math.max(...hits.map(o=>o.x+o.w))+gap;
+   else if(side===3)q.x=Math.min(...hits.map(o=>o.x))-gap-width;
+   else if(side===1)q.y=Math.min(...hits.map(o=>o.y))-gap-height;
+   else q.y=Math.max(...hits.map(o=>o.y+o.h))+gap;
+  }
+  if(blocked(q))continue;
+  q.score=score(q,Math.abs(q.x-choices[side].x)+Math.abs(q.y-choices[side].y),side);
+  if(!best||q.score<best.score)best=q;
+ }
+ return best;
+}
+export function labelLayout(project,readings={},scale=1){
+ const map=Object.create(null),records=project.components.map(c=>{const r=Object.hasOwn(readings,c.id)?readings[c.id]:undefined,lines=annotationLines(c,r);return {c,lines,b:componentBounds(c),width:Math.max(...lines.map(textWidth))*scale+12*scale,height:(lines.length*15+6)*scale};}),bodies=records.map(r=>r.b);
+ const manual=r=>({x:r.c.x+r.c.labelOffset.x,y:r.c.y+r.c.labelOffset.y,w:r.width,h:r.height});
+ const placed=records.filter(r=>r.c.labelOffset).map(manual),wireBoxes=project.wires.flatMap(w=>w.points.slice(1).map((p,i)=>{const a=w.points[i];return {x:Math.min(p.x,a.x)-2,y:Math.min(p.y,a.y)-2,w:Math.abs(p.x-a.x)+4,h:Math.abs(p.y-a.y)+4};}));
+ for(const {c,lines,b,width,height} of records){
+  const best=c.labelOffset?manual({c,width,height}):annotationPosition(c,b,width,height,10*scale,bodies,placed,wireBoxes);
+  map[c.id]={...best,lines,scale};if(!c.labelOffset)placed.push(best);
+ }
+ return map;
+}

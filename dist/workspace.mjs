@@ -1,0 +1,3 @@
+export function resizeView(view,width,height){if(!(width>20&&height>20)||!Object.values(view).every(Number.isFinite)||view.w<=0)return null;const h=view.w*height/width;return {...view,y:view.y+(view.h-h)/2,h};}
+export const scopeMinimum=width=>width<=560?305:width<=1100?290:245;
+export function layoutSizes(value={},width=1280,height=720){return {library:Math.max(190,Math.min(Number(value.library)||264,Math.min(440,width*.35))),properties:Math.max(240,Math.min(Number(value.properties)||290,Math.min(480,width*.4))),scope:Math.max(scopeMinimum(width),Math.min(Number(value.scope)||Math.min(300,height*.36),Math.max(scopeMinimum(width),height-270)))};}

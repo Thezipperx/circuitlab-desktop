@@ -1,0 +1,52 @@
+import {topology} from './engine.mjs';
+import {pins} from './catalog.mjs';
+const key=p=>`${p.x},${p.y}`;
+const on=(p,a,b)=>(a.x===b.x&&p.x===a.x&&p.y>=Math.min(a.y,b.y)&&p.y<=Math.max(a.y,b.y))||(a.y===b.y&&p.y===a.y&&p.x>=Math.min(a.x,b.x)&&p.x<=Math.max(a.x,b.x));
+const views=new WeakMap();
+const geometrySignature=project=>JSON.stringify([project.components.map(c=>[c.id,c.type,c.x,c.y,c.rotation||0,c.ref]),project.wires.map(w=>[w.id,w.points.map(p=>[p.x,p.y])])]);
+function displayTopology(project){
+ if(project.components.length)return topology(project);
+ // The editor may contain only wires. An isolated, temporary reference lets the
+ // engine build their real connectivity without inserting a component into the project.
+ let x=0,y=0;for(const w of project.wires)for(const p of w.points){x=Math.max(x,p.x);y=Math.max(y,p.y);}
+ const virtual={id:'__net_ui_reference__',type:'ground',ref:'REF',x:x+10,y:y+40,rotation:0};
+ const top=topology({...project,components:[virtual]});top.cp=Object.fromEntries([]);top.reference={automatic:true,component:null,terminal:null};return top;
+}
+export function netView(project){
+ if(!project||typeof project!=='object'||!Array.isArray(project.components)||!Array.isArray(project.wires))return null;
+ const signature=geometrySignature(project),cached=views.get(project);if(cached?.signature===signature)return cached.view;
+ let top;try{top=displayTopology(project);}catch{return null;}
+ const wireNodes=new Map(project.wires.map(w=>[w.id,top.index(w.points[0])])),terminals=new Map(),candidates=new Map(),pinsAt=new Map(),horizontal=new Map(),vertical=new Map();
+ const append=(map,k,value)=>{if(!map.has(k))map.set(k,[]);map.get(k).push(value);};
+ for(const c of project.components)pins(c).forEach((p,i)=>{const entry={componentId:c.id,terminal:i,point:p,node:top.cp[c.id][i]};terminals.set(`${c.id}:${i}`,entry);candidates.set(key(p),p);append(pinsAt,key(p),entry);});
+ for(const w of project.wires){for(const p of w.points)candidates.set(key(p),p);for(let i=1;i<w.points.length;i++){const a=w.points[i-1],b=w.points[i],segment={a,b,node:wireNodes.get(w.id)};if(a.y===b.y)append(horizontal,a.y,segment);else if(a.x===b.x)append(vertical,a.x,segment);}}
+ const junctions=[];for(const p of candidates.values()){const incident=[...(horizontal.get(p.y)||[]),...(vertical.get(p.x)||[])].filter(({a,b})=>on(p,a,b)),localPins=pinsAt.get(key(p))||[],directions=new Set();for(const {a,b}of incident)for(const q of [a,b]){if(q.x<p.x)directions.add('L');if(q.x>p.x)directions.add('R');if(q.y<p.y)directions.add('U');if(q.y>p.y)directions.add('D');}
+  for(const entry of localPins)entry.connected=localPins.length>1||incident.length>0;
+  // Connected pins already draw the contact; corners and pure interior crossings have no dot.
+  if(!localPins.length&&directions.size>=3&&incident.every(s=>s.node===incident[0].node))junctions.push({...p});
+ }
+ const view={top,wireNodes,terminals,junctions};views.set(project,{signature,view});return view;
+}
+export function anchorNode(anchor,view){if(!view)return null;if(anchor.kind==='reference')return -1;if(anchor.kind==='wire')return view.wireNodes.get(anchor.wireId)??null;return view.terminals.get(`${anchor.componentId}:${anchor.terminal}`)?.node??null;}
+export function netMembers(anchor,view){const node=anchorNode(anchor,view);return {node,wires:node===null?[]:[...view.wireNodes].filter(([,n])=>n===node).map(([id])=>id),terminals:node===null?[]:[...view.terminals].filter(([,p])=>p.node===node).map(([id])=>id)};}
+export function signalMembers(signal,view){const positive=netMembers(signal.positive,view),negative=netMembers(signal.negative,view);return {positive,negative,wires:[...new Set([...positive.wires,...negative.wires])],terminals:[...new Set([...positive.terminals,...negative.terminals])]};}
+const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(id);
+export function normalizeAnchor(anchor){if(!anchor||typeof anchor!=='object')throw Error('Punto de medición inválido');if(anchor.kind==='reference')return {kind:'reference'};if(anchor.kind==='wire'&&validId(anchor.wireId))return {kind:'wire',wireId:anchor.wireId};if(anchor.kind==='terminal'&&validId(anchor.componentId)&&Number.isInteger(anchor.terminal)&&anchor.terminal>=0&&anchor.terminal<32)return {kind:'terminal',componentId:anchor.componentId,terminal:anchor.terminal};throw Error('Punto de medición inválido');}
+export function normalizeSignal(signal){if(signal?.kind!=='voltage')throw Error('Señal inválida');return {kind:'voltage',positive:normalizeAnchor(signal.positive),negative:normalizeAnchor(signal.negative)};}
+export function signalChoice(signal){return 'signal:'+JSON.stringify(normalizeSignal(signal));}
+export function choiceSignal(choice){if(!choice.startsWith('signal:'))return null;return normalizeSignal(JSON.parse(choice.slice(7)));}
+export function anchorLabel(anchor,project){if(anchor.kind==='reference')return project.components.some(c=>c.type==='ground')?'GND':'REF';if(anchor.kind==='wire'){const n=project.wires.findIndex(w=>w.id===anchor.wireId);return n<0?'Cable eliminado':'Cable '+(n+1);}const c=project.components.find(c=>c.id===anchor.componentId);return c?`${c.ref}.${anchor.terminal+1}`:'Terminal eliminado';}
+export function signalLabel(signal,project){return `V(${anchorLabel(signal.positive,project)}, ${anchorLabel(signal.negative,project)})`;}
+function compatibleTopology(view,result){
+ const expected=view.top,actual=result.topology;if(!actual||!Array.isArray(actual.nodes)||!actual.cp||actual.nodes.length!==expected.nodes.length)return false;
+ const ids=Object.keys(expected.cp),covered=new Set();if(Object.keys(actual.cp).length!==ids.length)return false;
+ for(const id of ids){if(!Object.hasOwn(actual.cp,id)||!Array.isArray(actual.cp[id])||actual.cp[id].length!==expected.cp[id].length)return false;for(let i=0;i<expected.cp[id].length;i++){const n=expected.cp[id][i];if(actual.cp[id][i]!==n)return false;if(n>=0)covered.add(n);}}
+ // Terminal identities establish node indices even when their root coordinates moved.
+ // Wire-only nodes have no terminal identity, so their root coordinates must still match.
+ return expected.nodes.every((root,i)=>covered.has(i)||root===actual.nodes[i]);
+}
+export function signalValues(signal,project,result,series=result?.series||[]){
+ if(!result)return null;const view=netView(project);if(!view||!compatibleTopology(view,result))return null;
+ const p=anchorNode(signal.positive,view),n=anchorNode(signal.negative,view);if(p===null||n===null)return null;
+ const values=series.map(s=>(p<0?0:s.nodes?.[p])-(n<0?0:s.nodes?.[n]));return values.every(Number.isFinite)?values:null;
+}

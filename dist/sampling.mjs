@@ -1,0 +1,34 @@
+const sourceTypes=['ac','pulse','clock'];
+export const maximumCaptureSteps=64000;
+export function samplingPlan(project,{duration=.02,steps=400,timePerDiv=null,mode='transient',spectrum=false}={}){
+ if(!Number.isFinite(duration)||duration<=0||duration>10)throw Error('La duración debe estar entre 0 y 10 segundos.');
+ if(!Number.isInteger(steps)||steps<2||steps>2000)throw Error('Usá entre 2 y 2000 muestras.');
+ if(mode==='dc')return {duration,steps,frequency:0,adjusted:false};
+ const frequency=Math.max(0,...project.components.filter(c=>sourceTypes.includes(c.type)).map(c=>c.frequency||100));
+ let span=timePerDiv===null?duration:timePerDiv*10;
+ if(!Number.isFinite(span)||span<=0||span>10)throw Error('La base temporal debe mostrar una ventana de hasta 10 segundos.');
+ const requestedSpan=span;let adjusted=false;
+ // A spectrum needs a longer record than the time view's four-cycle preview.
+ if(spectrum&&timePerDiv===null&&frequency){span=Math.min(10,32/frequency);return {duration:span,steps:2000,frequency,adjusted:span!==requestedSpan,requestedSpan,timePerDiv:span/10,spectral:true};}
+ if(frequency&&span*frequency*64>2000&&timePerDiv===null){span=4/frequency;adjusted=true;}
+ const count=Math.max(steps,Math.ceil(span*frequency*64),64);
+ const captureLimit=Math.min(maximumCaptureSteps,Math.max(2000,Math.floor(300000/Math.max(1,project.components.length))));
+ const limited=count>captureLimit;
+ return {duration:span,steps:Math.min(captureLimit,count),frequency,adjusted,limited,requestedSpan,timePerDiv:span/10,
+  ...(limited?{resolutionWarning:'Resolución temporal limitada: reducí s/div para distinguir los pulsos rápidos. La velocidad de dibujo se cambia en Simulación.'}:{})};
+}
+export function niceDivision(v){
+ if(!(v>0))return 1;
+ const decade=10**Math.floor(Math.log10(v));
+ return ([1,2,2.5,5,10].find(n=>n*decade>=v*(1-1e-12))||10)*decade;
+}
+export function channelRange(values,voltsPerDiv=null,offset=0){
+ if(voltsPerDiv!==null){if(!Number.isFinite(voltsPerDiv)||voltsPerDiv<=0||!Number.isFinite(offset))throw Error('Escala vertical inválida');return {min:offset-voltsPerDiv*2,max:offset+voltsPerDiv*2,voltsPerDiv};}
+ let rawLo=0,rawHi=0;for(const value of values){rawLo=Math.min(rawLo,value);rawHi=Math.max(rawHi,value);}const noise=Math.max(Math.abs(rawLo),Math.abs(rawHi))*1e-6;
+ const lo=Math.abs(rawLo)<=noise?0:rawLo,hi=Math.abs(rawHi)<=noise?0:rawHi;
+ // Leave space for the stroke at peaks, including exact engineering steps.
+ const bipolar=lo<0&&hi>0,extent=Math.max(-lo,hi)*1.1;
+ const division=niceDivision(Math.max(extent/(bipolar?2:3),1e-6));
+ const minimum=bipolar?-2*division:lo<0?-3*division:-division;
+ return {min:minimum,max:minimum+division*4,voltsPerDiv:division};
+}

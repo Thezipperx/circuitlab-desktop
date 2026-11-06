@@ -1,0 +1,75 @@
+/* CircuitLab · gráficos 0.13 — símbolos, cables, corriente, luces y osciloscopio.
+   Solo presentación: no cambia el cálculo ni la posición de los terminales. */
+:root{
+ --g-wire:#2a9d8c;--g-wire-sel:#f09a2e;--g-body:#f3f9f8;--g-tint:rgba(19,165,152,.16);
+ --g-sym-w:2.1px;--g-select-glow:rgba(8,127,120,.34);--g-flow:#f2a21e;--g-flow-glow:rgba(255,176,32,.75);
+ --g-pin:#ffffff;--g-pin-ring:#2f8f82;--g-junction-ring:#f8fbfb;
+}
+[data-theme=dark]{
+ --g-wire:#58c9b3;--g-wire-sel:#f2c566;--g-body:#1c3745;--g-tint:rgba(93,212,187,.22);
+ --g-select-glow:rgba(103,223,195,.38);--g-flow:#ffd26a;--g-flow-glow:rgba(255,200,80,.85);
+ --g-pin:#142432;--g-pin-ring:#7fcdb9;--g-junction-ring:#142432;
+}
+
+/* ---- Símbolos: trazo más firme, cuerpos rellenos y semiconductores teñidos ---- */
+.component .symbol .sym{stroke-width:var(--g-sym-w)}
+.sym>rect:not([fill]),.sym>circle:not([fill]){fill:var(--g-body)}
+.sym .sym-tint{fill:var(--g-tint)}
+.component-card .sym{stroke-width:2.4px}
+.component{transition:filter .15s ease}
+.component.selected .symbol{filter:drop-shadow(0 0 1px var(--g-select-glow))}
+.selection{fill:var(--g-tint);fill-opacity:.3;stroke-dasharray:5 4}
+
+/* ---- Cables, uniones y terminales ---- */
+.wire{stroke:var(--g-wire);stroke-width:2.3px;transition:stroke .15s ease,stroke-width .15s ease}
+.wire.selected{stroke:var(--g-wire-sel);stroke-width:3.2px}
+.wire:hover{stroke-width:3px}
+.junction{r:4.2px;fill:var(--g-wire);stroke:var(--g-junction-ring);stroke-width:1.6px}
+.pin{fill:var(--g-pin);stroke:var(--g-pin-ring);stroke-width:1.5px}
+/* Terminal conectado: punto pequeño con zona de clic ampliada (trazo transparente). */
+.pin.connected{r:3px;fill:var(--g-wire);stroke:transparent;stroke-width:10px}
+.pin:not(.connected){r:4.2px}
+.pin:hover,.pin.connected:hover{r:5px;fill:var(--g-wire);stroke:var(--g-wire);stroke-width:4px;stroke-opacity:.35}
+
+/* ---- Corriente: partículas cálidas con halo común a toda la capa ---- */
+#flow-layer{filter:drop-shadow(0 0 1.6px var(--g-flow-glow))}
+.current-dots{stroke:var(--g-flow);opacity:1}
+.current-arrow{stroke:var(--g-flow);stroke-width:2}
+.flow-still .current-dots{opacity:.6}
+.flow-still{filter:none}
+
+/* ---- LED y lámparas encendidos ---- */
+.light-halo{pointer-events:none;mix-blend-mode:normal}
+[data-theme=dark] .light-halo{mix-blend-mode:screen}
+.light-effect{pointer-events:none}
+
+/* ---- Sobrecarga y avería ---- */
+@keyframes g-stress{0%,100%{filter:drop-shadow(0 0 1px rgba(213,85,53,.2))}50%{filter:drop-shadow(0 0 6px rgba(213,85,53,.85))}}
+.component.overloaded .symbol{animation:g-stress 1.3s ease-in-out infinite}
+.component.failed .symbol{filter:drop-shadow(0 0 4px rgba(211,71,55,.6))}
+.wire.overloaded{stroke-width:3px}
+@media (prefers-reduced-motion:reduce){.component.overloaded .symbol{animation:none;filter:drop-shadow(0 0 4px rgba(213,85,53,.7))}}
+
+/* ---- Osciloscopio: pantalla con profundidad y trazas con brillo de fósforo ---- */
+.scope-plot svg{
+ background:radial-gradient(120% 110% at 50% 35%,#133540 0%,#0d2330 62%,#08181f 100%);
+ border-radius:8px;box-shadow:inset 0 0 0 1px #25444f,inset 0 0 28px rgba(0,0,0,.45);
+}
+.scope-grid{stroke:#2d4f5c;stroke-width:.6;stroke-dasharray:2 4}
+.scope-trace{stroke-width:2px}
+.scope-trace[style]{filter:drop-shadow(0 0 3px currentColor)}
+.scope-settings select,.scope-settings input{border-radius:5px}
+
+/* ---- Resaltado de red y tema oscuro (igualan la especificidad de theme.css) ---- */
+.pin.net-highlight,.pin.connected.net-highlight{r:4.6px;fill:#ffd070;stroke:#c98a1a;stroke-width:2px}
+[data-theme=dark] .wire{stroke:var(--g-wire)}
+[data-theme=dark] .wire.selected,[data-theme=dark] .wire.net-highlight,[data-theme=dark] .signal-hover .wire{stroke:var(--g-wire-sel)}
+[data-theme=dark] .wire.overloaded{stroke:#f37770}
+[data-theme=dark] .pin{fill:var(--g-pin);stroke:var(--g-pin-ring)}
+[data-theme=dark] .pin.connected{fill:var(--g-wire);stroke:transparent}
+[data-theme=dark] .pin:hover,[data-theme=dark] .pin.connected:hover{fill:var(--g-wire);stroke:var(--g-wire)}
+[data-theme=dark] .pin.net-highlight,[data-theme=dark] .pin.connected.net-highlight{fill:#685629;stroke:#ffd070}
+[data-theme=dark] .junction{fill:var(--g-wire);stroke:var(--g-junction-ring)}
+[data-theme=dark] .current-dots{stroke:var(--g-flow)}
+[data-theme=dark] .current-arrow{stroke:var(--g-flow)}
+[data-theme=dark] .selection{fill:var(--g-tint);stroke:#68cdb5}

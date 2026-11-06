@@ -1,0 +1,57 @@
+/* The instrument keeps its dark display, in a movable workbench window. */
+html:root body #scope-window-open{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:30px;font-size:15px;color:var(--ui-accent,var(--teal))}
+html:root body #scope-window-open span{font-size:11px}
+html:root body #scope-window-open[aria-pressed=true]{background:var(--ui-accent-tint,var(--teal-pale));border-color:var(--ui-accent,var(--teal))}
+html:root body .scope-window{flex:none;min-height:0;border:1px solid var(--ui-chrome-line,#345565);box-shadow:0 10px 42px #13273355;color:#dfedf1;container-type:inline-size;container-name:scope-window}
+html:root body .scope-window.scope-floating{position:absolute;z-index:32;border-radius:11px;min-height:0;max-height:none;overflow:visible}
+html:root body .scope-window .instrument-heading{height:40px;min-height:40px;padding:0 10px;border-radius:10px 10px 0 0;touch-action:none;user-select:none;cursor:move;gap:6px}
+html:root body .scope-window .instrument-heading:focus-visible,html:root body .scope-window-resize:focus-visible{outline:2px solid #4ed4bb;outline-offset:-3px}
+html:root body .scope-window .instrument-heading>div:first-child{min-width:0;gap:6px}
+html:root body .scope-window .scope-icon{display:inline;font-size:21px}
+html:root body .scope-window #scope-toggle{font-size:12px;display:inline-flex;align-items:center;gap:4px;min-width:0;padding:4px;white-space:nowrap}
+html:root body .scope-window #scope-toggle .chevron{width:12px;height:12px}
+html:root body .scope-window .live-label{font-size:8px;padding:2px 5px;white-space:nowrap}
+html:root body .scope-window-controls{display:flex;align-items:center;gap:2px;flex:none}
+html:root body .scope-window-controls button{display:grid;place-items:center;width:29px;height:28px;padding:0;border:1px solid transparent;border-radius:5px;background:transparent;color:#c8e0e8;font-size:19px;line-height:1}
+html:root body .scope-window-controls button:hover{background:#ffffff16;border-color:#5c8396;color:#fff}
+html:root body .scope-window-controls #scope-window-close:hover{background:#a13d42;color:#fff;border-color:#bd5f63}
+html:root body .scope-window .scope-window-toolbar{display:flex;flex:none;flex-wrap:wrap;gap:5px;align-items:center;padding:5px 10px;min-height:34px;border-bottom:1px solid #2c4756}
+html:root body .scope-window .scope-window-toolbar #scope-view{height:25px;font-size:10px;width:132px;max-width:40%;background:#1d3c49;color:#deedf0;border:1px solid #365663}
+html:root body .scope-window .scope-window-toolbar #scope-tab,html:root body .scope-window .scope-window-toolbar #readings-tab,html:root body .scope-window .scope-window-toolbar #csv-btn{display:block}
+html:root body .scope-window .scope-window-toolbar .scope-menu{margin-left:auto}
+html:root body .scope-window .scope-menu .hud-popover{position:absolute;top:var(--scope-menu-top,calc(100% + 5px))!important;bottom:var(--scope-menu-bottom,auto)!important;right:0;left:auto;width:min(320px,calc(100vw - 28px));max-width:calc(100vw - 28px);max-height:var(--scope-menu-max-height,calc(100dvh - 165px))!important;z-index:40}
+html:root body .scope-window .scope-quick{gap:7px;padding:7px 10px}
+html:root body .scope-window .scope-quick label{font-size:9px;display:flex;align-items:center;gap:4px}
+html:root body .scope-window .scope-quick select{width:90px;font-size:10px}
+html:root body .scope-window .scope-body{flex:1;min-height:0;height:auto;padding:0 9px 9px;overflow:auto}
+html:root body .scope-window .scope-plot{min-height:100px;display:flex;flex-direction:column}
+html:root body .scope-window .scope-plot svg{flex:1;min-height:90px;height:auto}
+html:root body .scope-window .readings-body{flex:1;min-height:0;max-height:none;height:auto;overflow:auto}
+html:root body .scope-window .scope-axis,html:root body .scope-window .cursor-reading{margin:0 12px}
+html:root body .scope-window .scope-measures{margin:0 12px;flex:none}
+html:root body .scope-window.scope-minimized{min-height:40px;height:40px}
+html:root body .scope-window.scope-minimized>:not(.instrument-heading){display:none!important}
+html:root body .scope-window.scope-minimized .instrument-heading{border-radius:10px;border-bottom:0}
+html:root body .scope-window.scope-floating.scope-minimized #scope-toggle{cursor:move;touch-action:none}
+html:root body .scope-window.scope-minimized .scope-icon,html:root body .scope-window.scope-minimized .live-label{display:none}
+html:root body .scope-window:not(.scope-floating) .instrument-heading{cursor:default;border-radius:0}
+html:root body .scope-window-resize{position:absolute;right:0;bottom:0;width:22px;height:22px;cursor:nwse-resize;touch-action:none;background:repeating-linear-gradient(135deg,transparent 0 4px,#81b2c3 5px 6px,transparent 7px 9px);clip-path:polygon(100% 0,100% 100%,0 100%);border-radius:0 0 9px 0;opacity:.65}
+@container scope-window (max-width:560px){
+ html:root body .scope-window .channel-rails{gap:5px;padding:6px 8px 0}
+ html:root body .scope-window .rail-selects{grid-template-columns:minmax(0,1fr);gap:3px}
+ html:root body .scope-window .scope-quick{gap:5px;padding:5px 8px}
+ html:root body .scope-window .scope-quick label{font-size:8px}
+ html:root body .scope-window .scope-quick select{width:76px;font-size:9px}
+ html:root body .scope-window .scope-quick button{font-size:9px;padding:4px 5px}
+ html:root body .scope-window .scope-window-toolbar{gap:3px;padding:5px 8px}
+ html:root body .scope-window .scope-window-toolbar button{font-size:9px;padding:4px 6px}
+ html:root body .scope-window .scope-window-toolbar #scope-view{width:116px}
+}
+@media(max-width:1100px){html:root body #scope-window-open span{display:none}}
+@media(max-width:560px){
+ html:root body .scope-window .instrument-heading{padding:0 7px}
+ html:root body .scope-window .scope-icon{display:none}
+ html:root body .scope-window .live-label{font-size:7px;letter-spacing:0;padding:2px 4px}
+ html:root body .scope-window #scope-toggle{font-size:11px}
+ html:root body .scope-window-controls button{width:27px}
+}

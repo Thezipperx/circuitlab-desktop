@@ -1,0 +1,11 @@
+node_modules/
+release/
+backups/
+.npm-cache/
+.electron-cache/
+.builder-cache/
+*.log
+qa/.smoke-profile/
+qa/visual/
+qa/.scene-profile/
+**/.profile/

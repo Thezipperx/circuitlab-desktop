@@ -1,0 +1,58 @@
+/* Explicit light/dark choice; the instruments retain their own dark display. */
+:root{color-scheme:light}
+#theme-toggle{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;flex:none;padding:6px;border:1px solid var(--line);border-radius:7px}
+#theme-toggle svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+:root[data-theme=dark]{color-scheme:dark;--bg:#101c27;--white:#192b39;--ink:#dfebf1;--muted:#9cb0bc;--line:#304755;--teal:#5dd4bb;--teal-pale:#203f43;--surface:#192b39;--raised:#203543;--canvas:#142432;--text:#cfdee6;--soft:#a5bbc6;--edge:#35515f}
+[data-theme=dark] .header,[data-theme=dark] .library,[data-theme=dark] .inspector,[data-theme=dark] .workspace-top,[data-theme=dark] .toolbar,[data-theme=dark] .statusbar{background:var(--surface);border-color:var(--line)}
+[data-theme=dark] .workbench{background:var(--bg)}
+[data-theme=dark] .canvas-wrap{background:var(--canvas)}
+[data-theme=dark] button:hover{background:#28414e}
+[data-theme=dark] button.primary{background:#087f78;color:#f1fffc}
+[data-theme=dark] .header-actions #help-btn,[data-theme=dark] .count,[data-theme=dark] .search,[data-theme=dark] .search kbd{background:var(--raised);border-color:var(--edge);color:var(--soft)}
+[data-theme=dark] .project-title,[data-theme=dark] .property-tabs,[data-theme=dark] .model-context,[data-theme=dark] .model-preview,[data-theme=dark] .quick-results{border-color:var(--line)}
+[data-theme=dark] .workspace-tabs button,[data-theme=dark] .tool,[data-theme=dark] .canvas-title h1,[data-theme=dark] .canvas-title>span,[data-theme=dark] .repeat-control{color:var(--soft)}
+[data-theme=dark] .tool.active,[data-theme=dark] .workspace-tabs button.active,[data-theme=dark] .category-tabs button.active,[data-theme=dark] .property-tabs button.active,[data-theme=dark] .help-tabs button.active{background:var(--teal-pale);color:var(--teal)}
+[data-theme=dark] .category-tabs button,[data-theme=dark] .library-subheading,[data-theme=dark] .library-filters label,[data-theme=dark] .component-card small,[data-theme=dark] .model-preview small,[data-theme=dark] .card-actions button,[data-theme=dark] .field,[data-theme=dark] .field-equivalent,[data-theme=dark] .muted,[data-theme=dark] .model-context p,[data-theme=dark] .model-preview p,[data-theme=dark] .help-page,[data-theme=dark] .help-page figcaption{color:var(--soft)}
+[data-theme=dark] .library-item,[data-theme=dark] .component-card,[data-theme=dark] .field input,[data-theme=dark] .field select,[data-theme=dark] .library-filters select,[data-theme=dark] .hud-menu:not(.scope-menu) summary,[data-theme=dark] .hud-popover:not(.scope-settings),[data-theme=dark] .fit-button,[data-theme=dark] .value-tuning button,[data-theme=dark] .examples-filters input,[data-theme=dark] .examples-filters select,[data-theme=dark] .measure-hud,[data-theme=dark] .measure-hud select{background:var(--surface);border-color:var(--edge);color:var(--text)}
+[data-theme=dark] .component-card:hover,[data-theme=dark] .component-card.active,[data-theme=dark] .selected-card,[data-theme=dark] .card-actions,[data-theme=dark] .model-example,[data-theme=dark] .inspector-measure button,[data-theme=dark] .network-card,[data-theme=dark] .network-card button,[data-theme=dark] .dialog-action{background:var(--raised);border-color:var(--edge);color:var(--text)}
+[data-theme=dark] .component-card svg,[data-theme=dark] .selected-card svg{color:#b4d6dc}
+[data-theme=dark] .model-badge,[data-theme=dark] .example-badge{color:#77d9c1}
+[data-theme=dark] .model-badge.pending,[data-theme=dark] .example-badge.pending{color:#e1b577}
+[data-theme=dark] .component .symbol{color:#c5dce5}
+[data-theme=dark] .component.selected .symbol{color:#67dfc3}
+[data-theme=dark] .component text{fill:#bdd0dd}
+[data-theme=dark] .component .ref{fill:#e0f1f5}
+[data-theme=dark] .component-label rect{fill:#142432}
+[data-theme=dark] .labels-edit .component-label rect{fill:#203844}
+[data-theme=dark] .component-label .measured{fill:#72d0ce}
+[data-theme=dark] .selection{fill:#2b6156;stroke:#68cdb5}
+[data-theme=dark] #grid path{stroke:#355162}
+[data-theme=dark] .pin{fill:#162936;stroke:#8bbcaf}
+[data-theme=dark] .pin.connected,[data-theme=dark] .junction{fill:#78bfb0;stroke:#62a89b}
+[data-theme=dark] .pin.net-highlight{fill:#685629;stroke:#ffd070}
+[data-theme=dark] .wire{stroke:#6bb5a5}
+[data-theme=dark] .wire.selected,[data-theme=dark] .wire.net-highlight,[data-theme=dark] .signal-hover .wire{stroke:#edc466}
+[data-theme=dark] .wire.overloaded{stroke:#f37770}
+[data-theme=dark] .current-dots{stroke:#ffd26a;opacity:1}
+[data-theme=dark] .current-arrow{stroke:#f4c85a}
+[data-theme=dark] .flow-still .current-dots{opacity:.65}
+[data-theme=dark] .variable-knob circle{fill:#203b43;stroke:#78b6a6}
+[data-theme=dark] .variable-knob .knob-ring{stroke:#456c64}
+[data-theme=dark] .variable-knob .knob-progress,[data-theme=dark] .variable-knob .knob-pointer{stroke:#63d5b6}
+[data-theme=dark] .variable-knob text{fill:#9bdfca}
+[data-theme=dark] .live-control,[data-theme=dark] .live-active{background:#203e3e!important;border-color:#44786a!important;color:#a0e5cc!important}
+[data-theme=dark] .popover-close{background:#2b4650;color:#d3e9e5}
+[data-theme=dark] .scope-resizer{background:#213744}
+[data-theme=dark] .scope-resizer:hover{background:#2e4a54}
+[data-theme=dark] dialog{background:var(--surface);color:var(--ink);border-color:var(--edge)}
+[data-theme=dark] dialog::backdrop{background:#060d16a8}
+[data-theme=dark] .dialog-card,[data-theme=dark] .dialog-table td,[data-theme=dark] .dialog-table th,[data-theme=dark] .help-page td,[data-theme=dark] .help-page th{border-color:var(--line)}
+[data-theme=dark] .dialog-card p,[data-theme=dark] .dialog-table th,[data-theme=dark] .help-page p{color:var(--soft)}
+[data-theme=dark] .examples-filters,[data-theme=dark] .help-text kbd{background:var(--surface);border-color:var(--edge)}
+[data-theme=dark] .faults-control,[data-theme=dark] .sim-summary,[data-theme=dark] .restart,[data-theme=dark] .property-tabs button{color:var(--soft)}
+[data-theme=dark] .property-tabs button.active{color:var(--teal);border-color:var(--teal)}
+[data-theme=dark] .property-note:not(:empty){color:#e1b577}
+[data-theme=dark] .dialog-card button,[data-theme=dark] .help-page h3,[data-theme=dark] .help-page a{color:#8bdfca}
+[data-theme=dark] .field input[aria-invalid=true]{background:#402c30;border-color:#ee8a80}
+[data-theme=dark] .field-error,[data-theme=dark] .fault-label{color:#ffa69a;fill:#ffa69a}
+@media(max-width:560px){.header-actions{gap:5px}#theme-toggle{width:27px;height:27px;padding:5px}.header-actions #theme-toggle{display:inline-flex}}

@@ -1,0 +1,20 @@
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+const commands = new Set(['new', 'open', 'save', 'save-as', 'save-and-close', 'export', 'help', 'examples', 'simulate', 'scope', 'undo', 'redo', 'copy', 'paste']);
+
+// Only these narrow capabilities cross the isolated renderer boundary.
+contextBridge.exposeInMainWorld('circuitlabDesktop', Object.freeze({
+  getInfo: () => ipcRenderer.invoke('circuitlab:get-info'),
+  openProject: () => ipcRenderer.invoke('circuitlab:open-project'),
+  saveProject: (value) => ipcRenderer.invoke('circuitlab:save-project', value),
+  exportFile: (value) => ipcRenderer.invoke('circuitlab:export-file', value),
+  setDocument: (value) => ipcRenderer.invoke('circuitlab:set-document', value),
+  signalReady: () => ipcRenderer.invoke('circuitlab:ready'),
+  onCommand: (callback) => {
+    if (typeof callback !== 'function') throw TypeError('Se requiere una función.');
+    const listener = (_event, command) => { if (commands.has(command)) callback(command); };
+    ipcRenderer.on('circuitlab:command', listener);
+    return () => ipcRenderer.removeListener('circuitlab:command', listener);
+  },
+}));

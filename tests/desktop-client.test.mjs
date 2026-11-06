@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DesktopSession} from '../dist/desktop-client.mjs';
+
+function fixture(overrides={}){
+ let project={id:'test',version:1,name:'Prueba',components:[],wires:[]};
+ const documents=[],notifications=[],writes=[],exports=[];
+ const api={setDocument:d=>documents.push(d),onCommand:()=>()=>{},signalReady(){},
+  async saveProject(args){writes.push(args);return {name:'Prueba.circuitlab',path:'chosen-file'};},
+  async openProject(){return {name:'Otro.json',path:'chosen-file',content:JSON.stringify({...project,name:'Otro'})};},
+  async exportFile(args){exports.push(args);return {name:args.suggestedName};},...overrides};
+ let archived=0;
+ const session=new DesktopSession({api,project:()=>project,prepare:()=>true,load:p=>{session.beforeReplace();project=p;session.changed();},notify:n=>notifications.push(n),status(){},backup:()=>archived++,confirmReplace:()=>true});
+ return {session,api,documents,notifications,writes,exports,project:()=>project,archived:()=>archived};
+}
+test('native save writes exact project and clears dirty only after success',async()=>{
+ const f=fixture();f.project().name='Modificado';f.session.changed();assert.equal(f.session.dirty,true);
+ assert.equal(await f.session.save(),true);assert.equal(JSON.parse(f.writes[0].content).name,'Modificado');assert.equal(f.session.dirty,false);
+});
+test('cancelled save keeps changes and cannot close the window',async()=>{
+ const f=fixture({saveProject:async()=>null});f.project().name='Pendiente';f.session.changed();
+ assert.equal(await f.session.command('save-and-close'),false);assert.deepEqual(f.documents.at(-1),{name:'Pendiente',dirty:true,closeReady:true});
+});
+test('successful save-and-close signals readiness only after disk write',async()=>{
+ const f=fixture();assert.equal(await f.session.command('save-and-close'),true);assert.equal(f.documents.at(-1).closeReady,true);assert.equal(f.documents.at(-1).dirty,false);
+});
+test('changes made during asynchronous save remain dirty',async()=>{
+ let finish;const f=fixture({saveProject:()=>new Promise(resolve=>finish=resolve)});
+ const save=f.session.save();f.project().name='Editado durante guardado';finish({name:'Prueba.circuitlab'});await save;
+ assert.equal(f.session.dirty,true);
+});
+test('opening a file archives the current circuit and preserves native path association',async()=>{
+ const f=fixture();await f.session.open();assert.equal(f.project().name,'Otro');assert.equal(f.session.file.name,'Otro.json');assert.equal(f.session.dirty,false);assert.equal(f.archived(),1);assert.ok(!f.documents.some(d=>d.resetPath));
+ f.session.beforeReplace();assert.equal(f.session.file,null);assert.equal(f.documents.at(-1).resetPath,true);
+});
+test('save as and exports use explicit dialog bridge operations',async()=>{
+ const f=fixture();await f.session.save(true);assert.equal(f.writes[0].saveAs,true);
+ await f.session.export('tiempo,V\n0,5','mediciones.csv','text/csv');assert.equal(f.exports[0].content,'tiempo,V\n0,5');
+});
+test('failed write reports error and leaves document dirty',async()=>{
+ const f=fixture({saveProject:async()=>{throw Error('disco lleno');}});f.project().name='Pendiente';f.session.changed();assert.equal(await f.session.save(),false);assert.equal(f.session.dirty,true);assert.match(f.notifications.at(-1),/disco lleno/);
+});

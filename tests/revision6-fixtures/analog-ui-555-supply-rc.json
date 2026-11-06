@@ -1,0 +1,309 @@
+{
+  "version": 1,
+  "id": "revision6-analog-ui-555-supply-rc",
+  "name": "QA6 · 555 con alimentación RC",
+  "components": [
+    {
+      "type": "dc",
+      "name": "Fuente de tensión DC",
+      "category": "Fuentes",
+      "symbol": "source",
+      "value": 9,
+      "unit": "V",
+      "prefix": "V",
+      "model": "linear",
+      "id": "dc-0",
+      "ref": "V1",
+      "x": 180,
+      "y": 200,
+      "rotation": 180
+    },
+    {
+      "type": "resistor",
+      "name": "Resistencia",
+      "category": "Pasivos",
+      "symbol": "resistor",
+      "value": 1000,
+      "unit": "Ω",
+      "prefix": "R",
+      "model": "linear",
+      "id": "resistor-1",
+      "ref": "R1",
+      "x": 350,
+      "y": 200,
+      "rotation": 0
+    },
+    {
+      "type": "capacitor",
+      "name": "Capacitor",
+      "category": "Pasivos",
+      "symbol": "capacitor",
+      "value": 0.00001,
+      "unit": "F",
+      "prefix": "C",
+      "model": "linear",
+      "id": "capacitor-2",
+      "ref": "C1",
+      "x": 900,
+      "y": 500,
+      "rotation": 90
+    },
+    {
+      "type": "555",
+      "name": "Temporizador NE555",
+      "category": "Otros",
+      "symbol": "box",
+      "value": 5,
+      "unit": "V",
+      "prefix": "U",
+      "model": "dynamic",
+      "outputResistance": 50,
+      "id": "555-3",
+      "ref": "U1",
+      "x": 600,
+      "y": 400,
+      "rotation": 0
+    },
+    {
+      "type": "resistor",
+      "name": "Resistencia",
+      "category": "Pasivos",
+      "symbol": "resistor",
+      "value": 1000,
+      "unit": "Ω",
+      "prefix": "R",
+      "model": "linear",
+      "id": "resistor-4",
+      "ref": "R2",
+      "x": 300,
+      "y": 510,
+      "rotation": 90
+    },
+    {
+      "type": "ground",
+      "name": "Tierra / referencia",
+      "category": "Fuentes",
+      "symbol": "ground",
+      "value": 0,
+      "unit": "",
+      "prefix": "GND",
+      "model": "linear",
+      "id": "ground-5",
+      "ref": "GND1",
+      "x": 1000,
+      "y": 680,
+      "rotation": 0
+    }
+  ],
+  "wires": [
+    {
+      "id": "w-0",
+      "points": [
+        {
+          "x": 230,
+          "y": 200
+        },
+        {
+          "x": 300,
+          "y": 200
+        }
+      ]
+    },
+    {
+      "id": "w-1",
+      "points": [
+        {
+          "x": 400,
+          "y": 200
+        },
+        {
+          "x": 900,
+          "y": 200
+        },
+        {
+          "x": 900,
+          "y": 450
+        }
+      ]
+    },
+    {
+      "id": "w-2",
+      "points": [
+        {
+          "x": 660,
+          "y": 370
+        },
+        {
+          "x": 660,
+          "y": 200
+        }
+      ]
+    },
+    {
+      "id": "w-3",
+      "points": [
+        {
+          "x": 540,
+          "y": 430
+        },
+        {
+          "x": 400,
+          "y": 430
+        },
+        {
+          "x": 400,
+          "y": 200
+        }
+      ]
+    },
+    {
+      "id": "w-4",
+      "points": [
+        {
+          "x": 540,
+          "y": 370
+        },
+        {
+          "x": 480,
+          "y": 370
+        },
+        {
+          "x": 480,
+          "y": 650
+        }
+      ]
+    },
+    {
+      "id": "w-5",
+      "points": [
+        {
+          "x": 540,
+          "y": 390
+        },
+        {
+          "x": 450,
+          "y": 390
+        },
+        {
+          "x": 450,
+          "y": 650
+        }
+      ]
+    },
+    {
+      "id": "w-6",
+      "points": [
+        {
+          "x": 540,
+          "y": 410
+        },
+        {
+          "x": 300,
+          "y": 410
+        },
+        {
+          "x": 300,
+          "y": 460
+        }
+      ]
+    },
+    {
+      "id": "w-7",
+      "points": [
+        {
+          "x": 660,
+          "y": 410
+        },
+        {
+          "x": 750,
+          "y": 410
+        },
+        {
+          "x": 750,
+          "y": 650
+        }
+      ]
+    },
+    {
+      "id": "w-8",
+      "points": [
+        {
+          "x": 660,
+          "y": 390
+        },
+        {
+          "x": 800,
+          "y": 390
+        },
+        {
+          "x": 800,
+          "y": 650
+        }
+      ]
+    },
+    {
+      "id": "w-9",
+      "points": [
+        {
+          "x": 660,
+          "y": 430
+        },
+        {
+          "x": 700,
+          "y": 430
+        }
+      ]
+    },
+    {
+      "id": "w-10",
+      "points": [
+        {
+          "x": 130,
+          "y": 200
+        },
+        {
+          "x": 130,
+          "y": 650
+        },
+        {
+          "x": 1000,
+          "y": 650
+        }
+      ]
+    },
+    {
+      "id": "w-11",
+      "points": [
+        {
+          "x": 300,
+          "y": 560
+        },
+        {
+          "x": 300,
+          "y": 650
+        }
+      ]
+    },
+    {
+      "id": "w-12",
+      "points": [
+        {
+          "x": 900,
+          "y": 550
+        },
+        {
+          "x": 900,
+          "y": 650
+        }
+      ]
+    }
+  ],
+  "simulation": {
+    "mode": "transient",
+    "duration": 0.03,
+    "steps": 2000,
+    "speed": "auto",
+    "channelA": "C1",
+    "channelB": "U1"
+  }
+}

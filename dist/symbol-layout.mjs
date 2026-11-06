@@ -1,0 +1,45 @@
+import {extraPins,chipTypes} from './pin-layouts.mjs';
+import {knownLabels} from './known-components.mjs';
+import {industrialLabels} from './industrial-devices.mjs';
+import {ledStripLayout} from './led-strip-layout.mjs';
+
+const chipNames={arduino:'UNO',esp32:'ESP32',dff:'D FF',counter:'CTR',mux:'MUX',display:'7 SEG','555':'NE555',seven:'BCD',adc:'ADC',dac:'DAC'};
+const pinFont=9;
+// Pin positions belong to saved circuits. Only the body and label geometry may
+// change; increasing the body width leaves all historical terminals in place.
+export function chipLayout(type){
+ if(!chipTypes.includes(type))return null;
+ const rows=extraPins[type],adjustable=type==='lm317',ys=rows.map(p=>p.y),low=Math.min(...ys),high=Math.max(...ys),height=Math.max(60,high-low+28),middle=(low+high)/2;
+ const body={x:-48,y:adjustable?-32:middle-height/2,w:96,h:adjustable?64:height};
+ const labels=rows.map((p,index)=>({index,name:p.name,x:p.x===0?0:p.x<0?-42:42,y:p.x===0?body.y+body.h-9:p.y+3,fontSize:pinFont,anchor:p.x===0?'middle':p.x<0?'start':'end'}));
+ const leads=rows.map((p,index)=>({index,d:p.x===0?`M${p.x} ${p.y}V${body.y+body.h}`:`M${p.x} ${p.y}H${p.x<0?body.x:body.x+body.w}`}));
+ return {body,labels,leads,title:{text:chipNames[type]||knownLabels[type]||industrialLabels[type]||type.toUpperCase(),x:0,y:body.y-8,fontSize:10}};
+}
+
+// Courier New has a fixed 0.6 em advance. Combining overbars do not advance.
+// The browser measures actual glyph bounds during visual QA as well.
+export function pinLabelBox(label){
+ const glyphs=Array.from(label.name).filter(c=>!/[\u0300-\u036f]/u.test(c)).length,width=glyphs*label.fontSize*.6;
+ return {x:label.x-(label.anchor==='end'?width:label.anchor==='middle'?width/2:0),y:label.y-label.fontSize,w:width,h:label.fontSize+2};
+}
+
+export function symbolBounds(c){
+ const strip=ledStripLayout(c);if(strip)return strip.bounds;
+ const layout=chipLayout(c.type);
+ if(layout){const {body,title}=layout,ps=extraPins[c.type];return {x:Math.min(body.x-2,...ps.map(p=>p.x-6)),y:Math.min(body.y-2,title.y-title.fontSize-3,...ps.map(p=>p.y-6)),w:Math.max(body.x+body.w+2,...ps.map(p=>p.x+6))-Math.min(body.x-2,...ps.map(p=>p.x-6)),h:Math.max(body.y+body.h+2,...ps.map(p=>p.y+6))-Math.min(body.y-2,title.y-title.fontSize-3,...ps.map(p=>p.y-6))};}
+ // Covers drawn strokes, terminal handles and inscriptions of non-chip symbols.
+ // Rotation is applied later by componentBounds(), using all four corners.
+ let box={x:-56,y:-37,w:112,h:74};
+ if(c.type==='ground')box={x:-22,y:-36,w:44,h:52};
+ else if(c.type==='probe')box={x:-10,y:-36,w:20,h:46};
+ else if(['npn','pnp','nmos','pmos','jfet','bridge'].includes(c.type))box={x:-56,y:-56,w:112,h:112};
+ else if(c.type==='relay')box={x:-56,y:-66,w:112,h:103};
+ else if(c.type==='contactor')box={x:-68,y:-100,w:136,h:207};
+ else if(c.type==='motor3ac')box={x:-66,y:-40,w:132,h:80};
+ else if(c.type==='limitswitch')box={x:-56,y:-42,w:112,h:84};
+ else if(['regulator','scr','triac'].includes(c.type))box={x:-56,y:-37,w:112,h:c.type==='regulator'?93:83};
+ else if(c.type==='pot')box={x:-56,y:-37,w:112,h:83};
+ else if(c.type==='ldr')box={x:-56,y:-44,w:112,h:81};
+ else if(c.type==='servo')box={x:-56,y:-48,w:112,h:85};
+ return box;
+}

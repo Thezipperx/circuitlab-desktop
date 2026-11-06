@@ -1,0 +1,346 @@
+'use strict';
+
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, screen, session, shell } = require('electron');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { APP_URL, PROJECT_LIMIT, MIME_TYPES, CONTENT_SECURITY_POLICY, isAppURL,
+  isAllowedExternalURL, insideDirectory, assetPath, safeFilename, exportOptions, readProjectFile, atomicWrite } = require('./security.cjs');
+
+const smokeArgument = process.argv.find(value => value.startsWith('--smoke-test='));
+const smokePath = smokeArgument ? path.resolve(smokeArgument.slice('--smoke-test='.length)) : null;
+const distRoot = path.resolve(__dirname, '..', 'dist');
+const profileRoot = smokePath ? path.join(path.dirname(smokePath), '.smoke-profile') : path.join(app.getPath('appData'), 'CircuitLab Desktop');
+app.setPath('userData', profileRoot);
+app.setAppUserModelId('ar.circuitlab.desktop');
+app.setName('CircuitLab');
+protocol.registerSchemesAsPrivileged([{ scheme: 'circuitlab', privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } }]);
+
+let mainWindow = null;
+let ready = false;
+let activePath = null;
+let documentState = { name: 'CircuitLab', dirty: false };
+let closePending = false;
+let closeDialog = false;
+let allowClose = false;
+let dialogBusy = false;
+let boundsTimer;
+let readyResolve;
+const rendererReady = new Promise(resolve => { readyResolve = resolve; });
+const smokeErrors = [];
+const projectValidation = import(pathToFileURL(path.join(distRoot, 'project.mjs')).href);
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+  app.whenReady().then(start).catch(async error => {
+    if (smokePath) await finishSmoke({ ok: false, error: error.message });
+    else { dialog.showErrorBox('CircuitLab no pudo iniciarse', error.message); app.exit(1); }
+  });
+}
+
+app.on('window-all-closed', () => app.quit());
+
+function trustedSender(event) {
+  return mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents &&
+    event.senderFrame === mainWindow.webContents.mainFrame && isAppURL(event.senderFrame.url);
+}
+
+function handle(channel, action) {
+  ipcMain.handle(channel, (event, value) => {
+    if (!trustedSender(event)) throw Error('La solicitud no proviene de CircuitLab.');
+    return action(value);
+  });
+}
+
+function command(name) {
+  if (!ready || !mainWindow || mainWindow.isDestroyed() || dialogBusy || closePending) return;
+  const web = mainWindow.webContents;
+  if (['undo', 'redo', 'copy', 'paste'].includes(name)) {
+    // Native editing handles clipboard permissions correctly for text fields;
+    // the same shortcuts edit circuit components when the canvas has focus.
+    void web.executeJavaScript("Boolean(document.activeElement?.matches('input,textarea,[contenteditable=\"true\"]'))")
+      .then(editingText => { if (!web.isDestroyed()) { if (editingText) web[name](); else web.send('circuitlab:command', name); } }).catch(() => {});
+  } else web.send('circuitlab:command', name);
+}
+
+async function withDialog(action) {
+  if (dialogBusy) return null;
+  dialogBusy = true;
+  try { return await action(); } finally { dialogBusy = false; }
+}
+
+async function validateProjectContent(content) {
+  if (typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > PROJECT_LIMIT) throw Error('El archivo de proyecto supera 2 MB o no es válido.');
+  let parsed;
+  try { parsed = JSON.parse(content); } catch { throw Error('El archivo no contiene un proyecto JSON válido.'); }
+  const { validateProject } = await projectValidation;
+  validateProject(parsed);
+  return content;
+}
+
+function updateTitle() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.setTitle((documentState.dirty ? '● ' : '') + documentState.name + ' — CircuitLab');
+  mainWindow.setDocumentEdited(documentState.dirty);
+}
+
+function installIPC() {
+  handle('circuitlab:get-info', () => ({ name: 'CircuitLab', version: app.getVersion(), platform: process.platform, packaged: app.isPackaged }));
+  handle('circuitlab:ready', () => { ready = true; readyResolve(); return true; });
+  handle('circuitlab:set-document', value => {
+    if (!value || typeof value !== 'object' || typeof value.name !== 'string' || value.name.length > 200 || typeof value.dirty !== 'boolean') throw Error('Estado de proyecto inválido.');
+    documentState = { name: value.name.replace(/[\x00-\x1f]/g, ' ').trim() || 'Circuito sin título', dirty: value.dirty };
+    if (value.resetPath === true) activePath = null;
+    updateTitle();
+    if (closePending && value.closeReady === true) {
+      closePending = false;
+      if (!documentState.dirty) { allowClose = true; setImmediate(() => mainWindow?.close()); }
+    }
+    return true;
+  });
+  handle('circuitlab:open-project', () => withDialog(async () => {
+    const result = await dialog.showOpenDialog(mainWindow, { title: 'Abrir circuito', properties: ['openFile'], filters: [{ name: 'Proyectos de CircuitLab', extensions: ['circuitlab', 'json'] }] });
+    if (result.canceled || !result.filePaths[0]) return null;
+    const filePath = result.filePaths[0];
+    const content = await validateProjectContent(await readProjectFile(filePath));
+    activePath = filePath;
+    return { content, path: filePath, name: path.basename(filePath) };
+  }));
+  handle('circuitlab:save-project', value => withDialog(async () => {
+    if (!value || typeof value !== 'object' || (value.saveAs !== undefined && typeof value.saveAs !== 'boolean')) throw Error('Solicitud de guardado inválida.');
+    const content = await validateProjectContent(value.content);
+    let target = activePath;
+    if (!target || value.saveAs) {
+      let filename = safeFilename(value.suggestedName, 'circuito.circuitlab');
+      if (!/\.(circuitlab|json)$/i.test(filename)) filename += '.circuitlab';
+      const selected = await dialog.showSaveDialog(mainWindow, { title: value.saveAs ? 'Guardar circuito como' : 'Guardar circuito', defaultPath: target || path.join(app.getPath('documents'), filename), filters: [{ name: 'Proyecto de CircuitLab', extensions: ['circuitlab'] }, { name: 'Proyecto JSON', extensions: ['json'] }], properties: ['showOverwriteConfirmation', 'createDirectory'] });
+      if (selected.canceled || !selected.filePath) return null;
+      target = selected.filePath;
+    }
+    await atomicWrite(target, content);
+    activePath = target;
+    return { path: target, name: path.basename(target) };
+  }));
+  handle('circuitlab:export-file', value => withDialog(async () => {
+    const { name, extension, content } = exportOptions(value);
+    const selected = await dialog.showSaveDialog(mainWindow, { title: 'Exportar archivo', defaultPath: path.join(activePath ? path.dirname(activePath) : app.getPath('documents'), name), filters: [{ name: 'Archivo ' + extension.toUpperCase(), extensions: [extension] }], properties: ['showOverwriteConfirmation', 'createDirectory'] });
+    if (selected.canceled || !selected.filePath) return null;
+    await atomicWrite(selected.filePath, content);
+    return { path: selected.filePath, name: path.basename(selected.filePath) };
+  }));
+}
+
+function installMenu() {
+  const item = (label, name, accelerator) => ({ label, accelerator, click: () => command(name) });
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: '&Archivo', submenu: [item('Nuevo circuito', 'new', 'CmdOrCtrl+N'), item('Abrir…', 'open', 'CmdOrCtrl+O'), { type: 'separator' }, item('Guardar', 'save', 'CmdOrCtrl+S'), item('Guardar como…', 'save-as', 'CmdOrCtrl+Shift+S'), item('Exportar…', 'export', 'CmdOrCtrl+E'), { type: 'separator' }, { label: 'Salir', accelerator: 'Alt+F4', click: () => mainWindow?.close() }] },
+    { label: '&Edición', submenu: [item('Deshacer', 'undo', 'CmdOrCtrl+Z'), item('Rehacer', 'redo', 'CmdOrCtrl+Y'), { type: 'separator' }, { role: 'cut', label: 'Cortar texto' }, item('Copiar', 'copy', 'CmdOrCtrl+C'), item('Pegar', 'paste', 'CmdOrCtrl+V'), { role: 'selectAll', label: 'Seleccionar todo' }] },
+    { label: '&Ver', submenu: [item('Osciloscopio', 'scope', 'CmdOrCtrl+Shift+O'), { type: 'separator' }, { role: 'resetZoom', label: 'Tamaño normal de la interfaz' }, { role: 'zoomIn', label: 'Aumentar interfaz' }, { role: 'zoomOut', label: 'Reducir interfaz' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Pantalla completa' }] },
+    { label: '&Simulación', submenu: [item('Iniciar / pausar', 'simulate', 'F5')] },
+    { label: 'A&yuda', submenu: [item('Guía de CircuitLab', 'help', 'F1'), item('Circuitos de ejemplo', 'examples'), { type: 'separator' }, { label: 'Acerca de CircuitLab', click: () => dialog.showMessageBox(mainWindow, { type: 'info', title: 'CircuitLab', message: 'CircuitLab · Escritorio', detail: 'Versión ' + app.getVersion() + '\nDiseñá, simulá y explorá tus circuitos sin conexión.\nBasado en CircuitLab 0.15.5.', buttons: ['Cerrar'] }) }] },
+  ]));
+}
+
+async function serveBundle() {
+  const root = await fs.realpath(distRoot);
+  const cache = new Map();
+  protocol.handle('circuitlab', async request => {
+    if (!['GET', 'HEAD'].includes(request.method)) return new Response('Método no permitido', { status: 405 });
+    const target = assetPath(distRoot, request.url);
+    if (!target) return new Response('Recurso no permitido', { status: 403 });
+    try {
+      let bytes = cache.get(target);
+      if (!bytes) {
+        const real = await fs.realpath(target);
+        if (!insideDirectory(root, real)) return new Response('Recurso no permitido', { status: 403 });
+        bytes = await fs.readFile(real);
+        cache.set(target, bytes);
+      }
+      return new Response(request.method === 'HEAD' ? null : bytes, { headers: {
+        'Content-Type': MIME_TYPES[path.extname(target).toLowerCase()],
+        'Content-Security-Policy': CONTENT_SECURITY_POLICY,
+        'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
+      } });
+    } catch { return new Response('Recurso no encontrado', { status: 404 }); }
+  });
+}
+
+async function restoredBounds() {
+  const area = screen.getPrimaryDisplay().workArea;
+  const fallback = { width: Math.min(1440, area.width), height: Math.min(940, area.height) };
+  if (smokePath) return { width: 1440, height: 940 };
+  try {
+    const value = JSON.parse(await fs.readFile(path.join(profileRoot, 'window-state.json'), 'utf8'));
+    if (!['x', 'y', 'width', 'height'].every(key => Number.isFinite(value[key])) || value.width < 600 || value.height < 400 || value.width > 10000 || value.height > 10000) return fallback;
+    const visible = screen.getAllDisplays().some(({ workArea: a }) => Math.min(a.x + a.width, value.x + value.width) - Math.max(a.x, value.x) >= 160 && Math.min(a.y + a.height, value.y + value.height) - Math.max(a.y, value.y) >= 80);
+    return visible ? value : fallback;
+  } catch { return fallback; }
+}
+
+function queueBounds() {
+  clearTimeout(boundsTimer);
+  boundsTimer = setTimeout(() => saveBounds(), 500);
+}
+
+async function saveBounds() {
+  if (smokePath || !mainWindow || mainWindow.isDestroyed()) return;
+  const value = { ...mainWindow.getNormalBounds(), maximized: mainWindow.isMaximized() };
+  try {
+    await fs.mkdir(profileRoot, { recursive: true });
+    await atomicWrite(path.join(profileRoot, 'window-state.json'), JSON.stringify(value));
+  } catch { /* Window placement must never prevent editing or closing a project. */ }
+}
+
+async function confirmClose(event) {
+  if (allowClose || !documentState.dirty) return;
+  event.preventDefault();
+  if (closeDialog || closePending || dialogBusy) return;
+  closeDialog = true;
+  try {
+    const result = await dialog.showMessageBox(mainWindow, { type: 'question', title: 'Guardar los cambios', message: '¿Querés guardar los cambios en «' + documentState.name + '»?', detail: 'Podés guardarlos en un archivo antes de cerrar CircuitLab.', buttons: ['Guardar', 'No guardar', 'Cancelar'], defaultId: 0, cancelId: 2, noLink: true });
+    if (result.response === 1) { allowClose = true; mainWindow.close(); }
+    else if (result.response === 0 && ready) { closePending = true; mainWindow.webContents.send('circuitlab:command', 'save-and-close'); }
+  } finally { closeDialog = false; }
+}
+
+function protectWindow(window) {
+  const web = window.webContents;
+  const openExternal = url => { if (isAllowedExternalURL(url)) void shell.openExternal(url).catch(() => {}); };
+  web.on('will-navigate', (event, url) => { event.preventDefault(); openExternal(url); });
+  web.on('will-frame-navigate', event => event.preventDefault());
+  web.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
+  web.on('will-attach-webview', event => event.preventDefault());
+  web.on('page-title-updated', event => { event.preventDefault(); updateTitle(); });
+  web.on('render-process-gone', (_event, details) => { if (smokePath) smokeErrors.push('Renderer: ' + details.reason); });
+  web.on('console-message', (_event, detail, legacyMessage) => {
+    const level = typeof detail === 'object' ? detail.level : detail;
+    const message = typeof detail === 'object' ? detail.message : legacyMessage;
+    if (smokePath && (level === 'error' || level >= 3)) smokeErrors.push(String(message));
+  });
+  web.session.on('will-download', (event, download, owner) => {
+    if (owner !== web || !isAppURL(owner.getURL()) || !/^(blob:circuitlab:\/\/app\/|circuitlab:\/\/app\/|data:)/.test(download.getURL())) { event.preventDefault(); return; }
+    const name = safeFilename(download.getFilename(), 'exportacion.txt');
+    download.setSaveDialogOptions({ title: 'Exportar archivo', defaultPath: path.join(app.getPath('documents'), name), properties: ['showOverwriteConfirmation', 'createDirectory'] });
+  });
+}
+
+async function start() {
+  await fs.mkdir(profileRoot, { recursive: true });
+  await serveBundle();
+  session.defaultSession.setPermissionRequestHandler((_web, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+  if (smokePath) await session.defaultSession.clearStorageData({ storages: ['localstorage'] });
+  installIPC();
+  installMenu();
+  const bounds = await restoredBounds();
+  const area = screen.getPrimaryDisplay().workArea;
+  mainWindow = new BrowserWindow({
+    ...bounds, minWidth: Math.min(1040, area.width), minHeight: Math.min(680, area.height),
+    title: 'CircuitLab', backgroundColor: '#eef3f6', show: false,
+    icon: path.join(distRoot, 'icon-512.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true,
+      nodeIntegration: false, nodeIntegrationInWorker: false, webSecurity: true,
+      spellcheck: false, devTools: !app.isPackaged || Boolean(smokePath),
+      navigateOnDragDrop: false, backgroundThrottling: !smokePath },
+  });
+  protectWindow(mainWindow);
+  mainWindow.on('close', confirmClose);
+  mainWindow.on('resize', queueBounds);
+  mainWindow.on('move', queueBounds);
+  mainWindow.on('maximize', queueBounds);
+  mainWindow.on('unmaximize', queueBounds);
+  mainWindow.on('closed', () => { clearTimeout(boundsTimer); mainWindow = null; });
+  mainWindow.once('ready-to-show', () => { if (!smokePath) { if (bounds.maximized) mainWindow.maximize(); mainWindow.show(); } });
+  await mainWindow.loadURL(APP_URL);
+  if (smokePath) void runSmoke();
+}
+
+async function runSmoke() {
+  try {
+    await Promise.race([rendererReady, new Promise((_resolve, reject) => setTimeout(() => reject(Error('El editor no terminó de iniciar.')), 20000))]);
+    mainWindow.setContentSize(1440, 900);
+    const result = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const info = await window.circuitlabDesktop.getInfo();
+      const { loadExample } = await import('./examples.mjs');
+      const project = loadExample('rc');
+      const started = performance.now();
+      const simulation = await new Promise((resolve, reject) => {
+        const worker = new Worker('./simulation-worker.mjs', { type: 'module' });
+        const timeout = setTimeout(() => { worker.terminate(); reject(Error('El simulador no respondió.')); }, 15000);
+        worker.onerror = e => { clearTimeout(timeout); worker.terminate(); reject(Error(e.message)); };
+        worker.onmessage = ({data}) => { clearTimeout(timeout); worker.terminate(); if(data.error) reject(Error(data.error)); else resolve({samples:data.result.series.length,mode:data.result.mode}); };
+        worker.postMessage({id:1,project,options:{mode:'transient',duration:0.02,steps:64}});
+      });
+      const workerMs = Math.round(performance.now()-started);
+      if(document.documentElement.dataset.theme === 'dark') document.getElementById('theme-toggle').click();
+      document.getElementById('simulation-playback').value = 'single';
+      document.getElementById('simulation-playback').dispatchEvent(new Event('change', {bubbles:true}));
+      document.getElementById('simulate-btn').click();
+      await new Promise((resolve, reject) => {
+        const deadline = performance.now()+15000;
+        const poll = () => {
+          const status = document.getElementById('scope-status').textContent;
+          if(status === 'SIMULADO') return resolve();
+          if(status === 'REVISAR' || performance.now()>deadline) return reject(Error('La simulación visible no terminó: '+status));
+          setTimeout(poll, 30);
+        }; poll();
+      });
+      document.getElementById('scope-window-open').click();
+      document.getElementById('fit-btn').click();
+      await new Promise(resolve => setTimeout(resolve, 350));
+      for (const animation of document.getAnimations()) { try { animation.finish(); } catch {} }
+      return { info, bridge: Object.keys(window.circuitlabDesktop), nodeUnavailable: typeof window.require === 'undefined' && typeof window.process === 'undefined', components: document.querySelectorAll('#component-layer .component').length, libraryItems: document.querySelectorAll('#component-list button').length, simulation, simulationMs: workerMs, visibleSimulation:document.getElementById('scope-status').textContent, scopePaths:document.querySelectorAll('#scope path').length, title: document.title, url: location.href };
+    })()`);
+    const nativeFixture = path.join(path.dirname(smokePath), 'native-io-smoke.json');
+    const sample = JSON.stringify({ version: 1, id: 'desktop-smoke', name: 'Circuito de prueba', description: '', components: [], wires: [] });
+    await validateProjectContent(sample);
+    await atomicWrite(nativeFixture, sample);
+    const roundTrip = await readProjectFile(nativeFixture);
+    result.nativeFileRoundTrip = roundTrip === sample;
+    await fs.unlink(nativeFixture);
+    const screenshotPath = smokePath.replace(/\.json$/i, '') + '.png';
+    const screenshot = await mainWindow.webContents.capturePage();
+    await fs.writeFile(screenshotPath, screenshot.toPNG());
+    const screenshots = { light1440: screenshotPath };
+    mainWindow.setContentSize(1280, 800);
+    const compactLayout = await mainWindow.webContents.executeJavaScript(`(async()=>{
+      if(document.getElementById('properties-toggle').getAttribute('aria-expanded') !== 'true') document.getElementById('properties-toggle').click();
+      await new Promise(resolve=>setTimeout(resolve,400));
+      document.getElementById('fit-btn').click();
+      for (const animation of document.getAnimations()) { try { animation.finish(); } catch {} }
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const inspector=getComputedStyle(document.querySelector('.inspector'));
+      return {width:innerWidth,height:innerHeight,library:document.querySelector('.workbench').classList.contains('library-open'),properties:document.querySelector('.workbench').classList.contains('properties-open'),inspector:{opacity:inspector.opacity,display:inspector.display,visibility:inspector.visibility}};
+    })()`);
+    screenshots.light1280 = smokePath.replace(/\.json$/i, '') + '-1280.png';
+    await fs.writeFile(screenshots.light1280, (await mainWindow.webContents.capturePage()).toPNG());
+    mainWindow.setContentSize(1440, 900);
+    const darkStyles = await mainWindow.webContents.executeJavaScript(`(async()=>{
+      document.getElementById('theme-toggle').click();
+      if(document.getElementById('properties-toggle').getAttribute('aria-expanded') === 'true') document.getElementById('properties-toggle').click();
+      await new Promise(resolve=>setTimeout(resolve,400));
+      document.getElementById('fit-btn').click();
+      for (const animation of document.getAnimations()) { try { animation.finish(); } catch {} }
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const root=getComputedStyle(document.documentElement);
+      return {tokens:Object.fromEntries(['--ui-ink','--ui-sub','--ui-accent-soft'].map(name=>[name,root.getPropertyValue(name)])),elements:Object.fromEntries(['.workspace-tabs button','#category-tabs button','#simulate-btn','.tool.active'].map(selector=>{const style=getComputedStyle(document.querySelector(selector));return [selector,{color:style.color,background:style.backgroundColor}];}))};
+    })()`);
+    screenshots.dark1440 = smokePath.replace(/\.json$/i, '') + '-dark.png';
+    await fs.writeFile(screenshots.dark1440, (await mainWindow.webContents.capturePage()).toPNG());
+    const ok = result.nodeUnavailable && result.components > 0 && result.simulation.samples > 1 && result.visibleSimulation === 'SIMULADO' && result.scopePaths > 0 && result.nativeFileRoundTrip && compactLayout.library && compactLayout.properties && smokeErrors.length === 0;
+    await finishSmoke({ ok, ...result, screenshot: screenshotPath, screenshots, compactLayout, darkStyles, errors: smokeErrors });
+  } catch (error) { await finishSmoke({ ok: false, error: error.message, errors: smokeErrors }); }
+}
+
+async function finishSmoke(result) {
+  await fs.mkdir(path.dirname(smokePath), { recursive: true });
+  await fs.writeFile(smokePath, JSON.stringify(result, null, 2));
+  allowClose = true;
+  app.exit(result.ok ? 0 : 1);
+}

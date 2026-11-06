@@ -1,0 +1,148 @@
+/* CircuitLab Desktop: local typography, quieter chrome and adaptable tools. */
+:root {
+  --font: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Code", Consolas, ui-monospace, monospace;
+  --ui-header: 60px;
+  --ui-panel: #f4f7f8;
+  --ui-field: #edf2f4;
+  --ui-canvas: #f8fafb;
+  --ui-grid: #e3ebee;
+  --ui-border: #dce5e8;
+  --ui-accent: #087f78;
+  --ui-accent-hi: #14978b;
+  --ui-accent-soft: #e2f2ee;
+  --ui-chrome: #101f2a;
+  --ui-chrome-2: #172b38;
+  --ui-sh1: 0 1px 2px #122c3710;
+  --ui-sh2: 0 8px 28px #122c3724;
+}
+:root[data-theme=dark] {
+  --ui-panel: #111f29;
+  --ui-field: #20333f;
+  --ui-surface: #172833;
+  --ui-canvas: #101d27;
+  --ui-grid: #1b303d;
+  --ui-border: #2a3e4b;
+  --ui-border-strong: #3b5665;
+  --ui-chrome: #0c1720;
+  --ui-chrome-2: #12232f;
+  --ui-ink: #e4edf2;
+  --ui-sub: #b5c7d1;
+  --ui-muted: #8da5b4;
+  --ui-accent: #54ceb5;
+  --ui-accent-hi: #70ddc5;
+  --ui-accent-soft: #204339;
+}
+html:root body { overflow: hidden; }
+html:root body .header { gap: 20px; box-shadow: none; border-bottom-color: var(--ui-chrome-line); }
+html:root body .brand { flex: none; font-family: var(--font); letter-spacing: -.4px; }
+html:root body .brand .logo { width: 34px; height: 34px; box-shadow: none; border-radius: 9px; background: none; }
+html:root body .brand .logo img { display: block; width: 34px; height: 34px; }
+html:root body .brand small { font-size: 8px; letter-spacing: .15em; color: #92afbb; }
+html:root body .project-title { min-width: 0; }
+html:root body .project-title input { width: min(100%, 440px); text-overflow: ellipsis; }
+html:root body .project-title span { font-size: 10px; }
+html:root body .header-actions { flex: none; }
+html:root body .header-actions span { margin-left: 3px; }
+html:root body .header-actions button { font-size: 12px; }
+html:root body .header-actions #save-btn { box-shadow: 0 1px 0 #ffffff24 inset; }
+html:root body .workbench { height: calc(100dvh - var(--ui-header)); min-height: 0; }
+html:root body .workspace { min-height: 0; }
+html:root body .workspace-top { height: 44px; min-height: 44px; gap: 8px; padding: 0 10px; }
+html:root body .workspace-tabs { margin-left: 0; gap: 0; flex: none; }
+html:root body .workspace-tabs button { height: 44px; padding: 0 11px; font-size: 12px; white-space: nowrap; }
+html:root body .hud-actions { flex: none; gap: 5px; }
+html:root body .hud-actions > button.export { margin: 0; }
+html:root body .hud-actions > button.primary { box-shadow: 0 1px 0 #ffffff26 inset; }
+html:root body .toolbar { min-height: 45px; height: 45px; padding: 6px 10px; gap: 8px; }
+html:root body .tool-group { flex: none; gap: 1px; }
+html:root body .tool-group > i { margin: 0 5px; }
+html:root body .tool { height: 31px; min-width: 31px; width: 31px; border-radius: 6px; }
+html:root body .tool[data-tool=select], html:root body .tool[data-tool=wire], html:root body .tool[data-tool=measure] { width: auto; font-size: 12px; padding: 0 9px; }
+html:root body .toolbar-right { flex: none; gap: 5px; }
+html:root body .toolbar-right > i { margin: 0 3px; }
+html:root body .repeat-control { font-size: 11px; margin-right: 3px; }
+html:root body #scope-window-open { height: 30px; border: 1px solid var(--ui-border); border-radius: 6px; padding: 0 8px; gap: 6px; }
+html:root body #scope-window-open:hover { border-color: var(--ui-accent); background: var(--ui-accent-soft); }
+html:root body #scope-window-open[aria-pressed=true] { background: var(--ui-accent-soft); }
+html:root body .editor-menu summary { height: 30px; border: 1px solid var(--ui-border); border-radius: 6px; padding: 0 7px; font-size: 11px; }
+html:root body .editor-menu .hud-popover { min-width: 240px; padding: 5px; }
+html:root body .editor-menu .hud-popover > button { border-radius: 5px; padding: 8px 10px; font-size: 12px; }
+html:root body .canvas-wrap { min-height: 100px; box-shadow: none; }
+html:root body .canvas-title { top: 12px; left: 14px; max-width: calc(100% - 28px); }
+html:root body .canvas-title h1 { font-size: 12px; font-weight: 500; opacity: .8; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+html:root body .fit-button { right: 14px; bottom: 14px; width: 33px; height: 33px; border-radius: 7px; box-shadow: var(--ui-sh1); }
+html:root body .library { padding: 16px 12px 12px; }
+html:root body .panel-heading h2 { font-size: 10.5px; color: var(--ui-sub); letter-spacing: .1em; }
+html:root body .search { height: 34px; border-radius: 7px; box-shadow: none; }
+html:root body .search input { font-size: 12px; }
+html:root body .library-filters { gap: 7px; margin-top: 11px; }
+html:root body .library-filters label { font-size: 10px; gap: 3px; }
+html:root body .library-filters select { font-size: 11px; height: 29px; border-radius: 6px; padding: 0 5px; }
+html:root body .library .category-tabs { margin: 10px 0 6px; gap: 3px; }
+html:root body .category-tabs button { font-size: 10.5px; height: 25px; padding: 0 8px; }
+html:root body .library-subheading { padding: 10px 2px 5px; margin-bottom: 9px; font-size: 9.5px; }
+html:root body .component-list { gap: 0; min-height: 0; overscroll-behavior: contain; }
+html:root body .library-item { margin-bottom: 8px; border-radius: 8px; box-shadow: none; }
+html:root body .library-item:hover { box-shadow: var(--ui-sh1); }
+html:root body .component-card { padding: 10px 9px; gap: 9px; }
+html:root body .component-card svg { width: 33px; height: 28px; padding: 5px; border-radius: 6px; background: var(--ui-panel); color: var(--ui-accent); }
+html:root body .component-card strong { font-size: 12px; line-height: 1.35; }
+html:root body .component-card small { font-size: 10px; line-height: 1.4; }
+html:root body .component-card .model-badge { font-size: 9px; }
+html:root body .card-actions { padding: 2px 9px; background: var(--ui-panel); }
+html:root body .card-actions button { font-size: 10px; padding: 4px 2px; }
+html:root body .inspector { padding: 16px 14px 12px; overscroll-behavior: contain; }
+html:root body .selected-card { border-radius: 8px; padding: 11px; margin-bottom: 14px; box-shadow: none; }
+html:root body .field input, html:root body .field select { border-radius: 6px; }
+html:root body .statusbar { height: 27px; padding: 0 12px; font-size: 10.5px; }
+html:root body .statusbar > span { white-space: nowrap; }
+html:root body .statusbar .dot { width: 6px; height: 6px; box-shadow: none; }
+html:root body .scope-window { box-shadow: 0 12px 36px #07151e44; }
+html:root body .scope-window .instrument-heading { background: var(--ui-chrome-2); }
+html:root body .scope-window .channel-rail { border-radius: 6px; }
+html:root body .scope-window .scope-settings { background: #152d3a; border-color: #365363; color: #dcebf0; }
+html:root body .scope-window .scope-settings label { color: #a9c3ce; }
+html:root body .scope-window .scope-settings select, html:root body .scope-window .scope-settings input:not([type=checkbox]) { background: #1d3c49; border-color: #42606e; color: #e2edf2; }
+html:root body dialog { border-radius: 12px; }
+html:root body dialog::backdrop { backdrop-filter: none; background: #08162099; }
+html:root body .dialog-head { padding: 16px 20px; }
+html:root body #dialog-content { padding: 14px 20px 20px; overscroll-behavior: contain; }
+html:root body .dialog-card { border-radius: 8px; }
+html:root body .firmware-editor textarea { font-family: var(--mono); background: var(--ui-canvas); border-color: var(--ui-border-strong); color: var(--ui-ink); }
+html:root body .firmware-send input, html:root body .firmware-library-fields input { background: var(--ui-surface); border-color: var(--ui-border-strong); color: var(--ui-ink); }
+html:root body .firmware-managers details { border-color: var(--ui-border); }
+
+/* Available canvas width, including resized side panels, determines density. */
+@container ws (max-width: 1150px) {
+  html:root body .tool[data-tool] span { display: none; }
+  html:root body .tool[data-tool=select], html:root body .tool[data-tool=wire], html:root body .tool[data-tool=measure] { width: 31px !important; min-width: 31px; padding: 0 !important; gap: 0 !important; }
+  html:root body #bom-btn { display: none; }
+  html:root body .editor-menu { display: block; }
+}
+@container ws (max-width: 980px) {
+  html:root body #copy-btn, html:root body #paste-btn, html:root body #duplicate-btn { display: none; }
+  html:root body .repeat-control { display: none; }
+  html:root body #erc-btn span { display: none; }
+  html:root body .hud-actions > button.export { display: none; }
+}
+@container ws (max-width: 760px) {
+  html:root body #scope-window-open span { display: none; }
+  html:root body .workspace-tabs button { padding: 0 9px; }
+  html:root body .workspace-top { gap: 4px; padding: 0 8px; }
+  html:root body .toolbar-right { gap: 3px; }
+  html:root body #labels-btn { display: none; }
+  html:root body .statusbar > span:last-child { display: none; }
+}
+@container ws (max-width: 580px) {
+  html:root body .workspace-tabs button { font-size: 11px; padding: 0 7px; }
+  html:root body .hud-actions > button, html:root body .hud-actions summary { padding: 0 8px; font-size: 11px; }
+  html:root body .toolbar { padding: 6px; gap: 3px; }
+  html:root body .tool-group > i { margin: 0 2px; }
+  html:root body #grid-btn, html:root body #erc-btn, html:root body #zoom-fit { display: none; }
+}
+@media (max-width: 850px) {
+  html:root body .header { gap: 10px; }
+  html:root body .brand .logo, html:root body .brand .logo img { width: 28px; height: 28px; }
+  html:root body .workbench { height: calc(100dvh - var(--ui-header)); }
+}
