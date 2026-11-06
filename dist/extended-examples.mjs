@@ -51,7 +51,7 @@ function ohmmeterExample(){
 }
 
 function crystalExample(){
- const {add,wire,ground,preset}=builder('Cristal · resonador educativo a 1 kHz','Resonador RLC excitado a su frecuencia de 1 kHz, con resistencia serie de 100 Ω. Se amplía la capacitancia motional a 1 µF para observar la resonancia en escala educativa; no representa un cuarzo comercial.');
+ const {add,wire,ground,preset}=builder('Cristal · resonador a 1 kHz','Resonador RLC excitado a su frecuencia de 1 kHz, con resistencia serie de 100 Ω. Se amplía la capacitancia motional a 1 µF para observar la resonancia a escala; no representa un cuarzo comercial.');
  const source=add('ac',300,350,90,1,{frequency:1000}),series=add('resistor',600,200,0,100),crystal=add('crystal',850,350,90,1000,{motionalCapacitance:1e-6,seriesResistance:30,parallelCapacitance:3e-12});
  wire(pins(source)[0],{x:300,y:200},pins(series)[0]);wire(pins(series)[1],{x:850,y:200},pins(crystal)[0]);wire(pins(crystal)[1],{x:850,y:500},{x:600,y:500});wire(pins(source)[1],{x:300,y:500},{x:600,y:500});ground({x:600,y:500});return preset(source,crystal,.02,{steps:2000,quantityB:'current'});
 }

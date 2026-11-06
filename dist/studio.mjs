@@ -7,7 +7,10 @@ import {examples} from './examples.mjs';
 import {netView,signalChoice} from './net-ui.mjs';
 import {searchable} from './library-ui.mjs';
 import {designReview} from './design-rules.mjs';
-import {allItems,copyItems,itemsInBox,normalizeBox,pasteItems,removeItems,rotateGroup,translate} from './selection.mjs';
+import {allItems,alignItems,copyItems,distributeItems,itemsInBox,mirrorGroup,normalizeBox,pasteItems,removeItems,renumber,rotateGroup,translate} from './selection.mjs';
+import {applyPart,partsFor} from './parts.mjs';
+import {importNetlist} from './spice-import.mjs';
+import {netlist} from './engine.mjs';
 import {GRID} from './geometry.mjs';
 
 const $=id=>document.getElementById(id);
@@ -19,7 +22,7 @@ const inField=e=>!!e.target?.matches?.('input,select,textarea,[contenteditable="
 const stop=e=>{e.preventDefault();e.stopImmediatePropagation();};
 
 export const shortcuts=[
- ['Ctrl + K','Buscar comandos, componentes y ejemplos'],['Espacio','Simular o pausar'],['V · W · M · H','Seleccionar, conectar, medir, mover lienzo'],['R','Rotar'],
+ ['Ctrl + K','Buscar comandos, componentes y ejemplos'],['Espacio','Simular o pausar'],['V · W · M · H','Seleccionar, conectar, medir, mover lienzo'],['R · X','Rotar, espejar'],['Ctrl + Mayús + A','Panel de análisis'],
  ['Arrastrar en el fondo','Selección por área (hacia la izquierda: todo lo que toque)'],['Shift + clic','Sumar o quitar de la selección'],['Ctrl + A','Seleccionar todo'],['Ctrl + C · X · V · D','Copiar, cortar, pegar, duplicar'],
  ['Flechas','Mover la selección una cuadrícula'],['Supr','Eliminar'],['Ctrl + Z · Y','Deshacer, rehacer'],['/','Buscar en la biblioteca'],['Rueda · botón central','Zoom, mover lienzo'],['Clic derecho','Menú del elemento'],['?','Esta lista'],
 ];
@@ -27,7 +30,7 @@ export const shortcuts=[
 export function rankCommands(items,query,limit=40){
  const tokens=searchable(query).trim().split(/\s+/).filter(Boolean);
  if(!tokens.length)return items.filter(i=>i.group==='Acciones').slice(0,limit);
- const order={Acciones:0,Componentes:1,Ejemplos:2},scored=[];
+ const order={'En el circuito':0,Acciones:1,Componentes:2,Ejemplos:3},scored=[];
  for(const item of items){
   const text=searchable(item.label+' '+(item.keywords||''));
   if(!tokens.every(t=>text.includes(t)))continue;
@@ -56,6 +59,32 @@ export class Studio{
   this.empty=document.createElement('div');this.empty.id='empty-state';this.empty.hidden=true;$('canvas-wrap').append(this.empty);
   this.buildPalette();this.bindPointer();this.bindKeyboard();this.bindButtons();this.bindLibraryDrag();this.bindEmptyState();
   const toggle=$('voltage-colors-toggle');if(toggle){toggle.checked=this.voltageColors;toggle.onchange=()=>this.setVoltageColors(toggle.checked);}
+  this.history=[];this.buildCategorySelect();this.bindParts();
+  $('mirror-btn').onclick=()=>this.mirrorSelection();
+ }
+ buildCategorySelect(){
+  const select=document.createElement('select');select.id='category-select';select.setAttribute('aria-label','Categoría');
+  select.innerHTML=[...new Set(catalog.map(c=>c.category))].map(name=>`<option value="${esc(name)}">${esc(name)} (${catalog.filter(c=>c.category===name).length})</option>`).join('');
+  select.value=this.api.category();select.onchange=()=>this.api.setCategory(select.value);
+  const filters=document.querySelector('.library-filters');filters.append(select);
+ }
+ // The part selector is added to the inspector here, so the generic property
+ // form stays unaware of commercial models.
+ bindParts(){
+  $('properties').addEventListener('change',e=>{
+   if(!e.target.matches?.('[data-part]'))return;
+   e.stopImmediatePropagation();
+   const id=this.api.selected(),project=this.api.project(),next=project.components.map(c=>c.id===id?applyPart(c,e.target.value):c);
+   this.api.snapshot();this.api.replace({...project,components:next});this.api.changed();
+  },true);
+ }
+ decorateInspector(){
+  const host=$('properties'),c=this.api.project().components.find(item=>item.id===this.api.selected()),parts=c?partsFor(c.type):[];
+  host.querySelector('.part-field')?.remove();
+  if(!parts.length||!host.querySelector('.property-tabs'))return;
+  const label=document.createElement('label');label.className='part-field';
+  label.innerHTML=`Modelo<select data-part aria-label="Modelo comercial"><option value="">Genérico</option>${parts.map(p=>`<option value="${esc(p.part)}" ${p.part===c.part?'selected':''}>${esc(p.part)}</option>`).join('')}</select>`;
+  host.querySelector('.property-tabs').before(label);
  }
  // ---- selection ----
  idle(){return this.api.tool()==='select'&&!this.api.busy();}
@@ -70,6 +99,8 @@ export class Studio{
  apply(next,ids=this.group){this.api.snapshot();this.api.replace(next);this.group=new Set(ids);if(this.group.size===1){const [only]=this.group;this.group.clear();this.api.select(only);}this.api.changed();}
  removeSelection(){const ids=this.items();if(!ids.size)return;const next=removeItems(this.api.project(),ids);this.api.select(null);this.apply(next,[]);}
  rotateSelection(){try{this.apply(rotateGroup(this.api.project(),this.group));}catch(error){this.api.toast(error.message);}}
+ mirrorSelection(){const ids=this.items();if(!ids.size)return this.api.toast('Seleccioná un componente para espejarlo.');try{this.apply(mirrorGroup(this.api.project(),ids),this.group.size?this.group:[]);}catch(error){this.api.toast(error.message);}}
+ alignSelection(mode){try{this.apply(mode==='x'||mode==='y'?distributeItems(this.api.project(),this.group,mode):alignItems(this.api.project(),this.group,mode));}catch(error){this.api.toast(error.message);}}
  copySelection(){const ids=this.items();if(!ids.size)return false;this.clip=copyItems(this.api.project(),ids);const paste=$('paste-btn');if(paste)paste.disabled=false;this.api.toast(ids.size+' elementos copiados · Ctrl+V para pegar');return true;}
  pasteSelection(at=null){if(!this.clip)return;const {project,ids}=pasteItems(this.api.project(),this.clip,at);this.apply(project,ids);}
  duplicateSelection(){if(this.copySelectionQuietly())this.pasteSelection();}
@@ -143,7 +174,8 @@ export class Studio{
  }
  // ---- rendering hook ----
  afterRender(){
-  this.drawSelection();this.paintVoltages();this.renderGroupInspector();this.refreshTip();
+  this.drawSelection();this.paintVoltages();this.renderGroupInspector();this.decorateInspector();this.refreshTip();this.scheduleProblems();
+  const select=$('category-select');if(select)select.value=this.api.category();
   const project=this.api.project();
   this.empty.hidden=project.components.length>0||project.wires.length>0;
   const chip=$('engine-chip');if(chip)chip.textContent=this.api.engineLabel();
@@ -151,8 +183,8 @@ export class Studio{
  renderGroupInspector(){
   if(this.group.size<2)return;
   const project=this.api.project(),count=project.components.filter(c=>this.group.has(c.id)).length,wires=this.group.size-count;
-  $('properties').innerHTML=`<div class="selected-card"><div><strong>${this.group.size} elementos</strong><span>${count} componentes · ${wires} cables</span></div></div><div class="group-actions"><button class="dialog-action" data-group="rotate">Rotar 90°</button><button class="dialog-action" data-group="duplicate">Duplicar</button><button class="dialog-action" data-group="copy">Copiar</button><button class="dialog-action" data-group="delete">Eliminar</button></div><p class="muted">Arrastrá cualquier elemento para mover el grupo. Las conexiones entre ellos se mueven juntas.</p>`;
-  $('properties').querySelector('.group-actions').onclick=e=>{const action=e.target.dataset.group;if(action==='rotate')this.rotateSelection();if(action==='duplicate')this.duplicateSelection();if(action==='copy')this.copySelection();if(action==='delete')this.removeSelection();};
+  $('properties').innerHTML=`<div class="selected-card"><div><strong>${this.group.size} elementos</strong><span>${count} componentes · ${wires} cables</span></div></div><div class="align-grid" aria-label="Alinear">${[['left','⇤','Alinear a la izquierda'],['center','⇹','Centrar en horizontal'],['right','⇥','Alinear a la derecha'],['top','⤒','Alinear arriba'],['middle','⇳','Centrar en vertical'],['bottom','⤓','Alinear abajo']].map(([mode,icon,title])=>`<button data-align="${mode}" title="${title}" aria-label="${title}">${icon}</button>`).join('')}</div><div class="group-actions"><button class="dialog-action" data-align="x">Distribuir ↔</button><button class="dialog-action" data-align="y">Distribuir ↕</button><button class="dialog-action" data-group="rotate">Rotar 90°</button><button class="dialog-action" data-group="mirror">Espejar</button><button class="dialog-action" data-group="duplicate">Duplicar</button><button class="dialog-action" data-group="delete">Eliminar</button></div>`;
+  $('properties').onclick=null;$('properties').querySelector('.group-actions').parentElement.addEventListener('click',e=>{const b=e.target.closest('[data-group],[data-align]');if(!b)return;e.stopImmediatePropagation();if(b.dataset.align)return this.alignSelection(b.dataset.align);const action=b.dataset.group;if(action==='rotate')this.rotateSelection();if(action==='mirror')this.mirrorSelection();if(action==='duplicate')this.duplicateSelection();if(action==='delete')this.removeSelection();},{once:true,capture:true});
  }
  setVoltageColors(enabled){this.voltageColors=enabled;try{localStorage.setItem('circuitlab-voltage-colors',String(enabled));}catch{}const toggle=$('voltage-colors-toggle');if(toggle)toggle.checked=enabled;this.api.render();}
  voltageScale(result){
@@ -225,10 +257,10 @@ export class Studio{
   if(id&&!groupTarget){this.clearGroup();api.select(id);api.render();}
   const items=[];
   if(this.group.size>1&&(groupTarget||!id)){
-   items.push({label:'Rotar selección',key:'R',run:()=>this.rotateSelection()},{label:'Duplicar selección',key:'Ctrl+D',run:()=>this.duplicateSelection()},{label:'Copiar selección',key:'Ctrl+C',run:()=>this.copySelection()},{separator:true},{label:'Eliminar selección',key:'Supr',danger:true,run:()=>this.removeSelection()});
+   items.push({label:'Rotar selección',key:'R',run:()=>this.rotateSelection()},{label:'Espejar selección',key:'X',run:()=>this.mirrorSelection()},{label:'Duplicar selección',key:'Ctrl+D',run:()=>this.duplicateSelection()},{label:'Copiar selección',key:'Ctrl+C',run:()=>this.copySelection()},{separator:true},{label:'Eliminar selección',key:'Supr',danger:true,run:()=>this.removeSelection()});
   }else if(part){
    const c=api.project().components.find(item=>item.id===id),sweepable=Number.isFinite(c?.value)&&!['ground','netlabel','probe','voltmeter','ammeter','ohmmeter'].includes(c.type);
-   items.push({label:'Propiedades',run:()=>api.openProperties()},{label:'Rotar',key:'R',run:click('rotate-btn')},{label:'Duplicar',key:'Ctrl+D',run:click('duplicate-btn')},{label:'Copiar',key:'Ctrl+C',run:click('copy-btn')},{separator:true},{label:'Medir en canal A',run:()=>api.measure('A',id,'voltage')},{label:'Medir en canal B',run:()=>api.measure('B',id,'voltage')},{label:'Corriente en canal B',run:()=>api.measure('B',id,'current')});
+   items.push({label:'Propiedades',run:()=>api.openProperties()},{label:'Rotar',key:'R',run:click('rotate-btn')},{label:'Espejar',key:'X',run:()=>this.mirrorSelection()},{label:'Duplicar',key:'Ctrl+D',run:click('duplicate-btn')},{label:'Copiar',key:'Ctrl+C',run:click('copy-btn')},{separator:true},{label:'Medir en canal A',run:()=>api.measure('A',id,'voltage')},{label:'Medir en canal B',run:()=>api.measure('B',id,'voltage')},{label:'Corriente en canal B',run:()=>api.measure('B',id,'current')});
    if(sweepable)items.push({label:'Barrer este valor…',run:()=>api.sweep(id)});
    items.push({separator:true},{label:'Eliminar',key:'Supr',danger:true,run:click('delete-btn')});
   }else if(wire){
@@ -260,6 +292,7 @@ export class Studio{
    if(ctrl&&key==='v'&&this.clip){stop(e);this.pasteSelection(this.lastPoint);return;}
    if(!ctrl&&e.key===' '){stop(e);$('simulate-btn').click();return;}
    if(!ctrl&&e.key==='?'){stop(e);this.showShortcuts();return;}
+   if(!ctrl&&key==='x'&&(this.group.size||this.api.selected())){stop(e);this.mirrorSelection();return;}
    if(!ctrl&&key.startsWith('arrow')&&(this.group.size||this.api.selected())&&!e.target.closest?.('[data-knob]')){stop(e);const step=e.shiftKey?GRID*5:GRID;this.nudge(key==='arrowleft'?-step:key==='arrowright'?step:0,key==='arrowup'?-step:key==='arrowdown'?step:0);return;}
    if(this.group.size<2)return;
    if(key==='delete'||key==='backspace'){stop(e);this.removeSelection();}
@@ -276,7 +309,7 @@ export class Studio{
   $('paste-btn').addEventListener('click',e=>{if(this.clip){stop(e);this.pasteSelection(this.lastPoint);}},true);
   $('erc-btn').addEventListener('click',e=>{stop(e);this.showReview();},true);
   $('palette-btn')?.addEventListener('click',()=>this.openPalette(''));
-  $('dialog-content').addEventListener('click',e=>{const b=e.target.closest('[data-locate]');if(!b)return;$('dialog').close();this.flag(b.dataset.locate.split(','));});
+  $('dialog-content').addEventListener('click',e=>{const b=e.target.closest('[data-locate]');if(b){$('dialog').close();this.flag(b.dataset.locate.split(','));return;}if(e.target.closest('#export-pdf')){$('dialog').close();this.exportSheet();}if(e.target.closest('#import-spice')){$('dialog').close();this.importSpice();}});
  }
  showReview(){
   const issues=designReview(this.api.project(),{automaticReference:this.api.automaticReference(),readings:this.api.result()?.readings||null}),icon={error:'✕',warning:'△',info:'ⓘ'};
@@ -295,10 +328,11 @@ export class Studio{
   const click=id=>()=>$(id).click(),api=this.api,action=(label,run,key='',keywords='')=>({group:'Acciones',label,run,key,keywords});
   return [
    action('Simular o pausar',click('simulate-btn'),'Espacio','run iniciar'),action('Abrir osciloscopio',click('scope-window-open'),'','scope señales'),
-   action('Análisis: respuesta en frecuencia',()=>api.openAnalysis('ac'),'','bode ac filtro ganancia fase'),action('Análisis: barrido DC',()=>api.openAnalysis('dc'),'','curva transferencia iv'),action('Análisis: paramétrico',()=>api.openAnalysis('parameter'),'','step valores'),action('Análisis: Monte Carlo',()=>api.openAnalysis('montecarlo'),'','tolerancia'),action('Análisis: Thévenin',()=>api.openAnalysis('thevenin'),'','norton equivalente'),action('Análisis: punto de operación',()=>api.openAnalysis('op'),'','polarización tensiones'),
+   action('Análisis: respuesta en frecuencia',()=>api.openAnalysis('ac'),'','bode ac filtro ganancia fase'),action('Análisis: ruido',()=>api.openAnalysis('noise'),'','noise densidad'),action('Análisis: Fourier y THD',()=>api.openAnalysis('fourier'),'','armonicos distorsion'),action('Análisis: sensibilidad y peor caso',()=>api.openAnalysis('sensitivity'),'','tolerancia worst case'),action('Análisis: barrido DC',()=>api.openAnalysis('dc'),'','curva transferencia iv'),action('Análisis: paramétrico',()=>api.openAnalysis('parameter'),'','step valores'),action('Análisis: Monte Carlo',()=>api.openAnalysis('montecarlo'),'','tolerancia'),action('Análisis: Thévenin',()=>api.openAnalysis('thevenin'),'','norton equivalente'),action('Análisis: punto de operación',()=>api.openAnalysis('op'),'','polarización tensiones'),
    action('Verificar esquema',click('erc-btn'),'','erc reglas errores'),action('Ejemplos',click('examples-btn')),action('Proyectos',click('projects-btn'),'','abrir importar'),action('Exportar circuito',click('export-btn'),'','svg json spice netlist'),action('Lista de materiales',click('bom-btn'),'','bom'),
-   action('Encuadrar esquema',click('fit-btn'),'','zoom'),action('Mostrar u ocultar cuadrícula',click('grid-btn')),action('Cambiar tema claro/oscuro',click('theme-toggle'),'','dark'),action((this.voltageColors?'Ocultar':'Mostrar')+' colores de tensión en cables',()=>this.setVoltageColors(!this.voltageColors),'','voltaje'),
+   action('Exportar plano en PDF',()=>this.exportSheet(),'','imprimir informe lámina print'),action('Importar netlist SPICE…',()=>this.importSpice(),'','cir sp abrir'),action('Copiar netlist SPICE',()=>this.copyNetlist(),'','cir exportar'),action('Renumerar referencias',()=>this.renumberAll(),'','ordenar designadores'),action('Encuadrar esquema',click('fit-btn'),'','zoom'),action('Mostrar u ocultar cuadrícula',click('grid-btn')),action('Cambiar tema claro/oscuro',click('theme-toggle'),'','dark'),action((this.voltageColors?'Ocultar':'Mostrar')+' colores de tensión en cables',()=>this.setVoltageColors(!this.voltageColors),'','voltaje'),
    action('Seleccionar todo',()=>this.setGroup(allItems(api.project())),'Ctrl+A'),action('Atajos de teclado',()=>this.showShortcuts(),'?','ayuda teclas'),action('Ayuda',click('help-btn')),
+   ...api.project().components.filter(c=>!['ground','note'].includes(c.type)).map(c=>({group:'En el circuito',label:'Ir a '+c.ref+' · '+c.name,keywords:(c.part||'')+' '+c.ref,run:()=>this.flag([c.id])})),
    ...catalog.map(c=>({group:'Componentes',label:'Colocar '+c.name,keywords:[c.type,c.category,c.symbol].join(' '),type:c.type,run:()=>api.place(c.type)})),
    ...examples.map(e=>({group:'Ejemplos',label:e.name,keywords:'ejemplo circuito '+(e.category||'')+' '+e.description,run:()=>api.openExample(e.id)})),
   ];
@@ -325,6 +359,60 @@ export class Studio{
  }
  markPalette(){for(const b of $('palette-list').querySelectorAll('[data-index]')){const on=Number(b.dataset.index)===this.paletteIndex;b.classList.toggle('active',on);b.setAttribute('aria-selected',String(on));if(on)b.scrollIntoView({block:'nearest'});}}
  runPalette(index){const item=this.paletteResults[index];if(!item)return;this.palette.close();item.run();}
+ // ---- bottom panel: problems and log ----
+ scheduleProblems(){clearTimeout(this.problemTimer);this.problemTimer=setTimeout(()=>this.refreshProblems(),350);}
+ refreshProblems(){
+  const dock=globalThis.circuitlabDock;if(!dock)return;
+  let issues=[];try{issues=designReview(this.api.project(),{automaticReference:this.api.automaticReference(),readings:this.api.result()?.readings||null});}catch{}
+  const errors=issues.filter(i=>i.level==='error').length,warnings=issues.filter(i=>i.level==='warning').length;
+  dock.badge('problems',errors+warnings,errors?'error':warnings?'warning':'');
+  const pane=dock.pane('problems');
+  if(dock.active!=='problems'&&pane.childElementCount)return;
+  pane.innerHTML=issues.length?issues.map(i=>`<button type="button" class="dock-row ${i.level}" data-locate-problem="${esc((i.components||[]).join(','))}"><i></i><span>${esc(i.message)}</span></button>`).join(''):'<p class="dock-empty">Sin problemas en el esquema.</p>';
+  pane.onclick=e=>{const b=e.target.closest('[data-locate-problem]');if(b?.dataset.locateProblem)this.flag(b.dataset.locateProblem.split(','));};
+ }
+ logMessage(level,text){
+  const dock=globalThis.circuitlabDock;if(!dock)return;
+  const time=new Date().toLocaleTimeString('es-AR'),last=this.history[0];
+  if(last?.text===text&&last.level===level){last.time=time;last.count=(last.count||1)+1;}else this.history.unshift({level,text,time});
+  this.history.length=Math.min(this.history.length,200);
+  dock.pane('log').innerHTML=this.history.map(e=>`<div class="dock-row ${e.level}"><i></i><time>${e.time}</time><span>${esc(e.text)}${e.count>1?' (×'+e.count+')':''}</span></div>`).join('');
+ }
+ simulationDone(result,request){
+  if(request.options?.displaySpan)return;
+  const stats=result.solverStats||{},mode=result.mode==='dc'?'Punto de operación':'Transitorio de '+format(result.duration,'s');
+  this.logMessage('info',mode+' · '+(result.steps||1)+' muestras'+(stats.substeps?' · '+stats.substeps+' pasos internos':'')+' · '+stats.factorizations+' factorizaciones, '+stats.reuses+' reutilizadas');
+  for(const warning of result.warnings||[])this.logMessage('warning',warning);
+ }
+ // ---- exchange ----
+ importSpice(){
+  const input=document.createElement('input');input.type='file';input.accept='.cir,.sp,.spice,.net,.txt';
+  input.onchange=async()=>{try{const file=input.files[0];if(!file)return;if(file.size>500000)throw Error('La netlist supera 500 kB.');const {project,skipped}=importNetlist(await file.text(),file.name.replace(/\.[^.]+$/,'').slice(0,100));this.api.loadProject(project);this.api.toast(project.components.length+' elementos importados'+(skipped.length?' · sin importar: '+skipped.slice(0,6).join(', '):''));}catch(error){this.api.toast(error.message);}};
+  input.click();
+ }
+ async copyNetlist(){try{await navigator.clipboard.writeText(netlist(this.api.project()));this.api.toast('Netlist copiada.');}catch{this.api.download(netlist(this.api.project()),'circuito.cir');}}
+ renumberAll(){this.apply(renumber(this.api.project()),[]);this.api.toast('Referencias renumeradas.');}
+ sheetMarkup(){
+  const project=this.api.project(),art=$('schematic').cloneNode(true),title=esc(project.name),today=new Date().toLocaleDateString('es-AR');
+  art.removeAttribute('id');art.setAttribute('class','sheet-art');art.querySelector('#flow-layer')?.remove();art.querySelector('#preview-layer')?.remove();art.querySelector('#studio-layer')?.remove();art.querySelector('#grid-background')?.remove();
+  art.querySelectorAll('.selection,.variable-knob').forEach(el=>el.remove());art.querySelectorAll('.wire').forEach(el=>{el.style.stroke='#000';});art.querySelectorAll('.component,.component-label').forEach(el=>el.style.color='#000');art.querySelectorAll('.wire-hit').forEach(el=>el.remove());
+  const xs=[],ys=[];for(const c of project.components){xs.push(c.x-90,c.x+90);ys.push(c.y-90,c.y+90);}for(const w of project.wires)for(const p of w.points){xs.push(p.x);ys.push(p.y);}
+  if(xs.length)art.setAttribute('viewBox',[Math.min(...xs),Math.min(...ys),Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)].join(' '));
+  art.setAttribute('preserveAspectRatio','xMidYMid meet');
+  const parts=project.components.filter(c=>!['ground','netlabel','note','probe'].includes(c.type)),groups=new Map();
+  for(const c of parts){const key=c.type+'|'+c.value+'|'+(c.part||''),row=groups.get(key)||{name:c.part||c.name,value:format(c.value,c.unit),refs:[]};row.refs.push(c.ref);groups.set(key,row);}
+  const rows=[...groups.values()].map(r=>`<tr><td>${esc(r.refs.join(', '))}</td><td>${esc(r.name)}</td><td>${esc(r.value)}</td><td>${r.refs.length}</td></tr>`).join('');
+  return `<section><div class="sheet-frame"></div>${art.outerHTML}<table class="title-block"><tr><td colspan="3"><b>${title}</b></td></tr><tr><td>Fecha: ${today}</td><td>Hoja 1 de 2</td><td>CircuitLab Studio</td></tr></table></section><section><div class="sheet-frame"></div><h2>Lista de materiales</h2><table class="report"><thead><tr><th>Referencias</th><th>Componente</th><th>Valor</th><th>Cant.</th></tr></thead><tbody>${rows}</tbody></table><table class="title-block"><tr><td colspan="3"><b>${title}</b></td></tr><tr><td>Fecha: ${today}</td><td>Hoja 2 de 2</td><td>CircuitLab Studio</td></tr></table></section>`;
+ }
+ async exportSheet(){
+  let sheet=$('print-sheet');if(!sheet){sheet=document.createElement('div');sheet.id='print-sheet';document.body.append(sheet);}
+  sheet.innerHTML=this.sheetMarkup();
+  const native=globalThis.circuitlabDesktop?.exportPdf;
+  try{
+   if(native){const saved=await native({suggestedName:(this.api.project().name||'circuito').replace(/[^\p{L}\p{N} _-]/gu,'').trim()+'.pdf'});if(saved)this.api.toast('PDF guardado: '+saved.name);}
+   else window.print();
+  }catch(error){this.api.toast(error.message);}
+ }
  // ---- library drag to canvas ----
  bindLibraryDrag(){
   const list=$('component-list');let drag=null;

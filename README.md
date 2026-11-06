@@ -1,13 +1,13 @@
-# CircuitLab Desktop 0.17.0
+# CircuitLab Studio 0.18.0
 
-Aplicación de escritorio para Windows de 64 bits, basada en **CircuitLab 0.15.5**. Incluye 94 componentes, 123 ejemplos, análisis AC, barridos, Monte Carlo y Thévenin, programación educativa de Arduino/ESP32, tiras WS2811/WS2812, electromecánica y osciloscopio flotante. Novedades y límites de esta versión: [MEJORAS-0.17.md](MEJORAS-0.17.md).
+Aplicación de escritorio para Windows de 64 bits para diseñar y simular circuitos analógicos, digitales y de potencia: 117 componentes con partes comerciales, osciloscopio de cuatro canales, análisis AC, ruido, Fourier, barridos, Monte Carlo y peor caso, 148 ejemplos, programación de Arduino/ESP32, tiras WS2811/WS2812 y electromecánica. Novedades y límites: [MEJORAS-0.18.md](MEJORAS-0.18.md).
 
 ## Abrir la aplicación
 
-- **Instalador:** `release/CircuitLab-0.17.0-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
-- **Sin instalación:** `release/CircuitLab-0.17.0-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
+- **Instalador:** `release/CircuitLab-0.18.0-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
+- **Sin instalación:** `release/CircuitLab-0.18.0-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
 
-Ambas variantes incluyen todo lo necesario: no requieren Node.js, terminal, navegador ni un servidor en ejecución. Diseñar y simular funciona sin conexión. Consultar índices de placas o importar una biblioteca desde una URL sí requiere Internet. La edición incluye un motor educativo; conserva los alcances y limitaciones de los modelos originales.
+Ambas variantes incluyen todo lo necesario: no requieren Node.js, terminal, navegador ni un servidor en ejecución. Diseñar y simular funciona sin conexión. Consultar índices de placas o importar una biblioteca desde una URL sí requiere Internet. 
 
 Los ejecutables son compilaciones locales sin certificado de firma digital. La variante portátil guarda las preferencias y copias locales en el perfil de Windows; no transporta esos datos dentro del EXE.
 

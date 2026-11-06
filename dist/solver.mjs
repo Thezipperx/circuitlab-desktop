@@ -83,7 +83,7 @@ export class LinearSolver {
  solve(A,b){
   if(this.sameMatrix(A))this.reuses++;else this.factor(A);
   const x=this.substitute(b);
-  for(let i=0;i<x.length;i++)if(!Number.isFinite(x[i])||Math.abs(x[i])>1e12)throw Error('Resultado fuera del rango del modelo educativo.');
+  for(let i=0;i<x.length;i++)if(!Number.isFinite(x[i])||Math.abs(x[i])>1e12)throw Error('Resultado fuera de rango: revisá valores extremos o fuentes sin resistencia.');
   return x;
  }
 }

@@ -2,6 +2,7 @@ import {extraPins,chipTypes} from './pin-layouts.mjs';
 import {knownLabels} from './known-components.mjs';
 import {industrialLabels} from './industrial-devices.mjs';
 import {ledStripLayout} from './led-strip-layout.mjs';
+import {proLabels} from './pro-devices.mjs';
 
 const chipNames={arduino:'UNO',esp32:'ESP32',dff:'D FF',counter:'CTR',mux:'MUX',display:'7 SEG','555':'NE555',seven:'BCD',adc:'ADC',dac:'DAC'};
 const pinFont=9;
@@ -13,7 +14,7 @@ export function chipLayout(type){
  const body={x:-48,y:adjustable?-32:middle-height/2,w:96,h:adjustable?64:height};
  const labels=rows.map((p,index)=>({index,name:p.name,x:p.x===0?0:p.x<0?-42:42,y:p.x===0?body.y+body.h-9:p.y+3,fontSize:pinFont,anchor:p.x===0?'middle':p.x<0?'start':'end'}));
  const leads=rows.map((p,index)=>({index,d:p.x===0?`M${p.x} ${p.y}V${body.y+body.h}`:`M${p.x} ${p.y}H${p.x<0?body.x:body.x+body.w}`}));
- return {body,labels,leads,title:{text:chipNames[type]||knownLabels[type]||industrialLabels[type]||type.toUpperCase(),x:0,y:body.y-8,fontSize:10}};
+ return {body,labels,leads,title:{text:chipNames[type]||knownLabels[type]||industrialLabels[type]||proLabels[type]||type.toUpperCase(),x:0,y:body.y-8,fontSize:10}};
 }
 
 // Courier New has a fixed 0.6 em advance. Combining overbars do not advance.
@@ -33,7 +34,8 @@ export function symbolBounds(c){
  if(c.type==='ground')box={x:-22,y:-36,w:44,h:52};
  else if(c.type==='probe')box={x:-10,y:-36,w:20,h:46};
  else if(c.type==='netlabel')box={x:-34,y:-24,w:68,h:60};
- else if(['npn','pnp','nmos','pmos','jfet','bridge'].includes(c.type))box={x:-56,y:-56,w:112,h:112};
+ else if(c.type==='note'){const rows=String(c.text||'').split(/\s*\|\s*/),width=Math.max(60,...rows.map(r=>r.length*7.2));box={x:-6,y:-16,w:width+12,h:rows.length*17+10};}
+ else if(['npn','pnp','nmos','pmos','jfet','bridge','igbt','darlington','tl431'].includes(c.type))box={x:-56,y:-56,w:112,h:112};
  else if(c.type==='relay')box={x:-56,y:-66,w:112,h:103};
  else if(c.type==='contactor')box={x:-68,y:-100,w:136,h:207};
  else if(c.type==='motor3ac')box={x:-66,y:-40,w:132,h:80};

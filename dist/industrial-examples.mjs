@@ -1,8 +1,8 @@
 import {makeComponent,pins} from './catalog.mjs';
 import {industrialPins} from './industrial-devices.mjs';
 const definitions={
- motorac:['Motor AC monofásico · arranque','Motor educativo a 230 V RMS (325,3 V pico), 50 Hz y cuatro polos. El equivalente incluye arranque auxiliar ideal: observá corriente, velocidad, par y deslizamiento en transitorio.'],
- motor3ac:['Motor AC trifásico · tres fases','Tres senoidales de 230,9 V RMS por fase (400 V RMS entre líneas), a 50 Hz y fases 0°, −120° y 120°. Motor educativo en estrella: intercambiar dos fases invierte el sentido de giro.'],
+ motorac:['Motor AC monofásico · arranque','Motor a 230 V RMS (325,3 V pico), 50 Hz y cuatro polos. El equivalente incluye arranque auxiliar ideal: observá corriente, velocidad, par y deslizamiento en transitorio.'],
+ motor3ac:['Motor AC trifásico · tres fases','Tres senoidales de 230,9 V RMS por fase (400 V RMS entre líneas), a 50 Hz y fases 0°, −120° y 120°. Motor en estrella: intercambiar dos fases invierte el sentido de giro.'],
  contactor:['Contactor · potencia y auxiliares','Bobina DC de 24 V. Tres polos NO y auxiliar 13–14 alimentan cuatro cargas independientes; 21–22 NC abre su carga al atraer. La bobina está eléctricamente aislada de los contactos.'],
  solenoid:['Solenoide · carrera y retorno','Bobina de 24 V, excitada a 2 Hz con 50 % de ciclo útil. La fuerza extiende el solenoide y el resorte lo devuelve al quitar alimentación. Observá fuerza y posición en la ficha.'],
  actuator:['Actuador lineal · carrera reversible','Actuador DC de 12 V, carrera de 100 mm. El eje avanza hasta el tope y queda bloqueado; invertí la polaridad para volver. En uso real necesita finales de carrera para cortar la alimentación.'],

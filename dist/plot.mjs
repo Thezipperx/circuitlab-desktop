@@ -6,7 +6,8 @@ import {format} from './catalog.mjs';
 // their slot when others are hidden, so colour always follows the entity.
 const LIGHT=['#2a78d6','#eb6834','#1baf7a','#eda100','#e87ba4','#008300','#6250d6','#e34948'];
 const DARK=['#3987e5','#d95926','#199e70','#c98500','#d55181','#008300','#9085e9','#e66767'];
-const isDark=()=>document.documentElement.dataset.theme==='dark';
+// Plots live in the dark bottom panel in both application themes.
+const isDark=()=>true;
 export const seriesColor=index=>(isDark()?DARK:LIGHT)[index%8];
 
 const esc=v=>String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -43,6 +44,12 @@ export function dataRange(traces,hidden,xmin,xmax){
  const pad=(high-low)*.06;
  return {min:low-pad,max:high+pad};
 }
+function logRange(traces,hidden,xmin,xmax){
+ let low=Infinity,high=0;
+ for(const t of traces){if(hidden.has(t.name))continue;for(let i=0;i<t.y.length;i++){const x=t.x[i],y=t.y[i];if(x<xmin||x>xmax||!(y>0))continue;if(y<low)low=y;if(y>high)high=y;}}
+ if(!(high>0))return {min:1e-12,max:1};
+ return {min:10**Math.floor(Math.log10(low)),max:10**Math.ceil(Math.log10(high)+1e-9)};
+}
 function interpolateAt(trace,x){
  const xs=trace.x;
  if(x<=xs[0])return trace.y[0];
@@ -78,7 +85,7 @@ export class Plot{
   let min=Infinity,max=-Infinity;
   for(const t of traces)for(const x of t.x){if(x<min)min=x;if(x>max)max=x;}
   if(!(max>min))max=min+1;
-  return {min,max};
+  return this.data.panels.some(p=>p.bars)?this.paddedBounds(min,max):{min,max};
  }
  scaleX(){
   const log=this.data.x.scale==='log',range=this.zoom||this.bounds(),g=this.geom,a=log?Math.log10(range.min):range.min,b=log?Math.log10(range.max):range.max;
@@ -134,7 +141,7 @@ export class Plot{
   // Vertical grid belongs to the shared x axis.
   const xTicks=scale.log?logTicks(range.min,range.max):{major:niceTicks(range.min,range.max,Math.max(3,Math.floor(this.geom.width/110))),minor:[]};
   panels.forEach((panel,index)=>{
-   const y0=top+index*(this.geom.height+gap),y1=y0+this.geom.height,yr=dataRange(panel.traces,this.hidden,range.min,range.max),ticks=niceTicks(yr.min,yr.max,Math.max(3,Math.floor(this.geom.height/44)),panel.unit),toY=y=>y1-(y-yr.min)/(yr.max-yr.min)*(y1-y0);
+   const y0=top+index*(this.geom.height+gap),y1=y0+this.geom.height,logarithmic=panel.scale==='log',yr=logarithmic?logRange(panel.traces,this.hidden,range.min,range.max):panel.bars?{min:0,max:dataRange(panel.traces,this.hidden,range.min,range.max).max}:dataRange(panel.traces,this.hidden,range.min,range.max),ticks=logarithmic?logTicks(yr.min,yr.max).major:niceTicks(yr.min,yr.max,Math.max(3,Math.floor(this.geom.height/44)),panel.unit),toY=logarithmic?y=>y1-(Math.log10(Math.max(y,yr.min*1e-3))-Math.log10(yr.min))/(Math.log10(yr.max)-Math.log10(yr.min))*(y1-y0):y=>y1-(y-yr.min)/(yr.max-yr.min)*(y1-y0);
    for(const x of xTicks.minor)out+=`<path class="plot-grid minor" d="M${scale.to(x)} ${y0}V${y1}"/>`;
    for(const x of xTicks.major)out+=`<path class="plot-grid" d="M${scale.to(x)} ${y0}V${y1}"/>`;
    for(const y of ticks){out+=`<path class="plot-grid" d="M${left} ${toY(y)}H${left+this.geom.width}"/><text class="plot-label" x="${left-7}" y="${toY(y)+3.5}" text-anchor="end">${esc(this.tickText(y,panel.unit))}</text>`;}
@@ -143,7 +150,8 @@ export class Plot{
    panel.traces.forEach((trace,i)=>{
     if(this.hidden.has(trace.name))return;
     const color=panel.overlay?seriesColor(0):seriesColor(this.slot(trace,i));
-    out+=`<path class="plot-line" stroke="${color}" ${panel.overlay?'stroke-opacity=".28" stroke-width="1"':''} d="${this.path(trace,scale,toY)}"/>`;
+    if(panel.bars)trace.x.forEach((x,k)=>{out+=`<rect class="plot-bar" x="${scale.to(x)-5}" y="${Math.min(toY(trace.y[k]),y1-1)}" width="10" height="${Math.max(1,y1-toY(trace.y[k]))}" rx="2" fill="${color}"/>`;});
+    else out+=`<path class="plot-line" stroke="${color}" ${panel.overlay?'stroke-opacity=".28" stroke-width="1"':''} d="${this.path(trace,scale,toY)}"/>`;
     if(this.hover!==null&&!panel.overlay){const x=scale.from(this.hover),y=interpolateAt(trace,x);if(Number.isFinite(y))out+=`<circle class="plot-dot" cx="${this.hover}" cy="${toY(y)}" r="4" fill="${color}"/>`;}
    });
    out+='</g>';
@@ -158,6 +166,8 @@ export class Plot{
   if(unit==='dB'||unit==='°')return Number(value.toFixed(2))+'';
   return format(value,'').replace(/\s+$/,'')||'0';
  }
+ // Sparse spectra keep their bars readable with a margin on both ends.
+ paddedBounds(min,max){const pad=(max-min)*.04||1;return {min:min-pad,max:max+pad};}
  path(trace,scale,toY){
   const {x,y}=trace,width=Math.max(1,this.geom.width);
   let d='',pen=false;
@@ -188,7 +198,7 @@ export class Plot{
  // Self-contained copy with resolved colours, for file export.
  exportSVG(){
   const W=this.svg.clientWidth||640,H=this.svg.clientHeight||360;
-  const css='.plot-grid{stroke:#dfe5ea;stroke-width:1;fill:none}.plot-grid.minor{stroke:#eef1f4}.plot-label{font:11px Arial,sans-serif;fill:#52514e}.plot-title{font:600 12px Arial,sans-serif;fill:#0b0b0b}.plot-line{fill:none;stroke-width:2;stroke-linejoin:round}.plot-dot,.plot-cross,.plot-band{display:none}';
+  const css='.plot-bar{stroke:none}.plot-grid{stroke:#dfe5ea;stroke-width:1;fill:none}.plot-grid.minor{stroke:#eef1f4}.plot-label{font:11px Arial,sans-serif;fill:#52514e}.plot-title{font:600 12px Arial,sans-serif;fill:#0b0b0b}.plot-line{fill:none;stroke-width:2;stroke-linejoin:round}.plot-dot,.plot-cross,.plot-band{display:none}';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><style>${css}</style><rect width="${W}" height="${H}" fill="#fff"/>${this.svg.innerHTML}</svg>`;
  }
 }

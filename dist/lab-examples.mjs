@@ -40,6 +40,8 @@ function labels(){
 }
 
 const lab=[
+ {id:'lab-buck',name:'Convertidor buck 24 V a 12 V',description:'Fuente conmutada a 50 kHz con interruptor controlado. Paso adaptativo recomendado.',build:buck},
+ {id:'lab-boost',name:'Convertidor boost 12 V a 24 V',description:'Elevador conmutado a 50 kHz. Observá la corriente del inductor.',build:boost},
  {id:'lab-rc-bode',name:'Bode · filtro RC paso bajo',description:'Abrí Análisis → Respuesta en frecuencia: corte en 159 Hz, −20 dB por década y −45° en el corte.',build(){
   const {p,add,wire,ground,pin}=sheet(this.name,this.description),v=add('ac',300,300,90,{value:1,frequency:159}),r=add('resistor',480,250,0,{value:1000}),c=add('capacitor',620,300,90,{value:1e-6});
   wire(pin(v,0),pin(r,0));wire(pin(r,1),pin(c,0));wire(pin(c,1),pin(v,1));ground(pin(v,1));p.simulation=transient(.02,400,v,c);return p;
@@ -89,9 +91,119 @@ const lab=[
  }},
 ];
 
+// Two-terminal part fed by a source through a series resistor, to ground.
+function shunt(type,title,description,{source='ac',sourceExtra={},series=1000,rotation=90,extra={},duration=.04,steps=800}={}){
+ const {p,add,wire,ground,pin}=sheet(title,description),v=add(source,300,300,90,sourceExtra),r=add('resistor',470,250,0,{value:series}),d=add(type,640,300,rotation,extra);
+ const a=rotation===90?0:1,b=1-a;
+ wire(pin(v,0),pin(r,0));wire(pin(r,1),pin(d,a));wire(pin(d,b),pin(v,1));ground(pin(v,1));
+ p.simulation=transient(duration,steps,v,d);return p;
+}
+// Source and a load resistor.
+function supply(type,title,description,extra,load,duration=.02){
+ const {p,add,wire,ground,pin}=sheet(title,description),v=add(type,300,300,90,extra),r=add('resistor',600,300,90,{value:load});
+ wire(pin(v,0),pin(r,0));wire(pin(r,1),pin(v,1));ground(pin(v,1));
+ p.simulation=transient(duration,400,v,r);return p;
+}
+// Chip with one source per input and one load per output. Rows sit half a pin
+// pitch off the pin grid, so fan-out corners never land on another wire.
+function chipSheet(type,title,description,inputs,duration=.5){
+ const {p,add,wire,ground,pin}=sheet(title,description),chip=add(type,700,500),all=pins(chip),left=all.map((q,i)=>({q,i})).filter(e=>e.q.x<700),right=all.map((q,i)=>({q,i})).filter(e=>e.q.x>700),row=(i,n)=>510+(i-(n-1)/2)*60;
+ const active=left.filter(e=>e.i in inputs),clear=(y,q)=>(y-q.y)%20===0?y+10:y;
+ active.forEach((e,i)=>{
+  const spec=inputs[e.i],y=clear(row(i,active.length),left[0].q),track=400+i*10,source=typeof spec==='number'?add('dc',260,y,180,{value:spec}):add('clock',260,y,180,{value:5,duty:.5,...spec});
+  wire(pin(source,0),{x:track,y},{x:track,y:e.q.y},e.q);ground(pin(source,1));
+ });
+ for(const e of left)if(!(e.i in inputs))ground(e.q);
+ let firstLoad=null;
+ right.forEach((e,i)=>{
+  const y=clear(row(i,right.length),right[0].q),track=800+i*10,load=add('resistor',1000,y,0,{value:10000});
+  wire(e.q,{x:track,y:e.q.y},{x:track,y},pin(load,0));ground(pin(load,1));firstLoad=firstLoad||load;
+ });
+ p.simulation=transient(duration,500,p.components.find(c=>c.type==='clock')||p.components.find(c=>c.type==='dc'),firstLoad,{playback:'single'});return p;
+}
+function threePhase(){
+ const {p,add,wire,ground,pin}=sheet('Fuente trifásica · carga en estrella','Tres fases equilibradas sobre cargas de 100 Ω: el neutro no lleva corriente.'),v=add('threephase',300,300,0,{value:325,frequency:50}),loads=[0,1,2].map(i=>add('resistor',450,270+i*30,0,{value:100}));
+ loads.forEach((load,i)=>wire(pin(v,i),pin(load,0)));wire(pin(loads[0],1),pin(loads[2],1));wire(pin(loads[2],1),{x:500,y:390},{x:250,y:390},pin(v,3));ground({x:250,y:390});
+ p.simulation=transient(.04,800,loads[0],loads[1]);return p;
+}
+function transistorStage(type,title,description,value,supplyVoltage,load,drive){
+ const {p,add,wire,ground,pin}=sheet(title,description),q=add(type,500,400,0,{value}),rc=add('resistor',500,250,90,{value:load}),v=add('dc',700,300,90,{value:supplyVoltage}),rb=add('resistor',350,400,0,{value:drive.resistance}),s=add(drive.source,220,460,90,drive.extra);
+ wire(pin(rc,1),pin(q,0));wire(pin(q,1),pin(rb,1));wire(pin(rb,0),{x:220,y:400},pin(s,0));wire(pin(rc,0),{x:500,y:180},{x:700,y:180},pin(v,0));ground(pin(q,2));ground(pin(s,1));ground(pin(v,1));
+ p.simulation=transient(drive.duration||.01,500,s,q);return p;
+}
+function reference(){
+ const {p,add,wire,ground,pin}=sheet('TL431 · referencia de 2,5 V','Con REF unido al cátodo, el TL431 absorbe lo necesario para fijar 2,495 V.'),v=add('dc',260,350,90,{value:12}),r=add('resistor',440,250,0,{value:1000}),u=add('tl431',620,350);
+ wire(pin(v,0),{x:260,y:250},pin(r,0));wire(pin(r,1),{x:620,y:250},pin(u,0));wire(pin(u,0),{x:520,y:300},{x:520,y:350},pin(u,1));wire(pin(u,2),{x:620,y:440},{x:260,y:440},pin(v,1));ground({x:260,y:440});
+ p.simulation={mode:'dc',duration:.02,steps:400,speed:'auto',channelA:v.ref,channelB:u.ref};return p;
+}
+function comparator(){
+ const {p,add,wire,ground,pin}=sheet('LM393 · comparador con pull-up','Compara una senoide con 2,5 V. La salida de colector abierto necesita la resistencia a 5 V.'),u=add('lm393',560,350),sig=add('ac',260,300,90,{value:2,offset:2.5,frequency:1000}),ref=add('dc',400,460,90,{value:2.5}),rp=add('resistor',760,270,90,{value:10000}),vcc=add('dc',880,270,90,{value:5});
+ wire(pin(sig,0),{x:260,y:230},{x:480,y:230},{x:480,y:330},pin(u,0));wire(pin(ref,0),{x:400,y:350},pin(u,1));ground(pin(sig,1));ground(pin(ref,1));ground(pin(u,2));wire(pin(u,3),{x:760,y:350},pin(rp,1));wire(pin(rp,0),{x:760,y:190},{x:880,y:190},pin(vcc,0));ground(pin(vcc,1));
+ p.simulation=transient(.004,800,sig,u);return p;
+}
+function instrumentation(){
+ const {p,add,wire,ground,pin}=sheet('Amplificador de instrumentación','Amplifica la diferencia de dos entradas y rechaza el modo común. Ganancia 100.'),u=add('inamp',560,350,0,{value:100,rail:13}),a=add('ac',240,300,90,{value:.01,offset:1,frequency:1000}),b=add('dc',400,460,90,{value:1}),load=add('resistor',760,420,90,{value:10000});
+ wire(pin(a,0),{x:240,y:230},{x:470,y:230},{x:470,y:330},pin(u,0));wire(pin(b,0),{x:400,y:350},pin(u,1));ground(pin(a,1));ground(pin(b,1));ground(pin(u,2));wire(pin(u,3),{x:760,y:350},pin(load,0));ground(pin(load,1));
+ p.simulation=transient(.004,400,a,load);return p;
+}
+function behavioural(){
+ const {p,add,wire,ground,pin}=sheet('Fuente B · multiplicador','V(+,−) = v1·v2. Cambiá la expresión en Propiedades: sirve para limitadores, rectificadores ideales o leyes de control.'),b=add('bsource',560,350,0,{expression:'v1*v2'}),s=add('ac',240,300,90,{value:1,frequency:1000}),m=add('ac',400,470,90,{value:1,frequency:100}),load=add('resistor',760,380,90,{value:1000});
+ wire(pin(s,0),{x:240,y:230},{x:470,y:230},{x:470,y:330},pin(b,0));wire(pin(m,0),{x:400,y:370},pin(b,1));ground(pin(s,1));ground(pin(m,1));wire(pin(b,2),{x:760,y:330},pin(load,0));wire(pin(b,3),{x:610,y:460},{x:760,y:460},pin(load,1));ground({x:610,y:460});
+ p.simulation=transient(.02,1000,s,load);return p;
+}
+function controlledSwitch(){
+ const {p,add,wire,ground,pin}=sheet('Interruptor controlado · conmutación de carga','Un pulso de 5 V cierra el interruptor S y aplica 12 V a la carga.'),s=add('vswitch',560,350,0,{value:2.5}),c=add('pulse',260,410,90,{value:5,frequency:1000,duty:.5}),v=add('dc',760,250,270,{value:12}),load=add('resistor',760,450,90,{value:100});
+ wire(pin(c,0),{x:260,y:330},pin(s,0));wire(pin(s,1),{x:400,y:370},{x:400,y:460},pin(c,1));ground(pin(c,1));wire(pin(s,2),{x:660,y:330},{x:660,y:300},pin(v,0));wire(pin(v,1),{x:860,y:200},{x:860,y:520},{x:660,y:520});wire(pin(s,3),{x:660,y:370},{x:660,y:400},pin(load,0));wire(pin(load,1),{x:760,y:520},{x:660,y:520});ground({x:660,y:520});
+ p.simulation=transient(.004,400,c,load);return p;
+}
+function powerMeter(){
+ const {p,add,wire,ground,pin}=sheet('Vatímetro · potencia en una carga','Rama de corriente en serie y rama de tensión sobre la carga. Lee potencia instantánea, media y energía.'),v=add('ac',240,370,90,{value:10,frequency:50}),w=add('wattmeter',440,290,0),load=add('resistor',640,370,90,{value:100});
+ wire(pin(v,0),{x:240,y:270},pin(w,0));wire(pin(w,1),{x:360,y:310},{x:360,y:230},{x:640,y:230},pin(load,0));wire(pin(w,2),{x:560,y:270},{x:560,y:230});wire(pin(w,3),{x:530,y:310},{x:530,y:420});wire(pin(load,1),pin(v,1));ground(pin(v,1));
+ p.simulation=transient(.06,600,v,w);return p;
+}
+function buck(){
+ const {p,add,wire,ground,label,pin}=sheet('Convertidor buck · 24 V a 12 V','Conmutación a 50 kHz con ciclo de 50 %. Observá la corriente del inductor y el rizado de salida.');
+ const vin=add('dc',180,300,90,{value:24}),gate=add('pulse',240,520,90,{value:5,frequency:50000,duty:.52}),s=add('vswitch',420,270,0,{value:2.5,onResistance:.05}),d=add('schottky',560,380,270,{value:.45}),l=add('inductor',680,250,0,{value:2e-4}),c=add('electrolytic',800,330,90,{value:1e-4}),load=add('resistor',920,330,90,{value:10});
+ wire(pin(vin,0),{x:180,y:230},{x:520,y:230},{x:520,y:250},pin(s,2));wire(pin(s,3),{x:560,y:290},pin(d,1));wire(pin(s,3),{x:560,y:290},{x:560,y:250},pin(l,0));wire(pin(l,1),{x:800,y:250},pin(c,0));wire({x:800,y:250},{x:920,y:250},pin(load,0));
+ wire(pin(gate,0),{x:240,y:250},pin(s,0));wire(pin(s,1),{x:340,y:290},{x:340,y:570},pin(gate,1));
+ wire(pin(d,0),{x:560,y:450});wire(pin(c,1),{x:800,y:450});wire(pin(load,1),{x:920,y:450},{x:180,y:450},pin(vin,1));ground({x:180,y:450});ground(pin(gate,1));
+ p.simulation=transient(.004,2000,l,load,{playback:'single',initialConditions:'zero'});return p;
+}
+function boost(){
+ const {p,add,wire,ground,pin}=sheet('Convertidor boost · 12 V a 24 V','El inductor acumula energía con el interruptor cerrado y la entrega a la salida al abrirse.');
+ const vin=add('dc',180,320,90,{value:12}),l=add('inductor',340,250,0,{value:2e-4}),s=add('vswitch',560,390,0,{value:2.5,onResistance:.05}),d=add('schottky',620,250,0,{value:.45}),c=add('electrolytic',780,330,90,{value:1e-4}),load=add('resistor',900,330,90,{value:50}),gate=add('pulse',300,500,90,{value:5,frequency:50000,duty:.5});
+ wire(pin(vin,0),{x:180,y:250},pin(l,0));wire(pin(l,1),pin(d,0));wire(pin(l,1),{x:430,y:250},{x:430,y:340},{x:640,y:340},{x:640,y:370},{x:610,y:370});wire(pin(d,1),{x:780,y:250},pin(c,0));wire(pin(c,0),{x:780,y:250},{x:900,y:250},pin(load,0));
+ wire(pin(s,3),{x:640,y:410},{x:640,y:470});wire(pin(c,1),{x:780,y:470});wire(pin(load,1),{x:900,y:470},{x:180,y:470},pin(vin,1));ground({x:180,y:470});
+ wire(pin(gate,0),{x:300,y:370},pin(s,0));wire(pin(s,1),{x:480,y:410},{x:480,y:550},pin(gate,1));ground(pin(gate,1));
+ p.simulation=transient(.004,2000,l,load,{playback:'single'});return p;
+}
+
 export const controlExamples=[
  {type:'funcgen',build:generator},
  ...['vcvs','vccs','ccvs','cccs'].map(type=>({type,build:()=>dependent(type)})),
  {type:'netlabel',build:labels},
+ {type:'note',build:()=>{const p=supply('dc','Notas de texto','Las notas documentan el plano y no afectan la simulación.',{value:5},1000);p.components.push({...makeComponent('note',420,180,p.components),text:'Divisor de prueba | Revisión A'});return p;}},
+ {type:'pwl',build:()=>supply('pwl','Fuente PWL · rampa y meseta','Forma definida por pares tiempo-valor. Editá la lista en Propiedades.',{points:'0 0, 1m 5, 3m 5, 4m 0',repeat:1},1000,.012)},
+ {type:'threephase',build:threePhase},
+ {type:'cell',build:()=>supply('cell','Batería con resistencia interna','La tensión en bornes cae con la corriente: 12 V y 50 mΩ sobre 1 Ω.',{value:12},1)},
+ {type:'solarcell',build:()=>supply('solarcell','Panel solar · punto de trabajo','Cargá el panel con distintas resistencias para recorrer su curva. Isc 5 A, Voc 21 V.',{value:5},3.4)},
+ {type:'varistor',build:()=>shunt('varistor','Varistor · recorte de sobretensión','Una senoide de 300 V pico se recorta alrededor de 200 V.',{sourceExtra:{value:300,frequency:50},series:100})},
+ {type:'tvs',build:()=>shunt('tvs','Diodo TVS · protección bidireccional','Limita ambos semiciclos cerca de 15 V.',{sourceExtra:{value:25,frequency:50},series:100})},
+ {type:'diac',build:()=>shunt('diac','DIAC · disparo por tensión','Conmuta al superar 32 V en cada semiciclo.',{sourceExtra:{value:60,frequency:50},series:1000})},
+ {type:'photodiode',build:()=>shunt('photodiode','Fotodiodo en inversa','La corriente crece con la iluminación y no depende de la tensión aplicada.',{source:'dc',sourceExtra:{value:5},series:10000,rotation:270,duration:.01,steps:100})},
+ {type:'phototransistor',build:()=>shunt('phototransistor','Fototransistor con carga de colector','500 lx producen 500 µA de colector.',{source:'dc',sourceExtra:{value:5},series:1000,duration:.01,steps:100})},
+ {type:'igbt',build:()=>transistorStage('igbt','IGBT · conmutación de carga','Puerta de 15 V, carga de 10 Ω a 24 V.',5,24,10,{resistance:100,source:'pulse',extra:{value:15,frequency:1000,duty:.5}})},
+ {type:'darlington',build:()=>transistorStage('darlington','Darlington · ganancia en cascada','Unos 400 µA de base controlan la carga de 100 Ω.',2000,12,100,{resistance:10000,source:'dc',extra:{value:5}})},
+ {type:'tl431',build:reference},
+ {type:'lm393',build:comparator},
+ {type:'inamp',build:instrumentation},
+ {type:'bsource',build:behavioural},
+ {type:'vswitch',build:controlledSwitch},
+ {type:'wattmeter',build:powerMeter},
+ {type:'jkff',build:()=>chipSheet('jkff','Flip-flop JK · modo conmutación','Con J y K altos, Q se invierte en cada flanco ascendente.',{0:5,1:{frequency:10},2:5})},
+ {type:'srlatch',build:()=>chipSheet('srlatch','Latch SR','S a 2 Hz y R a 3 Hz: Q guarda el último pulso activo.',{0:{frequency:2,duty:.2},1:{frequency:3,duty:.2}},1)},
+ {type:'dlatch',build:()=>chipSheet('dlatch','Latch D transparente','Q copia D mientras EN está alto.',{0:{frequency:7},1:{frequency:2}},1)},
+ {type:'hc138',build:()=>chipSheet('hc138','74HC138 · decodificador','Tres relojes recorren las direcciones: una sola salida baja por vez.',{0:{frequency:8},1:{frequency:4},2:{frequency:2},3:5},1)},
+ {type:'hc283',build:()=>chipSheet('hc283','74HC283 · sumador de 4 bits','A = 5 y B = 3 con acarreo alterno.',{0:5,1:0,2:5,3:0,4:5,5:5,6:0,7:0,8:{frequency:4}},1)},
 ];
 export const labExamples=lab.map(e=>({id:e.id,name:e.name,description:e.description,category:'Análisis',available:true,build:()=>e.build()}));

@@ -52,13 +52,30 @@ case 'dip':s='<rect x="-30" y="-35" width="60" height="70"/>'+[-20,0,20].map(y=>
 }
 if(s)return `<g class="sym" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${s}</g>`;
 const dependent=inner=>line('M-50 -20H-30M-50 20H-30M50 -20H22V-14M50 20H22V14')+'<rect x="-30" y="-32" width="72" height="64" rx="3" stroke-dasharray="3 3" stroke-width="1" opacity=".55"/><path d="M22 -24L36 0L22 24L8 0Z"/>'+inner+'<circle cx="-30" cy="-20" r="2"/><circle cx="-30" cy="20" r="2"/>';
+const leads='M-50 0H-22M22 0H50',arrows=(x=-16,y=-26)=>line(`M${x} ${y}l10 10M${x-3} ${y-2}l-2 8 8-2z M${x+12} ${y}l10 10`),diodeBody=(flip=false)=>flip?'<path d="M14 -14L-14 0L14 14Z" class="sym-tint"/>'+line('M-14 -14V14'):'<path d="M-14 -14L14 0L-14 14Z" class="sym-tint"/>'+line('M14 -14V14');
 switch(c.symbol){
+ case 'pwl':s='<circle r="24"/>'+line('M-50 0H-24M24 0H50M-15 8L-7 -8H3L12 8')+'';break;
+ case 'threephase':s='<circle r="24"/>'+line('M-50 0H-24M50 -30H16V-18M50 0H24M50 30H16V18')+text('3~',0,5,13);break;
+ case 'cell':s=line('M-50 0H-12M-12 -21V21M-3 -12V12M-3 0H8M36 0H50')+'<rect x="8" y="-6" width="28" height="12"/>';break;
+ case 'solarcell':s=line('M-50 0H-14M14 0H50M-14 -20V20M-6 -12V12')+line('M14 0V0')+'<rect x="-14" y="-22" width="28" height="44" rx="2"/>'+line('M-14 -7H14M-14 7H14M0 -22V22');break;
+ case 'varistor':s=line('M-50 0H-25M25 0H50M-32 16H-22L22 -16')+'<rect x="-25" y="-9" width="50" height="18"/>';break;
+ case 'tvs':s=line('M-50 0H-26M26 0H50M-26 -14V14M26 -14V14M-26 0H26')+'<path d="M-26 0L-2 -12V12Z" class="sym-tint"/><path d="M26 0L2 -12V12Z" class="sym-tint"/>';break;
+ case 'diac':s=line('M-50 0H-14M14 0H50M-14 -18V18M14 -18V18')+'<path d="M-14 -14L14 -4L-14 6Z" class="sym-tint"/><path d="M14 14L-14 4L14 -6Z" class="sym-tint"/>';break;
+ case 'photodiode':s=line(leads)+diodeBody(true)+arrows(-18,-30);break;
+ case 'phototransistor':s='<circle r="26"/>'+line('M-50 0H-22M50 0H22M-8 -14V14M-8 -5L22 -14M-8 5L22 14')+arrows(-30,-34);break;
+ case 'igbt':s='<circle r="28"/>'+line('M0 -50V-16L-12 -8V8L0 16V50M-50 0H-19M-19 -14V14')+'<path d="M-6 12L2 18L0 8Z" fill="currentColor"/>';break;
+ case 'darlington':s='<circle r="28"/>'+line('M0 -50V-12L-10 -4M0 50V16L-10 8M-50 0H-24M-24 -10V10M-24 0H-10M-10 -10V14')+'<path d="M-4 13L2 18L-1 10Z" fill="currentColor"/>';break;
+ case 'tl431':s=line('M0 -50V-14M0 14V50M-50 0H-8M-14 -14H14')+'<path d="M-14 14H14L0 -14Z" class="sym-tint"/>'+line('M-14 -14L-14 -8M14 -14L14 -20');break;
+ case 'bsource':s=line('M-50 -20H-30M-50 20H-30M50 -20H22V-14M50 20H22V14')+'<circle cx="22" r="15"/>'+text('B',22,5,13)+'<rect x="-30" y="-32" width="72" height="64" rx="3" stroke-dasharray="3 3" stroke-width="1" opacity=".55"/>'+'<circle cx="-30" cy="-20" r="2"/><circle cx="-30" cy="20" r="2"/>';break;
+ case 'vswitch':s=line('M-50 -20H-30M-50 20H-30M50 -20H24M50 20H24M24 -20V-12M24 20V12M24 -12L10 8')+'<circle cx="24" cy="12" r="2.5"/><rect x="-30" y="-32" width="72" height="64" rx="3" stroke-dasharray="3 3" stroke-width="1" opacity=".55"/><circle cx="-30" cy="-20" r="2"/><circle cx="-30" cy="20" r="2"/>';break;
+ case 'wattmeter':s='<circle r="24"/>'+line('M-50 -20H-22M-50 20H-22M50 -20H22M50 20H22')+text('W',0,5,15);break;
  case 'funcgen':s='<circle r="24"/>'+line('M-50 0H-24M24 0H50')+line(['M-15 0C-11 -16 -4 -16 0 0S11 16 15 0','M-14 8V-8H0V8H14V-8','M-15 8L-7 -8L7 8L15 -8','M-15 8L0 -8V8L15 -8V8'][c.waveform??0]||'M-15 0H15');break;
  case 'vcvs':s=dependent(line('M22 -7V-1M19 -4H25M19 6H25'));break;
  case 'ccvs':s=dependent(line('M22 -7V-1M19 -4H25M19 6H25')+line('M-30 -20V20'));break;
  case 'vccs':s=dependent(line('M22 -10V10M18 5L22 10L26 5'));break;
  case 'cccs':s=dependent(line('M22 -10V10M18 5L22 10L26 5')+line('M-30 -20V20'));break;
- case 'netlabel':s=line('M0 30V8')+'<path d="M-30 -20H30V8H-30Z"/>'+text(String(c.net||'').slice(0,8),0,-2,12);break;
+ case 'netlabel':s=line('M0 30V8')+'<path d="M-30 -20H30V8H-30Z"/>'+`<g transform="rotate(${-(c.rotation||0)} 0 -6)">${text(String(c.net||'').slice(0,8),0,-2,12)}</g>`;break;
+ case 'note':s=String(c.text||'').split(/\s*\|\s*/).map((row,i)=>`<text x="0" y="${i*17}" stroke="none" fill="currentColor" style="font:13px Arial,sans-serif">${row.replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]))}</text>`).join('');break;
  case 'resistor':s=line('M-50 0H-25M25 0H50')+'<rect x="-25" y="-9" width="50" height="18"/>';break;
  case 'capacitor':s=line('M-50 0H-7M-7 -20V20M7 -20V20M7 0H50');if(c.type==='electrolytic')s+=line('M-25 -15H-15M-20 -20V-10');break;
 case 'inductor':s=line('M-50 0H-26M26 0H50')+'<path d="M-26 0a6.5 10 0 0 1 13 0a6.5 10 0 0 1 13 0a6.5 10 0 0 1 13 0a6.5 10 0 0 1 13 0" fill="none"/>';break;

@@ -1,7 +1,7 @@
 'use strict';
 
 const { contextBridge, ipcRenderer } = require('electron');
-const commands = new Set(['new', 'open', 'save', 'save-as', 'save-and-close', 'export', 'help', 'examples', 'simulate', 'scope', 'undo', 'redo', 'copy', 'paste']);
+const commands = new Set(['new', 'open', 'save', 'save-as', 'save-and-close', 'export', 'help', 'examples', 'simulate', 'scope', 'undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'analysis', 'palette']);
 
 // Only these narrow capabilities cross the isolated renderer boundary.
 contextBridge.exposeInMainWorld('circuitlabDesktop', Object.freeze({
@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('circuitlabDesktop', Object.freeze({
   openProject: () => ipcRenderer.invoke('circuitlab:open-project'),
   saveProject: (value) => ipcRenderer.invoke('circuitlab:save-project', value),
   exportFile: (value) => ipcRenderer.invoke('circuitlab:export-file', value),
+  exportPdf: (value) => ipcRenderer.invoke('circuitlab:export-pdf', value),
   setDocument: (value) => ipcRenderer.invoke('circuitlab:set-document', value),
   signalReady: () => ipcRenderer.invoke('circuitlab:ready'),
   onCommand: (callback) => {

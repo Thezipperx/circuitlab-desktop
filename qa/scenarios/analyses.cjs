@@ -1,14 +1,14 @@
 module.exports=async({js,shot,wait})=>{
  const out={};
  const open=id=>js(`globalThis.circuitlabStudio.api.openExample(${JSON.stringify(id)})`);
- const tab=async t=>{await js(`document.querySelector('[data-tab=${t}]').click()`);await wait(150);};
+ const tab=async t=>{await js(`(()=>{const e=document.querySelector('[name=analysisType]');e.value='${t}';e.dispatchEvent(new Event('change',{bubbles:true}));})()`);await wait(150);};
  const run=async(ms=1500)=>{await js("document.querySelector('.analysis-run').click()");await wait(ms);};
  const text=()=>js(`(document.querySelector('.analysis-result').innerText||'').slice(0,300)`);
  const set=async(name,value,change=false)=>{await js(`(()=>{const e=document.querySelector('.analysis-form [name=${name}]');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}));${change?"e.dispatchEvent(new Event('change',{bubbles:true}));":''}})()`);if(change)await wait(120);};
  const pick=async(name,prefix,change=false)=>{const value=await js(`[...document.querySelector('.analysis-form [name=${name}]').options].find(o=>o.text.startsWith(${JSON.stringify(prefix)}))?.value`);if(value===undefined||value===null)throw Error('Sin opción '+prefix+' en '+name+': '+await js(`[...document.querySelector('.analysis-form [name=${name}]').options].map(o=>o.text).join(' | ')`));await set(name,value,change);};
  const only=label=>js(`(()=>{for(const i of document.querySelectorAll('.analysis-form [data-output]')){i.checked=i.parentElement.innerText.trim()===${JSON.stringify(label)};i.dispatchEvent(new Event('change',{bubbles:true}));}})()`);
  await open('lab-sallen-key');await wait(250);await js("document.getElementById('analysis-open').click()");await wait(250);
- await js("document.querySelector('.analysis-window').classList.add('maximized')");
+ await js("document.getElementById('scope-window-maximize').click()");await wait(200);
  await run();await shot('20-sallen');out.sallen=await text();
  await open('lab-bjt-curves');await wait(300);await tab('dc');
  await pick('target','V');await set('dcStart','0');await set('dcStop','10');await pick('secondTarget','I',true);
@@ -20,7 +20,9 @@ module.exports=async({js,shot,wait})=>{
  await open('lab-rc-bode');await wait(300);await tab('montecarlo');await set('subType','ac',true);await set('start','10');await set('stop','100k');await run(2500);await shot('23-montecarlo');out.mc=await text();
  await open('lab-wheatstone');await wait(300);await tab('thevenin');await run(700);await shot('24-thevenin');out.th=await text();
  await open('lab-ce-amp');await wait(300);await tab('op');await run(800);await shot('25-op');out.op=await text();
- await js("document.querySelector('.analysis-window').classList.remove('maximized');document.querySelector('[data-win=close]').click()");
- await wait(200);await shot('26-amp');
+ await tab('noise');await run(1200);await shot('27-ruido');out.noise=await text();
+ await tab('fourier');await set('fundamental','1k');await run(2500);await shot('28-fourier');out.fourier=await text();
+ await tab('sensitivity');await run(1500);await shot('29-sensibilidad');out.sens=await text();
+ await js("document.getElementById('scope-window-maximize').click()");await wait(200);await shot('26-amp');
  return out;
 };

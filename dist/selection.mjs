@@ -76,3 +76,47 @@ export function pasteItems(project,clip,at=null){
 }
 
 export const allItems=project=>new Set([...project.components.map(c=>c.id),...project.wires.map(w=>w.id)]);
+
+// Reflects across the vertical axis through the selection. A reflection reverses
+// the rotation direction, so each component also takes the opposite angle.
+export function mirrorGroup(project,ids){
+ const members=project.components.filter(c=>ids.has(c.id));
+ if(!members.length)return project;
+ const xs=members.map(c=>c.x),axis=(Math.min(...xs)+Math.max(...xs))/2,flip=p=>({...p,x:2*axis-p.x});
+ const rigid=rigidWires(project,ids),oldPins=members.flatMap(pins);
+ const components=project.components.map(c=>ids.has(c.id)?{...c,x:2*axis-c.x,mirror:!c.mirror,rotation:(360-(c.rotation||0))%360}:c);
+ const newPins=components.filter(c=>ids.has(c.id)).flatMap(pins),stationaryPins=components.filter(c=>!ids.has(c.id)).flatMap(pins);
+ const carried=project.wires.filter(w=>rigid.has(w.id)).map(w=>({...w,points:w.points.map(flip)}));
+ return {...project,components,wires:[...relocateWires(project.wires.filter(w=>!rigid.has(w.id)),oldPins,newPins,{stationaryPins}),...carried]};
+}
+
+// Moves each selected component to a shared edge or centre line.
+export function alignItems(project,ids,mode){
+ const members=project.components.filter(c=>ids.has(c.id));
+ if(members.length<2)return project;
+ const xs=members.map(c=>c.x),ys=members.map(c=>c.y),snap=v=>Math.round(v/GRID)*GRID;
+ const target={left:Math.min(...xs),right:Math.max(...xs),center:snap((Math.min(...xs)+Math.max(...xs))/2),top:Math.min(...ys),bottom:Math.max(...ys),middle:snap((Math.min(...ys)+Math.max(...ys))/2)}[mode];
+ const horizontal=['left','right','center'].includes(mode);
+ let next=project;
+ for(const c of members){const delta=target-(horizontal?c.x:c.y);if(delta)next=translate(next,new Set([c.id]),horizontal?delta:0,horizontal?0:delta);}
+ return next;
+}
+
+// Equal spacing between the first and last selected component along one axis.
+export function distributeItems(project,ids,axis='x'){
+ const members=project.components.filter(c=>ids.has(c.id)).sort((a,b)=>a[axis]-b[axis]);
+ if(members.length<3)return project;
+ const first=members[0][axis],gap=(members.at(-1)[axis]-first)/(members.length-1);
+ let next=project;
+ members.forEach((c,i)=>{const delta=Math.round((first+gap*i-c[axis])/GRID)*GRID;if(delta)next=translate(next,new Set([c.id]),axis==='x'?delta:0,axis==='y'?delta:0);});
+ return next;
+}
+
+// References in reading order, keeping each prefix.
+export function renumber(project){
+ const groups=new Map();
+ for(const c of project.components){const prefix=/^[A-Za-z]+/.exec(c.ref)?.[0]||'X';if(!groups.has(prefix))groups.set(prefix,[]);groups.get(prefix).push(c);}
+ const refs=new Map();
+ for(const [prefix,list]of groups)[...list].sort((a,b)=>a.y-b.y||a.x-b.x).forEach((c,i)=>refs.set(c.id,prefix+(i+1)));
+ return {...project,components:project.components.map(c=>({...c,ref:refs.get(c.id)}))};
+}

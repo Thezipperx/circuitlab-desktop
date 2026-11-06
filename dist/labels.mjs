@@ -2,11 +2,15 @@ import {resistance} from './controls.mjs';
 import {pins,format} from './catalog.mjs';
 import {symbolBounds} from './symbol-layout.mjs';
 const overlaps=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
-export function componentBounds(c){const b=symbolBounds(c),angle=(c.rotation||0)*Math.PI/180,co=Math.cos(angle),si=Math.sin(angle),corners=[[b.x,b.y],[b.x+b.w,b.y],[b.x,b.y+b.h],[b.x+b.w,b.y+b.h]].map(([x,y])=>({x:c.x+x*co-y*si,y:c.y+x*si+y*co})),ps=[...corners,...pins(c)],xs=ps.map(p=>p.x),ys=ps.map(p=>p.y),x=Math.min(...xs),y=Math.min(...ys);return {x,y,w:Math.max(...xs)-x,h:Math.max(...ys)-y};}
+export function componentBounds(c){const local=symbolBounds(c),b=c.mirror?{...local,x:-local.x-local.w}:local,angle=(c.rotation||0)*Math.PI/180,co=Math.cos(angle),si=Math.sin(angle),corners=[[b.x,b.y],[b.x+b.w,b.y],[b.x,b.y+b.h],[b.x+b.w,b.y+b.h]].map(([x,y])=>({x:c.x+x*co-y*si,y:c.y+x*si+y*co})),ps=[...corners,...pins(c)],xs=ps.map(p=>p.x),ys=ps.map(p=>p.y),x=Math.min(...xs),y=Math.min(...ys);return {x,y,w:Math.max(...xs)-x,h:Math.max(...ys)-y};}
 const textWidth=text=>Array.from(text).reduce((width,char)=>width+(/[WM@%—]/u.test(char)?11:/[ilI1 .·,:;'’]/u.test(char)?4:/[A-Z]/u.test(char)?8:7),0);
 function annotationLines(c,r){
  const lines=[c.ref,c.type==='ground'?'GND':['npn','pnp'].includes(c.type)?'β = '+format(c.value):['switch','button'].includes(c.type)?c.value?'Cerrado':'Abierto':format(c.value,c.unit)];
+ if(['opamp','comparator','inamp'].includes(c.type))lines[1]='A = '+format(c.value);
  if(c.type==='netlabel')lines[1]=c.net||'';
+ if(c.part)lines[1]=c.part;
+ if(c.type==='bsource')lines[1]=String(c.expression).slice(0,18);
+ if(c.type==='pwl')lines[1]='PWL';
  if(c.type==='rgbstrip')lines[1]=`${c.ledCount??12} LED · ${Number(((c.ledCount??12)/60).toFixed(3))} m`;
  if(c.type==='ws2811')lines[1]=`${c.ledCount??36} LED · ${(c.ledCount??36)/3} píxeles`;
  if(c.type==='ws2812')lines[1]=`${c.ledCount??12} píxeles`;

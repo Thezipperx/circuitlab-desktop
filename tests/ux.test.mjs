@@ -8,7 +8,7 @@ import {simulate} from '../dist/engine.mjs';
 import {loadExample} from '../dist/examples.mjs';
 import {netView,netMembers,signalValues,signalChoice,choiceSignal,signalLabel,signalMembers} from '../dist/net-ui.mjs';
 import {libraryItems} from '../dist/library-ui.mjs';
-import {scopeTraces,selectedTrace} from '../dist/scope.mjs';
+import {scopeTraces,scopeChannels,selectedTrace} from '../dist/scope.mjs';
 import {validateProject} from '../dist/project.mjs';
 import {captureSimulation,settingFields} from '../dist/settings.mjs';
 import {validateSettingInput} from '../dist/setting-inputs.mjs';
@@ -88,7 +88,7 @@ test('Captura usa valores confirmados mientras se edita un ajuste inválido',()=
 test('CSV de canales usa las mismas identidades y muestras que las curvas, incluidas operaciones',()=>{
  const p=loadExample('component-diode'),result=simulate(p,{mode:'transient',duration:.02,steps:40,faults:false}),d=p.components.find(c=>c.type==='diode'),r=p.components.find(c=>c.type==='resistor'),choice=signalChoice(voltage(terminal(r,0)));
  const values={'channel-a':d.id,'channel-b':choice,'quantity-a':'voltage','quantity-b':'voltage','scope-math':'subtract'},downloads=[];
- const ctx=vm.createContext({project:p,result,scopeTraces,$:id=>({value:values[id]}),download:(...args)=>downloads.push(args),toast:()=>assert.fail('Unexpected toast')});
+ const ctx=vm.createContext({project:p,result,scopeTraces,scopeChannels,$:id=>({value:values[id]}),download:(...args)=>downloads.push(args),toast:()=>assert.fail('Unexpected toast')});
  const source=readFileSync(new URL('../dist/app.mjs',import.meta.url),'utf8').split(/\r?\n/).find(l=>l.startsWith('function csvChannels()'));
  vm.runInContext(source+';csvChannels();',ctx);assert.equal(downloads.length,1);
  const [header,...rows]=downloads[0][0].split('\n');assert.match(header,/V\(D1\.1, D1\.2\)/);assert.match(header,/V\(R1\.1, GND\)/);assert.match(header,/A−B/);

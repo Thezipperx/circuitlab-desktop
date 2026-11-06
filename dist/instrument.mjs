@@ -1,7 +1,7 @@
 import {tracePath} from './trace-path.mjs';
 import {settingValue} from './setting-inputs.mjs';
 import {format,parseValue} from './catalog.mjs';
-import {scopeTraces,sharedRanges,selectedTrace,digitalTrace} from './scope.mjs';
+import {scopeTraces,scopeChannels,sharedRanges,selectedTrace,digitalTrace} from './scope.mjs';
 import {channelRange,niceDivision} from './sampling.mjs';
 import {cursorReadings,interpolate,statistics,spectrum,pulseMetrics,harmonicDistortion} from './measurements.mjs';
 const $=id=>document.getElementById(id), clamp=v=>Math.max(0,Math.min(1,v));
@@ -20,7 +20,7 @@ export class InstrumentView {
  point(e){const r=$('scope').getBoundingClientRect(),g=this.geom;return {x:clamp((e.clientX-r.left-g.left)/g.width),y:clamp((e.clientY-r.top-g.top)/g.height)};}
  draw(context){this.context=context;const {result,project,liveMode}=context,svg=$('scope'),W=Math.max(240,svg.clientWidth||720),H=Math.max(70,svg.clientHeight||160);
   svg.setAttribute('viewBox',`0 0 ${W} ${H}`);this.W=W;this.H=H;this.geom={left:58,top:20,width:W-76,height:H-30};this.series=result?.series||[];this.times=this.series.map(s=>s.time);
-  const channels=['a','b'].map(x=>({id:$('channel-'+x).value,quantity:$('quantity-'+x).value})),data=scopeTraces(this.series,channels,$('scope-math').value,{project,result});this.traces=data.traces;
+  const channels=scopeChannels($),data=scopeTraces(this.series,channels,$('scope-math').value,{project,result,expression:$('scope-expression')?.value});this.traces=data.traces;
   const mode=$('scope-view').value;$('scope-view').closest('.instrument-tabs').querySelector('.scope-menu').classList.toggle('fft-active',mode==='fft');$('cursor-mode').disabled=$('cursor-active').disabled=mode!=='time';
   svg.setAttribute('aria-label',mode==='xy'?'Gráfico XY de Lissajous':mode==='fft'?'Espectro de amplitud FFT':'Osciloscopio temporal con cursores');
   let out='',reading='';try{({out,reading}=mode==='xy'?this.xy():mode==='fft'?this.fft():this.time());}catch(err){out=text(W/2,H/2,err.message,'#e7ba66','middle');reading='';}
@@ -38,8 +38,24 @@ export class InstrumentView {
   $('axis-start').textContent=format(xrange.min,xunit);$('axis-mid').textContent=format((xrange.min+xrange.max)/2,xunit);$('axis-end').textContent=format(xrange.max,xunit);
   return out;
  }
- time(){const {result,project,liveMode}=this.context,duration=result?.duration||.02,start=result?.startTime||0;
-  const active=this.traces.filter(t=>t.available!==false);if(!active.length&&result)return {out:text(this.W/2,this.H/2,'Señal no disponible','#e7ba66','middle'),reading:'Elegí otro punto de medición.'};const forRange=active.map(t=>({...t,values:t.values.slice()}));
+ // Places the latest trigger crossing 10 % into a window half as long as the
+ // record, which the capture doubles while a trigger is armed.
+ triggerWindow(active,start,duration){
+  const mode=$('trigger-mode')?.value,source=active.find(t=>t.name===$('trigger-source')?.value)||active[0],times=this.times;
+  if(!['rising','falling'].includes(mode)||!source||times.length<4)return {start,duration,armed:false};
+  const span=duration/2,end=Math.min(start+duration,times.at(-1)),level=Number(settingValue($('trigger-level')))||0,values=source.values,rising=mode==='rising';
+  for(let i=times.length-1;i>0;i--){
+   if(times[i]+span*.9>end)continue;
+   const a=values[i-1],b=values[i];
+   if(rising?a<level&&b>=level:a>level&&b<=level){
+    const t=times[i-1]+(times[i]-times[i-1])*(level-a)/(b-a);
+    return {start:Math.max(start,t-span*.1),duration:span,armed:true,level,source,time:t};
+   }
+  }
+  return {start:end-span,duration:span,armed:false,level,source};
+ }
+ time(){const {result,project,liveMode}=this.context;let duration=result?.duration||.02,start=result?.startTime||0;
+  const active=this.traces.filter(t=>t.available!==false);const trigger=result?this.triggerWindow(active,start,duration):{start,duration};start=trigger.start;duration=trigger.duration;if(!active.length&&result)return {out:text(this.W/2,this.H/2,'Señal no disponible','#e7ba66','middle'),reading:'Elegí otro punto de medición.'};const forRange=active.map(t=>({...t,values:t.values.slice()}));
   if(liveMode&&!project.components.some(c=>['ac','pulse','clock','funcgen'].includes(c.type)))for(const t of forRange)if(t.unit==='V'&&['capacitor','electrolytic'].includes(project.components.find(c=>c.id===t.id)?.type))t.values.push(...project.components.filter(c=>['dc','battery'].includes(c.type)).map(c=>c.value));
   if(!result)forRange.forEach(t=>t.values=[-5,5]);
   const ranges=sharedRanges(forRange,$('volts-a').value==='auto'?null:Number($('volts-a').value),Number(settingValue($('offset-a')))||0,$('amps-div').value==='auto'?null:Number($('amps-div').value));
@@ -49,6 +65,7 @@ export class InstrumentView {
    const dy=v=>g.top+g.height-(v-range.min)/(range.max-range.min)*g.height;
    out+=this.axes({min:start,max:start+duration},range,{yunit:items[0].unit})+text(this.W-18,g.top-(compact?3:7),format(range.voltsPerDiv,items[0].unit)+'/div','#b4cad6','end',compact?9:10);
    out+=`<defs><clipPath id="scope-clip-${index}"><rect x="${g.left}" y="${g.top}" width="${g.width}" height="${g.height}"/></clipPath></defs>`;
+   if(trigger.source&&items.includes(trigger.source)){const y=dy(trigger.level);out+=`<path class="trigger-level" d="M${g.left} ${y}H${g.left+g.width}" stroke="${trigger.source.color}" stroke-dasharray="2 5" opacity=".7"/>`+text(g.left+g.width-2,y-3,'T','#dce9ed','end',10);}
    items.forEach((t,i)=>{const digital=t.key==='M'?this.traces.slice(0,2).every(trace=>digitalTrace(trace,project)):digitalTrace(t,project);let d=tracePath(this.times,t.values,time=>g.left+(time-start)/duration*g.width,dy,{linear:digital});if(this.series.length===1)d+=`H${g.left+g.width}`;out+=`<path class="scope-trace" style="color:${t.color}" data-trace="${t.name}" d="${d}" clip-path="url(#scope-clip-${index})" fill="none" stroke="${t.color}" stroke-width="1.7"/>`+text(g.left+i*70,g.top-(compact?3:7),t.name+' · '+t.unit,t.color,'start',compact?9:10);});
    const mode=$('cursor-mode').value;if(mode==='time')this.positions.time.forEach((f,i)=>{const x=g.left+f*g.width;out+=`<path data-cursor="T${i+1}" d="M${x} ${g.top}V${g.top+g.height}" stroke="${i?'#ecbd75':'#dce9ed'}" stroke-dasharray="4 3"/>`+text(x+4,g.top+12,'T'+(i+1),i?'#ecbd75':'#dce9ed');});
    if(mode==='level'&&index===levelPanel)this.positions.level.forEach((f,i)=>{const y=g.top+f*g.height;out+=`<path data-cursor="Y${i+1}" d="M${g.left} ${y}h${g.width}" stroke="${i?'#ecbd75':'#dce9ed'}" stroke-dasharray="4 3"/>`+text(g.left+4,y-4,'Y'+(i+1));});
@@ -75,7 +92,7 @@ export class InstrumentView {
  }
  fft(){const trace=selectedTrace(this.traces,$('measure-channel').value),window=$('fft-window').value,removeDC=$('fft-dc').checked;
   if(!this.context.result)return {out:'',reading:''};if(!trace)throw Error('Señal no disponible para FFT.');
-  const key=[trace.name,$('channel-a').value,$('channel-b').value,$('quantity-a').value,$('quantity-b').value,$('scope-math').value,window,removeDC].join('|');
+  const key=[trace.name,...this.traces.map(t=>t.id+':'+t.quantity),$('scope-math').value,window,removeDC].join('|');
   if(this.cache?.series!==this.series||this.cache.key!==key)this.cache={series:this.series,key,data:spectrum(this.realIndices().map(i=>this.times[i]),this.realIndices().map(i=>trace.values[i]),{window,removeDC})};const data=this.cache.data;
   const known=Math.max(0,...this.context.project.components.map(c=>c.frequency||0));let max=settingValue($('fft-max')).trim().toLowerCase()==='auto'?Math.min(data.nyquist,niceDivision(Math.max(known*3,data.peak.frequency*3,data.recordResolution*6)/10)*10):parseValue(settingValue($('fft-max')));if(!(max>0)||!Number.isFinite(max))throw Error('Frecuencia máxima inválida.');max=Math.min(max,data.nyquist);
   const bins=data.bins.filter(b=>b.frequency<=max),db=$('fft-scale').value==='db',peakDb=Math.max(...bins.map(b=>b.db)),dbTop=Number.isFinite(peakDb)?Math.ceil(peakDb/20)*20:0,r=db?{min:Math.min(-100,dbTop-100),max:dbTop}:channelRange([0,...bins.map(b=>b.amplitude)]);if(!db){const amplitude=Math.max(...bins.map(b=>b.amplitude));r.min=0;r.max=amplitude>0?4*niceDivision(amplitude/4||amplitude):1;}

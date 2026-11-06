@@ -22,8 +22,8 @@ export function scopeMinimizedRect(value={},bounds={width:1280,height:720}){
 }
 
 export class ScopeWindow{
- constructor({document=globalThis.document,window=globalThis.window,onChange=()=>{}}={}){
-  this.document=document;this.window=window;this.onChange=onChange;
+ constructor({document=globalThis.document,window=globalThis.window,onChange=()=>{},storageKey:key=storageKey,defaults={}}={}){
+  this.document=document;this.window=window;this.onChange=onChange;this.storageKey=key;
   this.board=document.querySelector('.workbench');this.element=document.querySelector('.instruments');
   this.heading=this.element.querySelector('.instrument-heading');this.toggle=document.getElementById('scope-toggle');
   this.opener=document.getElementById('scope-window-open');this.resizer=document.querySelector('.scope-resizer');
@@ -36,8 +36,8 @@ export class ScopeWindow{
    const button=document.createElement('button');button.type='button';button.id='scope-window-'+name;button.textContent=symbol;button.title=label;button.setAttribute('aria-label',label);button.setAttribute('aria-controls','scope-window');this.controls.append(button);this.buttons[name]=button;
   }
   this.grip=document.createElement('div');this.grip.className='scope-window-resize';this.grip.tabIndex=0;this.grip.setAttribute('role','button');this.grip.setAttribute('aria-label','Redimensionar osciloscopio con las flechas');this.grip.title='Arrastrar para redimensionar · flechas para ajustar';this.element.append(this.grip);
-  let saved={};try{saved=JSON.parse(window.localStorage.getItem(storageKey)||'{}');}catch{}
-  this.state=scopeWindowState(saved,this.bounds());
+  let saved={};try{saved=JSON.parse(window.localStorage.getItem(key)||'{}');}catch{}
+  this.state=scopeWindowState({...defaults,...saved},this.bounds());
   this.opener.onclick=()=>{if(!this.state.open||this.state.minimized)this.open();else this.minimize();};
   this.toggle.onclick=event=>{if(this.skipToggleClick){this.skipToggleClick=false;if(event?.detail!==0){event?.preventDefault();return;}}this.state.minimized?this.open({focus:false}):this.minimize();};
   this.buttons.close.onclick=()=>this.close();this.buttons.minimize.onclick=()=>this.state.minimized?this.open({focus:false}):this.minimize();
@@ -80,7 +80,7 @@ export class ScopeWindow{
   this.opener.setAttribute('aria-expanded',String(s.open&&!s.minimized));this.opener.setAttribute('aria-controls','scope-window');this.opener.setAttribute('aria-pressed',String(s.open&&!s.minimized));this.opener.title=s.open&&!s.minimized?'Minimizar osciloscopio':'Abrir osciloscopio';
   this.setButton('dock',floating?'Acoplar osciloscopio':'Separar osciloscopio',floating?'▤':'↗');this.setButton('minimize',s.minimized?'Restaurar osciloscopio':'Minimizar osciloscopio',s.minimized?'↗':'−');this.setButton('maximize',s.maximized?'Restaurar tamaño del osciloscopio':'Maximizar osciloscopio',s.maximized?'❐':'□');
   this.buttons.maximize.setAttribute('aria-pressed',String(s.maximized));this.buttons.dock.setAttribute('aria-pressed',String(!floating));this.grip.hidden=!floating||s.minimized||s.maximized;
-  if(save){try{this.window.localStorage.setItem(storageKey,JSON.stringify(s));}catch{}}
+  if(save){try{this.window.localStorage.setItem(this.storageKey,JSON.stringify(s));}catch{}}
   if(s.open&&!s.minimized)this.onChange();
  }
  setButton(name,label,symbol){const button=this.buttons[name];button.title=label;button.setAttribute('aria-label',label);button.textContent=symbol;}

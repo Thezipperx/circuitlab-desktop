@@ -1,8 +1,8 @@
 {
   "name": "circuitlab-desktop",
   "private": true,
-  "version": "0.17.0",
-  "description": "CircuitLab Desktop — diseño y simulación educativa de circuitos",
+  "version": "0.18.0",
+  "description": "CircuitLab Studio: diseño y simulación de circuitos",
   "author": "CircuitLab",
   "main": "desktop/main.cjs",
   "type": "module",

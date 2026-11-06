@@ -15,7 +15,7 @@ const MIME_TYPES = Object.freeze({
   '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.woff': 'font/woff',
   '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.h': 'text/plain; charset=utf-8',
 });
-const EXPORT_EXTENSIONS = new Set(['json', 'csv', 'svg', 'png', 'txt', 'cir', 'ino', 'h', 'hpp', 'c', 'cpp']);
+const EXPORT_EXTENSIONS = new Set(['json', 'csv', 'svg', 'png', 'txt', 'cir', 'ino', 'h', 'hpp', 'c', 'cpp', 'pdf']);
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:", "font-src 'self'", "connect-src 'self' https:",

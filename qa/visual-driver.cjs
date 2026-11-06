@@ -26,8 +26,10 @@ app.whenReady().then(async()=>{
  const drag=async(x1,y1,x2,y2,steps=8)=>{mouse('mouseMove',x1,y1);mouse('mouseDown',x1,y1);await wait(30);for(let i=1;i<=steps;i++){mouse('mouseMove',x1+(x2-x1)*i/steps,y1+(y2-y1)*i/steps,{modifiers:['leftButtonDown']});await wait(16);}mouse('mouseUp',x2,y2);await wait(80);};
  const key=async(keyCode,modifiers=[])=>{wc.sendInputEvent({type:'keyDown',keyCode,modifiers});wc.sendInputEvent({type:'char',keyCode,modifiers});wc.sendInputEvent({type:'keyUp',keyCode,modifiers});await wait(60);};
  const size=async(w,h)=>{win.setContentSize(w,h);await wait(200);};
+ const printShot=async name=>{const dbg=wc.debugger;dbg.attach('1.3');await dbg.sendCommand('Emulation.setEmulatedMedia',{media:'print'});win.setContentSize(1123,794);await wait(500);await shot(name);await dbg.sendCommand('Emulation.setEmulatedMedia',{media:''});dbg.detach();};
+ const pdf=async name=>{const data=await wc.printToPDF({printBackground:true,landscape:true,pageSize:'A4',margins:{marginType:'none'}});fs.writeFileSync(path.join(outDir,name+'.pdf'),data);};
  let result,failure=null;
- try{result=await require(scenarioPath)({js,shot,click,drag,key,wait,size,win,mouse});}catch(error){failure=String(error.stack||error);}
+ try{result=await require(scenarioPath)({js,shot,click,drag,key,wait,size,win,mouse,pdf,printShot});}catch(error){failure=String(error.stack||error);}
  console.log(JSON.stringify({result,failure,errors:errors.slice(0,20)},null,1));
  app.exit(failure?1:0);
 });

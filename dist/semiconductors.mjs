@@ -9,6 +9,10 @@ export const BOLTZMANN_OVER_CHARGE=8.617333262e-5; // V/K
 export const thermalVoltage=(celsius=27)=>BOLTZMANN_OVER_CHARGE*(celsius+273.15);
 
 const GMIN=1e-12;
+const REFERENCE_KELVIN=300.15,BANDGAP=1.11,XTI=3;
+// SPICE temperature law. The forward drop falls about 2 mV/K because Is rises
+// much faster than the thermal voltage.
+export function saturationAt(saturation,celsius=27,ideality=1){const kelvin=celsius+273.15;return saturation*(kelvin/REFERENCE_KELVIN)**(XTI/ideality)*Math.exp(BANDGAP/(ideality*BOLTZMANN_OVER_CHARGE)*(1/REFERENCE_KELVIN-1/kelvin));}
 
 // w such that w + ln(w) = x, i.e. the Wright omega function W(e^x). Evaluating
 // the Lambert solution in the log domain never overflows, however large x is.
@@ -34,11 +38,12 @@ function refineOmega(start,x){
 //   I + Is = (n Vt / Rs) W((Is Rs / n Vt) exp((V + Is Rs) / n Vt))
 // The current is bounded by (V / Rs) at high bias, so the iteration needs no
 // voltage limiting and an overshooting Newton step cannot overflow.
-export function diodeParameters({forwardVoltage,referenceCurrent=.01,ideality=1.8,seriesResistance=.5,temperature=27}){
- const nvt=ideality*thermalVoltage(temperature),rs=Math.max(seriesResistance,1e-4);
+export function diodeParameters({forwardVoltage,referenceCurrent=.01,ideality=1.8,seriesResistance=.5,temperature=27,saturationCurrent=0}){
+ const rs=Math.max(seriesResistance,1e-4),nvt=ideality*thermalVoltage(temperature);
  // Forward voltage is specified at the terminals, so subtract the ohmic drop.
  const junction=Math.max(.05,forwardVoltage-referenceCurrent*rs);
- return {saturation:referenceCurrent/Math.expm1(junction/nvt),nvt,rs};
+ const base=saturationCurrent>0?saturationCurrent:referenceCurrent/Math.expm1(junction/(ideality*thermalVoltage(27)));
+ return {saturation:saturationAt(base,temperature,ideality),nvt,rs};
 }
 export function diodeEvaluate(voltage,{saturation,nvt,rs}){
  const scale=nvt/rs,argument=Math.log(saturation/scale)+(voltage+saturation*rs)/nvt,w=wrightOmega(argument);
