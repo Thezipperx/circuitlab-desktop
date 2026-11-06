@@ -6,13 +6,14 @@ export function componentBounds(c){const b=symbolBounds(c),angle=(c.rotation||0)
 const textWidth=text=>Array.from(text).reduce((width,char)=>width+(/[WM@%—]/u.test(char)?11:/[ilI1 .·,:;'’]/u.test(char)?4:/[A-Z]/u.test(char)?8:7),0);
 function annotationLines(c,r){
  const lines=[c.ref,c.type==='ground'?'GND':['npn','pnp'].includes(c.type)?'β = '+format(c.value):['switch','button'].includes(c.type)?c.value?'Cerrado':'Abierto':format(c.value,c.unit)];
+ if(c.type==='netlabel')lines[1]=c.net||'';
  if(c.type==='rgbstrip')lines[1]=`${c.ledCount??12} LED · ${Number(((c.ledCount??12)/60).toFixed(3))} m`;
  if(c.type==='ws2811')lines[1]=`${c.ledCount??36} LED · ${(c.ledCount??36)/3} píxeles`;
  if(c.type==='ws2812')lines[1]=`${c.ledCount??12} píxeles`;
  if(c.type==='wscontroller')lines[1]=`${c.ledCount??12} píxeles · ${['Color fijo','Barrido','Arcoíris'][c.pattern??1]||'Color fijo'}`;
  if(['ldr','thermistor'].includes(c.type)){lines[1]=format(resistance(c),'Ω');lines.push(c.type==='ldr'?(c.illumination??100)+' lx':(c.temperature??25)+' °C');}
  if(r&&c.type==='pot'){const v=r.pinVoltages||[0,0,0];lines.push('A–W '+format(v[0]-v[2],'V'),'W–B '+format(v[2]-v[1],'V'));}
- if(r&&c.type!=='pot'&&c.type!=='ground'&&format(r.voltage,'V')!==lines[1])lines.push(format(r.voltage,'V'));
+ const shown=r&&Math.abs(r.voltage)<1e-9?0:r?.voltage;if(r&&c.type!=='pot'&&c.type!=='ground'&&format(shown,'V')!==lines[1])lines.push(format(shown,'V'));
  if(r?.effect?.failed)lines.push('DAÑADO');return lines;
 }
 function annotationPosition(c,b,width,height,gap,bodies,placed,wireBoxes){

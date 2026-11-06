@@ -3,7 +3,7 @@ import {settingValue} from './setting-inputs.mjs';
 import {format,parseValue} from './catalog.mjs';
 import {scopeTraces,sharedRanges,selectedTrace,digitalTrace} from './scope.mjs';
 import {channelRange,niceDivision} from './sampling.mjs';
-import {cursorReadings,interpolate,statistics,spectrum} from './measurements.mjs';
+import {cursorReadings,interpolate,statistics,spectrum,pulseMetrics,harmonicDistortion} from './measurements.mjs';
 const $=id=>document.getElementById(id), clamp=v=>Math.max(0,Math.min(1,v));
 const text=(x,y,s,color='#b4cad6',anchor='start',size=10)=>`<text x="${x}" y="${y}" fill="${color}" font-size="${size}" text-anchor="${anchor}">${s}</text>`;
 export function panelGeometry(W,H,count,index){const slot=H/count,top=Math.min(20,slot*.48),bottom=Math.min(10,slot*.12);return {left:58,top:index*slot+top,width:W-76,height:slot-top-bottom};}
@@ -28,7 +28,7 @@ export class InstrumentView {
   if(!data.compatible&&$('scope-math').value!=='none'){const missing=data.traces.filter(t=>t.available===false).map(t=>t.name);reading=data.incompatibility==='unavailable'?`Operación no disponible: ${missing.length===1?'la señal '+missing[0]+' no está disponible':'las señales '+missing.join(' y ')+' no están disponibles'}.`:'Operación no disponible: A y B tienen unidades distintas.';}
   svg.innerHTML=out;const note=result?.resolutionWarning||(result?.historyPartial?'Historial parcial: se conservan muestras consecutivas recientes sin alterar su frecuencia.':'')||(result?.protocol?.captureLimited?'Captura WS parcial: reducí s/div para inspeccionar todos los pulsos.':'');$('cursor-reading').textContent=[reading,note].filter(Boolean).join(' · ');const axis=svg.nextElementSibling;axis.style.marginLeft=this.geom.left+'px';axis.style.marginRight=(W-this.geom.left-this.geom.width)+'px';
   const stats=$('scope-measures');stats.hidden=!$('scope-statistics').checked||!result;
-  if(!stats.hidden)stats.innerHTML=this.traces.filter(t=>t.available!==false).map(t=>{const indices=this.realIndices(),s=statistics(indices.map(i=>this.times[i]),indices.map(i=>t.values[i]));return s?`<span style="color:${t.color}"><b>${t.name}</b> · RMS ${format(s.rms,t.unit)} · pp ${format(s.peakToPeak,t.unit)} · Media ${format(s.mean,t.unit)}${s.frequency?` · f ${format(s.frequency,'Hz')}`:''}</span>`:'';}).join('');
+  if(!stats.hidden)stats.innerHTML=this.traces.filter(t=>t.available!==false).map(t=>{const indices=this.realIndices(),times=indices.map(i=>this.times[i]),values=indices.map(i=>t.values[i]),s=statistics(times,values);if(!s)return '';let extra='';if(s.frequency){const p=pulseMetrics(times,values);let thd=null;try{thd=harmonicDistortion(times,values);}catch{}if(p){extra+=` · Ciclo ${(p.duty*100).toFixed(1)} %`;if(p.rise!==null)extra+=` · tr ${format(p.rise,'s')}`;if(p.fall!==null)extra+=` · tf ${format(p.fall,'s')}`;}if(thd!==null)extra+=` · THD ${(thd*100).toFixed(2)} %`;}return `<span style="color:${t.color}"><b>${t.name}</b> · RMS ${format(s.rms,t.unit)} · pp ${format(s.peakToPeak,t.unit)} · Media ${format(s.mean,t.unit)}${s.frequency?` · f ${format(s.frequency,'Hz')}`:''}${extra}</span>`;}).join('');
  }
  realIndices(){return this.series.flatMap((s,i)=>s.synthetic?[]:[i]);}
  axes(xrange,yrange,{xunit='s',yunit='V'}={}){const g=this.geom,right=g.left+g.width,bottom=g.top+g.height;let out='';
@@ -40,7 +40,7 @@ export class InstrumentView {
  }
  time(){const {result,project,liveMode}=this.context,duration=result?.duration||.02,start=result?.startTime||0;
   const active=this.traces.filter(t=>t.available!==false);if(!active.length&&result)return {out:text(this.W/2,this.H/2,'Señal no disponible','#e7ba66','middle'),reading:'Elegí otro punto de medición.'};const forRange=active.map(t=>({...t,values:t.values.slice()}));
-  if(liveMode&&!project.components.some(c=>['ac','pulse','clock'].includes(c.type)))for(const t of forRange)if(t.unit==='V'&&['capacitor','electrolytic'].includes(project.components.find(c=>c.id===t.id)?.type))t.values.push(...project.components.filter(c=>['dc','battery'].includes(c.type)).map(c=>c.value));
+  if(liveMode&&!project.components.some(c=>['ac','pulse','clock','funcgen'].includes(c.type)))for(const t of forRange)if(t.unit==='V'&&['capacitor','electrolytic'].includes(project.components.find(c=>c.id===t.id)?.type))t.values.push(...project.components.filter(c=>['dc','battery'].includes(c.type)).map(c=>c.value));
   if(!result)forRange.forEach(t=>t.values=[-5,5]);
   const ranges=sharedRanges(forRange,$('volts-a').value==='auto'?null:Number($('volts-a').value),Number(settingValue($('offset-a')))||0,$('amps-div').value==='auto'?null:Number($('amps-div').value));
   const panels=$('scope-layout').value==='separate'?active.map(t=>[t]):[...new Set(active.map(t=>t.unit))].map(u=>active.filter(t=>t.unit===u));

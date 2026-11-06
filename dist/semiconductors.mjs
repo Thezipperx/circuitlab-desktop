@@ -1,0 +1,118 @@
+// Physical semiconductor equations, used when a simulation selects the
+// "físico" device level. The ideal level keeps the piecewise-linear models.
+//
+// Each function returns currents together with their exact derivatives, because
+// Newton's method needs the true Jacobian to converge quadratically, and because
+// that same Jacobian is the small-signal model reused by AC analysis.
+
+export const BOLTZMANN_OVER_CHARGE=8.617333262e-5; // V/K
+export const thermalVoltage=(celsius=27)=>BOLTZMANN_OVER_CHARGE*(celsius+273.15);
+
+const GMIN=1e-12;
+
+// w such that w + ln(w) = x, i.e. the Wright omega function W(e^x). Evaluating
+// the Lambert solution in the log domain never overflows, however large x is.
+export function wrightOmega(x){
+ if(x>700||x>1)return refineOmega(x-Math.log(Math.max(x,1)),x);
+ if(x<-40)return Math.exp(x);
+ return refineOmega(Math.exp(x)/(1+Math.exp(x)*.5),x);
+}
+function refineOmega(start,x){
+ let w=Math.max(start,1e-300);
+ for(let i=0;i<40;i++){
+  const residual=w+Math.log(w)-x,step=residual*w/(1+w);
+  let next=w-step;
+  if(next<=0)next=w/2;
+  if(Math.abs(next-w)<=1e-14*Math.max(next,1e-300)){w=next;break;}
+  w=next;
+ }
+ return w;
+}
+
+// Shockley diode with series resistance, solved in closed form:
+//   I = Is(exp((V - I Rs)/(n Vt)) - 1)
+//   I + Is = (n Vt / Rs) W((Is Rs / n Vt) exp((V + Is Rs) / n Vt))
+// The current is bounded by (V / Rs) at high bias, so the iteration needs no
+// voltage limiting and an overshooting Newton step cannot overflow.
+export function diodeParameters({forwardVoltage,referenceCurrent=.01,ideality=1.8,seriesResistance=.5,temperature=27}){
+ const nvt=ideality*thermalVoltage(temperature),rs=Math.max(seriesResistance,1e-4);
+ // Forward voltage is specified at the terminals, so subtract the ohmic drop.
+ const junction=Math.max(.05,forwardVoltage-referenceCurrent*rs);
+ return {saturation:referenceCurrent/Math.expm1(junction/nvt),nvt,rs};
+}
+export function diodeEvaluate(voltage,{saturation,nvt,rs}){
+ const scale=nvt/rs,argument=Math.log(saturation/scale)+(voltage+saturation*rs)/nvt,w=wrightOmega(argument);
+ return {current:scale*w-saturation+GMIN*voltage,conductance:w/(rs*(1+w))+GMIN};
+}
+
+// SPICE junction voltage limiting. It keeps the exponential of a transistor
+// junction from jumping far past the value where it could be represented.
+export function junctionLimit(next,old,vt,critical){
+ if(next>critical&&Math.abs(next-old)>2*vt){
+  if(old>0){
+   const argument=1+(next-old)/vt;
+   return argument>0?old+vt*Math.log(argument):critical;
+  }
+  return vt*Math.log(next/vt);
+ }
+ return next;
+}
+export const criticalVoltage=(saturation,vt)=>vt*Math.log(vt/(Math.SQRT2*saturation));
+
+const safeExp=x=>x>80?Math.exp(80)*(1+x-80):Math.exp(x);
+
+// Ebers-Moll transport model with the Early effect. Voltages are expressed for
+// an NPN (a PNP is evaluated with both junction voltages negated).
+export function bjtEvaluate(vbe,vbc,{saturation=1e-14,betaForward=100,betaReverse=1,early=100,vt=thermalVoltage()}){
+ const ef=safeExp(vbe/vt),er=safeExp(vbc/vt);
+ const forward=saturation*(ef-1),reverse=saturation*(er-1);
+ const gf=saturation*ef/vt+GMIN,gr=saturation*er/vt+GMIN;
+ const transport=forward-reverse;
+ // Early factor uses VCE = VBE - VBC and is clamped so that saturation stays
+ // smooth instead of reversing the sign of the collector current.
+ const vce=vbe-vbc,base=1+vce/early,factor=base>.1?base:.1,slope=base>.1?1/early:0;
+ const collector=transport*factor-reverse/betaReverse+GMIN*vce;
+ const baseCurrent=forward/betaForward+reverse/betaReverse;
+ return {
+  collector,base:baseCurrent,
+  dCollectorVbe:gf*factor+transport*slope+GMIN,
+  dCollectorVbc:-gr*factor-transport*slope-gr/betaReverse-GMIN,
+  dBaseVbe:gf/betaForward,
+  dBaseVbc:gr/betaReverse,
+ };
+}
+
+// Shichman-Hodges (SPICE level 1). A MOSFET is symmetric, so a negative VDS is
+// evaluated with the terminals swapped. Voltages are expressed for an N channel.
+export function mosEvaluate(vgs,vds,{threshold=2,transconductance=.1,lambda=.01}){
+ const reversed=vds<0,effectiveVds=reversed?-vds:vds,effectiveVgs=reversed?vgs-vds:vgs,overdrive=effectiveVgs-threshold;
+ let current=0,gm=0,gds=0;
+ if(overdrive>0){
+  const channel=1+lambda*effectiveVds;
+  if(effectiveVds<overdrive){
+   const shape=overdrive*effectiveVds-effectiveVds*effectiveVds/2;
+   current=transconductance*shape*channel;
+   gm=transconductance*effectiveVds*channel;
+   gds=transconductance*((overdrive-effectiveVds)*channel+shape*lambda);
+  }else{
+   const shape=overdrive*overdrive/2;
+   current=transconductance*shape*channel;
+   gm=transconductance*overdrive*channel;
+   gds=transconductance*shape*lambda;
+  }
+ }
+ current+=GMIN*effectiveVds;gds+=GMIN;
+ if(!reversed)return {current,dVgs:gm,dVds:gds,region:overdrive<=0?'corte':effectiveVds<overdrive?'triodo':'saturación'};
+ // Id(vgs,vds) = -I(vgs-vds,-vds), so the chain rule swaps these derivatives.
+ return {current:-current,dVgs:-gm,dVds:gm+gds,region:overdrive<=0?'corte':effectiveVds<overdrive?'triodo':'saturación'};
+}
+
+// Reference point of each diode family. The catalog value stays the forward
+// voltage at this current, so existing parameters keep their meaning.
+export const diodeFamilies={
+ diode:{referenceCurrent:.01,ideality:1.8},
+ schottky:{referenceCurrent:.01,ideality:1.05},
+ led:{referenceCurrent:.01,ideality:2},
+ zener:{referenceCurrent:.01,ideality:1.8},
+ generic:{referenceCurrent:.01,ideality:1.6},
+};

@@ -1,5 +1,6 @@
 import {makeComponent,pins} from './catalog.mjs';
 import {knownPins} from './known-components.mjs';
+import {controlExamples} from './lab-examples.mjs';
 const definitions=[
  ['cd4017','CD4017 · secuencia de diez estados','Reloj de 10 Hz, RESET e INHIBIT bajos. Una sola salida queda alta por vez; CARRY está alto en estados 0–4.'],
  ['hc595','74HC595 · serie y latch separados','SER a 3 Hz, SRCLK a 10 Hz y RCLK a 1 Hz. Observá cómo el registro de salida conserva el byte mientras el registro serie sigue desplazándose.'],

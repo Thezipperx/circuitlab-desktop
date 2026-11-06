@@ -32,6 +32,7 @@ export function symbolBounds(c){
  let box={x:-56,y:-37,w:112,h:74};
  if(c.type==='ground')box={x:-22,y:-36,w:44,h:52};
  else if(c.type==='probe')box={x:-10,y:-36,w:20,h:46};
+ else if(c.type==='netlabel')box={x:-34,y:-24,w:68,h:60};
  else if(['npn','pnp','nmos','pmos','jfet','bridge'].includes(c.type))box={x:-56,y:-56,w:112,h:112};
  else if(c.type==='relay')box={x:-56,y:-66,w:112,h:103};
  else if(c.type==='contactor')box={x:-68,y:-100,w:136,h:207};

@@ -5,7 +5,7 @@ export function rcTimeConstant(project){
 }
 export function liveRate(project,mode,span){
  if(mode!=='auto')return Number(mode);
- const tau=rcTimeConstant(project),hasPeriodic=project.components.some(c=>['ac','pulse','clock'].includes(c.type));
+ const tau=rcTimeConstant(project),hasPeriodic=project.components.some(c=>['ac','pulse','clock','funcgen'].includes(c.type));
  return tau&&!hasPeriodic?tau:span/4;
 }
 // A fixed, finer live step keeps slow motion fluid without consuming future time.

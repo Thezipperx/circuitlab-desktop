@@ -3,7 +3,7 @@ import {pins} from './catalog.mjs';
 const key=p=>`${p.x},${p.y}`;
 const on=(p,a,b)=>(a.x===b.x&&p.x===a.x&&p.y>=Math.min(a.y,b.y)&&p.y<=Math.max(a.y,b.y))||(a.y===b.y&&p.y===a.y&&p.x>=Math.min(a.x,b.x)&&p.x<=Math.max(a.x,b.x));
 const views=new WeakMap();
-const geometrySignature=project=>JSON.stringify([project.components.map(c=>[c.id,c.type,c.x,c.y,c.rotation||0,c.ref]),project.wires.map(w=>[w.id,w.points.map(p=>[p.x,p.y])])]);
+const geometrySignature=project=>JSON.stringify([project.components.map(c=>[c.id,c.type,c.x,c.y,c.rotation||0,c.ref,c.net||'']),project.wires.map(w=>[w.id,w.points.map(p=>[p.x,p.y])])]);
 function displayTopology(project){
  if(project.components.length)return topology(project);
  // The editor may contain only wires. An isolated, temporary reference lets the

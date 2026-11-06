@@ -27,9 +27,10 @@ export function buildAnalog(component,context){
   d.voltage={p:1,n:3};d.meta={outputVoltage:d.diff(1,3),inputVoltage:d.diff(0,2)};break;
  }
  case 'optocoupler':{
-  const conducting=d.diff(0,1)>c.forwardVoltage,ledCurrent=d.diode(0,1,c.forwardVoltage,c.seriesResistance),ratio=c.value/100,target=conducting?Math.max(0,ledCurrent)*ratio:0,vce=d.diff(2,3),limited=target>Math.max(0,vce)*2;
+  const ledCurrent=d.diode(0,1,c.forwardVoltage,c.seriesResistance),conducting=d.physical?ledCurrent>1e-6:d.diff(0,1)>c.forwardVoltage,ratio=c.value/100,target=conducting?Math.max(0,ledCurrent)*ratio:0,vce=d.diff(2,3),limited=target>Math.max(0,vce)*2;
   d.branch(2,3,1e-10);
   if(limited)d.branch(2,3,2);
+  else if(target>0&&d.physical)d.current(2,3,target);
   else if(target>0){const gain=ratio/c.seriesResistance;d.coupled(2,3,0,1,gain);d.current(2,3,-gain*c.forwardVoltage);}
   d.voltage={p:2,n:3};d.currentPin=2;d.meta={active:conducting,ledCurrent,collectorCurrent:Math.min(target,Math.max(0,vce)*2),saturated:limited};break;
  }

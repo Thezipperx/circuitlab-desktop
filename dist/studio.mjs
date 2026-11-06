@@ -1,0 +1,349 @@
+// Editor layer on top of the schematic: group selection, context menu, command
+// palette, live probes, voltage colouring and rule checks. It talks to the app
+// only through the `api` object, and listens in the capture phase so the base
+// single-item editor keeps working whenever a group is not involved.
+import {catalog,byType,format} from './catalog.mjs';
+import {examples} from './examples.mjs';
+import {netView,signalChoice} from './net-ui.mjs';
+import {searchable} from './library-ui.mjs';
+import {designReview} from './design-rules.mjs';
+import {allItems,copyItems,itemsInBox,normalizeBox,pasteItems,removeItems,rotateGroup,translate} from './selection.mjs';
+import {GRID} from './geometry.mjs';
+
+const $=id=>document.getElementById(id);
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SVG='http://www.w3.org/2000/svg';
+// Numerical residue around a zero crossing should not read as a measurement.
+const reading=(value,unit,floor=1e-9)=>format(Math.abs(value)<floor?0:value,unit);
+const inField=e=>!!e.target?.matches?.('input,select,textarea,[contenteditable="true"]');
+const stop=e=>{e.preventDefault();e.stopImmediatePropagation();};
+
+export const shortcuts=[
+ ['Ctrl + K','Buscar comandos, componentes y ejemplos'],['Espacio','Simular o pausar'],['V · W · M · H','Seleccionar, conectar, medir, mover lienzo'],['R','Rotar'],
+ ['Arrastrar en el fondo','Selección por área (hacia la izquierda: todo lo que toque)'],['Shift + clic','Sumar o quitar de la selección'],['Ctrl + A','Seleccionar todo'],['Ctrl + C · X · V · D','Copiar, cortar, pegar, duplicar'],
+ ['Flechas','Mover la selección una cuadrícula'],['Supr','Eliminar'],['Ctrl + Z · Y','Deshacer, rehacer'],['/','Buscar en la biblioteca'],['Rueda · botón central','Zoom, mover lienzo'],['Clic derecho','Menú del elemento'],['?','Esta lista'],
+];
+
+export function rankCommands(items,query,limit=40){
+ const tokens=searchable(query).trim().split(/\s+/).filter(Boolean);
+ if(!tokens.length)return items.filter(i=>i.group==='Acciones').slice(0,limit);
+ const order={Acciones:0,Componentes:1,Ejemplos:2},scored=[];
+ for(const item of items){
+  const text=searchable(item.label+' '+(item.keywords||''));
+  if(!tokens.every(t=>text.includes(t)))continue;
+  const label=searchable(item.label).replace(/^colocar /,'');
+  scored.push({item,group:order[item.group]??3,match:label.startsWith(tokens[0])?0:label.includes(' '+tokens[0])?1:2});
+ }
+ // Groups stay contiguous so each heading appears once.
+ return scored.sort((a,b)=>a.group-b.group||a.match-b.match).slice(0,limit).map(s=>s.item);
+}
+
+// Falstad's convention: green above the reference, red below, neutral at zero.
+export function voltageColor(voltage,scale){
+ if(!(scale>0))return null;
+ const t=Math.max(-1,Math.min(1,voltage/scale)),amount=Math.round(Math.sqrt(Math.abs(t))*100);
+ if(amount<4)return null;
+ return `color-mix(in srgb,${t>0?'var(--volt-positive)':'var(--volt-negative)'} ${amount}%,var(--volt-neutral))`;
+}
+
+export class Studio{
+ constructor(api){
+  this.api=api;this.group=new Set();this.clip=null;this.gesture=null;this.lastPoint=null;this.tipFrame=0;this.scales=new WeakMap();
+  this.voltageColors=(()=>{try{return localStorage.getItem('circuitlab-voltage-colors')!=='false';}catch{return true;}})();
+  this.layer=document.createElementNS(SVG,'g');this.layer.id='studio-layer';this.layer.setAttribute('pointer-events','none');$('world').append(this.layer);
+  this.tip=document.createElement('div');this.tip.id='probe-tip';this.tip.hidden=true;$('canvas-wrap').append(this.tip);
+  this.menu=document.createElement('div');this.menu.id='context-menu';this.menu.hidden=true;this.menu.setAttribute('role','menu');document.body.append(this.menu);
+  this.empty=document.createElement('div');this.empty.id='empty-state';this.empty.hidden=true;$('canvas-wrap').append(this.empty);
+  this.buildPalette();this.bindPointer();this.bindKeyboard();this.bindButtons();this.bindLibraryDrag();this.bindEmptyState();
+  const toggle=$('voltage-colors-toggle');if(toggle){toggle.checked=this.voltageColors;toggle.onchange=()=>this.setVoltageColors(toggle.checked);}
+ }
+ // ---- selection ----
+ idle(){return this.api.tool()==='select'&&!this.api.busy();}
+ setGroup(ids){
+  this.group=new Set(ids);
+  if(this.group.size===1){const [only]=this.group;this.group.clear();this.api.select(only);}
+  else if(this.group.size>1)this.api.select(null);
+  this.api.render();
+ }
+ clearGroup(){if(this.group.size){this.group.clear();this.drawSelection();this.api.render();}}
+ items(){return this.group.size?new Set(this.group):this.api.selected()?new Set([this.api.selected()]):new Set();}
+ apply(next,ids=this.group){this.api.snapshot();this.api.replace(next);this.group=new Set(ids);if(this.group.size===1){const [only]=this.group;this.group.clear();this.api.select(only);}this.api.changed();}
+ removeSelection(){const ids=this.items();if(!ids.size)return;const next=removeItems(this.api.project(),ids);this.api.select(null);this.apply(next,[]);}
+ rotateSelection(){try{this.apply(rotateGroup(this.api.project(),this.group));}catch(error){this.api.toast(error.message);}}
+ copySelection(){const ids=this.items();if(!ids.size)return false;this.clip=copyItems(this.api.project(),ids);const paste=$('paste-btn');if(paste)paste.disabled=false;this.api.toast(ids.size+' elementos copiados · Ctrl+V para pegar');return true;}
+ pasteSelection(at=null){if(!this.clip)return;const {project,ids}=pasteItems(this.api.project(),this.clip,at);this.apply(project,ids);}
+ duplicateSelection(){if(this.copySelectionQuietly())this.pasteSelection();}
+ copySelectionQuietly(){const ids=this.items();if(!ids.size)return false;this.clip=copyItems(this.api.project(),ids);return true;}
+ nudge(dx,dy){const ids=this.items();if(!ids.size)return;try{this.apply(translate(this.api.project(),ids,dx,dy),this.group.size?this.group:[]);}catch(error){this.api.toast(error.message);}}
+ // ---- pointer ----
+ bindPointer(){
+  const wrap=$('canvas-wrap');
+  wrap.addEventListener('pointerdown',e=>this.onPointerDown(e),true);
+  window.addEventListener('pointermove',e=>this.onPointerMove(e));
+  window.addEventListener('pointerup',e=>this.onPointerUp(e));
+  $('schematic').addEventListener('pointermove',e=>{this.lastPoint=this.api.toWorld(e);this.hover={x:e.clientX,y:e.clientY};this.queueTip(e);});
+  $('schematic').addEventListener('pointerleave',()=>{this.hover=null;this.tip.hidden=true;});
+  $('schematic').addEventListener('contextmenu',e=>{e.preventDefault();this.openMenu(e);});
+  document.addEventListener('pointerdown',e=>{if(!this.menu.hidden&&!this.menu.contains(e.target))this.closeMenu();});
+  this.menu.addEventListener('click',e=>{const b=e.target.closest('[data-menu]');if(!b)return;const action=this.menuActions[Number(b.dataset.menu)];this.closeMenu();action?.run();});
+ }
+ onPointerDown(e){
+  if(e.button!==0||e.pointerType==='touch'||!this.idle()||!e.target.closest?.('#schematic')||e.altKey)return;
+  const t=e.target,pin=t.closest('[data-pin]'),knob=t.closest('[data-knob],[data-label]'),item=t.closest('[data-id]')||t.closest('[data-wire]'),id=item?.dataset.id||item?.dataset.wire;
+  if(pin||knob){if(!e.shiftKey)this.clearGroup();return;}
+  if(e.shiftKey&&id){
+   stop(e);const next=new Set(this.group);
+   if(!next.size&&this.api.selected())next.add(this.api.selected());
+   if(next.has(id))next.delete(id);else next.add(id);
+   this.setGroup(next);return;
+  }
+  if(id&&this.group.has(id)){
+   stop(e);
+   this.gesture={type:'move',start:this.api.toWorld(e),base:this.api.project(),original:JSON.stringify(this.api.project()),dx:0,dy:0};
+   return;
+  }
+  if(id){this.clearGroup();return;}
+  stop(e);
+  this.gesture={type:'box',start:this.api.toWorld(e),moved:false,additive:e.shiftKey};
+ }
+ onPointerMove(e){
+  const g=this.gesture;if(!g)return;
+  const p=this.api.toWorld(e);
+  if(g.type==='box'){
+   g.moved=g.moved||Math.hypot(p.x-g.start.x,p.y-g.start.y)>4;
+   g.end=p;this.drawBox(g);
+  }else if(g.type==='move'){
+   const dx=Math.round((p.x-g.start.x)/GRID)*GRID,dy=Math.round((p.y-g.start.y)/GRID)*GRID;
+   if(dx===g.dx&&dy===g.dy)return;
+   try{this.api.replaceLive(translate(g.base,this.group,dx,dy));g.dx=dx;g.dy=dy;}catch{/* keep the last valid routing while dragging */}
+  }
+ }
+ onPointerUp(e){
+  const g=this.gesture;if(!g)return;this.gesture=null;this.layer.querySelector('.marquee')?.remove();
+  if(g.type==='box'){
+   if(!g.moved){this.api.clickBackground();this.clearGroup();return;}
+   const ids=itemsInBox(this.api.project(),normalizeBox(g.start,g.end),{crossing:g.end.x<g.start.x});
+   this.setGroup(ids);
+  }else if(g.dx||g.dy){this.api.snapshot(g.original);this.api.changed();}
+ }
+ drawBox(g){
+  let box=this.layer.querySelector('.marquee');
+  if(!box){box=document.createElementNS(SVG,'rect');box.setAttribute('class','marquee');this.layer.append(box);}
+  const b=normalizeBox(g.start,g.end);
+  box.classList.toggle('crossing',g.end.x<g.start.x);
+  for(const [k,v]of [['x',b.x],['y',b.y],['width',b.w],['height',b.h]])box.setAttribute(k,v);
+ }
+ drawSelection(){
+  for(const el of this.layer.querySelectorAll('.group-mark'))el.remove();
+  document.querySelectorAll('.multi-selected').forEach(el=>el.classList.remove('multi-selected'));
+  for(const id of this.group){
+   const el=document.querySelector(`#component-layer [data-id="${CSS.escape(id)}"],#wire-layer [data-wire="${CSS.escape(id)}"]`);
+   el?.classList.add('multi-selected');
+  }
+ }
+ // ---- rendering hook ----
+ afterRender(){
+  this.drawSelection();this.paintVoltages();this.renderGroupInspector();this.refreshTip();
+  const project=this.api.project();
+  this.empty.hidden=project.components.length>0||project.wires.length>0;
+  const chip=$('engine-chip');if(chip)chip.textContent=this.api.engineLabel();
+ }
+ renderGroupInspector(){
+  if(this.group.size<2)return;
+  const project=this.api.project(),count=project.components.filter(c=>this.group.has(c.id)).length,wires=this.group.size-count;
+  $('properties').innerHTML=`<div class="selected-card"><div><strong>${this.group.size} elementos</strong><span>${count} componentes · ${wires} cables</span></div></div><div class="group-actions"><button class="dialog-action" data-group="rotate">Rotar 90°</button><button class="dialog-action" data-group="duplicate">Duplicar</button><button class="dialog-action" data-group="copy">Copiar</button><button class="dialog-action" data-group="delete">Eliminar</button></div><p class="muted">Arrastrá cualquier elemento para mover el grupo. Las conexiones entre ellos se mueven juntas.</p>`;
+  $('properties').querySelector('.group-actions').onclick=e=>{const action=e.target.dataset.group;if(action==='rotate')this.rotateSelection();if(action==='duplicate')this.duplicateSelection();if(action==='copy')this.copySelection();if(action==='delete')this.removeSelection();};
+ }
+ setVoltageColors(enabled){this.voltageColors=enabled;try{localStorage.setItem('circuitlab-voltage-colors',String(enabled));}catch{}const toggle=$('voltage-colors-toggle');if(toggle)toggle.checked=enabled;this.api.render();}
+ voltageScale(result){
+  const cached=this.scales.get(result);if(cached)return cached;
+  let scale=0;const rows=result.series,step=Math.max(1,Math.floor(rows.length/200));
+  for(let i=0;i<rows.length;i+=step)for(const v of rows[i].nodes||[])if(Math.abs(v)>scale)scale=Math.abs(v);
+  this.scales.set(result,scale);return scale;
+ }
+ paintVoltages(){
+  const result=this.api.result(),paths=document.querySelectorAll('#wire-layer .wire');
+  if(!this.voltageColors||!result?.series?.length){for(const p of paths)p.style.stroke='';return;}
+  const view=netView(this.api.project()),row=result.series.at(-1),scale=this.voltageScale(result);
+  for(const path of paths){
+   if(path.classList.contains('overloaded')||path.classList.contains('selected')){path.style.stroke='';continue;}
+   const node=view?.wireNodes.get(path.parentElement.dataset.wire),voltage=node===-1?0:row.nodes?.[node];
+   path.style.stroke=Number.isFinite(voltage)?voltageColor(voltage,scale)||'':'';
+  }
+ }
+ // ---- probe tooltip ----
+ queueTip(e){
+  if(this.gesture||this.tipFrame)return;
+  const {clientX,clientY,target}=e;
+  this.tipFrame=requestAnimationFrame(()=>{this.tipFrame=0;this.showTip(clientX,clientY,target);});
+ }
+ // A still pointer fires no events, and each render replaces the hovered nodes:
+ // ask what is under it now, so the reading follows a live simulation.
+ refreshTip(){
+  if(!this.hover||this.gesture||this.tipFrame)return;
+  this.tipFrame=requestAnimationFrame(()=>{
+   this.tipFrame=0;
+   if(!this.hover)return;
+   const {x,y}=this.hover,target=document.elementFromPoint(x,y);
+   if(target?.closest('#schematic'))this.showTip(x,y,target);else this.tip.hidden=true;
+  });
+ }
+ showTip(x,y,target){
+  const result=this.api.result();
+  if(!result||this.api.busy()){this.tip.hidden=true;return;}
+  const html=this.tipContent(target,result);
+  if(!html){this.tip.hidden=true;return;}
+  const box=$('canvas-wrap').getBoundingClientRect();
+  this.tip.innerHTML=html;this.tip.hidden=false;
+  const flip=x-box.left>box.width-200;
+  this.tip.style.left=flip?'':(x-box.left+14)+'px';this.tip.style.right=flip?(box.right-x+14)+'px':'';this.tip.style.top=Math.max(4,y-box.top+14)+'px';
+ }
+ tipContent(target,result){
+  const project=this.api.project(),view=netView(project),row=result.series.at(-1),voltageAt=node=>node===-1?0:row.nodes?.[node];
+  const pin=target.closest?.('[data-pin]');
+  if(pin){
+   const [id,index]=pin.dataset.pin.split(':'),c=project.components.find(item=>item.id===id),node=view?.terminals.get(pin.dataset.pin)?.node,v=voltageAt(node);
+   return c&&Number.isFinite(v)?`<b>${esc(c.ref)}.${Number(index)+1}</b><span>${esc(reading(v,'V'))}</span>`:'';
+  }
+  const wire=target.closest?.('[data-wire]');
+  if(wire){
+   const node=view?.wireNodes.get(wire.dataset.wire),v=voltageAt(node),current=result.wireEffects?.[wire.dataset.wire]?.current;
+   return Number.isFinite(v)?`<b>Red ${node===-1?'de referencia':node+1}</b><span>${esc(reading(v,'V'))}</span>${Number.isFinite(current)?`<span>${esc(reading(current,'A',1e-12))}</span>`:''}`:'';
+  }
+  const part=target.closest?.('[data-id]');
+  if(part){
+   const c=project.components.find(item=>item.id===part.dataset.id),r=result.readings?.[part.dataset.id];
+   if(!c||!r||['ground','netlabel','probe'].includes(c.type))return '';
+   return `<b>${esc(c.ref)}</b><span>${esc(reading(r.voltage,'V'))}</span><span>${esc(reading(r.current,'A',1e-12))}</span><span>${esc(reading(r.power,'W',1e-12))}</span>`;
+  }
+  return '';
+ }
+ // ---- context menu ----
+ openMenu(e){
+  const part=e.target.closest('[data-id]'),wire=e.target.closest('[data-wire]'),id=part?.dataset.id||wire?.dataset.wire,api=this.api,click=name=>()=>$(name).click();
+  const groupTarget=id&&this.group.has(id);
+  if(id&&!groupTarget){this.clearGroup();api.select(id);api.render();}
+  const items=[];
+  if(this.group.size>1&&(groupTarget||!id)){
+   items.push({label:'Rotar selección',key:'R',run:()=>this.rotateSelection()},{label:'Duplicar selección',key:'Ctrl+D',run:()=>this.duplicateSelection()},{label:'Copiar selección',key:'Ctrl+C',run:()=>this.copySelection()},{separator:true},{label:'Eliminar selección',key:'Supr',danger:true,run:()=>this.removeSelection()});
+  }else if(part){
+   const c=api.project().components.find(item=>item.id===id),sweepable=Number.isFinite(c?.value)&&!['ground','netlabel','probe','voltmeter','ammeter','ohmmeter'].includes(c.type);
+   items.push({label:'Propiedades',run:()=>api.openProperties()},{label:'Rotar',key:'R',run:click('rotate-btn')},{label:'Duplicar',key:'Ctrl+D',run:click('duplicate-btn')},{label:'Copiar',key:'Ctrl+C',run:click('copy-btn')},{separator:true},{label:'Medir en canal A',run:()=>api.measure('A',id,'voltage')},{label:'Medir en canal B',run:()=>api.measure('B',id,'voltage')},{label:'Corriente en canal B',run:()=>api.measure('B',id,'current')});
+   if(sweepable)items.push({label:'Barrer este valor…',run:()=>api.sweep(id)});
+   items.push({separator:true},{label:'Eliminar',key:'Supr',danger:true,run:click('delete-btn')});
+  }else if(wire){
+   const choice=signalChoice({kind:'voltage',positive:{kind:'wire',wireId:id},negative:{kind:'reference'}});
+   items.push({label:'Medir tensión en canal A',run:()=>api.measure('A',choice,'voltage')},{label:'Medir tensión en canal B',run:()=>api.measure('B',choice,'voltage')},{separator:true},{label:'Eliminar cable',key:'Supr',danger:true,run:click('delete-btn')});
+  }else{
+   const at=api.toWorld(e);
+   if(this.clip)items.push({label:'Pegar aquí',key:'Ctrl+V',run:()=>this.pasteSelection(at)});
+   items.push({label:'Agregar componente…',key:'Ctrl+K',run:()=>this.openPalette('')},{label:'Seleccionar todo',key:'Ctrl+A',run:()=>this.setGroup(allItems(api.project()))},{label:'Encuadrar esquema',run:click('fit-btn')},{separator:true},{label:'Análisis…',run:()=>api.openAnalysis()},{label:'Verificar esquema',run:click('erc-btn')});
+  }
+  this.menuActions=items;
+  this.menu.innerHTML=items.map((item,i)=>item.separator?'<i></i>':`<button type="button" role="menuitem" data-menu="${i}" class="${item.danger?'danger':''}"><span>${esc(item.label)}</span>${item.key?`<kbd>${esc(item.key)}</kbd>`:''}</button>`).join('');
+  this.menu.hidden=false;
+  const {width,height}=this.menu.getBoundingClientRect();
+  this.menu.style.left=Math.min(e.clientX,innerWidth-width-8)+'px';this.menu.style.top=Math.min(e.clientY,innerHeight-height-8)+'px';
+  this.menu.querySelector('button')?.focus();
+ }
+ closeMenu(){this.menu.hidden=true;}
+ // ---- keyboard ----
+ bindKeyboard(){
+  document.addEventListener('keydown',e=>{
+   const key=e.key.toLowerCase(),ctrl=e.ctrlKey||e.metaKey;
+   if(ctrl&&key==='k'){stop(e);this.openPalette('');return;}
+   if(!this.menu.hidden&&key==='escape'){stop(e);this.closeMenu();return;}
+   if(!this.menu.hidden&&(key==='arrowdown'||key==='arrowup')){stop(e);const list=[...this.menu.querySelectorAll('button')],at=list.indexOf(document.activeElement);list[(at+(key==='arrowdown'?1:list.length-1))%list.length]?.focus();return;}
+   if($('dialog').open||$('palette')?.open||inField(e)||e.target.closest?.('.analysis-window'))return;
+   if(ctrl&&key==='a'){stop(e);this.setGroup(allItems(this.api.project()));return;}
+   if(ctrl&&key==='x'){stop(e);if(this.copySelectionQuietly())this.removeSelection();return;}
+   if(ctrl&&key==='v'&&this.clip){stop(e);this.pasteSelection(this.lastPoint);return;}
+   if(!ctrl&&e.key===' '){stop(e);$('simulate-btn').click();return;}
+   if(!ctrl&&e.key==='?'){stop(e);this.showShortcuts();return;}
+   if(!ctrl&&key.startsWith('arrow')&&(this.group.size||this.api.selected())&&!e.target.closest?.('[data-knob]')){stop(e);const step=e.shiftKey?GRID*5:GRID;this.nudge(key==='arrowleft'?-step:key==='arrowright'?step:0,key==='arrowup'?-step:key==='arrowdown'?step:0);return;}
+   if(this.group.size<2)return;
+   if(key==='delete'||key==='backspace'){stop(e);this.removeSelection();}
+   else if(key==='r'&&!ctrl){stop(e);this.rotateSelection();}
+   else if(ctrl&&key==='c'){stop(e);this.copySelection();}
+   else if(ctrl&&key==='d'){stop(e);this.duplicateSelection();}
+   else if(key==='escape'){this.clearGroup();}
+  },true);
+ }
+ // The toolbar and native menu reach the editor through these same buttons.
+ bindButtons(){
+  const intercept=(id,action)=>$(id).addEventListener('click',e=>{if(this.group.size>1){stop(e);action();}},true);
+  intercept('rotate-btn',()=>this.rotateSelection());intercept('delete-btn',()=>this.removeSelection());intercept('copy-btn',()=>this.copySelection());intercept('duplicate-btn',()=>this.duplicateSelection());
+  $('paste-btn').addEventListener('click',e=>{if(this.clip){stop(e);this.pasteSelection(this.lastPoint);}},true);
+  $('erc-btn').addEventListener('click',e=>{stop(e);this.showReview();},true);
+  $('palette-btn')?.addEventListener('click',()=>this.openPalette(''));
+  $('dialog-content').addEventListener('click',e=>{const b=e.target.closest('[data-locate]');if(!b)return;$('dialog').close();this.flag(b.dataset.locate.split(','));});
+ }
+ showReview(){
+  const issues=designReview(this.api.project(),{automaticReference:this.api.automaticReference(),readings:this.api.result()?.readings||null}),icon={error:'✕',warning:'△',info:'ⓘ'};
+  this.api.modal('Verificación del esquema',issues.length?issues.map(i=>`<div class="issue ${i.level}"><span>${icon[i.level]||'△'}</span><span class="issue-text">${esc(i.message)}</span>${i.components?.length?`<button class="dialog-action" data-locate="${esc(i.components.join(','))}">Ubicar</button>`:''}</div>`).join(''):'<div class="help-text">✓ Sin problemas: conexiones completas, sin cortocircuitos ni nodos sin referencia.<p class="muted">Revisa conectividad, lazos de fuentes, LED sin limitación y polaridad cuando hay una simulación reciente.</p></div>');
+ }
+ // Selects and centres components, for rule checks and simulation errors.
+ flag(ids){
+  const known=ids.filter(id=>this.api.project().components.some(c=>c.id===id));
+  if(!known.length)return;
+  if(known.length===1){this.group.clear();this.api.select(known[0]);}else{this.group=new Set(known);this.api.select(null);}
+  this.api.center(known);this.api.render();
+ }
+ showShortcuts(){this.api.modal('Atajos de teclado',`<table class="dialog-table shortcuts"><tbody>${shortcuts.map(([key,text])=>`<tr><td><kbd>${esc(key)}</kbd></td><td>${esc(text)}</td></tr>`).join('')}</tbody></table>`);}
+ // ---- command palette ----
+ commands(){
+  const click=id=>()=>$(id).click(),api=this.api,action=(label,run,key='',keywords='')=>({group:'Acciones',label,run,key,keywords});
+  return [
+   action('Simular o pausar',click('simulate-btn'),'Espacio','run iniciar'),action('Abrir osciloscopio',click('scope-window-open'),'','scope señales'),
+   action('Análisis: respuesta en frecuencia',()=>api.openAnalysis('ac'),'','bode ac filtro ganancia fase'),action('Análisis: barrido DC',()=>api.openAnalysis('dc'),'','curva transferencia iv'),action('Análisis: paramétrico',()=>api.openAnalysis('parameter'),'','step valores'),action('Análisis: Monte Carlo',()=>api.openAnalysis('montecarlo'),'','tolerancia'),action('Análisis: Thévenin',()=>api.openAnalysis('thevenin'),'','norton equivalente'),action('Análisis: punto de operación',()=>api.openAnalysis('op'),'','polarización tensiones'),
+   action('Verificar esquema',click('erc-btn'),'','erc reglas errores'),action('Ejemplos',click('examples-btn')),action('Proyectos',click('projects-btn'),'','abrir importar'),action('Exportar circuito',click('export-btn'),'','svg json spice netlist'),action('Lista de materiales',click('bom-btn'),'','bom'),
+   action('Encuadrar esquema',click('fit-btn'),'','zoom'),action('Mostrar u ocultar cuadrícula',click('grid-btn')),action('Cambiar tema claro/oscuro',click('theme-toggle'),'','dark'),action((this.voltageColors?'Ocultar':'Mostrar')+' colores de tensión en cables',()=>this.setVoltageColors(!this.voltageColors),'','voltaje'),
+   action('Seleccionar todo',()=>this.setGroup(allItems(api.project())),'Ctrl+A'),action('Atajos de teclado',()=>this.showShortcuts(),'?','ayuda teclas'),action('Ayuda',click('help-btn')),
+   ...catalog.map(c=>({group:'Componentes',label:'Colocar '+c.name,keywords:[c.type,c.category,c.symbol].join(' '),type:c.type,run:()=>api.place(c.type)})),
+   ...examples.map(e=>({group:'Ejemplos',label:e.name,keywords:'ejemplo circuito '+(e.category||'')+' '+e.description,run:()=>api.openExample(e.id)})),
+  ];
+ }
+ buildPalette(){
+  const d=document.createElement('dialog');d.id='palette';d.setAttribute('aria-label','Buscar comandos');
+  d.innerHTML='<input id="palette-input" placeholder="Buscar comandos, componentes o ejemplos…" aria-label="Buscar" autocomplete="off" spellcheck="false"><div id="palette-list" role="listbox"></div><footer><span><kbd>↑</kbd><kbd>↓</kbd> elegir</span><span><kbd>Enter</kbd> ejecutar</span><span><kbd>Esc</kbd> cerrar</span></footer>';
+  document.body.append(d);this.palette=d;
+  const input=d.querySelector('input'),list=d.querySelector('#palette-list');
+  input.addEventListener('input',()=>this.renderPalette(input.value));
+  input.addEventListener('keydown',e=>{
+   if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();this.paletteIndex=(this.paletteIndex+(e.key==='ArrowDown'?1:this.paletteResults.length-1))%Math.max(1,this.paletteResults.length);this.markPalette();}
+   if(e.key==='Enter'){e.preventDefault();this.runPalette(this.paletteIndex);}
+  });
+  list.addEventListener('click',e=>{const b=e.target.closest('[data-index]');if(b)this.runPalette(Number(b.dataset.index));});
+  list.addEventListener('pointermove',e=>{const b=e.target.closest('[data-index]');if(b&&Number(b.dataset.index)!==this.paletteIndex){this.paletteIndex=Number(b.dataset.index);this.markPalette();}});
+  d.addEventListener('click',e=>{if(e.target===d)d.close();});
+ }
+ openPalette(query){this.allCommands=this.commands();const input=$('palette-input');input.value=query;if(!this.palette.open)this.palette.showModal();this.renderPalette(query);input.focus();input.select();}
+ renderPalette(query){
+  this.paletteResults=rankCommands(this.allCommands,query);this.paletteIndex=0;let last=null;
+  $('palette-list').innerHTML=this.paletteResults.map((item,i)=>{const head=item.group!==last?`<h3>${esc(item.group)}</h3>`:'';last=item.group;return `${head}<button type="button" role="option" data-index="${i}"><span>${esc(item.label)}</span>${item.key?`<kbd>${esc(item.key)}</kbd>`:''}</button>`;}).join('')||'<p class="palette-empty">Sin resultados.</p>';
+  this.markPalette();
+ }
+ markPalette(){for(const b of $('palette-list').querySelectorAll('[data-index]')){const on=Number(b.dataset.index)===this.paletteIndex;b.classList.toggle('active',on);b.setAttribute('aria-selected',String(on));if(on)b.scrollIntoView({block:'nearest'});}}
+ runPalette(index){const item=this.paletteResults[index];if(!item)return;this.palette.close();item.run();}
+ // ---- library drag to canvas ----
+ bindLibraryDrag(){
+  const list=$('component-list');let drag=null;
+  list.addEventListener('pointerdown',e=>{const card=e.target.closest('[data-component]');if(card&&e.button===0&&e.pointerType==='mouse')drag={type:card.dataset.component,x:e.clientX,y:e.clientY,active:false};});
+  window.addEventListener('pointermove',e=>{
+   if(!drag)return;
+   if(!drag.active&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>6){drag.active=true;this.api.place(drag.type);document.body.classList.add('dragging-part');}
+   if(drag.active)this.api.previewAt(e);
+  });
+  window.addEventListener('pointerup',e=>{
+   if(!drag)return;const active=drag.active;drag=null;document.body.classList.remove('dragging-part');
+   if(!active)return;
+   const box=$('canvas-wrap').getBoundingClientRect();
+   if(e.clientX>=box.left&&e.clientX<=box.right&&e.clientY>=box.top&&e.clientY<=box.bottom)this.api.dropAt(e);else this.api.cancelPlacing();
+  });
+ }
+ bindEmptyState(){
+  this.empty.innerHTML='<h2>Empezá tu circuito</h2><p>Arrastrá un componente desde la biblioteca, o partí de una plantilla.</p><div><button data-empty="palette"><kbd>Ctrl K</kbd> Buscar</button><button data-empty="lab-rc-bode">Filtro RC</button><button data-empty="divider">Divisor</button><button data-empty="lab-ce-amp">Amplificador</button><button data-empty="lab-opamp-inverting">Op-amp</button><button data-empty="examples">Todos los ejemplos</button></div>';
+  this.empty.addEventListener('click',e=>{const b=e.target.closest('[data-empty]');if(!b)return;const action=b.dataset.empty;if(action==='palette')this.openPalette('');else if(action==='examples')$('examples-btn').click();else this.api.openExample(action);});
+ }
+}
+export const paletteTypes=()=>catalog.filter(c=>byType[c.type]).length;

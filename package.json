@@ -1,7 +1,7 @@
 {
   "name": "circuitlab-desktop",
   "private": true,
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "CircuitLab Desktop — diseño y simulación educativa de circuitos",
   "author": "CircuitLab",
   "main": "desktop/main.cjs",
@@ -24,11 +24,25 @@
     "copyright": "CircuitLab",
     "asar": true,
     "compression": "maximum",
-    "directories": { "output": "release", "buildResources": "build" },
-    "files": ["dist/**/*", "desktop/**/*", "package.json"],
-    "electronLanguages": ["es", "es-419", "en-US"],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "desktop/**/*",
+      "package.json"
+    ],
+    "electronLanguages": [
+      "es",
+      "es-419",
+      "en-US"
+    ],
     "win": {
-      "target": ["nsis", "portable"],
+      "target": [
+        "nsis",
+        "portable"
+      ],
       "icon": "build/icon.ico"
     },
     "nsis": {
@@ -39,7 +53,10 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "CircuitLab",
-      "installerLanguages": ["es_ES", "en_US"],
+      "installerLanguages": [
+        "es_ES",
+        "en_US"
+      ],
       "language": "3082"
     },
     "portable": {

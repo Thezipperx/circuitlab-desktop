@@ -14,6 +14,34 @@ export function statistics(times,values){
  const frequency=crossings.length>=2?(crossings.length-1)/(crossings.at(-1)-crossings[0]):null;
  return {mean,min,max,peakToPeak:max-min,rms,frequency:max-min<=scale*Number.EPSILON*32?null:frequency};
 }
+// Edge and duty metrics of a repetitive signal, using 10-90 % crossing times.
+export function pulseMetrics(times,values){
+ if(times.length<8)return null;
+ let low=Infinity,high=-Infinity;
+ for(const v of values){if(v<low)low=v;if(v>high)high=v;}
+ const span=high-low;if(!(span>Math.max(Math.abs(high),Math.abs(low))*1e-6))return null;
+ const a=low+.1*span,b=low+.9*span,mid=low+.5*span,cross=(i,level)=>times[i-1]+(times[i]-times[i-1])*(level-values[i-1])/(values[i]-values[i-1]);
+ let rise=null,fall=null,lastLow=null,lastHigh=null,above=0;
+ for(let i=1;i<values.length;i++){
+  const dt=times[i]-times[i-1];
+  if((values[i]+values[i-1])/2>mid)above+=dt;
+  if(values[i-1]<a&&values[i]>=a)lastLow=cross(i,a);
+  if(values[i-1]<b&&values[i]>=b&&lastLow!==null&&rise===null)rise=cross(i,b)-lastLow;
+  if(values[i-1]>b&&values[i]<=b)lastHigh=cross(i,b);
+  if(values[i-1]>a&&values[i]<=a&&lastHigh!==null&&fall===null)fall=cross(i,a)-lastHigh;
+ }
+ return {rise,fall,duty:above/(times.at(-1)-times[0])};
+}
+// Total harmonic distortion from the first ten harmonics of the dominant tone.
+export function harmonicDistortion(times,values,{harmonics=10}={}){
+ if(times.length<64)return null;
+ const s=spectrum(times,values,{window:'hann',removeDC:true}),f0=s.peak.frequency;
+ if(!(f0>0)||s.peak.amplitude<=0||(times.at(-1)-times[0])*f0<3)return null;
+ const near=frequency=>{const center=frequency/s.binWidth,span=Math.max(2,Math.round(2*s.recordResolution/s.binWidth));let best=0;for(let k=Math.max(1,Math.round(center)-span);k<=Math.min(s.bins.length-1,Math.round(center)+span);k++)best=Math.max(best,s.bins[k].amplitude);return best;};
+ const fundamental=near(f0);let sum=0;
+ for(let h=2;h<=harmonics&&h*f0<s.nyquist;h++)sum+=near(h*f0)**2;
+ return fundamental>0?Math.sqrt(sum)/fundamental:null;
+}
 // One-sided peak amplitude spectrum, normalized by the window's coherent gain.
 // Zero padding interpolates bins; recordResolution remains fs/sampleCount.
 export function spectrum(times,values,{window='hann',removeDC=true}={}){

@@ -51,7 +51,14 @@ case 'connector':s=line('M-50 0H-10M10 0H50M-10 -13V13M-2 -13H10V13H-2')+'<circl
 case 'dip':s='<rect x="-30" y="-35" width="60" height="70"/>'+[-20,0,20].map(y=>{const closed=c.value&(1<<((y+20)/20));return line(`M-50 ${y}H-17.8M17.8 ${y}H50M-15 ${y}L${closed?'12.6 '+y:'12 '+(y-10)}`)+`<circle cx="-15" cy="${y}" r="2.2" fill="currentColor" stroke="none"/><circle cx="15" cy="${y}" r="2.4" fill="none"/>`}).join('');break;
 }
 if(s)return `<g class="sym" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${s}</g>`;
+const dependent=inner=>line('M-50 -20H-30M-50 20H-30M50 -20H22V-14M50 20H22V14')+'<rect x="-30" y="-32" width="72" height="64" rx="3" stroke-dasharray="3 3" stroke-width="1" opacity=".55"/><path d="M22 -24L36 0L22 24L8 0Z"/>'+inner+'<circle cx="-30" cy="-20" r="2"/><circle cx="-30" cy="20" r="2"/>';
 switch(c.symbol){
+ case 'funcgen':s='<circle r="24"/>'+line('M-50 0H-24M24 0H50')+line(['M-15 0C-11 -16 -4 -16 0 0S11 16 15 0','M-14 8V-8H0V8H14V-8','M-15 8L-7 -8L7 8L15 -8','M-15 8L0 -8V8L15 -8V8'][c.waveform??0]||'M-15 0H15');break;
+ case 'vcvs':s=dependent(line('M22 -7V-1M19 -4H25M19 6H25'));break;
+ case 'ccvs':s=dependent(line('M22 -7V-1M19 -4H25M19 6H25')+line('M-30 -20V20'));break;
+ case 'vccs':s=dependent(line('M22 -10V10M18 5L22 10L26 5'));break;
+ case 'cccs':s=dependent(line('M22 -10V10M18 5L22 10L26 5')+line('M-30 -20V20'));break;
+ case 'netlabel':s=line('M0 30V8')+'<path d="M-30 -20H30V8H-30Z"/>'+text(String(c.net||'').slice(0,8),0,-2,12);break;
  case 'resistor':s=line('M-50 0H-25M25 0H50')+'<rect x="-25" y="-9" width="50" height="18"/>';break;
  case 'capacitor':s=line('M-50 0H-7M-7 -20V20M7 -20V20M7 0H50');if(c.type==='electrolytic')s+=line('M-25 -15H-15M-20 -20V-10');break;
 case 'inductor':s=line('M-50 0H-26M26 0H50')+'<path d="M-26 0a6.5 10 0 0 1 13 0a6.5 10 0 0 1 13 0a6.5 10 0 0 1 13 0a6.5 10 0 0 1 13 0" fill="none"/>';break;

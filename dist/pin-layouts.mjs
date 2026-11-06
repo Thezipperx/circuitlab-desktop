@@ -2,6 +2,7 @@ import {knownPins} from './known-components.mjs';
 import {boardPins} from './mcu-board.mjs';
 import {stripPins} from './led-strips.mjs';
 import {industrialPins,industrialChipTypes} from './industrial-devices.mjs';
+import {controlPins} from './control-devices.mjs';
 const pin=(x,y,name)=>({x,y,name});
 const chip=(left,right)=>[...left.map((name,i)=>pin(-60,(i-(left.length-1)/2)*20,name)),...right.map((name,i)=>pin(60,(i-(right.length-1)/2)*20,name))];
 export const extraPins={
@@ -31,6 +32,6 @@ export const extraPins={
  dac:chip(['D0','D1','D2','D3'],['OUT','VREF','GND','VCC']),
 };
 // Round rows to the shared editor grid; odd/even banks can have different lengths.
-Object.assign(extraPins,knownPins,boardPins,stripPins,industrialPins);
+Object.assign(extraPins,knownPins,boardPins,stripPins,industrialPins,controlPins);
 for(const rows of Object.values(extraPins))for(const p of rows)p.y=Math.round(p.y/10)*10;
 export const chipTypes=['dff','counter','mux','display','arduino','esp32','555','seven','adc','dac',...Object.keys(knownPins),...industrialChipTypes];

@@ -21,7 +21,7 @@ export function wireFlows(project,readings={}, {aggregate=false}={}){
  // Implicitly powered outputs exchange current with that same reference, rather
  // than with an unrelated input return. Virtual links are never visible cables.
  const grounds=[...new Set(project.components.filter(c=>c.type==='ground').map(c=>key(pins(c)[0])))];
- const automatic=project.components.find(c=>['dc','battery','ac','pulse','clock','logic'].includes(c.type))||project.components[0];
+ const automatic=project.components.find(c=>['dc','battery','ac','pulse','clock','logic','funcgen'].includes(c.type))||project.components[0];
  const contacts=grounds.length?grounds:automatic?[key(pins(automatic)[automatic.type==='logic'?0:pins(automatic).length>1?1:0])]:[];
  if(contacts.length){reference=Symbol('reference');for(const x of contacts){const edge={x,y:reference,virtual:true,current:null};edges.push(edge);for(const [u,v]of [[x,reference],[reference,x]]){if(!adj.has(u))adj.set(u,[]);adj.get(u).push({v,edge});}}}
  if(aggregate)visualGraphs.set(project,{signature,adj,edges,reference});

@@ -1,4 +1,4 @@
-const sourceTypes=['ac','pulse','clock'];
+const sourceTypes=['ac','pulse','clock','funcgen'];
 export const maximumCaptureSteps=64000;
 export function samplingPlan(project,{duration=.02,steps=400,timePerDiv=null,mode='transient',spectrum=false}={}){
  if(!Number.isFinite(duration)||duration<=0||duration>10)throw Error('La duración debe estar entre 0 y 10 segundos.');

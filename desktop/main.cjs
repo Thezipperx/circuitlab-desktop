@@ -61,7 +61,7 @@ function handle(channel, action) {
 function command(name) {
   if (!ready || !mainWindow || mainWindow.isDestroyed() || dialogBusy || closePending) return;
   const web = mainWindow.webContents;
-  if (['undo', 'redo', 'copy', 'paste'].includes(name)) {
+  if (['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'].includes(name)) {
     // Native editing handles clipboard permissions correctly for text fields;
     // the same shortcuts edit circuit components when the canvas has focus.
     void web.executeJavaScript("Boolean(document.activeElement?.matches('input,textarea,[contenteditable=\"true\"]'))")
@@ -140,7 +140,7 @@ function installMenu() {
   const item = (label, name, accelerator) => ({ label, accelerator, click: () => command(name) });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: '&Archivo', submenu: [item('Nuevo circuito', 'new', 'CmdOrCtrl+N'), item('Abrir…', 'open', 'CmdOrCtrl+O'), { type: 'separator' }, item('Guardar', 'save', 'CmdOrCtrl+S'), item('Guardar como…', 'save-as', 'CmdOrCtrl+Shift+S'), item('Exportar…', 'export', 'CmdOrCtrl+E'), { type: 'separator' }, { label: 'Salir', accelerator: 'Alt+F4', click: () => mainWindow?.close() }] },
-    { label: '&Edición', submenu: [item('Deshacer', 'undo', 'CmdOrCtrl+Z'), item('Rehacer', 'redo', 'CmdOrCtrl+Y'), { type: 'separator' }, { role: 'cut', label: 'Cortar texto' }, item('Copiar', 'copy', 'CmdOrCtrl+C'), item('Pegar', 'paste', 'CmdOrCtrl+V'), { role: 'selectAll', label: 'Seleccionar todo' }] },
+    { label: '&Edición', submenu: [item('Deshacer', 'undo', 'CmdOrCtrl+Z'), item('Rehacer', 'redo', 'CmdOrCtrl+Y'), { type: 'separator' }, item('Cortar', 'cut', 'CmdOrCtrl+X'), item('Copiar', 'copy', 'CmdOrCtrl+C'), item('Pegar', 'paste', 'CmdOrCtrl+V'), item('Seleccionar todo', 'selectAll', 'CmdOrCtrl+A')] },
     { label: '&Ver', submenu: [item('Osciloscopio', 'scope', 'CmdOrCtrl+Shift+O'), { type: 'separator' }, { role: 'resetZoom', label: 'Tamaño normal de la interfaz' }, { role: 'zoomIn', label: 'Aumentar interfaz' }, { role: 'zoomOut', label: 'Reducir interfaz' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Pantalla completa' }] },
     { label: '&Simulación', submenu: [item('Iniciar / pausar', 'simulate', 'F5')] },
     { label: 'A&yuda', submenu: [item('Guía de CircuitLab', 'help', 'F1'), item('Circuitos de ejemplo', 'examples'), { type: 'separator' }, { label: 'Acerca de CircuitLab', click: () => dialog.showMessageBox(mainWindow, { type: 'info', title: 'CircuitLab', message: 'CircuitLab · Escritorio', detail: 'Versión ' + app.getVersion() + '\nDiseñá, simulá y explorá tus circuitos sin conexión.\nBasado en CircuitLab 0.15.5.', buttons: ['Cerrar'] }) }] },
@@ -295,7 +295,19 @@ async function runSmoke() {
       document.getElementById('fit-btn').click();
       await new Promise(resolve => setTimeout(resolve, 350));
       for (const animation of document.getAnimations()) { try { animation.finish(); } catch {} }
-      return { info, bridge: Object.keys(window.circuitlabDesktop), nodeUnavailable: typeof window.require === 'undefined' && typeof window.process === 'undefined', components: document.querySelectorAll('#component-layer .component').length, libraryItems: document.querySelectorAll('#component-list button').length, simulation, simulationMs: workerMs, visibleSimulation:document.getElementById('scope-status').textContent, scopePaths:document.querySelectorAll('#scope path').length, title: document.title, url: location.href };
+      document.getElementById('analysis-open').click();
+      document.querySelector('.analysis-run').click();
+      const analysis = await new Promise(resolve => {
+        const deadline = performance.now()+15000;
+        const poll = () => {
+          const metrics = document.querySelector('.analysis-metrics');
+          if(metrics && !metrics.hidden) return resolve(metrics.innerText.split(String.fromCharCode(10)).join(' '));
+          if(performance.now()>deadline) return resolve('');
+          setTimeout(poll, 30);
+        }; poll();
+      });
+      document.querySelector('[data-win=close]').click();
+      return { analysis, info, bridge: Object.keys(window.circuitlabDesktop), nodeUnavailable: typeof window.require === 'undefined' && typeof window.process === 'undefined', components: document.querySelectorAll('#component-layer .component').length, libraryItems: document.querySelectorAll('#component-list button').length, simulation, simulationMs: workerMs, visibleSimulation:document.getElementById('scope-status').textContent, scopePaths:document.querySelectorAll('#scope path').length, title: document.title, url: location.href };
     })()`);
     const nativeFixture = path.join(path.dirname(smokePath), 'native-io-smoke.json');
     const sample = JSON.stringify({ version: 1, id: 'desktop-smoke', name: 'Circuito de prueba', description: '', components: [], wires: [] });
@@ -333,7 +345,7 @@ async function runSmoke() {
     })()`);
     screenshots.dark1440 = smokePath.replace(/\.json$/i, '') + '-dark.png';
     await fs.writeFile(screenshots.dark1440, (await mainWindow.webContents.capturePage()).toPNG());
-    const ok = result.nodeUnavailable && result.components > 0 && result.simulation.samples > 1 && result.visibleSimulation === 'SIMULADO' && result.scopePaths > 0 && result.nativeFileRoundTrip && compactLayout.library && compactLayout.properties && smokeErrors.length === 0;
+    const ok = result.nodeUnavailable && /Corte superior/.test(result.analysis) && result.components > 0 && result.simulation.samples > 1 && result.visibleSimulation === 'SIMULADO' && result.scopePaths > 0 && result.nativeFileRoundTrip && compactLayout.library && compactLayout.properties && smokeErrors.length === 0;
     await finishSmoke({ ok, ...result, screenshot: screenshotPath, screenshots, compactLayout, darkStyles, errors: smokeErrors });
   } catch (error) { await finishSmoke({ ok: false, error: error.message, errors: smokeErrors }); }
 }

@@ -2,6 +2,7 @@
 import {knownDefinitions} from './known-components.mjs';
 import {stripDefinitions} from './led-strips.mjs';
 import {industrialDefinitions} from './industrial-devices.mjs';
+import {controlDefinitions} from './control-devices.mjs';
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false)=>({label,value,unit,min,max,integer});
 export const modelDefinitions={
  relay:{summary:'Bobina RL con histéresis de atracción y contactos NC/NO. La tensión nominal fija los umbrales; no incluye rebote mecánico.',fields:{windingResistance:field('Resistencia de bobina',400,'Ω'),inductance:field('Inductancia de bobina',.5,'H'),pickup:field('Atracción / tensión nominal',.7,'',.01,1),dropout:field('Liberación / tensión nominal',.3,'',0,1),contactResistance:field('Resistencia de contacto',.05,'Ω')}},
@@ -29,10 +30,11 @@ export const modelDefinitions={
  adc:{summary:'ADC de 4 bits: redondea a 16 niveles entre 0 y VREF, captura por flanco ascendente de CLK y limita entradas fuera de rango. Inicializa código = 0; salidas lógicas con alimentación implícita.',fields:{outputResistance:field('Resistencia de salida',50,'Ω')}},
  dac:{summary:'DAC de 4 bits: VOUT = VREF × código / 15, limitado por VCC. Tiene alimentación explícita y resistencia de salida; admite los extremos 0 y VREF.',fields:{outputResistance:field('Resistencia de salida',50,'Ω')}}
 };
-Object.assign(modelDefinitions,knownDefinitions,stripDefinitions,industrialDefinitions,{
+Object.assign(modelDefinitions,knownDefinitions,stripDefinitions,industrialDefinitions,controlDefinitions,{
  arduino:{summary:'Arduino Uno R3 educativo. Ejecuta sketches con sintaxis Arduino mediante una VM segura: GPIO, ADC de 10 bits, PWM, tiempos y Serial. VCC de 5 V y RESET explícitos. No emula instrucciones AVR ni bibliotecas ajenas a las API soportadas.',fields:{outputResistance:field('Resistencia de salida GPIO',25,'Ω'),quiescentCurrent:field('Consumo en reposo',.01,'A',0)}},
  esp32:{summary:'ESP32 Dev Module clásico educativo. GPIO de 3,3 V, entradas 34–39, ADC lineal de 12 bits, PWM LEDC, DAC 25/26 y Serial. Alimentación 3V3 o 5V y EN explícitos. No emula Xtensa, RTOS, Wi-Fi ni Bluetooth.',fields:{outputResistance:field('Resistencia de salida GPIO',40,'Ω'),quiescentCurrent:field('Consumo en reposo',.08,'A',0)}}
 });
-export const extendedTypes=Object.keys(modelDefinitions);
+// The function generator only borrows the parameter schema: it is a basic source.
+export const extendedTypes=Object.keys(modelDefinitions).filter(type=>type!=='funcgen');
 export function modelDefaults(type){return Object.fromEntries(Object.entries(modelDefinitions[type]?.fields||{}).map(([key,f])=>[key,f.value]));}
 export function validateModelProperty(c,prop,value){const f=modelDefinitions[c.type]?.fields?.[prop];if(f&&(value<f.min||value>f.max||(f.integer&&!Number.isInteger(value))))throw Error(`${f.label}: ingresá un valor ${f.min===Number.MIN_VALUE?'mayor que cero':`entre ${f.min} y ${f.max}`}.`);if(prop==='poles'&&['motorac','motor3ac'].includes(c.type)&&value%2!==0)throw Error('El número de polos debe ser par.');if(prop==='value'){if(c.type==='jfet'&&value>=0)throw Error('La tensión de corte del JFET debe ser negativa.');if(c.type==='dip'&&(!Number.isInteger(value)||value<0||value>7))throw Error('La máscara DIP debe ser un entero entre 0 y 7.');if(c.type==='limitswitch'&&![0,1].includes(value))throw Error('El final de carrera usa 0 (reposo) o 1 (accionado).');if(extendedTypes.includes(c.type)&&!['jfet','dip','ohmmeter','limitswitch'].includes(c.type)&&value<=0)throw Error('El valor debe ser mayor que cero.');}return value;}
