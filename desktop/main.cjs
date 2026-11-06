@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { APP_URL, PROJECT_LIMIT, MIME_TYPES, CONTENT_SECURITY_POLICY, isAppURL,
-  isAllowedExternalURL, insideDirectory, assetPath, safeFilename, exportOptions, readProjectFile, atomicWrite } = require('./security.cjs');
+  isAllowedExternalURL, insideDirectory, assetPath, safeFilename, exportOptions, readProjectFile, atomicWrite, footprintRoots, isLibraryName } = require('./security.cjs');
 
 const smokeArgument = process.argv.find(value => value.startsWith('--smoke-test='));
 const smokePath = smokeArgument ? path.resolve(smokeArgument.slice('--smoke-test='.length)) : null;
@@ -76,7 +76,7 @@ async function withDialog(action) {
 }
 
 async function validateProjectContent(content) {
-  if (typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > PROJECT_LIMIT) throw Error('El archivo de proyecto supera 2 MB o no es válido.');
+  if (typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > PROJECT_LIMIT) throw Error('El archivo de proyecto supera 96 MB o no es válido.');
   let parsed;
   try { parsed = JSON.parse(content); } catch { throw Error('El archivo no contiene un proyecto JSON válido.'); }
   const { validateProject } = await projectValidation;
@@ -135,6 +135,63 @@ function installIPC() {
     await atomicWrite(selected.filePath, content);
     return { path: selected.filePath, name: path.basename(selected.filePath) };
   }));
+  handle('circuitlab:open-kicad', () => withDialog(async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, { title: 'Abrir proyecto KiCad', properties: ['openFile'], filters: [{ name: 'Proyecto KiCad', extensions: ['kicad_pro', 'kicad_pcb', 'kicad_sch'] }] });
+    if (canceled || !filePaths[0]) return null;
+    const base = filePaths[0].replace(/\.kicad_(pro|pcb|sch)$/i, ''), name = path.basename(base), folder = path.dirname(base);
+    const read = async file => { try { return await readProjectFile(file); } catch (error) { if (error.code === 'ENOENT') return undefined; throw error; } };
+    const bundle = { name, pro: await read(base + '.kicad_pro'), pcb: await read(base + '.kicad_pcb'), sheets: [] };
+    const seen = new Set();
+    const visit = async file => {
+      const key = path.resolve(file);
+      if (seen.has(key) || seen.size > 200) return;
+      seen.add(key);
+      const text = await read(key);
+      if (!text) return;
+      bundle.sheets.push({ name: path.basename(key), text });
+      for (const match of text.matchAll(/\(property "Sheetfile" "([^"]+)"/g)) await visit(path.join(path.dirname(key), match[1]));
+    };
+    await visit(base + '.kicad_sch');
+    void folder;
+    return bundle;
+  }));
+  handle('circuitlab:save-kicad', value => withDialog(async () => {
+    if (!value || typeof value !== 'object' || !value.files || typeof value.files !== 'object') throw Error('El proyecto no es válido.');
+    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, { title: 'Elegir carpeta para el proyecto KiCad', properties: ['openDirectory', 'createDirectory'] });
+    if (canceled || !filePaths[0]) return null;
+    const folder = path.join(filePaths[0], safeFilename(value.name, 'proyecto'));
+    await fs.mkdir(folder, { recursive: true });
+    for (const [name, content] of Object.entries(value.files)) {
+      if (typeof content !== 'string' || !/\.kicad_(pro|pcb|sch)$/.test(name)) throw Error('Archivo no permitido.');
+      await atomicWrite(path.join(folder, safeFilename(name, 'archivo.kicad_pcb')), content);
+    }
+    return { folder };
+  }));
+  const libraryRoots = async () => {
+    const out = [];
+    for (const root of footprintRoots()) { try { if ((await fs.stat(root)).isDirectory()) out.push(root); } catch {} }
+    return out;
+  };
+  handle('circuitlab:footprint-libraries', async () => {
+    const names = new Set();
+    for (const root of await libraryRoots()) for (const entry of await fs.readdir(root, { withFileTypes: true })) if (entry.isDirectory() && entry.name.endsWith('.pretty')) names.add(entry.name.slice(0, -7));
+    return [...names].sort();
+  });
+  handle('circuitlab:footprint-list', async library => {
+    if (!isLibraryName(library)) throw Error('Librería inválida.');
+    for (const root of await libraryRoots()) {
+      try { return (await fs.readdir(path.join(root, library + '.pretty'))).filter(name => name.endsWith('.kicad_mod')).map(name => name.slice(0, -10)).sort(); } catch {}
+    }
+    return [];
+  });
+  handle('circuitlab:footprint-read', async id => {
+    const [library, name, extra] = typeof id === 'string' ? id.split(':') : [];
+    if (extra !== undefined || !isLibraryName(library) || !isLibraryName(name)) throw Error('Huella inválida.');
+    for (const root of await libraryRoots()) {
+      try { return await readProjectFile(path.join(root, library + '.pretty', name + '.kicad_mod')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    throw Error('La huella no está instalada.');
+  });
   handle('circuitlab:export-file', value => withDialog(async () => {
     const { name, extension, content } = exportOptions(value);
     const selected = await dialog.showSaveDialog(mainWindow, { title: 'Exportar archivo', defaultPath: path.join(activePath ? path.dirname(activePath) : app.getPath('documents'), name), filters: [{ name: 'Archivo ' + extension.toUpperCase(), extensions: [extension] }], properties: ['showOverwriteConfirmation', 'createDirectory'] });
@@ -147,9 +204,9 @@ function installIPC() {
 function installMenu() {
   const item = (label, name, accelerator) => ({ label, accelerator, click: () => command(name) });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: '&Archivo', submenu: [item('Nuevo circuito', 'new', 'CmdOrCtrl+N'), item('Abrir…', 'open', 'CmdOrCtrl+O'), { type: 'separator' }, item('Guardar', 'save', 'CmdOrCtrl+S'), item('Guardar como…', 'save-as', 'CmdOrCtrl+Shift+S'), item('Exportar…', 'export', 'CmdOrCtrl+E'), { type: 'separator' }, { label: 'Salir', accelerator: 'Alt+F4', click: () => mainWindow?.close() }] },
+    { label: '&Archivo', submenu: [item('Nuevo circuito', 'new', 'CmdOrCtrl+N'), item('Abrir…', 'open', 'CmdOrCtrl+O'), item('Abrir proyecto KiCad…', 'open-kicad'), { type: 'separator' }, item('Guardar', 'save', 'CmdOrCtrl+S'), item('Exportar proyecto KiCad…', 'save-kicad'), item('Guardar como…', 'save-as', 'CmdOrCtrl+Shift+S'), item('Exportar…', 'export', 'CmdOrCtrl+E'), { type: 'separator' }, { label: 'Salir', accelerator: 'Alt+F4', click: () => mainWindow?.close() }] },
     { label: '&Edición', submenu: [item('Deshacer', 'undo', 'CmdOrCtrl+Z'), item('Rehacer', 'redo', 'CmdOrCtrl+Y'), { type: 'separator' }, item('Cortar', 'cut', 'CmdOrCtrl+X'), item('Copiar', 'copy', 'CmdOrCtrl+C'), item('Pegar', 'paste', 'CmdOrCtrl+V'), item('Seleccionar todo', 'selectAll', 'CmdOrCtrl+A')] },
-    { label: '&Ver', submenu: [item('Buscar comandos', 'palette', 'CmdOrCtrl+K'), { type: 'separator' }, item('Osciloscopio', 'scope', 'CmdOrCtrl+Shift+O'), item('Análisis', 'analysis', 'CmdOrCtrl+Shift+A'), { type: 'separator' }, { role: 'resetZoom', label: 'Tamaño normal de la interfaz' }, { role: 'zoomIn', label: 'Aumentar interfaz' }, { role: 'zoomOut', label: 'Reducir interfaz' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Pantalla completa' }] },
+    { label: '&Ver', submenu: [item('Esquema', 'mode-schematic', 'F6'), item('Placa', 'mode-pcb', 'F7'), item('Placa en 3D', 'mode-3d', 'F8'), { type: 'separator' }, item('Buscar comandos', 'palette', 'CmdOrCtrl+K'), { type: 'separator' }, item('Osciloscopio', 'scope', 'CmdOrCtrl+Shift+O'), item('Análisis', 'analysis', 'CmdOrCtrl+Shift+A'), { type: 'separator' }, { role: 'resetZoom', label: 'Tamaño normal de la interfaz' }, { role: 'zoomIn', label: 'Aumentar interfaz' }, { role: 'zoomOut', label: 'Reducir interfaz' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Pantalla completa' }] },
     { label: '&Simulación', submenu: [item('Iniciar / pausar', 'simulate', 'F5')] },
     { label: 'A&yuda', submenu: [item('Guía de CircuitLab', 'help', 'F1'), item('Circuitos de ejemplo', 'examples'), { type: 'separator' }, { label: 'Acerca de CircuitLab', click: () => dialog.showMessageBox(mainWindow, { type: 'info', title: 'CircuitLab', message: 'CircuitLab · Escritorio', detail: 'Versión ' + app.getVersion() + '\nDiseñá, simulá y explorá tus circuitos sin conexión.\nBasado en CircuitLab 0.15.5.', buttons: ['Cerrar'] }) }] },
   ]));
@@ -321,6 +378,22 @@ async function runSmoke() {
     await new Promise(resolve => setTimeout(resolve, 250));
     result.selectAll = await mainWindow.webContents.executeJavaScript('globalThis.circuitlabStudio.group.size');
     await mainWindow.webContents.executeJavaScript('globalThis.circuitlabStudio.clearGroup()');
+    // The board side: schematic to placed, routed and checked board, then the 3D view.
+    result.pcb = await mainWindow.webContents.executeJavaScript(`(async()=>{
+      const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),pcb=globalThis.circuitlabPcb;
+      await pcb.setMode('pcb');await wait(200);
+      if(!pcb.board){document.querySelector('[data-new-do=schematic]').click();await wait(500);}
+      const open=pcb.editor.links.open;
+      await pcb.autoroute();
+      for(let i=0;i<60&&pcb.router;i++)await wait(100);
+      pcb.action('drc');
+      await pcb.setMode('3d');await wait(500);
+      const libraries=await window.circuitlabDesktop.footprintLibraries();
+      const sample=libraries.includes('Resistor_SMD')?await window.circuitlabDesktop.footprintRead('Resistor_SMD:R_0805_2012Metric'):'(footprint';
+      const text=pcb.serialize(),gl=!!pcb.view3d?.gl;
+      await pcb.setMode('schematic');
+      return {parts:pcb.board.footprints.length,open,after:pcb.editor.links.open,errors:pcb.violations.filter(v=>v.severity==='error').length,bytes:text.length,gl,libraries:libraries.length,footprint:sample.trimStart().startsWith('(footprint')};
+    })()`);
     const nativeFixture = path.join(path.dirname(smokePath), 'native-io-smoke.json');
     const sample = JSON.stringify({ version: 1, id: 'desktop-smoke', name: 'Circuito de prueba', description: '', components: [], wires: [] });
     await validateProjectContent(sample);
@@ -357,7 +430,7 @@ async function runSmoke() {
     })()`);
     screenshots.dark1440 = smokePath.replace(/\.json$/i, '') + '-dark.png';
     await fs.writeFile(screenshots.dark1440, (await mainWindow.webContents.capturePage()).toPNG());
-    const ok = result.nodeUnavailable && /Corte superior/.test(result.analysis) && result.selectAll > 0 && result.components > 0 && result.simulation.samples > 1 && result.visibleSimulation === 'SIMULADO' && result.scopePaths > 0 && result.nativeFileRoundTrip && compactLayout.library && compactLayout.properties && smokeErrors.length === 0;
+    const ok = result.pcb.parts > 0 && result.pcb.after === 0 && result.pcb.errors === 0 && result.pcb.footprint && result.nodeUnavailable && /Corte superior/.test(result.analysis) && result.selectAll > 0 && result.components > 0 && result.simulation.samples > 1 && result.visibleSimulation === 'SIMULADO' && result.scopePaths > 0 && result.nativeFileRoundTrip && compactLayout.library && compactLayout.properties && smokeErrors.length === 0;
     await finishSmoke({ ok, ...result, screenshot: screenshotPath, screenshots, compactLayout, darkStyles, errors: smokeErrors });
   } catch (error) { await finishSmoke({ ok: false, error: error.message, errors: smokeErrors }); }
 }

@@ -1,0 +1,39 @@
+{
+  "node": "v24.19.0",
+  "platform": "win32",
+  "arch": "x64",
+  "method": "median of 5 after 1 warmup; GC outside measurements",
+  "baseline": "../circuitlab-remoto-015",
+  "results": [
+    {
+      "name": "RC / 6400 samples",
+      "beforeMs": 120.62,
+      "afterMs": 65.7,
+      "speedup": 1.84
+    },
+    {
+      "name": "Rectifier / 3200 samples",
+      "beforeMs": 84.33,
+      "afterMs": 44.98,
+      "speedup": 1.87
+    },
+    {
+      "name": "32-node chain / 2000 samples",
+      "beforeMs": 193.75,
+      "afterMs": 110.31,
+      "speedup": 1.76
+    },
+    {
+      "name": "Motor / 2000 samples",
+      "beforeMs": 47.16,
+      "afterMs": 40.22,
+      "speedup": 1.17
+    },
+    {
+      "name": "Live history / 96k rows / 100 appends",
+      "beforeMs": 175.25,
+      "afterMs": 23.57,
+      "speedup": 7.44
+    }
+  ]
+}

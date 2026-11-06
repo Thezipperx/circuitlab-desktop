@@ -1,15 +1,19 @@
-# CircuitLab Studio 0.18.0
+# CircuitLab Studio 0.19.0
 
-Aplicación de escritorio para Windows de 64 bits para diseñar y simular circuitos analógicos, digitales y de potencia: 117 componentes con partes comerciales, osciloscopio de cuatro canales, análisis AC, ruido, Fourier, barridos, Monte Carlo y peor caso, 148 ejemplos, programación de Arduino/ESP32, tiras WS2811/WS2812 y electromecánica. Novedades y límites: [MEJORAS-0.18.md](MEJORAS-0.18.md).
+Aplicación de escritorio para Windows de 64 bits para diseñar, simular y llevar a placa circuitos analógicos, digitales y de potencia, con proyectos compatibles con KiCad: 117 componentes con partes comerciales, osciloscopio de cuatro canales, análisis AC, ruido, Fourier, barridos, Monte Carlo y peor caso, 148 ejemplos, programación de Arduino/ESP32, tiras WS2811/WS2812 y electromecánica. Novedades y límites: [MEJORAS-0.18.md](MEJORAS-0.18.md).
 
 ## Abrir la aplicación
 
-- **Instalador:** `release/CircuitLab-0.18.0-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
-- **Sin instalación:** `release/CircuitLab-0.18.0-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
+- **Instalador:** `release/CircuitLab-0.19.0-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
+- **Sin instalación:** `release/CircuitLab-0.19.0-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
 
 Ambas variantes incluyen todo lo necesario: no requieren Node.js, terminal, navegador ni un servidor en ejecución. Diseñar y simular funciona sin conexión. Consultar índices de placas o importar una biblioteca desde una URL sí requiere Internet. 
 
 Los ejecutables son compilaciones locales sin certificado de firma digital. La variante portátil guarda las preferencias y copias locales en el perfil de Windows; no transporta esos datos dentro del EXE.
+
+## Placas y KiCad
+
+El selector **Esquema · PCB · 3D** de la cabecera (F6, F7, F8) cambia de vista. **Archivo → Abrir proyecto KiCad** abre `.kicad_pro`, `.kicad_pcb` y `.kicad_sch` de KiCad 6 a 10, y **Exportar proyecto KiCad** escribe una carpeta que KiCad abre con las mismas redes y reglas. La pestaña **Fabricación** genera Gerber, taladros, lista de materiales y posiciones en un ZIP. El detalle, las validaciones y los límites están en [MEJORAS-0.19.md](MEJORAS-0.19.md).
 
 ## Archivos y proyectos anteriores
 

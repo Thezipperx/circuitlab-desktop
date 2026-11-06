@@ -1,0 +1,30 @@
+// Looks at every panel of the board view on a real board, in both themes.
+const fs=require('node:fs');
+module.exports=async({js,shot,wait,size,key,click})=>{
+ await size(1500,920);
+ const base='C:/Users/Jeremias Varas/AppData/Local/Programs/KiCad/10.0/share/kicad/demos/pic_programmer/';
+ const pcb=fs.readFileSync(base+'pic_programmer.kicad_pcb','utf8');
+ const pro=fs.readFileSync(base+'pic_programmer.kicad_pro','utf8');
+ await js(`window.__bundle=${JSON.stringify({name:'pic_programmer',pcb,pro,sheets:[]})};circuitlabPcb.importBundle(window.__bundle)`);
+ await wait(1500);
+ await shot('panel-1-board');
+ await js(`circuitlabPcb.action('drc')`);await wait(600);
+ await shot('panel-2-drc');
+ await js(`circuitlabDock.show('nets')`);await wait(300);
+ await shot('panel-3-nets');
+ await js(`circuitlabDock.show('rules')`);await wait(300);
+ await shot('panel-4-rules');
+ await js(`circuitlabDock.show('fab')`);await wait(300);
+ await shot('panel-5-fab');
+ await js(`(()=>{const p=circuitlabPcb,f=p.board.footprints.find(k=>k.ref==='U1')||p.board.footprints[0];p.editor.select([f]);circuitlabDock.show('drc')})()`);await wait(300);
+ await shot('panel-6-selected');
+ await js(`(()=>{const p=circuitlabPcb,t=p.board.tracks.find(k=>k.kind==='segment');p.editor.select([t]);})()`);await wait(200);
+ await shot('panel-7-track');
+ await js(`document.getElementById('theme-toggle').click()`);await wait(400);
+ await shot('panel-8-theme');
+ await js(`document.querySelector('.pcb-side [data-side=parts]').click()`);await wait(600);
+ await shot('panel-9-parts');
+ await size(1120,720);await wait(500);
+ await shot('panel-10-small');
+ return await js(`({dock:circuitlabDock.active,mode:document.body.dataset.mode,viol:circuitlabPcb.violations.length})`);
+};

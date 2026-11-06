@@ -5,8 +5,8 @@ const fs = require('node:fs/promises');
 const { randomUUID } = require('node:crypto');
 
 const APP_URL = 'circuitlab://app/';
-const PROJECT_LIMIT = 2_000_000;
-const EXPORT_LIMIT = 32 * 1024 * 1024;
+const PROJECT_LIMIT = 96 * 1024 * 1024;
+const EXPORT_LIMIT = 96 * 1024 * 1024;
 const MIME_TYPES = Object.freeze({
   '.html': 'text/html; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -15,7 +15,7 @@ const MIME_TYPES = Object.freeze({
   '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.woff': 'font/woff',
   '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.h': 'text/plain; charset=utf-8',
 });
-const EXPORT_EXTENSIONS = new Set(['json', 'csv', 'svg', 'png', 'txt', 'cir', 'ino', 'h', 'hpp', 'c', 'cpp', 'pdf']);
+const EXPORT_EXTENSIONS = new Set(['json', 'csv', 'svg', 'png', 'txt', 'cir', 'ino', 'h', 'hpp', 'c', 'cpp', 'pdf', 'zip', 'kicad_pcb']);
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:", "font-src 'self'", "connect-src 'self' https:",
@@ -75,7 +75,7 @@ function exportOptions(value) {
   else if (value.content instanceof ArrayBuffer) content = Buffer.from(value.content);
   else if (ArrayBuffer.isView(value.content)) content = Buffer.from(value.content.buffer, value.content.byteOffset, value.content.byteLength);
   else throw Error('El contenido de la exportación no es válido.');
-  if (content.byteLength > EXPORT_LIMIT) throw Error('La exportación supera 32 MB.');
+  if (content.byteLength > EXPORT_LIMIT) throw Error('La exportación supera 96 MB.');
   return { name, extension, content };
 }
 
@@ -84,18 +84,32 @@ async function readProjectFile(filePath) {
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) throw Error('Elegí un archivo de proyecto.');
-    if (stat.size > PROJECT_LIMIT) throw Error('El archivo supera 2 MB.');
-    const data = Buffer.alloc(PROJECT_LIMIT + 1);
+    if (stat.size > PROJECT_LIMIT) throw Error('El archivo supera 96 MB.');
+    const data = Buffer.alloc(stat.size + 1);
     let offset = 0;
     while (offset < data.length) {
       const { bytesRead } = await handle.read(data, offset, data.length - offset, null);
       if (!bytesRead) break;
       offset += bytesRead;
     }
-    if (offset > PROJECT_LIMIT) throw Error('El archivo supera 2 MB.');
+    if (offset > stat.size) throw Error('El archivo cambió mientras se leía.');
     return data.subarray(0, offset).toString('utf8');
   } finally { await handle.close(); }
 }
+
+// Folders where KiCad keeps its footprint libraries.
+function footprintRoots(env = process.env) {
+  const roots = [];
+  for (const [key, value] of Object.entries(env)) if (/^KICAD\d*_FOOTPRINT_DIR$/.test(key) && value) roots.push(value);
+  const local = env.LOCALAPPDATA, program = env.ProgramFiles;
+  for (const base of [local && path.join(local, 'Programs', 'KiCad'), program && path.join(program, 'KiCad')]) {
+    if (!base) continue;
+    for (const version of ['10.0', '9.0', '8.0']) roots.push(path.join(base, version, 'share', 'kicad', 'footprints'));
+  }
+  roots.push('/usr/share/kicad/footprints', '/Applications/KiCad/KiCad.app/Contents/SharedSupport/footprints');
+  return roots;
+}
+const isLibraryName = value => typeof value === 'string' && /^[\p{L}\p{N}_.,+ -]{1,120}$/u.test(value) && !value.includes('..');
 
 async function atomicWrite(filePath, content) {
   const temporary = path.join(path.dirname(filePath), '.' + path.basename(filePath) + '.' + randomUUID() + '.tmp');
@@ -115,4 +129,5 @@ async function atomicWrite(filePath, content) {
 }
 
 module.exports = { APP_URL, PROJECT_LIMIT, EXPORT_LIMIT, MIME_TYPES, CONTENT_SECURITY_POLICY,
-  isAppURL, isAllowedExternalURL, insideDirectory, assetPath, safeFilename, exportOptions, readProjectFile, atomicWrite };
+  isAppURL, isAllowedExternalURL, insideDirectory, assetPath, safeFilename, exportOptions, readProjectFile, atomicWrite,
+  footprintRoots, isLibraryName };

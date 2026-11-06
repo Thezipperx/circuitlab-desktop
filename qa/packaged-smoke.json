@@ -1,0 +1,92 @@
+{
+  "ok": true,
+  "analysis": "Ganancia en banda -0.02 dB Corte superior (−3 dB) 159.8 Hz",
+  "info": {
+    "name": "CircuitLab",
+    "version": "0.19.0",
+    "platform": "win32",
+    "packaged": true
+  },
+  "bridge": [
+    "getInfo",
+    "openProject",
+    "saveProject",
+    "exportFile",
+    "exportPdf",
+    "openKicad",
+    "saveKicad",
+    "footprintLibraries",
+    "footprintList",
+    "footprintRead",
+    "setDocument",
+    "signalReady",
+    "onCommand"
+  ],
+  "nodeUnavailable": true,
+  "components": 4,
+  "libraryItems": 27,
+  "simulation": {
+    "samples": 65,
+    "mode": "transient"
+  },
+  "simulationMs": 50,
+  "visibleSimulation": "SIMULADO",
+  "scopePaths": 19,
+  "title": "CircuitLab Studio",
+  "url": "circuitlab://app/",
+  "selectAll": 8,
+  "pcb": {
+    "parts": 3,
+    "open": 3,
+    "after": 0,
+    "errors": 0,
+    "bytes": 9242,
+    "gl": true,
+    "libraries": 155,
+    "footprint": true
+  },
+  "nativeFileRoundTrip": true,
+  "screenshot": "C:\\Users\\Jeremias Varas\\Desktop\\circuitlab-desktop\\qa\\packaged-smoke.png",
+  "screenshots": {
+    "light1440": "C:\\Users\\Jeremias Varas\\Desktop\\circuitlab-desktop\\qa\\packaged-smoke.png",
+    "light1280": "C:\\Users\\Jeremias Varas\\Desktop\\circuitlab-desktop\\qa\\packaged-smoke-1280.png",
+    "dark1440": "C:\\Users\\Jeremias Varas\\Desktop\\circuitlab-desktop\\qa\\packaged-smoke-dark.png"
+  },
+  "compactLayout": {
+    "width": 1280,
+    "height": 800,
+    "library": true,
+    "properties": true,
+    "inspector": {
+      "opacity": "1",
+      "display": "flex",
+      "visibility": "visible"
+    }
+  },
+  "darkStyles": {
+    "tokens": {
+      "--ui-ink": "#e4edf2",
+      "--ui-sub": "#b5c7d1",
+      "--ui-accent-soft": "#204339"
+    },
+    "elements": {
+      ".dock-tabs button": {
+        "color": "rgb(226, 236, 242)",
+        "background": "rgba(0, 0, 0, 0)"
+      },
+      "#category-select": {
+        "color": "rgb(228, 237, 242)",
+        "background": "rgb(23, 40, 51)"
+      },
+      "#simulate-btn": {
+        "color": "rgb(6, 36, 31)",
+        "background": "rgb(84, 206, 181)"
+      },
+      ".tool.active": {
+        "color": "rgb(84, 206, 181)",
+        "background": "rgb(32, 67, 57)"
+      }
+    }
+  },
+  "errors": []
+}

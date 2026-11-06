@@ -37,7 +37,7 @@ test('native project writes replace the chosen file without partial content or t
     assert.equal(await readFile(target, 'utf8'), '{"version":1,"name":"Última revisión"}');
     assert.deepEqual(await readdir(directory), ['circuito.json']);
     await writeFile(path.join(directory, 'oversized.json'), Buffer.alloc(PROJECT_LIMIT + 1));
-    await assert.rejects(readProjectFile(path.join(directory, 'oversized.json')), /2 MB/);
+    await assert.rejects(readProjectFile(path.join(directory, 'oversized.json')), /96 MB/);
     await assert.rejects(atomicWrite(path.join(directory, 'missing', 'no.json'), 'test'));
     assert.equal(await readProjectFile(target), '{"version":1,"name":"Última revisión"}');
   } finally { await rm(directory, { recursive: true, force: true }); }

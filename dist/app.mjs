@@ -1,3 +1,4 @@
+import {PcbWorkspace} from './pcb/workspace.mjs';
 import {DesktopSession} from './desktop-client.mjs';
 import {FirmwareEditor,firmwareButton} from './firmware-ui.mjs';
 import {CurrentFlowView} from './current-flow.mjs';
@@ -115,12 +116,12 @@ function rotate(){if(placing){placementRotation=(placementRotation+90)%360;rende
 function remove(){if(!selected)return;if(pointer)endPointer();snapshot();const c=project.components.find(c=>c.id===selected);if(c)project.components=project.components.filter(c=>c.id!==selected);else project.wires=project.wires.filter(w=>w.id!==selected);selected=null;changed();}
 function captureSettings(){project.simulation=captureSimulation($,project.components,instrument.positions,project.simulation);}
 function applyPreset(){restoreSimulation($,project.components,instrument.positions,project.simulation);for(const id of numericSettings){const el=$(id);el.dataset.confirmedValue=el.value;showFieldError(el,'');el.removeAttribute?.('aria-invalid');}renderChannels();}
-function changeProject(p){p=validateProject(p);if(typeof desktopSession!=='undefined'&&desktopSession)desktopSession.beforeReplace();$('channel-a').value=$('channel-b').value='';fieldEdits.reset();netAnchor=null;hoverSignal=null;if(pointer)endPointer();snapshot();setLive(false);project=p;selected=null;result=null;liveState=null;liveTrace=null;propertyTab='main';$('status-text').textContent='Listo para diseñar';if(typeof currentFlow!=='undefined')currentFlow.paused=false;setTool('select');renderChannels();applyPreset();fit();changed();drawScope();}
+function changeProject(p){p=validateProject(p);if(typeof desktopSession!=='undefined'&&desktopSession)desktopSession.beforeReplace();$('channel-a').value=$('channel-b').value='';fieldEdits.reset();netAnchor=null;hoverSignal=null;if(pointer)endPointer();snapshot();setLive(false);project=p;selected=null;result=null;liveState=null;liveTrace=null;propertyTab='main';$('status-text').textContent='Listo para diseñar';if(typeof currentFlow!=='undefined')currentFlow.paused=false;setTool('select');renderChannels();applyPreset();fit();globalThis.circuitlabPcb?.load(p);changed();drawScope();}
 function fit(){const ps=[...project.wires.flatMap(w=>w.points),...project.components.flatMap(c=>{const b=componentBounds(c);return [...pins(c),{x:b.x,y:b.y},{x:b.x+b.w,y:b.y+b.h}];}),...Object.values(labelLayout(project,result?.readings||Object.fromEntries(project.components.map(c=>[c.id,{voltage:0,pinVoltages:[0,0,0]}])),labelScale())).flatMap(b=>[{x:b.x,y:b.y},{x:b.x+b.w,y:b.y+b.h}])];if(!ps.length){view={x:0,y:0,w:1000,h:620};render();return;}const minX=Math.min(...ps.map(p=>p.x))-60,maxX=Math.max(...ps.map(p=>p.x))+60,minY=Math.min(...ps.map(p=>p.y))-70,maxY=Math.max(...ps.map(p=>p.y))+45;const box=$('canvas-wrap').getBoundingClientRect();if(!(box.width>20&&box.height>20))return;const ratio=box.width/box.height,w=Math.max(maxX-minX,(maxY-minY)*ratio);view={x:(minX+maxX-w)/2,y:minY,w,h:w/ratio};render();}
 function zoom(factor,anchor){view=zoomView(view,factor,anchor);render({keepInspector:true});}
 function modal(title,html){const d=$('dialog');d.style.margin='auto';d.style.left='';d.style.top='';$('dialog-title').textContent=title;$('dialog-content').innerHTML=html;$('dialog-content').scrollTop=0;$('dialog').showModal();}
 function download(content,name,type='text/plain'){if(typeof desktopSession!=='undefined'&&desktopSession)return desktopSession.export(content,name,type);const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-function saveProject(){if(typeof desktopSession!=='undefined'&&desktopSession)return desktopSession.save();if(commitProperties()===false)return;captureSettings();try{const list=readSavedProjects(localStorage);const index=list.findIndex(p=>p.id===project.id),p={...project,savedAt:new Date().toISOString()};if(index<0)list.push(p);else list[index]=p;localStorage.setItem('circuitlab-projects',JSON.stringify(list));persist();toast('Proyecto guardado en este navegador.');}catch{toast('Almacenamiento lleno. Exportá el proyecto.');}}
+function saveProject(){if(typeof desktopSession!=='undefined'&&desktopSession)return desktopSession.save();if(commitProperties()===false)return;captureSettings();try{const list=readSavedProjects(localStorage);const index=list.findIndex(p=>p.id===project.id),p={...(globalThis.circuitlabPcb?.attach(project)||project),savedAt:new Date().toISOString()};if(index<0)list.push(p);else list[index]=p;localStorage.setItem('circuitlab-projects',JSON.stringify(list));persist();toast('Proyecto guardado en este navegador.');}catch{toast('Almacenamiento lleno. Exportá el proyecto.');}}
 function projectsModal(){let list=[];try{list=readSavedProjects(localStorage);}catch{}modal('Tus proyectos',`<div style="display:flex;gap:10px"><button class="dialog-action" id="new-project">+ Nuevo esquema</button><button class="dialog-action" id="import-project">⇧ Importar JSON</button><button class="dialog-action" id="import-spice">⇧ Importar netlist SPICE</button></div>${localStorage.getItem('circuitlab-recovery')?'<div class="issue warning">Hay una copia que no pudo abrirse. Conservamos el archivo original.<button class="dialog-action" id="export-recovery">Descargar copia para recuperar</button></div>':''}${localStorage.getItem('circuitlab-projects-recovery')?'<div class="issue warning">La lista de proyectos contiene datos inválidos. Conservamos una copia.<button class="dialog-action" id="export-projects-recovery">Descargar lista para recuperar</button></div>':''}<p class="muted">Los proyectos se guardan en este navegador. Exportalos para trasladarlos a otra PC o hacer una copia de seguridad.</p>${list.map(p=>`<div class="dialog-card"><div><b>${esc(p.name)}</b><p>${p.components.length} componentes · ${new Date(p.savedAt).toLocaleDateString('es-AR')}</p></div><button data-open-project="${p.id}">Abrir</button><button data-delete-project="${p.id}" aria-label="Eliminar ${esc(p.name)}">×</button></div>`).join('')||'<div class="empty">Todavía no hay proyectos guardados.</div>'}`);}
 function commitProperties(){if(commitNumericSettings()===false)return false;for(const target of $('properties').querySelectorAll('[data-property],[data-rating],[data-wire-property]'))if($('properties').onchange({target,keepInspector:true})===false){target.focus();return false;}$('project-name').onchange?.();return true;}
 function simulationOptions(){const mode=$('analysis').value,plan=samplingPlan(project,{mode,duration:parseValue(settingValue($('duration'))),steps:Number(settingValue($('steps'))),timePerDiv:$('time-div').value==='auto'?null:Number($('time-div').value),spectrum:$('scope-view').value==='fft'});if(mode!=='dc'&&['rising','falling'].includes($('trigger-mode').value)){plan.duration=Math.min(10,plan.duration*2);plan.steps=Math.min(4000,plan.steps*2);}const engine={integration:$('integration-method').value||undefined,semiconductors:$('semiconductor-level').value||undefined,initialConditions:$('initial-conditions').value||undefined,timestep:$('timestep-mode').value||undefined,temperature:Number($('simulation-temperature').value)||undefined};if(!liveMode||mode==='dc')return {mode,...plan,...engine,captureEvents:true,compactCapture:true,initialState:null,faults:$('faults-toggle').checked,automaticReference:$('automatic-reference').checked};
@@ -266,7 +267,21 @@ const studio=new Studio({
  openExample:id=>{changeProject(loadExample(id));if($('dialog').open)$('dialog').close();},
 });
 globalThis.circuitlabStudio=studio;
-{const baseRender=render;render=options=>{baseRender(options);studio.afterRender();};}
+const pcb=new PcbWorkspace({
+ project:()=>project,dock,toast,download,desktop:globalThis.circuitlabDesktop||null,
+ dialog:modal,closeDialog:()=>{if($('dialog').open)$('dialog').close();},
+ setStatus:text=>{$('status-text').textContent=text;},setCounts:text=>{$('counts').textContent=text;},setCoord:text=>{$('coord').textContent=text;},
+ restoreStatus:()=>render({keepInspector:true}),lastResult:()=>result,
+ setGridLabel:text=>{const node=$('coord').parentElement.firstChild;node.textContent=text?text+' ':'Cuadrícula: 10 u ';},
+ log:(text,level='info')=>studio.logMessage(level,text),
+ boardEdited:()=>{if(typeof desktopSession!=='undefined'&&desktopSession)desktopSession.boardEdited();},
+ replaceProject:next=>changeProject({...next,pcb:undefined}),
+ focusComponent:id=>{selected=id;centerOn(project.components.find(c=>c.id===id));render();},
+ setComponentFootprint:(id,value)=>{const c=project.components.find(item=>item.id===id);if(!c)return;snapshot();if(value)c.footprint=value;else delete c.footprint;changed({keepInspector:true});},
+});
+globalThis.circuitlabPcb=pcb;
+pcb.restore(project);
+{const baseRender=render;render=options=>{baseRender(options);studio.afterRender();pcb.afterRender();};}
 for(const id of ['integration-method','semiconductor-level','initial-conditions'])$(id).onchange=()=>{calculationChanged({reset:true});render({keepInspector:true});};
 render({keepInspector:true});
 
@@ -277,16 +292,17 @@ if(globalThis.circuitlabDesktop){
  const editAction=(command,id)=>()=>{const active=document.activeElement;if(active?.matches('input,textarea,[contenteditable="true"]'))document.execCommand(command);else $(id).click();};
  captureSettings();
  desktopSession=new DesktopSession({
-  api:globalThis.circuitlabDesktop,project:()=>project,
+  api:globalThis.circuitlabDesktop,project:()=>project,document:()=>pcb.attach(project),
   prepare:()=>{if(commitProperties()===false)return false;captureSettings();return true;},
   load:p=>{changeProject(p);captureSettings();},notify:toast,
   status:text=>{$('save-state').textContent=text;$('save-state').title=text;},backup:archiveCurrent,
   confirmReplace:dirty=>!dirty||window.confirm('Hay cambios sin guardar en un archivo. Se conservará una copia en Proyectos. ¿Querés abrir otro circuito?'),
   actions:{
-   selectAll:()=>{if(!$('dialog').open)studio.setGroup(new Set([...project.components.map(c=>c.id),...project.wires.map(w=>w.id)]));},cut:()=>{if(studio.copySelectionQuietly())studio.removeSelection();},
+   selectAll:()=>{if(pcb.mode!=='schematic'){pcb.selectAll();return;}if(!$('dialog').open)studio.setGroup(new Set([...project.components.map(c=>c.id),...project.wires.map(w=>w.id)]));},cut:()=>{if(pcb.mode!=='schematic')return;if(studio.copySelectionQuietly())studio.removeSelection();},
    new:()=>{if($('dialog').open)$('dialog').close();changeProject({version:1,id:crypto.randomUUID(),name:'Circuito sin título',description:'',components:[],wires:[]});},
    export:clickAction('export-btn'),help:clickAction('help-btn'),examples:clickAction('examples-btn'),simulate:clickAction('simulate-btn'),scope:clickAction('scope-window-open'),
    analysis:()=>{if($('dialog').open)$('dialog').close();dock.togglePane('analysis');},palette:()=>studio.openPalette(''),
+   'mode-schematic':()=>pcb.setMode('schematic'),'mode-pcb':()=>pcb.setMode('pcb'),'mode-3d':()=>pcb.setMode('3d'),'open-kicad':()=>pcb.openKicad(),'save-kicad':()=>pcb.saveKicad(),
    undo:editAction('undo','undo-btn'),redo:editAction('redo','redo-btn'),copy:editAction('copy','copy-btn'),paste:editAction('paste','paste-btn')
   }
  });

@@ -81,6 +81,8 @@ export class Studio{
  decorateInspector(){
   const host=$('properties'),c=this.api.project().components.find(item=>item.id===this.api.selected()),parts=c?partsFor(c.type):[];
   host.querySelector('.part-field')?.remove();
+  host.querySelector('.footprint-field')?.remove();
+  if(c&&host.querySelector('.property-tabs'))globalThis.circuitlabPcb?.decorateInspector(host,c);
   if(!parts.length||!host.querySelector('.property-tabs'))return;
   const label=document.createElement('label');label.className='part-field';
   label.innerHTML=`Modelo<select data-part aria-label="Modelo comercial"><option value="">Genérico</option>${parts.map(p=>`<option value="${esc(p.part)}" ${p.part===c.part?'selected':''}>${esc(p.part)}</option>`).join('')}</select>`;
@@ -326,7 +328,7 @@ export class Studio{
  // ---- command palette ----
  commands(){
   const click=id=>()=>$(id).click(),api=this.api,action=(label,run,key='',keywords='')=>({group:'Acciones',label,run,key,keywords});
-  return [
+  return [...(globalThis.circuitlabPcb?.commands()||[]),
    action('Simular o pausar',click('simulate-btn'),'Espacio','run iniciar'),action('Abrir osciloscopio',click('scope-window-open'),'','scope señales'),
    action('Análisis: respuesta en frecuencia',()=>api.openAnalysis('ac'),'','bode ac filtro ganancia fase'),action('Análisis: ruido',()=>api.openAnalysis('noise'),'','noise densidad'),action('Análisis: Fourier y THD',()=>api.openAnalysis('fourier'),'','armonicos distorsion'),action('Análisis: sensibilidad y peor caso',()=>api.openAnalysis('sensitivity'),'','tolerancia worst case'),action('Análisis: barrido DC',()=>api.openAnalysis('dc'),'','curva transferencia iv'),action('Análisis: paramétrico',()=>api.openAnalysis('parameter'),'','step valores'),action('Análisis: Monte Carlo',()=>api.openAnalysis('montecarlo'),'','tolerancia'),action('Análisis: Thévenin',()=>api.openAnalysis('thevenin'),'','norton equivalente'),action('Análisis: punto de operación',()=>api.openAnalysis('op'),'','polarización tensiones'),
    action('Verificar esquema',click('erc-btn'),'','erc reglas errores'),action('Ejemplos',click('examples-btn')),action('Proyectos',click('projects-btn'),'','abrir importar'),action('Exportar circuito',click('export-btn'),'','svg json spice netlist'),action('Lista de materiales',click('bom-btn'),'','bom'),
