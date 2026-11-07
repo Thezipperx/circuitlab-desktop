@@ -19,7 +19,7 @@ La importación de esquemas se rehízo. Antes cada pin se reemplazaba por una et
 - **Vista 3D:** encuadra la placa entera. Las placas de hasta 4 MB se recuperan al reabrir la aplicación.
 - **Lienzo:** desplazar y hacer zoom en esquemas grandes ya no redibuja todo.
 
-Pendiente: los modelos 3D propios del proyecto (se usan cuerpos genéricos), las imágenes dentro de las hojas y las reglas personalizadas `.kicad_dru` todavía no se leen.
+Pendiente: las imágenes dentro de las hojas y las reglas personalizadas `.kicad_dru` todavía no se leen. Los modelos 3D del proyecto se cargan desde la versión 0.20.
 
 ## 0.19.1: marco y colores
 
@@ -80,6 +80,6 @@ El archivo `.circuitlab` guarda esquema, placa y reglas juntos. El límite de ar
 - **Texto:** la fuente propia difiere de la de KiCad, así que el texto en cobre y serigrafía no coincide trazo a trazo. Por eso una placa con mucho texto en cobre dio 16,7 % de diferencia en esa capa.
 - **Arcos en Gerber:** se escriben como tramos rectos con error menor a 5 µm.
 - **Esquemas importados:** cada pin queda unido por etiquetas de red, no por los cables originales. Los componentes sin modelo aparecen como bloques y no simulan.
-- **Vista 3D:** usa cuerpos genéricos. Los modelos STEP de KiCad no se leen.
+- **Vista 3D:** en 0.19 usa cuerpos genéricos. Los modelos de KiCad se cargan desde la versión 0.20.
 - **Huellas internas:** tienen los pads de KiCad pero no su misma serigrafía. KiCad avisa la diferencia hasta actualizar desde su librería.
 - **Sin fabricación real:** los archivos se validaron contra KiCad, no contra una placa fabricada. Conviene revisarlos en el visor del fabricante antes de pedir.

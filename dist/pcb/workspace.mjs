@@ -89,6 +89,10 @@ export class PcbWorkspace{
    this.renderSide();this.renderInspector();this.syncToolbar();this.updateCounts();this.renderEmpty();
    if(this.board&&!this.fitted){this.editor.fit();this.fitted=true;}
   }else this.api.restoreStatus();
+  // Reports do not need to share the window with a 3D view.
+  const dock=this.api.dock;
+  if(mode==='3d'&&!dock.collapsed){this.dockWasOpen=true;dock.scopeWindow.minimize();}
+  else if(mode!=='3d'&&this.dockWasOpen){this.dockWasOpen=false;dock.scopeWindow.open({focus:false});}
   if(mode==='3d')await this.show3d();else this.hide3d();
   if(mode==='pcb')this.view.overlay.focus({preventScroll:true});
   window.dispatchEvent(new Event('resize'));
@@ -254,7 +258,7 @@ export class PcbWorkspace{
 <span class="pcb-spacer"></span>
 ${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')}${command('fit','Ajustar a la placa · Inicio','fit')}`;
   const view=document.createElement('div');view.className='pcb-3d-toolbar';
-  view.innerHTML=`<label class="pcb-check"><input type="checkbox" data-view3d-parts checked> Componentes</label><label class="pcb-field"><span>Máscara</span><select data-view3d-mask>${maskNames.map(k=>`<option>${k}</option>`).join('')}</select></label>`;
+  view.innerHTML=`<label class="pcb-check"><input type="checkbox" data-view3d-parts checked> Componentes</label><label class="pcb-check" title="Usar los modelos 3D de KiCad cuando estén disponibles"><input type="checkbox" data-view3d-files checked> Modelos KiCad</label><label class="pcb-check"><input type="checkbox" data-view3d-shadows checked> Sombras</label><label class="pcb-field"><span>Máscara</span><select data-view3d-mask>${maskNames.map(k=>`<option>${k}</option>`).join('')}</select></label><label class="pcb-field" title="Acabado de las pistas sin soldar"><span>Acabado</span><select data-view3d-finish><option>ENIG</option><option>HASL</option><option>OSP</option></select></label><button type="button" class="pcb-action" data-view3d-capture title="Guardar una imagen de esta vista">Imagen</button>`;
   const toolbar=this.$('.toolbar'),end=toolbar.querySelector('.panel-toggles.end');
   toolbar.insertBefore(bar,end);toolbar.insertBefore(view,end);
   this.bar=bar;
@@ -280,6 +284,14 @@ ${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')
   view.addEventListener('change',e=>{
    if(e.target.matches('[data-view3d-parts]'))this.view3d?.showParts(e.target.checked);
    if(e.target.matches('[data-view3d-mask]'))this.view3d?.setMask(e.target.value);
+   if(e.target.matches('[data-view3d-finish]'))this.view3d?.setFinish(e.target.value);
+   if(e.target.matches('[data-view3d-files]'))this.view3d?.setFiles(e.target.checked);
+   if(e.target.matches('[data-view3d-shadows]'))this.view3d?.setShadows(e.target.checked);
+  });
+  view.addEventListener('click',async e=>{
+   if(!e.target.closest('[data-view3d-capture]')||!this.view3d)return;
+   const blob=await this.view3d.capture();
+   this.api.download(await blob.arrayBuffer(),(this.api.project().name||'placa')+'-3d.png','image/png');
   });
  }
  syncToolbar(){
@@ -710,7 +722,11 @@ ${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')
   if(!this.view3d){
    const {Board3D}=await import('./view3d.mjs');
    const box=document.createElement('div');box.className='pcb-3d';this.stage.append(box);
-   this.view3d=new Board3D(box,{notify:t=>this.api.toast(t)});
+   const {ModelSource}=await import('./models-source.mjs');
+   const source=ModelSource.available(this.api.desktop)?new ModelSource(this.api.desktop):null;
+   this.view3d=new Board3D(box,{notify:t=>this.api.toast(t),models:source,status:t=>{if(t)this.api.setStatus(t);else this.api.restoreStatus();}});
+   // Without the desktop shell there are no files to read.
+   this.$('[data-view3d-files]').closest('label').hidden=!source;
   }
   this.view3d.host.hidden=false;
   this.view3d.resize();

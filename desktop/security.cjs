@@ -109,6 +109,47 @@ function footprintRoots(env = process.env) {
   roots.push('/usr/share/kicad/footprints', '/Applications/KiCad/KiCad.app/Contents/SharedSupport/footprints');
   return roots;
 }
+// Where a model named in a board can come from.
+function modelRoots(env = process.env) {
+  const roots = [];
+  for (const [key, value] of Object.entries(env)) if (/^KICAD\d*_3DMODEL_DIR$/.test(key) && value) roots.push(value);
+  const local = env.LOCALAPPDATA, program = env.ProgramFiles;
+  for (const base of [local && path.join(local, 'Programs', 'KiCad'), program && path.join(program, 'KiCad')]) {
+    if (!base) continue;
+    for (const version of ['10.0', '9.0', '8.0']) roots.push(path.join(base, version, 'share', 'kicad', '3dmodels'));
+  }
+  roots.push('/usr/share/kicad/3dmodels', '/Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels');
+  return roots;
+}
+function kicadCommands(env = process.env) {
+  const out = [], local = env.LOCALAPPDATA, program = env.ProgramFiles;
+  for (const base of [local && path.join(local, 'Programs', 'KiCad'), program && path.join(program, 'KiCad')]) {
+    if (!base) continue;
+    for (const version of ['10.0', '9.0', '8.0']) out.push(path.join(base, version, 'bin', 'kicad-cli.exe'));
+  }
+  out.push('/usr/bin/kicad-cli', '/usr/local/bin/kicad-cli', '/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli');
+  return out;
+}
+const MODEL_EXTENSIONS = new Set(['.step', '.stp', '.wrl', '.iges', '.igs']);
+// A model path as a board writes it, turned into candidates on this machine.
+function modelCandidates(file, projectDir, roots) {
+  if (typeof file !== 'string' || file.length > 600 || file.includes('\0')) return [];
+  const name = file.replace(/\\/g, '/');
+  if (!MODEL_EXTENSIONS.has(path.extname(name).toLowerCase())) return [];
+  const variable = /^\$[({]([A-Z0-9_]+)[)}]\/?(.*)$/.exec(name);
+  const inside = (root, rest) => { const full = path.resolve(root, rest); return insideDirectory(root, full) ? [full] : []; };
+  if (variable) {
+    const [, key, rest] = variable;
+    if (key === 'KIPRJMOD') return projectDir ? inside(projectDir, rest) : [];
+    if (/^KICAD\d*_3DMODEL_DIR$/.test(key) || key === 'KISYS3DMOD') return roots.flatMap(root => inside(root, rest));
+    return [];
+  }
+  if (path.isAbsolute(name)) {
+    const full = path.resolve(name);
+    return [projectDir, ...roots].some(root => root && insideDirectory(root, full)) ? [full] : [];
+  }
+  return [projectDir, ...roots].filter(Boolean).flatMap(root => inside(root, name));
+}
 const isLibraryName = value => typeof value === 'string' && /^[\p{L}\p{N}_.,+ -]{1,120}$/u.test(value) && !value.includes('..');
 
 async function atomicWrite(filePath, content) {
@@ -130,4 +171,4 @@ async function atomicWrite(filePath, content) {
 
 module.exports = { APP_URL, PROJECT_LIMIT, EXPORT_LIMIT, MIME_TYPES, CONTENT_SECURITY_POLICY,
   isAppURL, isAllowedExternalURL, insideDirectory, assetPath, safeFilename, exportOptions, readProjectFile, atomicWrite,
-  footprintRoots, isLibraryName };
+  footprintRoots, isLibraryName, modelRoots, kicadCommands, modelCandidates };

@@ -15,6 +15,9 @@ contextBridge.exposeInMainWorld('circuitlabDesktop', Object.freeze({
   footprintLibraries: () => ipcRenderer.invoke('circuitlab:footprint-libraries'),
   footprintList: (library) => ipcRenderer.invoke('circuitlab:footprint-list', library),
   footprintRead: (id) => ipcRenderer.invoke('circuitlab:footprint-read', id),
+  modelsLocate: (list) => ipcRenderer.invoke('circuitlab:models-locate', list),
+  modelsConvert: (list) => ipcRenderer.invoke('circuitlab:models-convert', list),
+  modelRead: (file) => ipcRenderer.invoke('circuitlab:model-read', file),
   setDocument: (value) => ipcRenderer.invoke('circuitlab:set-document', value),
   signalReady: () => ipcRenderer.invoke('circuitlab:ready'),
   onCommand: (callback) => {

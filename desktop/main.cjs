@@ -4,13 +4,17 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, screen, session, sh
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const os = require('node:os');
+const { execFile } = require('node:child_process');
 const { APP_URL, PROJECT_LIMIT, MIME_TYPES, CONTENT_SECURITY_POLICY, isAppURL,
-  isAllowedExternalURL, insideDirectory, assetPath, safeFilename, exportOptions, readProjectFile, atomicWrite, footprintRoots, isLibraryName } = require('./security.cjs');
+  isAllowedExternalURL, insideDirectory, assetPath, safeFilename, exportOptions, readProjectFile, atomicWrite, footprintRoots, isLibraryName, modelRoots, kicadCommands, modelCandidates } = require('./security.cjs');
 
 const smokeArgument = process.argv.find(value => value.startsWith('--smoke-test='));
 const smokePath = smokeArgument ? path.resolve(smokeArgument.slice('--smoke-test='.length)) : null;
 const distRoot = path.resolve(__dirname, '..', 'dist');
-const profileRoot = smokePath ? path.join(path.dirname(smokePath), '.smoke-profile') : path.join(app.getPath('appData'), 'CircuitLab Desktop');
+// --user-data-dir is honoured so that tests never run on the profile of the person using the app.
+const chosenProfile = app.commandLine.getSwitchValue('user-data-dir');
+const profileRoot = smokePath ? path.join(path.dirname(smokePath), '.smoke-profile') : chosenProfile ? path.resolve(chosenProfile) : path.join(app.getPath('appData'), 'CircuitLab Desktop');
 app.setPath('userData', profileRoot);
 app.setAppUserModelId('ar.circuitlab.desktop');
 app.setName('CircuitLab');
@@ -19,6 +23,8 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'circuitlab', privileges: { stan
 let mainWindow = null;
 let ready = false;
 let activePath = null;
+let projectFolder = null;
+let pendingKicad = (process.argv.slice(1).find(value => /\.kicad_(pro|pcb)$/i.test(value) && !value.startsWith('-')) || '') || null;
 let documentState = { name: 'CircuitLab', dirty: false };
 let closePending = false;
 let closeDialog = false;
@@ -136,7 +142,9 @@ function installIPC() {
     return { path: selected.filePath, name: path.basename(selected.filePath) };
   }));
   handle('circuitlab:open-kicad', () => withDialog(async () => {
-    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, { title: 'Abrir proyecto KiCad', properties: ['openFile'], filters: [{ name: 'Proyecto KiCad', extensions: ['kicad_pro', 'kicad_pcb', 'kicad_sch'] }] });
+    const chosen = pendingKicad ? { canceled: false, filePaths: [path.resolve(pendingKicad)] } : await dialog.showOpenDialog(mainWindow, { title: 'Abrir proyecto KiCad', properties: ['openFile'], filters: [{ name: 'Proyecto KiCad', extensions: ['kicad_pro', 'kicad_pcb', 'kicad_sch'] }] });
+    pendingKicad = null;
+    const { canceled, filePaths } = chosen;
     if (canceled || !filePaths[0]) return null;
     const base = filePaths[0].replace(/\.kicad_(pro|pcb|sch)$/i, ''), name = path.basename(base), folder = path.dirname(base);
     const read = async file => { try { return await readProjectFile(file); } catch (error) { if (error.code === 'ENOENT') return undefined; throw error; } };
@@ -152,7 +160,7 @@ function installIPC() {
       for (const match of text.matchAll(/\(property "Sheetfile" "([^"]+)"/g)) await visit(path.join(path.dirname(key), match[1]));
     };
     await visit(base + '.kicad_sch');
-    void folder;
+    projectFolder = folder;
     return bundle;
   }));
   handle('circuitlab:save-kicad', value => withDialog(async () => {
@@ -191,6 +199,45 @@ function installIPC() {
       try { return await readProjectFile(path.join(root, library + '.pretty', name + '.kicad_mod')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
     throw Error('La huella no está instalada.');
+  });
+  // 3D models: where each one is, and KiCad's own STEP reader for the ones it must convert.
+  const modelFolder = () => projectFolder || (activePath ? path.dirname(activePath) : null);
+  const locateModel = async file => {
+    const stem = typeof file === 'string' ? file.replace(/\.[^./\\]+$/, '') : '';
+    for (const name of [file, stem + '.step', stem + '.stp', stem + '.wrl']) {
+      for (const candidate of modelCandidates(name, modelFolder(), modelRoots())) {
+        try { const info = await fs.stat(candidate); if (info.isFile() && info.size < 400e6) return { file, path: candidate, size: info.size, time: info.mtimeMs }; } catch {}
+      }
+    }
+    return null;
+  };
+  const kicadCommand = async () => { for (const candidate of kicadCommands()) { try { await fs.access(candidate); return candidate; } catch {} } return null; };
+  handle('circuitlab:models-locate', async list => {
+    if (!Array.isArray(list) || list.length > 4000) throw Error('Lista de modelos inválida.');
+    const found = [];
+    for (const file of list) { const hit = await locateModel(file); if (hit) found.push(hit); }
+    return { found, converter: !!(await kicadCommand()) };
+  });
+  handle('circuitlab:model-read', async file => {
+    const hit = await locateModel(file);
+    if (!hit || hit.size > 64e6) throw Error('Modelo no disponible.');
+    return fs.readFile(hit.path);
+  });
+  handle('circuitlab:models-convert', async list => {
+    if (!Array.isArray(list) || list.length > 4000) throw Error('Lista de modelos inválida.');
+    const command = await kicadCommand();
+    if (!command) throw Error('KiCad no está instalado.');
+    const located = (await Promise.all(list.map(locateModel))).filter(Boolean);
+    if (!located.length) return null;
+    const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'circuitlab-models-'));
+    try {
+      const board = path.join(folder, 'modelos.kicad_pcb'), output = path.join(folder, 'modelos.glb');
+      const quoted = value => '"' + value.replace(/\\/g, '/').replace(/"/g, '\\"') + '"';
+      const parts = located.map((m, i) => `(footprint "M:M${i}" (layer "F.Cu") (at 0 0) (property "Reference" "M${i}" (at 0 0 0) (layer "F.SilkS") (effects (font (size 1 1)))) (property "Value" "M${i}" (at 0 0 0) (layer "F.Fab") (effects (font (size 1 1)))) (attr smd) (model ${quoted(m.path)} (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0))))`);
+      await fs.writeFile(board, `(kicad_pcb (version 20241229) (generator "circuitlab") (generator_version "1.0") (general (thickness 1.6)) (paper "A4") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user)) (setup (pad_to_mask_clearance 0)) (net 0 "") ${parts.join(' ')})`);
+      await new Promise((resolve, reject) => execFile(command, ['pcb', 'export', 'glb', '--force', '--no-board-body', '-o', output, board], { timeout: 180000, windowsHide: true, maxBuffer: 8e6 }, error => error ? reject(error) : resolve()));
+      return { glb: await fs.readFile(output), files: located.map(m => m.file) };
+    } finally { await fs.rm(folder, { recursive: true, force: true }); }
   });
   handle('circuitlab:export-file', value => withDialog(async () => {
     const { name, extension, content } = exportOptions(value);
@@ -324,6 +371,7 @@ async function start() {
   mainWindow.once('ready-to-show', () => { if (!smokePath) { if (bounds.maximized) mainWindow.maximize(); mainWindow.show(); } });
   await mainWindow.loadURL(APP_URL);
   if (smokePath) void runSmoke();
+  else if (pendingKicad) rendererReady.then(() => mainWindow?.webContents.send('circuitlab:command', 'open-kicad')).catch(() => {});
 }
 
 async function runSmoke() {

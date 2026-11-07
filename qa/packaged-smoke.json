@@ -3,7 +3,7 @@
   "analysis": "Ganancia en banda -0.02 dB Corte superior (−3 dB) 159.8 Hz",
   "info": {
     "name": "CircuitLab",
-    "version": "0.19.2",
+    "version": "0.20.0",
     "platform": "win32",
     "packaged": true
   },
@@ -18,6 +18,9 @@
     "footprintLibraries",
     "footprintList",
     "footprintRead",
+    "modelsLocate",
+    "modelsConvert",
+    "modelRead",
     "setDocument",
     "signalReady",
     "onCommand"
@@ -29,7 +32,7 @@
     "samples": 65,
     "mode": "transient"
   },
-  "simulationMs": 57,
+  "simulationMs": 50,
   "visibleSimulation": "SIMULADO",
   "scopePaths": 19,
   "title": "CircuitLab Studio",
