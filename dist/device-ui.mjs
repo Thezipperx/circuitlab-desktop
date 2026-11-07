@@ -36,13 +36,13 @@ export function deviceVisual(c,reading){const m=reading?.meta;if(!m||reading?.ef
  if(['rgbstrip','ws2812','ws2811'].includes(c.type))return stripLights(c,reading);
  if(c.type==='display'){const paths=['M-6 -14H6','M8 -12V-2','M8 2V12','M-6 14H6','M-8 2V12','M-8 -12V-2','M-6 0H6'];return group(paths.map((p,i)=>`<path d="${p}" stroke="${m.segments?.[i]?'#ff6657':'currentColor'}" opacity="${m.segments?.[i]?Math.max(.35,m.brightness?.[i]||0):.12}" stroke-width="3"/>`).join('')+`<circle cx="13" cy="15" r="1.8" fill="${m.segments?.[7]?'#ff6657':'currentColor'}" opacity="${m.segments?.[7]?1:.12}"/>`);}
  if(['arduino','esp32'].includes(c.type)){const label=c.type==='arduino'?'LED incorporado L · D13':'LED incorporado GPIO2',on=!!m.led,color=c.type==='arduino'?'#ffcf4a':'#43df9d';return group(`<g data-builtin-led data-led-state="${on?'on':'off'}" role="img" aria-label="${label}: ${on?'encendido':'apagado'}"><title>${label}: ${on?'encendido':'apagado'}</title><circle cx="0" cy="-15" r="5" fill="${on?color:'none'}" stroke="${color}" opacity="${on?1:.3}"/><text x="0" y="-25" text-anchor="middle" font-size="8" stroke="none" fill="currentColor">L</text></g>`);}
- if(c.type==='relay')return group(`<path d="M-22 -60L20 ${m.closed?-30:-60}" stroke="#1abfa6" stroke-width="3"/>`);
- if(c.type==='servo')return group(`<g transform="rotate(${Math.max(0,Math.min(180,m.angle??90))-90})"><path d="M0 0V-22" stroke="#1abfa6" stroke-width="4"/><circle r="4" fill="#1abfa6"/></g>`);
- if(['motor','motorac','motor3ac'].includes(c.type)){const angle=(m.rotationAngle||0)*180/Math.PI;return group(`<g transform="rotate(${angle})"><path d="M-19 -10A22 22 0 0 1 19 -10M15 -15L19 -10L12 -8" stroke="#1abfa6"/></g>`);}
- if(c.type==='contactor'&&m.closed)return group('<rect x="-24" y="-89" width="48" height="18" stroke="#1abfa6"/>');
- if(['solenoid','actuator'].includes(c.type)){const x=14+34*Math.max(0,Math.min(1,m.extension||0));return group(`<path d="M14 ${c.type==='solenoid'?25:0}H${x}M${x} ${c.type==='solenoid'?19:-7}V${c.type==='solenoid'?31:7}" stroke="#1abfa6" stroke-width="3"/>`);}
- if(c.type==='hallswitch'&&m.active)return group('<circle cx="0" cy="0" r="6" fill="#1abfa6" stroke="none"/>');
- if(['speaker','buzzer'].includes(c.type)&&m.active)return group('<path d="M34 -25Q52 0 34 25M42 -32Q65 0 42 32" stroke="#1abfa6" opacity=".8"/>');
- if(c.type==='dip')return group((m.bits||[]).map((on,i)=>`<path d="M-15 ${-20+i*20}L15 ${-20+i*20-(on?0:9)}" stroke="#1abfa6"/>`).join(''));
+ if(c.type==='relay')return group(`<path d="M-22 -60L20 ${m.closed?-30:-60}" stroke="#3580e3" stroke-width="3"/>`);
+ if(c.type==='servo')return group(`<g transform="rotate(${Math.max(0,Math.min(180,m.angle??90))-90})"><path d="M0 0V-22" stroke="#3580e3" stroke-width="4"/><circle r="4" fill="#3580e3"/></g>`);
+ if(['motor','motorac','motor3ac'].includes(c.type)){const angle=(m.rotationAngle||0)*180/Math.PI;return group(`<g transform="rotate(${angle})"><path d="M-19 -10A22 22 0 0 1 19 -10M15 -15L19 -10L12 -8" stroke="#3580e3"/></g>`);}
+ if(c.type==='contactor'&&m.closed)return group('<rect x="-24" y="-89" width="48" height="18" stroke="#3580e3"/>');
+ if(['solenoid','actuator'].includes(c.type)){const x=14+34*Math.max(0,Math.min(1,m.extension||0));return group(`<path d="M14 ${c.type==='solenoid'?25:0}H${x}M${x} ${c.type==='solenoid'?19:-7}V${c.type==='solenoid'?31:7}" stroke="#3580e3" stroke-width="3"/>`);}
+ if(c.type==='hallswitch'&&m.active)return group('<circle cx="0" cy="0" r="6" fill="#3580e3" stroke="none"/>');
+ if(['speaker','buzzer'].includes(c.type)&&m.active)return group('<path d="M34 -25Q52 0 34 25M42 -32Q65 0 42 32" stroke="#3580e3" opacity=".8"/>');
+ if(c.type==='dip')return group((m.bits||[]).map((on,i)=>`<path d="M-15 ${-20+i*20}L15 ${-20+i*20-(on?0:9)}" stroke="#3580e3"/>`).join(''));
  return '';
 }

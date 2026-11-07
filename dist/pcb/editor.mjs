@@ -731,7 +731,7 @@ export class BoardEditor{
    // Clearance halo around the free end.
    const end=r.preview[r.preview.length-1],gap=classOf(this.rules,r.net).clearance;
    ctx.strokeStyle=r.blocked?'#ff5252':'#ffffff66';ctx.lineWidth=px;ctx.beginPath();ctx.arc(end.x,end.y,r.width/2+gap,0,7);ctx.stroke();
-   for(const v of r.vias){ctx.fillStyle='#c9c9c9';ctx.beginPath();ctx.arc(v.x,v.y,v.size/2,0,7);ctx.fill();ctx.fillStyle='#0b1015';ctx.beginPath();ctx.arc(v.x,v.y,v.drill/2,0,7);ctx.fill();}
+   for(const v of r.vias){ctx.fillStyle='#c9c9c9';ctx.beginPath();ctx.arc(v.x,v.y,v.size/2,0,7);ctx.fill();ctx.fillStyle='#101214';ctx.beginPath();ctx.arc(v.x,v.y,v.drill/2,0,7);ctx.fill();}
   }
   if(this.band){
    const {from:a,to:b}=this.band,inside=a.x<b.x;

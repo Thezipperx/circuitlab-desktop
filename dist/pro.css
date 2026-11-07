@@ -14,7 +14,7 @@ html:root body .project-title span{font-size:11px;white-space:nowrap}
 html:root body .header-actions button{height:28px;padding:0 10px;font-size:12px;border-radius:5px}
 html:root body .header-actions #theme-toggle{width:28px}
 html:root body .header-actions #save-btn{background:var(--ui-accent);border-color:transparent;color:#fff}
-html:root[data-theme=dark] body .header-actions #save-btn{background:var(--ui-accent);color:#06241f}
+html:root[data-theme=dark] body .header-actions #save-btn{background:var(--ui-accent);color:#091a31}
 html:root body .workbench{height:calc(100dvh - var(--ui-header))}
 html:root body .toolbar{height:40px;min-height:40px;padding:0 8px;gap:6px;container-type:inline-size;container-name:bar}
 html:root body .tool{min-width:28px;height:28px;border-radius:5px}
@@ -77,7 +77,7 @@ html:root body .property-tabs{margin-bottom:8px}
 html:root body .canvas-title{display:none}
 
 /* ───────── Panel inferior ───────── */
-html:root body .instruments{--ui-surface:#111c26;--ui-panel:#0d161e;--ui-field:#1b2b38;--ui-border:#26384a;--ui-border-strong:#354b5e;--ui-ink:#e2ecf2;--ui-sub:#aebfca;--ui-muted:#7f95a4;--ui-accent:#3fc9b0;--ui-accent-hi:#5fd9c2;--ui-accent-soft:rgba(63,201,176,.14);--ui-ring:0 0 0 2px rgba(63,201,176,.3);--plot-grid:#233543;--plot-grid-minor:#19283400;color:var(--ui-ink);border-top:1px solid #000}
+html:root body .instruments{--ui-surface:#191b1e;--ui-panel:#141517;--ui-field:#26282d;--ui-border:#34373c;--ui-border-strong:#44484f;--ui-ink:#e8e9ec;--ui-sub:#b8bbc0;--ui-muted:#8c9097;--ui-accent:#518fe0;--ui-accent-hi:#689ee4;--ui-accent-soft:rgba(81,143,224,.14);--ui-ring:0 0 0 2px rgba(81,143,224,.3);--plot-grid:#2f3237;--plot-grid-minor:#23252a00;color:var(--ui-ink);border-top:1px solid #000}
 html:root body .instruments.scope-window{box-shadow:none;background:var(--ui-panel)}
 html:root body .instruments.scope-window:not(.scope-floating){border:0;border-top:1px solid var(--ui-border);border-radius:0;display:flex;flex-direction:column;contain:none}
 html:root body .workbench.scope-open .instruments.scope-window:not(.scope-floating){height:var(--scope-height);min-height:0}
@@ -157,8 +157,8 @@ html:root body .analysis-window{position:static;width:100%;height:100%;min-width
 .analysis-outputs div{max-height:110px;background:var(--ui-field);border-color:transparent}
 .analysis-actions{padding:6px 10px}
 .analysis-actions button{height:26px;background:transparent}
-html:root body .analysis-actions .analysis-run{background:var(--ui-accent);border-color:var(--ui-accent);color:#06241f}
-html:root body .analysis-actions .analysis-run:hover:not(:disabled){background:var(--ui-accent-hi);color:#06241f}
+html:root body .analysis-actions .analysis-run{background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-on-accent)}
+html:root body .analysis-actions .analysis-run:hover:not(:disabled){background:var(--ui-accent-hi);color:#091a31}
 .analysis-result{background:var(--ui-panel)}
 .analysis-html.analysis-side{flex:none;max-height:42%;border-top:1px solid var(--ui-border)}
 .analysis-grid{width:100%;border-collapse:collapse;font:400 11.5px var(--mono)}
@@ -196,7 +196,7 @@ html:root body .statusbar .dot{width:6px;height:6px}
 /* ───────── Ejecución en la cabecera ───────── */
 html:root body .header .hud-actions{display:flex;align-items:center;gap:4px;margin-left:6px}
 html:root body .header #simulate-btn{height:28px;background:var(--ui-accent);color:#fff;border:0}
-html:root[data-theme=dark] body .header #simulate-btn{color:#06241f}
+html:root[data-theme=dark] body .header #simulate-btn{color:#091a31}
 html:root body .header #simulate-btn.live-active{background:#c2410c;color:#fff}
 html:root body .header .hud-actions .export,html:root body .header .hud-menu summary{height:28px;padding:0 9px;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--ui-chrome-text);font:500 12px var(--font)}
 html:root body .header .hud-actions .export:hover,html:root body .header .hud-menu summary:hover{background:rgba(255,255,255,.09)}

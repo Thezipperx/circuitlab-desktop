@@ -3,42 +3,42 @@
   --font: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   --mono: "Cascadia Code", Consolas, ui-monospace, monospace;
   --ui-header: 60px;
-  --ui-panel: #f4f7f8;
-  --ui-field: #edf2f4;
-  --ui-canvas: #f8fafb;
-  --ui-grid: #e3ebee;
-  --ui-border: #dce5e8;
-  --ui-accent: #087f78;
-  --ui-accent-hi: #14978b;
-  --ui-accent-soft: #e2f2ee;
-  --ui-chrome: #101f2a;
-  --ui-chrome-2: #172b38;
-  --ui-sh1: 0 1px 2px #122c3710;
-  --ui-sh2: 0 8px 28px #122c3724;
+  --ui-panel: #f5f6f7;
+  --ui-field: #eff0f2;
+  --ui-canvas: #f9f9fa;
+  --ui-grid: #e7e8ea;
+  --ui-border: #e0e1e4;
+  --ui-accent: #0e68dd;
+  --ui-accent-hi: #1e72e1;
+  --ui-accent-soft: #e2e9f2;
+  --ui-chrome: #1b1c1f;
+  --ui-chrome-2: #24262b;
+  --ui-sh1: 0 1px 2px #22242710;
+  --ui-sh2: 0 8px 28px #22242724;
 }
 :root[data-theme=dark] {
-  --ui-panel: #111f29;
-  --ui-field: #20333f;
-  --ui-surface: #172833;
-  --ui-canvas: #101d27;
-  --ui-grid: #1b303d;
-  --ui-border: #2a3e4b;
-  --ui-border-strong: #3b5665;
-  --ui-chrome: #0c1720;
-  --ui-chrome-2: #12232f;
-  --ui-ink: #e4edf2;
-  --ui-sub: #b5c7d1;
-  --ui-muted: #8da5b4;
-  --ui-accent: #54ceb5;
-  --ui-accent-hi: #70ddc5;
-  --ui-accent-soft: #204339;
+  --ui-panel: #1b1c1f;
+  --ui-field: #2c2e33;
+  --ui-surface: #222428;
+  --ui-canvas: #191b1e;
+  --ui-grid: #282b30;
+  --ui-border: #36393f;
+  --ui-border-strong: #4a4e56;
+  --ui-chrome: #141518;
+  --ui-chrome-2: #1e2023;
+  --ui-ink: #e9eaed;
+  --ui-sub: #bfc2c7;
+  --ui-muted: #9b9fa6;
+  --ui-accent: #5e97e3;
+  --ui-accent-hi: #72a4e6;
+  --ui-accent-soft: #25364d;
 }
 html:root body { overflow: hidden; }
 html:root body .header { gap: 20px; box-shadow: none; border-bottom-color: var(--ui-chrome-line); }
 html:root body .brand { flex: none; font-family: var(--font); letter-spacing: -.4px; }
 html:root body .brand .logo { width: 34px; height: 34px; box-shadow: none; border-radius: 9px; background: none; }
 html:root body .brand .logo img { display: block; width: 34px; height: 34px; }
-html:root body .brand small { font-size: 8px; letter-spacing: .15em; color: #92afbb; }
+html:root body .brand small { font-size: 8px; letter-spacing: .15em; color: #a0a4ad; }
 html:root body .project-title { min-width: 0; }
 html:root body .project-title input { width: min(100%, 440px); text-overflow: ellipsis; }
 html:root body .project-title span { font-size: 10px; }
@@ -101,9 +101,9 @@ html:root body .statusbar .dot { width: 6px; height: 6px; box-shadow: none; }
 html:root body .scope-window { box-shadow: 0 12px 36px #07151e44; }
 html:root body .scope-window .instrument-heading { background: var(--ui-chrome-2); }
 html:root body .scope-window .channel-rail { border-radius: 6px; }
-html:root body .scope-window .scope-settings { background: #152d3a; border-color: #365363; color: #dcebf0; }
-html:root body .scope-window .scope-settings label { color: #a9c3ce; }
-html:root body .scope-window .scope-settings select, html:root body .scope-window .scope-settings input:not([type=checkbox]) { background: #1d3c49; border-color: #42606e; color: #e2edf2; }
+html:root body .scope-window .scope-settings { background: #24262b; border-color: #464a53; color: #e4e5e8; }
+html:root body .scope-window .scope-settings label { color: #b6bac1; }
+html:root body .scope-window .scope-settings select, html:root body .scope-window .scope-settings input:not([type=checkbox]) { background: #2f3237; border-color: #51565f; color: #e8e9ec; }
 html:root body dialog { border-radius: 12px; }
 html:root body dialog::backdrop { backdrop-filter: none; background: #08162099; }
 html:root body .dialog-head { padding: 16px 20px; }

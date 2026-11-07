@@ -1,3 +1,4 @@
+import {icon} from './icons.mjs';
 // Editor layer on top of the schematic: group selection, context menu, command
 // palette, live probes, voltage colouring and rule checks. It talks to the app
 // only through the `api` object, and listens in the capture phase so the base
@@ -311,6 +312,8 @@ export class Studio{
   $('paste-btn').addEventListener('click',e=>{if(this.clip){stop(e);this.pasteSelection(this.lastPoint);}},true);
   $('erc-btn').addEventListener('click',e=>{stop(e);this.showReview();},true);
   $('palette-btn')?.addEventListener('click',()=>this.openPalette(''));
+  // Parts everyone reaches for, one click from the tool rail.
+  for(const button of document.querySelectorAll('[data-place]')){button.innerHTML=icon(button.dataset.place);button.setAttribute('aria-label',button.title);button.addEventListener('click',()=>this.api.place(button.dataset.place));}
   $('dialog-content').addEventListener('click',e=>{const b=e.target.closest('[data-locate]');if(b){$('dialog').close();this.flag(b.dataset.locate.split(','));return;}if(e.target.closest('#export-pdf')){$('dialog').close();this.exportSheet();}if(e.target.closest('#import-spice')){$('dialog').close();this.importSpice();}});
  }
  showReview(){

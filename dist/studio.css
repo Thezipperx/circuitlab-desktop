@@ -1,7 +1,7 @@
 /* CircuitLab 0.17 — análisis, selección múltiple, paleta y biblioteca compacta.
    Se carga al final; usa los mismos tokens de ui.css. */
-:root{--volt-positive:#16a34a;--volt-negative:#dc2626;--volt-neutral:#7f919e;--plot-grid:#e4e9ee;--plot-grid-minor:#f0f3f6}
-:root[data-theme=dark]{--volt-positive:#34d399;--volt-negative:#f87171;--volt-neutral:#5f7686;--plot-grid:#233543;--plot-grid-minor:#1a2935}
+:root{--volt-positive:#16a34a;--volt-negative:#dc2626;--volt-neutral:#8a8d93;--plot-grid:#e8e9eb;--plot-grid-minor:#f2f3f4}
+:root[data-theme=dark]{--volt-positive:#34d399;--volt-negative:#f87171;--volt-neutral:#6d7178;--plot-grid:#2f3237;--plot-grid-minor:#24262b}
 
 /* ───────── Biblioteca compacta: una fila por componente ───────── */
 html:root body .component-list{gap:2px;padding:4px 6px 8px}
@@ -63,7 +63,7 @@ body:has(dialog[open]) #probe-tip{display:none}
 /* ───────── Paleta de comandos ───────── */
 #palette{width:min(600px,calc(100vw - 32px));max-height:min(520px,calc(100vh - 120px));margin:12vh auto auto;padding:0;border:1px solid var(--ui-border);border-radius:12px;background:var(--ui-surface);color:var(--ui-ink);box-shadow:var(--ui-sh2);overflow:hidden}
 #palette[open]{display:flex;flex-direction:column}
-#palette::backdrop{background:rgba(8,15,22,.35)}
+#palette::backdrop{background:rgba(14,15,16,.35)}
 #palette-input{flex:none;height:46px;padding:0 16px;border:0;border-bottom:1px solid var(--ui-border);background:transparent;color:inherit;font:400 15px var(--font);outline:0}
 #palette-list{flex:1;min-height:0;overflow:auto;padding:4px 6px 6px}
 #palette-list h3{margin:8px 8px 3px;font:600 10.5px var(--font);letter-spacing:.06em;text-transform:uppercase;color:var(--ui-muted)}
@@ -115,9 +115,9 @@ html:root body .issue.info{background:var(--ui-field);color:var(--ui-sub)}
 .analysis-actions button{height:30px;padding:0 9px;border:1px solid var(--ui-border-strong);border-radius:6px;background:var(--ui-surface);color:var(--ui-ink);font:500 11.5px var(--font)}
 .analysis-actions button:disabled{opacity:.45;cursor:default}
 .analysis-actions button:hover:not(:disabled){border-color:var(--ui-accent);color:var(--ui-accent)}
-.analysis-actions .analysis-run{flex:1;border-color:var(--ui-accent);background:var(--ui-accent);color:#fff;font-weight:600}
+.analysis-actions .analysis-run{flex:1;border-color:var(--ui-accent);background:var(--ui-accent);color:var(--ui-on-accent);font-weight:600}
 .analysis-actions .analysis-run:hover:not(:disabled){background:var(--ui-accent-hi);color:#fff}
-:root[data-theme=dark] .analysis-actions .analysis-run,:root[data-theme=dark] .analysis-actions .analysis-run:hover:not(:disabled){color:#06241f}
+:root[data-theme=dark] .analysis-actions .analysis-run,:root[data-theme=dark] .analysis-actions .analysis-run:hover:not(:disabled){color:#091a31}
 .analysis-result{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--ui-surface)}
 .analysis-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:24px;text-align:center;color:var(--ui-muted)}
 .analysis-empty[hidden]{display:none}

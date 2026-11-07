@@ -10,7 +10,7 @@ export const layerColors={
  'F.Fab':'#afafaf','B.Fab':'#6a64db','F.CrtYd':'#ff26e2','B.CrtYd':'#26e9ff','Edge.Cuts':'#d0d2cd','Margin':'#ff26e2','Dwgs.User':'#c2c2c2','Cmts.User':'#5994dc','Eco1.User':'#b4dbd2','Eco2.User':'#d8c852',
 };
 export const colorOf=name=>layerColors[name]||'#9aa5ae';
-const BACKGROUND='#0b1015',PAD_GOLD='#d3a93a',HOLE='#0b1015',VIA='#c9c9c9';
+const BACKGROUND="#101214",PAD_GOLD="#d3a93a",HOLE="#101214",VIA='#c9c9c9';
 
 const ringInto=(path,ring)=>{path.moveTo(ring[0].x,ring[0].y);for(let i=1;i<ring.length;i++)path.lineTo(ring[i].x,ring[i].y);path.closePath();};
 const lineInto=(path,pts,closed=false)=>{path.moveTo(pts[0].x,pts[0].y);for(let i=1;i<pts.length;i++)path.lineTo(pts[i].x,pts[i].y);if(closed)path.closePath();};

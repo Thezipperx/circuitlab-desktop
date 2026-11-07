@@ -387,8 +387,30 @@ test('imported schematics have the nets KiCad computes',{skip,timeout:120000},()
  }
  fs.rmSync(dir,{recursive:true,force:true});
 });
-test('the native entry points parse',()=>{
- for(const file of ['desktop/main.cjs','desktop/preload.cjs','desktop/security.cjs'])execFileSync(process.execPath,['--check',file],{stdio:'pipe'});
+test('every script parses, also those only a window loads',()=>{
+ const scripts=['desktop/main.cjs','desktop/preload.cjs','desktop/security.cjs'];
+ for(const dir of ['dist','dist/pcb'])for(const name of fs.readdirSync(dir))if(name.endsWith('.mjs'))scripts.push(path.join(dir,name));
+ for(const file of scripts)execFileSync(process.execPath,['--check',file],{stdio:'pipe'});
+});
+test('the frame has commands on top and tools on the left',()=>{
+ const html=fs.readFileSync('dist/index.html','utf8'),main=html.slice(html.indexOf('<main'),html.indexOf('</main>'));
+ assert.ok(html.indexOf('<div class="toolbar">')<html.indexOf('<div class="workbench'));
+ assert.ok(!main.includes('class="toolbar"'));
+ const rail=html.slice(html.indexOf('<nav class="tool-rail"'),html.indexOf('</nav>',html.indexOf('<nav class="tool-rail"')));
+ for(const tool of ['select','wire','measure','pan'])assert.match(rail,new RegExp(`data-tool="${tool}"`));
+ for(const id of ['undo-btn','redo-btn','copy-btn','rotate-btn','grid-btn','zoom-in','library-toggle','properties-toggle'])assert.equal(html.split(`id="${id}"`).length,2,id);
+ assert.match(html,/href="\.\/shell\.css"/);
+ assert.match(fs.readFileSync('dist/sw.js','utf8'),/\.\/shell\.css/);
+});
+test('the palette keeps readable contrast',()=>{
+ const css=fs.readFileSync('dist/shell.css','utf8');
+ const block=name=>{const at=css.indexOf(name),open=css.indexOf('{',at);return css.slice(open,css.indexOf('\n}',open));};
+ const token=(text,name)=>new RegExp(`--${name}:(#[0-9a-f]{6})`).exec(text)?.[1];
+ const lum=hex=>{const c=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];};
+ const ratio=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+ for(const theme of [block(':root{'),block(':root[data-theme=dark]{')]){
+  for(const [ink,paper,need]of [['ui-ink','ui-surface',7],['ui-ink','ui-panel',7],['ui-sub','ui-surface',4.5],['ui-sub','ui-frame',4.5],['ui-muted','ui-surface',4.5],['ui-on-accent','ui-accent',4.5],['ui-accent','ui-surface',4.5],['ui-chrome-text','ui-chrome',7],['ui-chrome-muted','ui-chrome',4.5]])assert.ok(ratio(token(theme,ink),token(theme,paper))>=need,`${ink} sobre ${paper}`);
+ }
 });
 test('a KiCad 10 board stays in its own format after edits',{skip,timeout:60000},async()=>{
  const dir=work(),file=path.join(dir,'a.kicad_pcb');

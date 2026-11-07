@@ -1,14 +1,14 @@
 /* CircuitLab · gráficos 0.13 — símbolos, cables, corriente, luces y osciloscopio.
    Solo presentación: no cambia el cálculo ni la posición de los terminales. */
 :root{
- --g-wire:#2a9d8c;--g-wire-sel:#f09a2e;--g-body:#f3f9f8;--g-tint:rgba(19,165,152,.16);
- --g-sym-w:2.1px;--g-select-glow:rgba(8,127,120,.34);--g-flow:#f2a21e;--g-flow-glow:rgba(255,176,32,.75);
- --g-pin:#ffffff;--g-pin-ring:#2f8f82;--g-junction-ring:#f8fbfb;
+ --g-wire:#337cdb;--g-wire-sel:#f09a2e;--g-body:#f3f6f9;--g-tint:rgba(32,118,229,.16);
+ --g-sym-w:2.1px;--g-select-glow:rgba(14,104,221,.34);--g-flow:#f2a21e;--g-flow-glow:rgba(255,176,32,.75);
+ --g-pin:#ffffff;--g-pin-ring:#2f79da;--g-junction-ring:#f9f9fa;
 }
 [data-theme=dark]{
- --g-wire:#58c9b3;--g-wire-sel:#f2c566;--g-body:#1c3745;--g-tint:rgba(93,212,187,.22);
- --g-select-glow:rgba(103,223,195,.38);--g-flow:#ffd26a;--g-flow-glow:rgba(255,200,80,.85);
- --g-pin:#142432;--g-pin-ring:#7fcdb9;--g-junction-ring:#142432;
+ --g-wire:#5d97e2;--g-wire-sel:#f2c566;--g-body:#2d2f34;--g-tint:rgba(101,156,228,.22);
+ --g-select-glow:rgba(110,162,229,.38);--g-flow:#ffd26a;--g-flow-glow:rgba(255,200,80,.85);
+ --g-pin:#202226;--g-pin-ring:#71a4e6;--g-junction-ring:#202226;
 }
 
 /* ---- Símbolos: trazo más firme, cuerpos rellenos y semiconductores teñidos ---- */
@@ -52,10 +52,10 @@
 
 /* ---- Osciloscopio: pantalla con profundidad y trazas con brillo de fósforo ---- */
 .scope-plot svg{
- background:radial-gradient(120% 110% at 50% 35%,#133540 0%,#0d2330 62%,#08181f 100%);
- border-radius:8px;box-shadow:inset 0 0 0 1px #25444f,inset 0 0 28px rgba(0,0,0,.45);
+ background:radial-gradient(120% 110% at 50% 35%,#23262b 0%,#1a1c20 62%,#141518 100%);
+ border-radius:8px;box-shadow:inset 0 0 0 1px #35383f,inset 0 0 28px rgba(0,0,0,.45);
 }
-.scope-grid{stroke:#2d4f5c;stroke-width:.6;stroke-dasharray:2 4}
+.scope-grid{stroke:#3f434a;stroke-width:.6;stroke-dasharray:2 4}
 .scope-trace{stroke-width:2px}
 .scope-trace[style]{filter:drop-shadow(0 0 3px currentColor)}
 .scope-settings select,.scope-settings input{border-radius:5px}
@@ -72,4 +72,4 @@
 [data-theme=dark] .junction{fill:var(--g-wire);stroke:var(--g-junction-ring)}
 [data-theme=dark] .current-dots{stroke:var(--g-flow)}
 [data-theme=dark] .current-arrow{stroke:var(--g-flow)}
-[data-theme=dark] .selection{fill:var(--g-tint);stroke:#68cdb5}
+[data-theme=dark] .selection{fill:var(--g-tint);stroke:#679de4}

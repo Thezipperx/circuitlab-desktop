@@ -2,6 +2,13 @@
 
 La versión 0.19 agrega el diseño de placas de circuito impreso, compatible con KiCad. El selector de la cabecera cambia entre **Esquema**, **PCB** y **3D** (F6, F7, F8).
 
+## 0.19.1: marco y colores
+
+- **Barra lateral izquierda:** reúne las herramientas. En el esquema, seleccionar, conectar, medir y mover el lienzo, con acceso directo a tierra, etiqueta de red, sonda y nota. En la placa, ruteo, vías, zonas, dibujo, medición y colocación de huellas. En 3D, las vistas.
+- **Barra superior a todo el ancho:** comandos de edición y de vista, con los paneles a los costados. En la placa suma capa, ancho, grilla, autoruteo, relleno y DRC.
+- **Paleta:** grafito neutro con acento azul en los dos temas, en lugar de azul petróleo y verde agua. Los cables del esquema, el logo y los íconos de la aplicación acompañan el cambio. Todos los colores de la interfaz se definen en `dist/shell.css`. Las trazas del osciloscopio, los colores de capa de la placa y los de estado no cambian.
+- **Cabecera:** en ventanas angostas ya no se corta. El nombre del proyecto cede espacio y Proyectos y Ejemplos pasan al menú Más.
+
 ## Compatibilidad con KiCad
 
 El modelo interno de placa es el formato de KiCad. No hay una conversión aparte, así que abrir, editar y guardar conserva todo lo que el archivo traía.

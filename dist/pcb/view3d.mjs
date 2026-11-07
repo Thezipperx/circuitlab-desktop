@@ -191,7 +191,7 @@ function perspective(fov,aspect,near,far){const f=1/Math.tan(fov/2),nf=1/(near-f
 export class Board3D{
  constructor(host,{notify=()=>{}}={}){
   this.host=host;this.notify=notify;this.angle={yaw:-.5,pitch:.85};this.distance=120;this.target=[0,0,0];this.mask='Verde';this.parts=true;
-  host.innerHTML=`<canvas aria-label="Vista 3D de la placa"></canvas><div class="pcb-3d-bar"><button type="button" data-view="top">Superior</button><button type="button" data-view="bottom">Inferior</button><button type="button" data-view="iso">Isométrica</button><i></i><label><input type="checkbox" data-parts checked> Componentes</label><label>Máscara <select data-mask>${Object.keys(maskColors).map(k=>`<option>${k}</option>`).join('')}</select></label></div>`;
+  host.innerHTML='<canvas aria-label="Vista 3D de la placa"></canvas>';
   this.canvas=host.querySelector('canvas');
   const gl=this.canvas.getContext('webgl2',{antialias:true,preserveDrawingBuffer:true});
   if(!gl){notify('La vista 3D necesita WebGL2.');return;}
@@ -208,12 +208,9 @@ export class Board3D{
   this.canvas.addEventListener('pointerup',()=>{drag=null;});
   this.canvas.addEventListener('contextmenu',e=>e.preventDefault());
   this.canvas.addEventListener('wheel',e=>{e.preventDefault();this.distance=Math.max(5,Math.min(2000,this.distance*Math.exp(e.deltaY*.0012)));this.draw();},{passive:false});
-  host.querySelector('.pcb-3d-bar').addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(b)this.preset(b.dataset.view);});
-  host.querySelector('.pcb-3d-bar').addEventListener('change',e=>{
-   if(e.target.matches('[data-parts]')){this.parts=e.target.checked;this.draw();}
-   if(e.target.matches('[data-mask]')){this.mask=e.target.value;if(this.board)this.setBoard(this.board,{keepCamera:true});}
-  });
  }
+ showParts(on){this.parts=on;this.draw();}
+ setMask(name){this.mask=name;if(this.board)this.setBoard(this.board,{keepCamera:true});}
  preset(name){
   if(name==='top'){this.angle={yaw:0,pitch:1.55};}
   if(name==='bottom'){this.angle={yaw:0,pitch:-1.55};}
@@ -228,7 +225,7 @@ export class Board3D{
   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
   this.program=program;
   this.u={view:gl.getUniformLocation(program,'uView'),projection:gl.getUniformLocation(program,'uProjection'),texture:gl.getUniformLocation(program,'uTexture'),textured:gl.getUniformLocation(program,'uTextured'),eye:gl.getUniformLocation(program,'uEye')};
-  gl.enable(gl.DEPTH_TEST);gl.clearColor(.085,.105,.125,1);
+  gl.enable(gl.DEPTH_TEST);gl.clearColor(.1,.106,.118,1);
  }
  upload(data){
   const gl=this.gl,vao=gl.createVertexArray(),buffer=gl.createBuffer(),stride=48;

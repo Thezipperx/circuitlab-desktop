@@ -1,0 +1,96 @@
+/* CircuitLab Studio: paleta y marco de la aplicación. Se carga última. Acá viven los
+   colores de toda la interfaz: para retocarlos alcanza con este bloque. */
+:root{
+ /* Marco */
+ --ui-chrome:#23262b;--ui-chrome-2:#2b2f35;--ui-chrome-line:#3a3f46;--ui-chrome-text:#eceef1;--ui-chrome-muted:#a3a9b3;
+ --ui-frame:#e9ebee;--ui-frame-line:#d3d7dc;
+ /* Superficies y texto */
+ --ui-surface:#ffffff;--ui-panel:#f5f6f8;--ui-field:#eceef1;--ui-canvas:#fbfbfc;--ui-grid:#e4e6ea;
+ --ui-border:#dcdfe4;--ui-border-strong:#c5c9d0;
+ --ui-ink:#1b1e23;--ui-sub:#4a505a;--ui-muted:#6c737e;
+ /* Acento */
+ --ui-accent:#1f6bd1;--ui-accent-hi:#3a82e6;--ui-accent-soft:#e3edfb;--ui-on-accent:#ffffff;
+ --ui-ring:0 0 0 3px rgba(31,107,209,.22);
+ --ui-sh1:0 1px 2px rgba(20,22,26,.08);--ui-sh2:0 8px 28px rgba(20,22,26,.16);
+ /* Nombres anteriores de los mismos colores */
+ --bg:var(--ui-panel);--white:var(--ui-surface);--ink:var(--ui-ink);--muted:var(--ui-muted);--line:var(--ui-border);--teal:var(--ui-accent);--teal-pale:var(--ui-accent-soft);
+ /* Esquema */
+ --g-wire:#2467c4;--g-wire-sel:#e8871e;--g-body:#f6f7f9;--g-tint:rgba(31,107,209,.13);--g-select-glow:rgba(31,107,209,.34);
+ --g-pin:#ffffff;--g-pin-ring:#5a84bd;--g-junction-ring:#fbfbfc;
+ --plot-grid:#e7e9ec;--plot-grid-minor:#f1f2f4;
+ /* Medidas del marco */
+ --ui-toolbar:40px;--ui-rail:44px;
+}
+:root[data-theme=dark]{
+ --ui-chrome:#17191c;--ui-chrome-2:#1e2024;--ui-chrome-line:#2f3238;--ui-chrome-text:#e9ebee;--ui-chrome-muted:#979da7;
+ --ui-frame:#26292e;--ui-frame-line:#34373d;
+ --ui-surface:#212327;--ui-panel:#1b1d20;--ui-field:#2c2f34;--ui-canvas:#141518;--ui-grid:#24262b;
+ --ui-border:#33363c;--ui-border-strong:#474b53;
+ --ui-ink:#e9ebee;--ui-sub:#b9bec6;--ui-muted:#8e949e;
+ --ui-accent:#6ba6ff;--ui-accent-hi:#8fbcff;--ui-accent-soft:rgba(107,166,255,.16);--ui-on-accent:#0b1a30;
+ --ui-ring:0 0 0 3px rgba(107,166,255,.28);
+ --ui-sh1:0 1px 2px rgba(0,0,0,.4);--ui-sh2:0 10px 32px rgba(0,0,0,.55);
+ --bg:var(--ui-panel);--white:var(--ui-surface);--ink:var(--ui-ink);--muted:var(--ui-muted);--line:var(--ui-border);--teal:var(--ui-accent);--teal-pale:var(--ui-accent-soft);
+ --surface:var(--ui-surface);--raised:var(--ui-field);--canvas:var(--ui-canvas);--text:var(--ui-ink);--soft:var(--ui-sub);--edge:var(--ui-border-strong);
+ --g-wire:#6ba6ff;--g-wire-sel:#f2c566;--g-body:#26292e;--g-tint:rgba(107,166,255,.2);--g-select-glow:rgba(107,166,255,.38);
+ --g-pin:#17191c;--g-pin-ring:#8fbcff;--g-junction-ring:#141518;
+ --plot-grid:#2c2f34;--plot-grid-minor:#222428;
+}
+/* Los instrumentos conservan su pantalla oscura en los dos temas. */
+html:root body .instruments{--ui-surface:#1f2125;--ui-panel:#17191c;--ui-field:#2a2d32;--ui-border:#33363c;--ui-border-strong:#474b53;--ui-ink:#e9ebee;--ui-sub:#b9bec6;--ui-muted:#8e949e;--ui-accent:#6ba6ff;--ui-accent-hi:#8fbcff;--ui-accent-soft:rgba(107,166,255,.16);--ui-on-accent:#0b1a30}
+
+/* ───────── Texto sobre el acento ───────── */
+html:root body .header-actions #save-btn,html:root[data-theme=dark] body .header-actions #save-btn{background:var(--ui-accent);border-color:transparent;color:var(--ui-on-accent)}
+html:root body .header-actions #save-btn:hover{background:var(--ui-accent-hi)}
+html:root body #simulate-btn,html:root body .hud-actions>button.primary{background:var(--ui-accent);border-color:transparent;color:var(--ui-on-accent);box-shadow:none}
+html:root body #simulate-btn:hover,html:root body .hud-actions>button.primary:hover{background:var(--ui-accent-hi)}
+.mode-switch button[aria-selected=true],html:root[data-theme=dark] .mode-switch button[aria-selected=true]{background:var(--ui-accent);color:var(--ui-on-accent)}
+
+/* ───────── Barra superior: comandos, a todo el ancho ───────── */
+html:root body .toolbar{display:flex;align-items:center;height:var(--ui-toolbar);min-height:var(--ui-toolbar);padding:0 8px 0 6px;gap:6px;background:var(--ui-frame);border-bottom:1px solid var(--ui-frame-line);box-shadow:none;position:relative;z-index:31}
+html:root body .workbench{height:calc(100dvh - var(--ui-header) - var(--ui-toolbar));padding-left:var(--ui-rail);position:relative}
+html:root body .toolbar .tool,html:root body .toolbar-right button,html:root body .toolbar-right summary{background:transparent}
+html:root body .toolbar .tool:hover:not(:disabled),html:root body .toolbar-right button:hover,html:root body .toolbar-right summary:hover{background:color-mix(in srgb,var(--ui-ink) 9%,transparent)}
+html:root body .toolbar .tool:disabled{opacity:.38}
+html:root body .tool-group{flex:none}
+html:root body .toolbar-right{margin-left:auto}
+.panel-toggles.end{margin:0 0 0 2px}
+html:root body #library-toggle span,html:root body #properties-toggle span{display:none}
+html:root body #library-toggle,html:root body #properties-toggle{width:30px;height:28px;padding:0;justify-content:center}
+html:root body #library-toggle[aria-expanded=true],html:root body #properties-toggle[aria-expanded=true]{background:color-mix(in srgb,var(--ui-ink) 9%,transparent);color:var(--ui-ink)}
+
+/* ───────── Barra lateral: herramientas ───────── */
+.tool-rail{position:absolute;left:0;top:0;bottom:0;z-index:30;width:var(--ui-rail);padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;background:var(--ui-frame);border-right:1px solid var(--ui-frame-line);overflow-y:auto;scrollbar-width:none}
+.tool-rail::-webkit-scrollbar{display:none}
+.rail-group{display:flex;flex-direction:column;align-items:center;gap:2px;width:100%}
+.rail-group[hidden]{display:none}
+.rail-group>i{display:block;flex:none;width:24px;height:1px;margin:5px 0;background:var(--ui-frame-line)}
+html:root body .tool-rail .tool,html:root body .tool-rail .tool[data-tool]{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;min-width:32px;height:32px;padding:0;gap:0;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--ui-sub);font-size:0;box-shadow:none;cursor:pointer}
+html:root body .tool-rail .tool svg{width:18px;height:18px}
+html:root body .tool-rail .tool span{display:none}
+html:root body .tool-rail .tool:hover{background:color-mix(in srgb,var(--ui-ink) 9%,transparent);color:var(--ui-ink)}
+html:root body .tool-rail .tool.active,html:root body .tool-rail .tool[aria-pressed=true],html:root[data-theme=dark] body .tool-rail .tool.active{background:var(--ui-accent);border-color:transparent;color:var(--ui-on-accent)}
+html:root body .tool-rail .tool:focus-visible{outline:2px solid var(--ui-accent);outline-offset:1px}
+.library-resizer{left:calc(var(--library-width) + var(--ui-rail) - 4px)}
+.panel-resizer:after{background:var(--ui-border-strong)}
+.panel-resizer:hover:after,.panel-resizer:focus:after{background:var(--ui-accent)}
+
+/* Cada vista muestra sus herramientas. */
+.rail-pcb,.rail-3d{display:none}
+body[data-mode=pcb] .rail-schematic,body[data-mode='3d'] .rail-schematic{display:none}
+body[data-mode=pcb] .rail-pcb,body[data-mode='3d'] .rail-3d{display:flex}
+
+/* La cabecera entra siempre: el nombre del proyecto cede primero. */
+html:root body .project-title{flex:1 1 150px;min-width:70px}
+html:root body .project-title input{width:100%;min-width:0;max-width:280px}
+html:root body .header .mode-switch,html:root body .hud-actions,html:root body .header-actions{flex:none}
+@media(max-width:1320px){html:root body #save-state,html:root body .brand small{display:none}}
+@media(max-width:1200px){html:root body #projects-btn,html:root body #examples-btn{display:none}}
+@media(max-width:940px){html:root body #firmware-btn,html:root body #palette-btn{display:none}html:root body .header{gap:8px}}
+@media(max-width:800px){html:root body #export-btn,html:root body #help-btn{display:none}}
+
+/* Pantallas angostas: el marco cede espacio al lienzo. */
+@media(max-width:850px){:root{--ui-rail:38px}html:root body .tool-rail .tool,html:root body .tool-rail .tool[data-tool]{width:30px;min-width:30px;height:30px}}
+@media(max-width:560px){:root{--ui-rail:34px}html:root body .tool-rail .tool,html:root body .tool-rail .tool[data-tool]{width:28px;min-width:28px;height:28px}}
+@media(max-width:800px){html:root body .header{gap:6px;padding:0 6px}}
+@media(max-width:1200px){html:root body .editor-menu{display:block}}

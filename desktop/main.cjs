@@ -307,7 +307,7 @@ async function start() {
   const area = screen.getPrimaryDisplay().workArea;
   mainWindow = new BrowserWindow({
     ...bounds, minWidth: Math.min(1040, area.width), minHeight: Math.min(680, area.height),
-    title: 'CircuitLab', backgroundColor: '#eef3f6', show: false,
+    title: 'CircuitLab', backgroundColor: '#f5f6f8', show: false,
     icon: path.join(distRoot, 'icon-512.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true,
       nodeIntegration: false, nodeIntegrationInWorker: false, webSecurity: true,

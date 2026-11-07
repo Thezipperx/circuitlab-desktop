@@ -3,6 +3,7 @@
 import {readBoard,writeBoard,zoneFills,readZone,readFootprint,readGraphic,setFootprintField,placeFootprint,flipFootprint,makeSegment,makeVia,footprintFromText} from './model.mjs';
 import {BoardView,colorOf} from './render.mjs';
 import {BoardEditor,grids} from './editor.mjs';
+const maskNames=['Verde','Azul','Rojo','Negro','Blanco','Púrpura'];
 import {schematicNetlist,newBoard,syncBoard,addOutline} from './sync.mjs';
 import {footprintFamilies,buildFootprint,hasFootprint} from './footprints.mjs';
 import {packageOptions,virtualTypes} from './part-map.mjs';
@@ -15,18 +16,16 @@ import {rulesFromPro,projectFile} from './kicad-pro.mjs';
 import {pins} from '../catalog.mjs';
 import {trackPoints} from './geometry.mjs';
 import {parseSexpr,quote,replace,remove} from './sexpr.mjs';
+import {icon} from '../icons.mjs';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fixed=(v,d=3)=>Number(Number(v).toFixed(d));
-const icon=d=>`<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${d}"/></svg>`;
-const tools=[
- ['select','Seleccionar','Esc','M3 2l9 6-4 1 2 4-2 1-2-4-3 3z'],
- ['route','Rutear pista','X','M2 13h4l5-5V3M9 3h4'],
- ['via','Agregar vía','V','M8 3a5 5 0 1 0 0 10A5 5 0 0 0 8 3zm0 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4z'],
- ['zone','Zona de cobre','','M2 3h12v10H2zM5 6h6v4H5z'],
- ['measure','Medir','','M2 11 11 2l3 3-9 9zM5 8l1.5 1.5M7.5 5.5 9 7'],
+const railTools=[
+ ['select','Seleccionar · Esc'],['route','Rutear pista · X'],['via','Agregar vía · V'],null,
+ ['zone','Zona de cobre'],['keepout','Zona prohibida'],null,
+ ['line','Línea'],['rect','Rectángulo'],['circle','Círculo'],['text','Texto'],null,
+ ['measure','Medir'],
 ];
-const drawTools=[['line','Línea'],['rect','Rectángulo'],['circle','Círculo'],['text','Texto'],['keepout','Zona prohibida']];
 
 export class PcbWorkspace{
  constructor(api){
@@ -36,6 +35,7 @@ export class PcbWorkspace{
  $(selector){return document.querySelector(selector);}
  build(){
   const wrap=this.$('.canvas-wrap'),header=this.$('.project-title');
+  document.body.dataset.mode='schematic';
   const toggle=document.createElement('div');
   toggle.className='mode-switch';toggle.setAttribute('role','tablist');toggle.setAttribute('aria-label','Vista del proyecto');
   toggle.innerHTML=[['schematic','Esquema'],['pcb','PCB'],['3d','3D']].map(([id,name])=>`<button type="button" role="tab" data-mode="${id}" aria-selected="${id==='schematic'}">${name}</button>`).join('');
@@ -234,41 +234,57 @@ export class PcbWorkspace{
 
  // ---- toolbar -------------------------------------------------------------------
  buildToolbar(){
+  const rail=this.$('.tool-rail'),tools=document.createElement('div'),views=document.createElement('div');
+  tools.className='rail-group rail-pcb';
+  tools.innerHTML=railTools.map(item=>item?`<button type="button" class="tool" data-pcb-tool="${item[0]}" title="${item[1]}" aria-label="${item[1]}">${icon(item[0])}</button>`:'<i></i>').join('')+`<i></i><button type="button" class="tool" data-pcb-do="parts" title="Colocar huella" aria-label="Colocar huella">${icon('footprint')}</button>`;
+  views.className='rail-group rail-3d';
+  views.innerHTML=[['top','Vista superior','viewTop'],['bottom','Vista inferior','viewBottom'],['iso','Vista isométrica','viewIso']].map(([id,name,art])=>`<button type="button" class="tool" data-view3d="${id}" title="${name}" aria-label="${name}">${icon(art)}</button>`).join('');
+  rail.append(tools,views);
+  this.rail=rail;
   const bar=document.createElement('div');bar.className='pcb-toolbar';
-  bar.innerHTML=`<div class="pcb-tools" role="toolbar" aria-label="Herramientas de placa">${tools.map(([id,name,key,d])=>`<button type="button" class="tool" data-pcb-tool="${id}" title="${name}${key?' · '+key:''}" aria-label="${name}">${icon(d)}</button>`).join('')}<label class="pcb-field pcb-draw" title="Dibujar en la capa activa"><select data-pcb="draw" aria-label="Dibujar"><option value="">Dibujar</option>${drawTools.map(([id,name])=>`<option value="${id}">${name}</option>`).join('')}</select></label></div><i></i>
-<label class="pcb-field" title="Capa activa · PgUp cambia de lado"><span>Capa</span><select data-pcb="layer"></select></label>
+  const command=(id,name,art)=>`<button type="button" class="tool" data-pcb-do="${id}" title="${name}" aria-label="${name}">${icon(art)}</button>`;
+  bar.innerHTML=`${command('undo','Deshacer · Ctrl+Z','undo')}${command('redo','Rehacer · Ctrl+Y','redo')}<i></i>
+<label class="pcb-field" title="Capa activa · Re Pág cambia de lado"><span>Capa</span><select data-pcb="layer"></select></label>
 <label class="pcb-field" title="Ancho de pista · W cambia"><span>Ancho</span><select data-pcb="width"></select></label>
-<label class="pcb-field" title="Cuadrícula"><span>Grilla</span><select data-pcb="grid">${grids.map(g=>`<option value="${g}">${g} mm</option>`).join('')}</select></label>
-<label class="pcb-field" title="Qué hacer ante un choque al rutear"><span>Choques</span><select data-pcb="collision"><option value="block">Detener</option><option value="free">Permitir</option></select></label>
-<span class="pcb-spacer"></span>
+<label class="pcb-field" title="Cuadrícula"><span>Grilla</span><select data-pcb="grid">${grids.map(g=>`<option value="${g}">${g} mm</option>`).join('')}</select></label><i></i>
 <button type="button" class="pcb-action" data-pcb-do="sync" title="Actualizar placa desde el esquema">Actualizar</button>
 <button type="button" class="pcb-action" data-pcb-do="route" title="Autorutear las redes abiertas">Autorutear</button>
 <button type="button" class="pcb-action" data-pcb-do="fill" title="Rellenar zonas · B">Rellenar</button>
 <button type="button" class="pcb-action" data-pcb-do="drc" title="Verificar reglas de diseño">DRC</button>
-<i></i>
-<button type="button" class="tool" data-pcb-do="undo" title="Deshacer · Ctrl+Z" aria-label="Deshacer">${icon('M6 3 2 7l4 4M2 7h8a4 4 0 0 1 0 8H7')}</button>
-<button type="button" class="tool" data-pcb-do="redo" title="Rehacer · Ctrl+Y" aria-label="Rehacer">${icon('m10 3 4 4-4 4m4-4H6a4 4 0 0 0 0 8h3')}</button>
-<button type="button" class="tool" data-pcb-do="fit" title="Ajustar a la placa · Inicio" aria-label="Ajustar a la placa">${icon('M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4')}</button>`;
-  this.$('.toolbar').append(bar);
+<span class="pcb-spacer"></span>
+${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')}${command('fit','Ajustar a la placa · Inicio','fit')}`;
+  const view=document.createElement('div');view.className='pcb-3d-toolbar';
+  view.innerHTML=`<label class="pcb-check"><input type="checkbox" data-view3d-parts checked> Componentes</label><label class="pcb-field"><span>Máscara</span><select data-view3d-mask>${maskNames.map(k=>`<option>${k}</option>`).join('')}</select></label>`;
+  const toolbar=this.$('.toolbar'),end=toolbar.querySelector('.panel-toggles.end');
+  toolbar.insertBefore(bar,end);toolbar.insertBefore(view,end);
   this.bar=bar;
-  bar.addEventListener('click',e=>{
+  const pick=e=>{
    const t=e.target.closest('[data-pcb-tool]');
    if(t){if(!this.board)return;this.editor.setTool(t.dataset.pcbTool);this.view.overlay.focus();return;}
    const a=e.target.closest('[data-pcb-do]');
    if(a)this.action(a.dataset.pcbDo);
+  };
+  rail.addEventListener('click',e=>{
+   pick(e);
+   const b=e.target.closest('[data-view3d]');
+   if(b)this.view3d?.preset(b.dataset.view3d);
   });
+  bar.addEventListener('click',pick);
   bar.addEventListener('change',e=>{
    const name=e.target.dataset.pcb,value=e.target.value;
    if(name==='layer')this.editor.setLayer(value);
    if(name==='width'){this.editor.widthOverride=Number(value);if(this.editor.route){this.editor.route.width=Number(value)||this.editor.trackWidth(this.editor.route.net);this.editor.updateRoute();}}
    if(name==='grid'){this.editor.grid=Number(value);this.view.gridStep=Number(value);this.view.request();this.api.setGridLabel(`Grilla ${value} mm`);}
-   if(name==='draw'&&value){if(this.board)this.editor.setTool(value);e.target.value='';}
    this.view.overlay.focus();
+  });
+  view.addEventListener('change',e=>{
+   if(e.target.matches('[data-view3d-parts]'))this.view3d?.showParts(e.target.checked);
+   if(e.target.matches('[data-view3d-mask]'))this.view3d?.setMask(e.target.value);
   });
  }
  syncToolbar(){
   if(!this.bar)return;
-  for(const b of this.bar.querySelectorAll('[data-pcb-tool]'))b.setAttribute('aria-pressed',String(b.dataset.pcbTool===this.editor.tool));
+  for(const b of this.rail.querySelectorAll('[data-pcb-tool]'))b.setAttribute('aria-pressed',String(b.dataset.pcbTool===this.editor.tool));
   const layer=this.bar.querySelector('[data-pcb=layer]'),width=this.bar.querySelector('[data-pcb=width]'),grid=this.bar.querySelector('[data-pcb=grid]');
   const names=this.board?.layers.map(l=>l.name)??[];
   layer.innerHTML=names.map(n=>`<option${n===this.editor.layer?' selected':''}>${n}</option>`).join('');
@@ -287,6 +303,8 @@ export class PcbWorkspace{
   if(name==='undo')this.editor.undo();
   if(name==='redo')this.editor.redo();
   if(name==='fit')this.editor.fit();
+  if(name==='zoom-in'||name==='zoom-out')this.view.zoomAt(this.view.w/2,this.view.h/2,name==='zoom-in'?1.35:1/1.35);
+  if(name==='parts'){this.side.querySelector('[data-side=parts]').click();this.api.showLibrary();this.side.querySelector('[data-part-search]')?.focus();}
  }
 
  // ---- empty state and creation --------------------------------------------------

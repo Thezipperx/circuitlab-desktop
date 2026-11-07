@@ -1,11 +1,11 @@
-# CircuitLab Studio 0.19.0
+# CircuitLab Studio 0.19.1
 
 Aplicación de escritorio para Windows de 64 bits para diseñar, simular y llevar a placa circuitos analógicos, digitales y de potencia, con proyectos compatibles con KiCad: 117 componentes con partes comerciales, osciloscopio de cuatro canales, análisis AC, ruido, Fourier, barridos, Monte Carlo y peor caso, 148 ejemplos, programación de Arduino/ESP32, tiras WS2811/WS2812 y electromecánica. Novedades y límites: [MEJORAS-0.18.md](MEJORAS-0.18.md).
 
 ## Abrir la aplicación
 
-- **Instalador:** `release/CircuitLab-0.19.0-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
-- **Sin instalación:** `release/CircuitLab-0.19.0-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
+- **Instalador:** `release/CircuitLab-0.19.1-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
+- **Sin instalación:** `release/CircuitLab-0.19.1-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
 
 Ambas variantes incluyen todo lo necesario: no requieren Node.js, terminal, navegador ni un servidor en ejecución. Diseñar y simular funciona sin conexión. Consultar índices de placas o importar una biblioteca desde una URL sí requiere Internet. 
 

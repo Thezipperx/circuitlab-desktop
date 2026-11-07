@@ -5,7 +5,7 @@ import {scopeTraces,scopeChannels,sharedRanges,selectedTrace,digitalTrace} from 
 import {channelRange,niceDivision} from './sampling.mjs';
 import {cursorReadings,interpolate,statistics,spectrum,pulseMetrics,harmonicDistortion} from './measurements.mjs';
 const $=id=>document.getElementById(id), clamp=v=>Math.max(0,Math.min(1,v));
-const text=(x,y,s,color='#b4cad6',anchor='start',size=10)=>`<text x="${x}" y="${y}" fill="${color}" font-size="${size}" text-anchor="${anchor}">${s}</text>`;
+const text=(x,y,s,color='#c0c3ca',anchor='start',size=10)=>`<text x="${x}" y="${y}" fill="${color}" font-size="${size}" text-anchor="${anchor}">${s}</text>`;
 export function panelGeometry(W,H,count,index){const slot=H/count,top=Math.min(20,slot*.48),bottom=Math.min(10,slot*.12);return {left:58,top:index*slot+top,width:W-76,height:slot-top-bottom};}
 export class InstrumentView {
  constructor(){this.positions={time:[.25,.75],level:[.35,.65]};this.hover=null;this.drag=null;this.cache=null;}
@@ -24,7 +24,7 @@ export class InstrumentView {
   const mode=$('scope-view').value;$('scope-view').closest('.instrument-tabs').querySelector('.scope-menu').classList.toggle('fft-active',mode==='fft');$('cursor-mode').disabled=$('cursor-active').disabled=mode!=='time';
   svg.setAttribute('aria-label',mode==='xy'?'Gráfico XY de Lissajous':mode==='fft'?'Espectro de amplitud FFT':'Osciloscopio temporal con cursores');
   let out='',reading='';try{({out,reading}=mode==='xy'?this.xy():mode==='fft'?this.fft():this.time());}catch(err){out=text(W/2,H/2,err.message,'#e7ba66','middle');reading='';}
-  if(!result)out+=text(W/2,H/2,'Ejecutá la simulación','#8aa5b3','middle');
+  if(!result)out+=text(W/2,H/2,'Ejecutá la simulación','#989ca5','middle');
   if(!data.compatible&&$('scope-math').value!=='none'){const missing=data.traces.filter(t=>t.available===false).map(t=>t.name);reading=data.incompatibility==='unavailable'?`Operación no disponible: ${missing.length===1?'la señal '+missing[0]+' no está disponible':'las señales '+missing.join(' y ')+' no están disponibles'}.`:'Operación no disponible: A y B tienen unidades distintas.';}
   svg.innerHTML=out;const note=result?.resolutionWarning||(result?.historyPartial?'Historial parcial: se conservan muestras consecutivas recientes sin alterar su frecuencia.':'')||(result?.protocol?.captureLimited?'Captura WS parcial: reducí s/div para inspeccionar todos los pulsos.':'');$('cursor-reading').textContent=[reading,note].filter(Boolean).join(' · ');const axis=svg.nextElementSibling;axis.style.marginLeft=this.geom.left+'px';axis.style.marginRight=(W-this.geom.left-this.geom.width)+'px';
   const stats=$('scope-measures');stats.hidden=!$('scope-statistics').checked||!result;
@@ -32,9 +32,9 @@ export class InstrumentView {
  }
  realIndices(){return this.series.flatMap((s,i)=>s.synthetic?[]:[i]);}
  axes(xrange,yrange,{xunit='s',yunit='V'}={}){const g=this.geom,right=g.left+g.width,bottom=g.top+g.height;let out='';
-  for(let i=0;i<=10;i++){out+=`<path class="scope-grid" d="M${g.left+i*g.width/10} ${g.top}V${bottom}"/>`;if(xunit==='Hz'&&i>0&&i<10&&i!==5&&(g.width>=650||i%2===0))out+=text(g.left+i*g.width/10,bottom+10,format(xrange.min+i*(xrange.max-xrange.min)/10,xunit),'#91aeba','middle',9);}
-  for(let i=0;i<=4;i++)out+=`<path class="scope-grid" d="M${g.left} ${g.top+i*g.height/4}H${right}"/>`+(g.height>=45||i===2?text(g.left-6,g.top+i*g.height/4+3,format(yrange.max-i*(yrange.max-yrange.min)/4,yunit),'#b4cad6','end',g.height<45?9:10):'');
-  const zero=bottom+yrange.min/(yrange.max-yrange.min)*g.height;if(zero>=g.top&&zero<=bottom)out+=`<path class="zero-reference" d="M${g.left} ${zero}H${right}" stroke="#9abacb" stroke-dasharray="5 4"/>`+(g.height>=24?text(g.left+4,Math.max(g.top+10,zero-4),'0 '+yunit):'');
+  for(let i=0;i<=10;i++){out+=`<path class="scope-grid" d="M${g.left+i*g.width/10} ${g.top}V${bottom}"/>`;if(xunit==='Hz'&&i>0&&i<10&&i!==5&&(g.width>=650||i%2===0))out+=text(g.left+i*g.width/10,bottom+10,format(xrange.min+i*(xrange.max-xrange.min)/10,xunit),'#9fa3ac','middle',9);}
+  for(let i=0;i<=4;i++)out+=`<path class="scope-grid" d="M${g.left} ${g.top+i*g.height/4}H${right}"/>`+(g.height>=45||i===2?text(g.left-6,g.top+i*g.height/4+3,format(yrange.max-i*(yrange.max-yrange.min)/4,yunit),'#c0c3ca','end',g.height<45?9:10):'');
+  const zero=bottom+yrange.min/(yrange.max-yrange.min)*g.height;if(zero>=g.top&&zero<=bottom)out+=`<path class="zero-reference" d="M${g.left} ${zero}H${right}" stroke="#acb0b9" stroke-dasharray="5 4"/>`+(g.height>=24?text(g.left+4,Math.max(g.top+10,zero-4),'0 '+yunit):'');
   $('axis-start').textContent=format(xrange.min,xunit);$('axis-mid').textContent=format((xrange.min+xrange.max)/2,xunit);$('axis-end').textContent=format(xrange.max,xunit);
   return out;
  }
@@ -63,19 +63,19 @@ export class InstrumentView {
   const selected=selectedTrace(this.traces,$('measure-channel').value),levelPanel=panels.findIndex(items=>items.includes(selected));let out='';
   panels.forEach((items,index)=>{const range=ranges[items[0].unit],g=panelGeometry(this.W,this.H,panels.length,index),compact=g.height<45;this.geom=g;
    const dy=v=>g.top+g.height-(v-range.min)/(range.max-range.min)*g.height;
-   out+=this.axes({min:start,max:start+duration},range,{yunit:items[0].unit})+text(this.W-18,g.top-(compact?3:7),format(range.voltsPerDiv,items[0].unit)+'/div','#b4cad6','end',compact?9:10);
+   out+=this.axes({min:start,max:start+duration},range,{yunit:items[0].unit})+text(this.W-18,g.top-(compact?3:7),format(range.voltsPerDiv,items[0].unit)+'/div','#c0c3ca','end',compact?9:10);
    out+=`<defs><clipPath id="scope-clip-${index}"><rect x="${g.left}" y="${g.top}" width="${g.width}" height="${g.height}"/></clipPath></defs>`;
-   if(trigger.source&&items.includes(trigger.source)){const y=dy(trigger.level);out+=`<path class="trigger-level" d="M${g.left} ${y}H${g.left+g.width}" stroke="${trigger.source.color}" stroke-dasharray="2 5" opacity=".7"/>`+text(g.left+g.width-2,y-3,'T','#dce9ed','end',10);}
+   if(trigger.source&&items.includes(trigger.source)){const y=dy(trigger.level);out+=`<path class="trigger-level" d="M${g.left} ${y}H${g.left+g.width}" stroke="${trigger.source.color}" stroke-dasharray="2 5" opacity=".7"/>`+text(g.left+g.width-2,y-3,'T','#e2e4e7','end',10);}
    items.forEach((t,i)=>{const digital=t.key==='M'?this.traces.slice(0,2).every(trace=>digitalTrace(trace,project)):digitalTrace(t,project);let d=tracePath(this.times,t.values,time=>g.left+(time-start)/duration*g.width,dy,{linear:digital});if(this.series.length===1)d+=`H${g.left+g.width}`;out+=`<path class="scope-trace" style="color:${t.color}" data-trace="${t.name}" d="${d}" clip-path="url(#scope-clip-${index})" fill="none" stroke="${t.color}" stroke-width="1.7"/>`+text(g.left+i*70,g.top-(compact?3:7),t.name+' · '+t.unit,t.color,'start',compact?9:10);});
-   const mode=$('cursor-mode').value;if(mode==='time')this.positions.time.forEach((f,i)=>{const x=g.left+f*g.width;out+=`<path data-cursor="T${i+1}" d="M${x} ${g.top}V${g.top+g.height}" stroke="${i?'#ecbd75':'#dce9ed'}" stroke-dasharray="4 3"/>`+text(x+4,g.top+12,'T'+(i+1),i?'#ecbd75':'#dce9ed');});
-   if(mode==='level'&&index===levelPanel)this.positions.level.forEach((f,i)=>{const y=g.top+f*g.height;out+=`<path data-cursor="Y${i+1}" d="M${g.left} ${y}h${g.width}" stroke="${i?'#ecbd75':'#dce9ed'}" stroke-dasharray="4 3"/>`+text(g.left+4,y-4,'Y'+(i+1));});
+   const mode=$('cursor-mode').value;if(mode==='time')this.positions.time.forEach((f,i)=>{const x=g.left+f*g.width;out+=`<path data-cursor="T${i+1}" d="M${x} ${g.top}V${g.top+g.height}" stroke="${i?'#ecbd75':'#e2e4e7'}" stroke-dasharray="4 3"/>`+text(x+4,g.top+12,'T'+(i+1),i?'#ecbd75':'#e2e4e7');});
+   if(mode==='level'&&index===levelPanel)this.positions.level.forEach((f,i)=>{const y=g.top+f*g.height;out+=`<path data-cursor="Y${i+1}" d="M${g.left} ${y}h${g.width}" stroke="${i?'#ecbd75':'#e2e4e7'}" stroke-dasharray="4 3"/>`+text(g.left+4,y-4,'Y'+(i+1));});
   });
   // Pointer geometry for levels is the selected panel; time spans the full chart.
   this.geom=$('cursor-mode').value==='level'&&levelPanel>=0?panelGeometry(this.W,this.H,panels.length,levelPanel):{left:58,top:20,width:this.W-76,height:this.H-30};
   let reading='';const mode=$('cursor-mode').value;
   if(result&&mode==='time'){const r=cursorReadings(this.series,active,...this.positions.time.map(f=>start+f*duration));reading=`T1 ${format(r.t1,'s')} · T2 ${format(r.t2,'s')} · Δt ${format(r.dt,'s')} · 1/|Δt| ${r.inverse===null?'—':format(r.inverse,'Hz')} · `+r.channels.map(t=>`${t.name}: ${format(t.a,t.unit)} → ${format(t.b,t.unit)} · Δ ${format(t.delta,t.unit)}`).join(' · ');}
   else if(result&&mode==='level'){if(selected){const r=ranges[selected.unit],v=this.positions.level.map(f=>r.max-f*(r.max-r.min));reading=`${selected.name} · Y1 ${format(v[0],selected.unit)} · Y2 ${format(v[1],selected.unit)} · Δ ${format(v[1]-v[0],selected.unit)}`;}else reading='El canal de medición no está disponible.';}
-  else if(result&&this.hover){const t=start+this.hover.x*duration;reading='t '+format(t,'s')+' · '+active.map(c=>c.name+' '+format(interpolate(this.times,c.values,t),c.unit)).join(' · ');const x=58+this.hover.x*(this.W-76);out+=`<path d="M${x} 20V${this.H-10}" stroke="#dce9ed" stroke-dasharray="3 3"/>`;}
+  else if(result&&this.hover){const t=start+this.hover.x*duration;reading='t '+format(t,'s')+' · '+active.map(c=>c.name+' '+format(interpolate(this.times,c.values,t),c.unit)).join(' · ');const x=58+this.hover.x*(this.W-76);out+=`<path d="M${x} 20V${this.H-10}" stroke="#e2e4e7" stroke-dasharray="3 3"/>`;}
   else if(liveMode&&result)reading='t '+format(result.state.time,'s')+(this.context.liveLag?' · cálculo limitado':'');
   $('time-scale').textContent=format(duration/10,'s')+' / div';return {out,reading};
  }
@@ -99,9 +99,9 @@ export class InstrumentView {
   const g=this.geom,unit=db?(trace.unit==='V'?'dBV':'dBA'):trace.unit;let out=this.axes({min:0,max},r,{xunit:'Hz',yunit:unit})+text(g.left,g.top-7,'FFT · '+trace.name,trace.color);
   const dx=f=>g.left+f/max*g.width,dy=v=>g.top+g.height-(v-r.min)/(r.max-r.min)*g.height;
   out+=`<path class="scope-trace" data-trace="FFT" d="${bins.map((b,i)=>`${i?'L':'M'}${dx(b.frequency)} ${dy(Math.max(r.min,db?b.db:b.amplitude))}`).join(' ')}" fill="none" stroke="${trace.color}" stroke-width="1.6"/>`;
-  if(data.peak.frequency>0&&data.peak.frequency<=max){out+=`<path class="fft-peak" d="M${dx(data.peak.frequency)} ${g.top}V${g.top+g.height}" stroke="#9abacb" stroke-dasharray="3 4"/>`+text(dx(data.peak.frequency)+5,g.top+12,format(data.peak.frequency,'Hz'),trace.color);}
+  if(data.peak.frequency>0&&data.peak.frequency<=max){out+=`<path class="fft-peak" d="M${dx(data.peak.frequency)} ${g.top}V${g.top+g.height}" stroke="#acb0b9" stroke-dasharray="3 4"/>`+text(dx(data.peak.frequency)+5,g.top+12,format(data.peak.frequency,'Hz'),trace.color);}
   let reading=`Pico ${format(data.peak.frequency,'Hz')} · ${format(data.peak.amplitude,trace.unit)} · Δf ${format(data.recordResolution,'Hz')} · Nyquist ${format(data.nyquist,'Hz')}${data.resampled?' · remuestreado':''}`;
-  if(this.hover){const target=this.hover.x*max,b=bins.reduce((p,c)=>Math.abs(c.frequency-target)<Math.abs(p.frequency-target)?c:p,bins[0]);out+=`<path d="M${dx(b.frequency)} ${g.top}v${g.height}" stroke="#dce9ed" stroke-dasharray="3 3"/>`;reading=`Pico ${format(data.peak.frequency,'Hz')} · Cursor ${format(b.frequency,'Hz')} · ${format(b.amplitude,trace.unit)} · ${b.db===-Infinity?'−∞ '+(trace.unit==='V'?'dBV':'dBA'):format(b.db,trace.unit==='V'?'dBV':'dBA')} · Δf ${format(data.recordResolution,'Hz')}`;}
+  if(this.hover){const target=this.hover.x*max,b=bins.reduce((p,c)=>Math.abs(c.frequency-target)<Math.abs(p.frequency-target)?c:p,bins[0]);out+=`<path d="M${dx(b.frequency)} ${g.top}v${g.height}" stroke="#e2e4e7" stroke-dasharray="3 3"/>`;reading=`Pico ${format(data.peak.frequency,'Hz')} · Cursor ${format(b.frequency,'Hz')} · ${format(b.amplitude,trace.unit)} · ${b.db===-Infinity?'−∞ '+(trace.unit==='V'?'dBV':'dBA'):format(b.db,trace.unit==='V'?'dBV':'dBA')} · Δf ${format(data.recordResolution,'Hz')}`;}
   $('time-scale').textContent='FFT';return {out,reading};
  }
 }

@@ -3,7 +3,7 @@
   "analysis": "Ganancia en banda -0.02 dB Corte superior (−3 dB) 159.8 Hz",
   "info": {
     "name": "CircuitLab",
-    "version": "0.19.0",
+    "version": "0.19.1",
     "platform": "win32",
     "packaged": true
   },
@@ -29,7 +29,7 @@
     "samples": 65,
     "mode": "transient"
   },
-  "simulationMs": 50,
+  "simulationMs": 44,
   "visibleSimulation": "SIMULADO",
   "scopePaths": 19,
   "title": "CircuitLab Studio",
@@ -65,26 +65,26 @@
   },
   "darkStyles": {
     "tokens": {
-      "--ui-ink": "#e4edf2",
-      "--ui-sub": "#b5c7d1",
-      "--ui-accent-soft": "#204339"
+      "--ui-ink": "#e9ebee",
+      "--ui-sub": "#b9bec6",
+      "--ui-accent-soft": "rgba(107,166,255,.16)"
     },
     "elements": {
       ".dock-tabs button": {
-        "color": "rgb(226, 236, 242)",
+        "color": "rgb(233, 235, 238)",
         "background": "rgba(0, 0, 0, 0)"
       },
       "#category-select": {
-        "color": "rgb(228, 237, 242)",
-        "background": "rgb(23, 40, 51)"
+        "color": "rgb(233, 235, 238)",
+        "background": "rgb(33, 35, 39)"
       },
       "#simulate-btn": {
-        "color": "rgb(6, 36, 31)",
-        "background": "rgb(84, 206, 181)"
+        "color": "rgb(9, 26, 49)",
+        "background": "rgb(107, 166, 255)"
       },
       ".tool.active": {
-        "color": "rgb(84, 206, 181)",
-        "background": "rgb(32, 67, 57)"
+        "color": "rgb(11, 26, 48)",
+        "background": "rgb(107, 166, 255)"
       }
     }
   },
