@@ -209,11 +209,12 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
 export function checkCircuit(p){
  const issues=[];if(!p.components.length)return [{level:'error',message:'El esquema está vacío.'}];if(!p.components.some(c=>c.type==='ground'))issues.push({level:'warning',message:'Sin GND: se usará una referencia matemática automática de 0 V.'});
  const connected=(c,pt)=>p.wires.some(w=>w.points.some((a,j)=>{if(j===0)return false;const b=w.points[j-1];return a.x===b.x&&pt.x===a.x&&pt.y>=Math.min(a.y,b.y)&&pt.y<=Math.max(a.y,b.y)||a.y===b.y&&pt.y===a.y&&pt.x>=Math.min(a.x,b.x)&&pt.x<=Math.max(a.x,b.x)}))||p.components.some(o=>o.id!==c.id&&pins(o).some(q=>key(q)===key(pt)));
- for(const c of p.components){if(byType[c.type].model==='symbol')issues.push({level:'warning',message:c.ref+': símbolo sin modelo de simulación.'});const ps=pins(c),board=boardSpecs[c.type];
+ const foreign=p.components.filter(c=>c.type==='kicadpart');if(foreign.length)issues.push({level:'info',message:`${foreign.length===1?'1 parte importada no tiene':foreign.length+' partes importadas no tienen'} modelo de simulación: ${foreign.slice(0,8).map(c=>c.ref).join(', ')}${foreign.length>8?'…':''}`});
+ for(const c of p.components){if(c.type!=='kicadpart'&&byType[c.type].model==='symbol')issues.push({level:'warning',message:c.ref+': símbolo sin modelo de simulación.'});const ps=pins(c),board=boardSpecs[c.type];
   // GPIOs, pulled-up RESET/EN and alternate board supply pins are optional.
   // Each MCU must still have one supply and one return physically connected.
   const required=board?[board.powerPins,board.groundPins].filter(group=>!group.some(i=>connected(c,ps[i]))).map(group=>group[0]):wsReceivers.has(c.type)?[0,1,2]:c.type==='rgbstrip'?[0,...([1,2,3].some(i=>connected(c,ps[i]))?[]:[1])]:ps.map((_,i)=>i);
-  for(const i of required){if(c.type==='probe')continue;if(!connected(c,ps[i]))issues.push({level:'warning',message:c.ref+': terminal '+(i+1)+' sin conectar.'});}
+  for(const i of required){if(c.type==='probe'||c.ncPins?.includes(i))continue;if(!connected(c,ps[i]))issues.push({level:'warning',message:c.ref+': terminal '+(i+1)+' sin conectar.'});}
  }return issues;
 }
 function spicePrefix(c){if(['resistor','ldr','thermistor','fuse','lamp'].includes(c.type))return 'R';if(['capacitor','electrolytic'].includes(c.type))return 'C';if(c.type==='inductor')return 'L';if(['dc','battery','logic','ac','pulse','clock','ammeter','funcgen','pwl'].includes(c.type))return 'V';if(c.type==='current')return 'I';if(['diode','schottky','led','zener'].includes(c.type))return 'D';if(['npn','pnp'].includes(c.type))return 'Q';if(['nmos','pmos'].includes(c.type))return 'M';if(['opamp','vcvs'].includes(c.type))return 'E';if(c.type==='vccs')return 'G';if(c.type==='ccvs')return 'H';if(c.type==='cccs')return 'F';return null;}

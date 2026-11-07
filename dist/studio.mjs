@@ -407,6 +407,12 @@ export class Studio{
   const parts=project.components.filter(c=>!['ground','netlabel','note','probe'].includes(c.type)),groups=new Map();
   for(const c of parts){const key=c.type+'|'+c.value+'|'+(c.part||''),row=groups.get(key)||{name:c.part||c.name,value:format(c.value,c.unit),refs:[]};row.refs.push(c.ref);groups.set(key,row);}
   const rows=[...groups.values()].map(r=>`<tr><td>${esc(r.refs.join(', '))}</td><td>${esc(r.name)}</td><td>${esc(r.value)}</td><td>${r.refs.length}</td></tr>`).join('');
+  const pages=project.pages||[];
+  if(pages.length){
+   art.classList.add('page-art');
+   const drawn=pages.map(p=>{const copy=art.cloneNode(true);copy.setAttribute('viewBox',[p.x,p.y,p.w,p.h].join(' '));return `<section class="page-sheet">${copy.outerHTML}</section>`;}).join('');
+   return `${drawn}<section><div class="sheet-frame"></div><h2>Lista de materiales</h2><table class="report"><thead><tr><th>Referencias</th><th>Componente</th><th>Valor</th><th>Cant.</th></tr></thead><tbody>${rows}</tbody></table><table class="title-block"><tr><td colspan="3"><b>${title}</b></td></tr><tr><td>Fecha: ${today}</td><td>Hoja ${pages.length+1} de ${pages.length+1}</td><td>CircuitLab Studio</td></tr></table></section>`;
+  }
   return `<section><div class="sheet-frame"></div>${art.outerHTML}<table class="title-block"><tr><td colspan="3"><b>${title}</b></td></tr><tr><td>Fecha: ${today}</td><td>Hoja 1 de 2</td><td>CircuitLab Studio</td></tr></table></section><section><div class="sheet-frame"></div><h2>Lista de materiales</h2><table class="report"><thead><tr><th>Referencias</th><th>Componente</th><th>Valor</th><th>Cant.</th></tr></thead><tbody>${rows}</tbody></table><table class="title-block"><tr><td colspan="3"><b>${title}</b></td></tr><tr><td>Fecha: ${today}</td><td>Hoja 2 de 2</td><td>CircuitLab Studio</td></tr></table></section>`;
  }
  async exportSheet(){

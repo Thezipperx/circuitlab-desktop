@@ -18,12 +18,12 @@ export function netView(project){
  let top;try{top=displayTopology(project);}catch{return null;}
  const wireNodes=new Map(project.wires.map(w=>[w.id,top.index(w.points[0])])),terminals=new Map(),candidates=new Map(),pinsAt=new Map(),horizontal=new Map(),vertical=new Map();
  const append=(map,k,value)=>{if(!map.has(k))map.set(k,[]);map.get(k).push(value);};
- for(const c of project.components)pins(c).forEach((p,i)=>{const entry={componentId:c.id,terminal:i,point:p,node:top.cp[c.id][i]};terminals.set(`${c.id}:${i}`,entry);candidates.set(key(p),p);append(pinsAt,key(p),entry);});
+ for(const c of project.components)pins(c).forEach((p,i)=>{const entry={componentId:c.id,terminal:i,point:p,node:top.cp[c.id][i],drawn:!!c.art,label:!!c.art&&!c.art.tap};terminals.set(`${c.id}:${i}`,entry);candidates.set(key(p),p);append(pinsAt,key(p),entry);});
  for(const w of project.wires){for(const p of w.points)candidates.set(key(p),p);for(let i=1;i<w.points.length;i++){const a=w.points[i-1],b=w.points[i],segment={a,b,node:wireNodes.get(w.id)};if(a.y===b.y)append(horizontal,a.y,segment);else if(a.x===b.x)append(vertical,a.x,segment);}}
  const junctions=[];for(const p of candidates.values()){const incident=[...(horizontal.get(p.y)||[]),...(vertical.get(p.x)||[])].filter(({a,b})=>on(p,a,b)),localPins=pinsAt.get(key(p))||[],directions=new Set();for(const {a,b}of incident)for(const q of [a,b]){if(q.x<p.x)directions.add('L');if(q.x>p.x)directions.add('R');if(q.y<p.y)directions.add('U');if(q.y>p.y)directions.add('D');}
   for(const entry of localPins)entry.connected=localPins.length>1||incident.length>0;
   // Connected pins already draw the contact; corners and pure interior crossings have no dot.
-  if(!localPins.length&&directions.size>=3&&incident.every(s=>s.node===incident[0].node))junctions.push({...p});
+  const solid=localPins.filter(e=>!e.label),branches=directions.size+(solid.length?1:0);if((!solid.length||solid.every(e=>e.drawn))&&branches>=3&&incident.every(s=>s.node===incident[0].node))junctions.push({...p});
  }
  const view={top,wireNodes,terminals,junctions};views.set(project,{signature,view});return view;
 }
@@ -31,7 +31,7 @@ export function anchorNode(anchor,view){if(!view)return null;if(anchor.kind==='r
 export function netMembers(anchor,view){const node=anchorNode(anchor,view);return {node,wires:node===null?[]:[...view.wireNodes].filter(([,n])=>n===node).map(([id])=>id),terminals:node===null?[]:[...view.terminals].filter(([,p])=>p.node===node).map(([id])=>id)};}
 export function signalMembers(signal,view){const positive=netMembers(signal.positive,view),negative=netMembers(signal.negative,view);return {positive,negative,wires:[...new Set([...positive.wires,...negative.wires])],terminals:[...new Set([...positive.terminals,...negative.terminals])]};}
 const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(id);
-export function normalizeAnchor(anchor){if(!anchor||typeof anchor!=='object')throw Error('Punto de medición inválido');if(anchor.kind==='reference')return {kind:'reference'};if(anchor.kind==='wire'&&validId(anchor.wireId))return {kind:'wire',wireId:anchor.wireId};if(anchor.kind==='terminal'&&validId(anchor.componentId)&&Number.isInteger(anchor.terminal)&&anchor.terminal>=0&&anchor.terminal<32)return {kind:'terminal',componentId:anchor.componentId,terminal:anchor.terminal};throw Error('Punto de medición inválido');}
+export function normalizeAnchor(anchor){if(!anchor||typeof anchor!=='object')throw Error('Punto de medición inválido');if(anchor.kind==='reference')return {kind:'reference'};if(anchor.kind==='wire'&&validId(anchor.wireId))return {kind:'wire',wireId:anchor.wireId};if(anchor.kind==='terminal'&&validId(anchor.componentId)&&Number.isInteger(anchor.terminal)&&anchor.terminal>=0&&anchor.terminal<1024)return {kind:'terminal',componentId:anchor.componentId,terminal:anchor.terminal};throw Error('Punto de medición inválido');}
 export function normalizeSignal(signal){if(signal?.kind!=='voltage')throw Error('Señal inválida');return {kind:'voltage',positive:normalizeAnchor(signal.positive),negative:normalizeAnchor(signal.negative)};}
 export function signalChoice(signal){return 'signal:'+JSON.stringify(normalizeSignal(signal));}
 export function choiceSignal(choice){if(!choice.startsWith('signal:'))return null;return normalizeSignal(JSON.parse(choice.slice(7)));}

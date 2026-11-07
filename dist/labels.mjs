@@ -5,6 +5,7 @@ const overlaps=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
 export function componentBounds(c){const local=symbolBounds(c),b=c.mirror?{...local,x:-local.x-local.w}:local,angle=(c.rotation||0)*Math.PI/180,co=Math.cos(angle),si=Math.sin(angle),corners=[[b.x,b.y],[b.x+b.w,b.y],[b.x,b.y+b.h],[b.x+b.w,b.y+b.h]].map(([x,y])=>({x:c.x+x*co-y*si,y:c.y+x*si+y*co})),ps=[...corners,...pins(c)],xs=ps.map(p=>p.x),ys=ps.map(p=>p.y),x=Math.min(...xs),y=Math.min(...ys);return {x,y,w:Math.max(...xs)-x,h:Math.max(...ys)-y};}
 const textWidth=text=>Array.from(text).reduce((width,char)=>width+(/[WM@%—]/u.test(char)?11:/[ilI1 .·,:;'’]/u.test(char)?4:/[A-Z]/u.test(char)?8:7),0);
 function annotationLines(c,r){
+ if(c.art)return r&&Number.isFinite(r.voltage)&&!['ground','netlabel'].includes(c.type)?[format(Math.abs(r.voltage)<1e-9?0:r.voltage,'V')]:[];
  const lines=[c.ref,c.type==='ground'?'GND':['npn','pnp'].includes(c.type)?'β = '+format(c.value):['switch','button'].includes(c.type)?c.value?'Cerrado':'Abierto':format(c.value,c.unit)];
  if(['opamp','comparator','inamp'].includes(c.type))lines[1]='A = '+format(c.value);
  if(c.type==='netlabel')lines[1]=c.net||'';
@@ -52,10 +53,11 @@ function annotationPosition(c,b,width,height,gap,bodies,placed,wireBoxes){
  return best;
 }
 export function labelLayout(project,readings={},scale=1){
- const map=Object.create(null),records=project.components.map(c=>{const r=Object.hasOwn(readings,c.id)?readings[c.id]:undefined,lines=annotationLines(c,r);return {c,lines,b:componentBounds(c),width:Math.max(...lines.map(textWidth))*scale+12*scale,height:(lines.length*15+6)*scale};}),bodies=records.map(r=>r.b);
+ const map=Object.create(null),records=project.components.map(c=>{const r=Object.hasOwn(readings,c.id)?readings[c.id]:undefined,lines=annotationLines(c,r);return {c,lines,b:componentBounds(c),width:lines.length?Math.max(...lines.map(textWidth))*scale+12*scale:0,height:lines.length?(lines.length*15+6)*scale:0};}),bodies=records.map(r=>r.b);
  const manual=r=>({x:r.c.x+r.c.labelOffset.x,y:r.c.y+r.c.labelOffset.y,w:r.width,h:r.height});
  const placed=records.filter(r=>r.c.labelOffset).map(manual),wireBoxes=project.wires.flatMap(w=>w.points.slice(1).map((p,i)=>{const a=w.points[i];return {x:Math.min(p.x,a.x)-2,y:Math.min(p.y,a.y)-2,w:Math.abs(p.x-a.x)+4,h:Math.abs(p.y-a.y)+4};}));
  for(const {c,lines,b,width,height} of records){
+  if(!lines.length){map[c.id]={x:c.x,y:c.y,w:0,h:0,lines,scale};continue;}
   const best=c.labelOffset?manual({c,width,height}):annotationPosition(c,b,width,height,10*scale,bodies,placed,wireBoxes);
   map[c.id]={...best,lines,scale};if(!c.labelOffset)placed.push(best);
  }

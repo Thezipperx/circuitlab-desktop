@@ -25,6 +25,7 @@ export function pinLabelBox(label){
 }
 
 export function symbolBounds(c){
+ if(c.art){const [x,y,w,h]=c.art.box;return {x,y,w,h};}
  const strip=ledStripLayout(c);if(strip)return strip.bounds;
  const layout=chipLayout(c.type);
  if(layout){const {body,title}=layout,ps=extraPins[c.type];return {x:Math.min(body.x-2,...ps.map(p=>p.x-6)),y:Math.min(body.y-2,title.y-title.fontSize-3,...ps.map(p=>p.y-6)),w:Math.max(body.x+body.w+2,...ps.map(p=>p.x+6))-Math.min(body.x-2,...ps.map(p=>p.x-6)),h:Math.max(body.y+body.h+2,...ps.map(p=>p.y+6))-Math.min(body.y-2,title.y-title.fontSize-3,...ps.map(p=>p.y-6))};}
@@ -34,7 +35,7 @@ export function symbolBounds(c){
  if(c.type==='ground')box={x:-22,y:-36,w:44,h:52};
  else if(c.type==='probe')box={x:-10,y:-36,w:20,h:46};
  else if(c.type==='netlabel')box={x:-34,y:-24,w:68,h:60};
- else if(c.type==='note'){const rows=String(c.text||'').split(/\s*\|\s*/),width=Math.max(60,...rows.map(r=>r.length*7.2));box={x:-6,y:-16,w:width+12,h:rows.length*17+10};}
+ else if(c.type==='note'){const rows=String(c.text||'').split(/\s*\|\s*/),size=c.fontSize||13,line=c.fontSize?size*1.2:17,width=Math.max(60,...rows.map(r=>r.length*size*.55));box={x:(c.align==='r'?-width:c.align==='c'?-width/2:0)-6,y:-size-3,w:width+12,h:rows.length*line+10};}
  else if(['npn','pnp','nmos','pmos','jfet','bridge','igbt','darlington','tl431'].includes(c.type))box={x:-56,y:-56,w:112,h:112};
  else if(c.type==='relay')box={x:-56,y:-66,w:112,h:103};
  else if(c.type==='contactor')box={x:-68,y:-100,w:136,h:207};

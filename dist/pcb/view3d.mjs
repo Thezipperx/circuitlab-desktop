@@ -207,7 +207,7 @@ export class Board3D{
   });
   this.canvas.addEventListener('pointerup',()=>{drag=null;});
   this.canvas.addEventListener('contextmenu',e=>e.preventDefault());
-  this.canvas.addEventListener('wheel',e=>{e.preventDefault();this.distance=Math.max(5,Math.min(2000,this.distance*Math.exp(e.deltaY*.0012)));this.draw();},{passive:false});
+  this.canvas.addEventListener('wheel',e=>{e.preventDefault();this.framed=false;this.distance=Math.max(5,Math.min(2000,this.distance*Math.exp(e.deltaY*.0012)));this.draw();},{passive:false});
  }
  showParts(on){this.parts=on;this.draw();}
  setMask(name){this.mask=name;if(this.board)this.setBoard(this.board,{keepCamera:true});}
@@ -215,7 +215,16 @@ export class Board3D{
   if(name==='top'){this.angle={yaw:0,pitch:1.55};}
   if(name==='bottom'){this.angle={yaw:0,pitch:-1.55};}
   if(name==='iso'){this.angle={yaw:-.5,pitch:.85};}
+  if(this.center)this.target=this.center.slice();
+  this.frame();
   this.draw();
+ }
+ // The whole board in view, however wide the canvas is.
+ frame(){
+  if(!this.radius)return;
+  const aspect=this.canvas.width&&this.canvas.height?this.canvas.width/this.canvas.height:1.6;
+  this.distance=this.radius/Math.sin(Math.atan(Math.tan(.3)*Math.min(1,aspect)));
+  this.framed=true;
  }
  setup(){
   const gl=this.gl;
@@ -286,7 +295,8 @@ export class Board3D{
   const parts=new Mesh();
   for(const fp of board.footprints)buildPart(parts,fp,thickness);
   this.partsMesh=this.upload(parts.data);
-  if(!keepCamera){this.target=[(minX+maxX)/2,-(minY+maxY)/2,0];this.distance=Math.max(width,height)*1.7;}
+  this.center=[(minX+maxX)/2,-(minY+maxY)/2,0];this.radius=Math.hypot(width,height)/2*1.08;
+  if(!keepCamera){this.target=this.center.slice();this.frame();}
   this.ready=true;
   void gl;
   this.draw();
@@ -294,7 +304,7 @@ export class Board3D{
  resize(){
   if(!this.gl)return;
   const box=this.host.getBoundingClientRect(),dpr=window.devicePixelRatio||1,w=Math.max(1,Math.round(box.width*dpr)),h=Math.max(1,Math.round(box.height*dpr));
-  if(this.canvas.width!==w||this.canvas.height!==h){this.canvas.width=w;this.canvas.height=h;}
+  if(this.canvas.width!==w||this.canvas.height!==h){this.canvas.width=w;this.canvas.height=h;if(this.framed)this.frame();}
   this.draw();
  }
  start(){this.draw();}

@@ -51,7 +51,7 @@ test('Notas: sin terminales, no afectan el circuito y sobreviven al guardado',()
  const p=validateProject(JSON.parse(JSON.stringify(loadExample('component-note')))),note=p.components.find(c=>c.type==='note');
  assert.equal(pins(note).length,0);assert.match(note.text,/Revisión/);
  assert.doesNotThrow(()=>simulate(p,{mode:'dc'}));
- assert.throws(()=>validateProject({...p,components:p.components.map(c=>c===note?{...c,text:'x'.repeat(500)}:c)}),/400 caracteres/);
+ assert.throws(()=>validateProject({...p,components:p.components.map(c=>c===note?{...c,text:'x'.repeat(2001)}:c)}),/2000 caracteres/);
  const alone={version:1,id:'n',name:'n',description:'',components:[note],wires:[]};
  assert.throws(()=>simulate(alone,{mode:'dc'}),/vacío/);
 });

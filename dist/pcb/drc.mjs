@@ -5,6 +5,14 @@ import {SpatialGrid,shapeDistance,shapeBounds,holeShape,graphicPoints,padCenter,
 import {classOf,clearanceBetween,ipcWidth} from './rules.mjs';
 import {pointInRing} from './polygon.mjs';
 import {zoneFills} from './model.mjs';
+import {find,unquote} from './sexpr.mjs';
+
+// A footprint can tie pads on purpose, such as the sense legs of a Kelvin shunt.
+const ties=new WeakMap();
+function tied(fp,a,b){
+ if(!ties.has(fp))ties.set(fp,(find(fp.raw,'net_tie_pad_groups')||[]).slice(1).map(group=>unquote(group).split(',').map(n=>n.trim())));
+ return ties.get(fp).some(group=>group.includes(a)&&group.includes(b));
+}
 
 export const violationText={
  shorting_items:'Cortocircuito',clearance:'Separación insuficiente',track_width:'Pista demasiado angosta',via_diameter:'Vía demasiado chica',annular_width:'Anillo anular insuficiente',drill_out_of_range:'Taladro fuera de rango',hole_clearance:'Agujero demasiado cerca del cobre',hole_to_hole:'Agujeros demasiado cerca',copper_edge_clearance:'Cobre demasiado cerca del borde',courtyards_overlap:'Huellas superpuestas',unconnected_items:'Sin conectar',track_dangling:'Pista con extremo libre',via_dangling:'Vía sin conectar',invalid_outline:'Contorno de placa inválido',missing_outline:'Falta el contorno de placa',zone_unfilled:'Zona sin rellenar',track_current:'Pista angosta para la corriente simulada',keepout:'Cobre en zona prohibida',text_height:'Texto demasiado bajo',silk_over_copper:'Serigrafía sobre pad',missing_footprint:'Falta una huella del esquema',extra_footprint:'Huella que no está en el esquema',net_mismatch:'Red distinta a la del esquema',
@@ -85,6 +93,7 @@ export function runDrc(board,rules,{netlist=null,netCurrent=null,skip=new Set()}
    if(item.net&&item.net===other.net)return;
    if(!item.net&&!other.net&&item.fp&&item.fp===other.fp)return;
    if(item.fp&&item.fp===other.fp&&!item.net&&!other.net)return;
+   if(item.fp&&item.fp===other.fp&&tied(item.fp,item.owner.number,other.owner.number))return;
    if(!item.layers.some(l=>other.layers.includes(l)))return;
    const need=clearanceBetween(rules,item.net,other.net),gap=shapeDistance(item.shape,other.shape);
    if(gap>=need-.0005)return;

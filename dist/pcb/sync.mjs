@@ -23,6 +23,7 @@ export function schematicNetlist(project){
  const parts=[],skipped=[],warnings=[];
  for(const c of project.components){
   if(virtualTypes.has(c.type)){if(!['ground','netlabel','note'].includes(c.type))skipped.push(c.ref);continue;}
+  if(c.offBoard)continue;
   const count=pins(c).length,choice=packageFor(c,count);
   if(!choice){skipped.push(c.ref);continue;}
   const nodes=top.cp[c.id]||[];
@@ -40,7 +41,17 @@ export function schematicNetlist(project){
   for(const [pad,to]of Object.entries(choice.tie||{}))pads[pad]=pads[to]??'';
   const supplies=Object.values(choice.power||{}).filter(n=>n!=='GND');
   if(supplies.length&&!project.components.some(o=>o.type==='netlabel'&&supplies.includes(o.net)))warnings.push({ref:c.ref,text:`${c.ref} usa alimentación que el esquema no dibuja (${[...new Set(supplies)].join(', ')}). Agregá una etiqueta de red con ese nombre.`});
-  out.push({id:c.id,ref:c.ref,value:valueText(c),footprint:choice.id,pads,x:c.x,y:c.y,rotation:c.rotation||0,type:c.type,pinNames:nodes.map((_,i)=>pinName(c,i)),generic:!!choice.generic});
+  out.push({id:c.id,ref:c.ref,value:valueText(c),footprint:choice.id,pads,x:c.x,y:c.y,rotation:c.rotation||0,type:c.type,pinNames:nodes.map((_,i)=>pinName(c,i)),generic:!!choice.generic,partOf:c.partOf});
+ }
+ // The units of one part share a single footprint.
+ const heads=new Map();
+ for(let i=0;i<out.length;i++){
+  const part=out[i];
+  if(!part.partOf)continue;
+  const head=heads.get(part.partOf);
+  if(!head){part.ref=part.partOf;heads.set(part.partOf,part);continue;}
+  Object.assign(head.pads,part.pads);head.pinNames.push(...part.pinNames);
+  out.splice(i--,1);
  }
  // A net on a single pad connects nothing and would only clutter the board.
  for(const part of out)for(const [pad,net]of Object.entries(part.pads))if((used.get(net)||0)<2&&!Object.values(packageFor(project.components.find(c=>c.id===part.id),0)?.power||{}).includes(net)&&!net.startsWith('GND')&&net.startsWith('Net-('))part.pads[pad]='';
@@ -93,7 +104,37 @@ function spread(items){
 }
 
 // Applies a netlist. `resolve(id)` may supply footprints from a KiCad library.
-export async function syncBoard(board,netlist,{resolve=null,removeOrphans=false}={}){
+// KiCad writes sheet paths and pin names into its net names. A net that already exists
+// on the board under one of those forms is the same net, not a rename.
+const automaticName=name=>/^(Net-\(|unconnected-\(|N\d+$)/.test(name);
+const bareName=name=>name.split('/').pop().replace(/[^\p{L}\p{N}_+\-.]/gu,'_');
+function alignNets(board,netlist){
+ const pads=new Map(),votes=new Map();
+ for(const fp of board.footprints)for(const p of fp.pads)if(p.number&&p.net)pads.set(`${fp.ref}\0${p.number}`,p.net);
+ for(const part of netlist.parts)for(const [pad,net]of Object.entries(part.pads)){
+  const current=pads.get(`${part.ref}\0${pad}`);
+  if(!net||!current)continue;
+  if(!votes.has(net))votes.set(net,new Map());
+  votes.get(net).set(current,(votes.get(net).get(current)||0)+1);
+ }
+ const names=new Map();
+ for(const [net,count]of votes){
+  const [best]=[...count].sort((a,b)=>b[1]-a[1])[0];
+  if(best!==net&&((automaticName(net)&&automaticName(best))||bareName(best).slice(0,22)===bareName(net).replace(/_\d+$/,'').slice(0,22)))names.set(net,best);
+ }
+ const footprints=new Map(board.footprints.map(fp=>[fp.ref,fp]));
+ return {
+  parts:netlist.parts.map(part=>{
+   const next=Object.fromEntries(Object.entries(part.pads).map(([pad,net])=>[pad,names.get(net)??net]));
+   // A pad KiCad left unconnected by design keeps its marker, drawn on the sheet or not.
+   for(const p of footprints.get(part.ref)?.pads||[])if(p.net?.startsWith('unconnected-(')&&!next[p.number])next[p.number]=p.net;
+   return {...part,pads:next};
+  }),
+  nets:[...new Set(netlist.nets.map(net=>names.get(net)??net))],
+ };
+}
+export async function syncBoard(board,sourceNetlist,{resolve=null,removeOrphans=false}={}){
+ const netlist={...sourceNetlist,...alignNets(board,sourceNetlist)};
  const byPath=new Map(),byRef=new Map();
  for(const fp of board.footprints){if(fp.path)byPath.set(fp.path.split('/').pop(),fp);if(fp.ref)byRef.set(fp.ref,fp);}
  const report={added:[],updated:[],renamed:[],orphans:[],footprintChanged:[],missing:[],nets:0};
@@ -147,7 +188,9 @@ export async function syncBoard(board,netlist,{resolve=null,removeOrphans=false}
    next.push(fp);report.added.push(item.part.ref);
   }
  }
- board.footprints=next;
+ // Parts keep their place in the file, so an update only shows what changed.
+ const rank=new Map(board.footprints.map((fp,i)=>[fp.ref,i]));
+ board.footprints=next.map((fp,i)=>[rank.get(fp.ref)??board.footprints.length+i,fp]).sort((x,y)=>x[0]-y[0]).map(([,fp])=>fp);
  return report;
 }
 const normalizedRotation=rotation=>{const r=((-(rotation||0))%360+360)%360;return r>180?r-360:r;};

@@ -91,7 +91,7 @@ export function packageOptions(type,pinCount){
 // a KiCad library keeps the default map when its pin count still fits.
 export function packageFor(c,pinCount){
  // Imported parts bring their own footprint and pad numbers.
- if(c.padList)return pkg(c.footprint||head(Math.min(c.padList.length,40)),c.padList,{generic:!c.footprint});
+ if(c.padList)return pkg(c.footprint||head(Math.min(c.padList.length,40)),c.padList,{generic:!c.footprint,...(c.hiddenPads?{power:c.hiddenPads}:{})});
  const options=packageOptions(c.type,pinCount);
  if(!options.length)return null;
  if(c.footprint){

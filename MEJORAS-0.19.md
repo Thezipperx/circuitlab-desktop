@@ -2,6 +2,25 @@
 
 La versión 0.19 agrega el diseño de placas de circuito impreso, compatible con KiCad. El selector de la cabecera cambia entre **Esquema**, **PCB** y **3D** (F6, F7, F8).
 
+## 0.19.2: proyectos KiCad tal como se dibujaron
+
+La importación de esquemas se rehízo. Antes cada pin se reemplazaba por una etiqueta, los cables se descartaban y las hojas caían unas sobre otras. Con piezas de más de 32 pines la importación además se cortaba y la placa nunca llegaba a cargarse.
+
+- **Símbolos originales:** cada pieza conserva su dibujo, sus pines numerados y sus textos, en la posición de KiCad.
+- **Cables reales:** los cables, las uniones y las etiquetas locales, globales y jerárquicas se importan como elementos editables.
+- **Hojas:** cada hoja queda en su propia página con marco y cuadro de título. Una barra sobre el lienzo pasa de una a otra, y doble clic en un recuadro de hoja la abre.
+- **Redes exactas:** son las mismas que exporta KiCad en los 8 proyectos de ejemplo verificados y en las 5 copias de mini_lab_fuente, incluidos buses y jerarquías. Si una conexión no puede dibujarse con cables, una etiqueta la mantiene.
+- **Piezas de varias unidades:** cada unidad se dibuja por separado y todas comparten una huella. También se respetan los pines ocultos de alimentación y las piezas marcadas fuera de placa.
+- **Actualizar placa:** en un proyecto recién abierto no cambia nada. Se respetan los nombres de red de KiCad y el orden del archivo.
+- **DRC:** reconoce las islas de cobre unidas a propósito (`net_tie_pad_groups`), como las de un shunt Kelvin.
+- **Exportar a KiCad:** conserva símbolos, unidades y redes. Las hojas salen unidas en una sola hoja grande.
+- **Plano en PDF:** una página por hoja, más la lista de materiales.
+- **Problemas:** las partes sin modelo son una sola línea y los pines con cruz de "sin conexión" no se reportan.
+- **Vista 3D:** encuadra la placa entera. Las placas de hasta 4 MB se recuperan al reabrir la aplicación.
+- **Lienzo:** desplazar y hacer zoom en esquemas grandes ya no redibuja todo.
+
+Pendiente: los modelos 3D propios del proyecto (se usan cuerpos genéricos), las imágenes dentro de las hojas y las reglas personalizadas `.kicad_dru` todavía no se leen.
+
 ## 0.19.1: marco y colores
 
 - **Barra lateral izquierda:** reúne las herramientas. En el esquema, seleccionar, conectar, medir y mover el lienzo, con acceso directo a tierra, etiqueta de red, sonda y nota. En la placa, ruteo, vías, zonas, dibujo, medición y colocación de huellas. En 3D, las vistas.

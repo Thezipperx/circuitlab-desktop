@@ -1,5 +1,6 @@
 import {chipLayout} from './symbol-layout.mjs';
 import {stripSymbol} from './led-strip-layout.mjs';
+import {artMarkup} from './art.mjs';
 // The head follows the shaft, including at either end of the resistive track.
 export function potWiperGeometry(position=.5){
  const t=Number.isFinite(position)?Math.max(0,Math.min(1,position)):.5,tip={x:-25+50*t,y:11};
@@ -17,7 +18,7 @@ function importedSymbol(c){
  list.forEach((name,i)=>{const left=i<half,y=left?(i-Math.floor(half/2))*20:(i-half-Math.floor((list.length-half)/2))*20;lead.push(`M${left?-60:60} ${y}H${left?-40:40}`);names.push(`<text x="${left?-36:36}" y="${y+3}" text-anchor="${left?'start':'end'}" font-size="8" stroke="none" fill="currentColor">${String(name).slice(0,8).replace(/[<&]/g,'')}</text>`);});
  return `<g class="sym" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="-40" y="${top}" width="80" height="${height}" rx="3"/><path d="${lead.join('')}"/>${names.join('')}</g>`;
 }
-export function symbol(c,reading){if(c.type==='kicadpart')return importedSymbol(c);let s='';const line=d=>`<path d="${d}"/>`,text=(label,x=0,y=4,size=11)=>`<text x="${x}" y="${y}" text-anchor="middle" stroke="none" fill="currentColor" font-size="${size}" style="font:${size}px Arial,sans-serif">${label}</text>`;
+export function symbol(c,reading){if(c.art)return artMarkup(c);if(c.type==='kicadpart')return importedSymbol(c);let s='';const line=d=>`<path d="${d}"/>`,text=(label,x=0,y=4,size=11)=>`<text x="${x}" y="${y}" text-anchor="middle" stroke="none" fill="currentColor" font-size="${size}" style="font:${size}px Arial,sans-serif">${label}</text>`;
 const strip=stripSymbol(c);if(strip)return strip;
 const layout=chipLayout(c.type);
 if(layout){const {body,labels,leads,title}=layout;s=`<rect data-chip-body x="${body.x}" y="${body.y}" width="${body.w}" height="${body.h}" rx="3"/>`;for(const p of leads)s+=`<path data-pin-lead="${p.index}" d="${p.d}"/>`;for(const p of labels)s+=pinLabel(p);s+=text(title.text,title.x,title.y,title.fontSize);if(c.type==='555'){const nums=[1,2,3,4,8,7,6,5];s+=line(`M-6 ${body.y}A6 6 0 0 0 6 ${body.y}`);for(const l of labels)s+=text(nums[l.index],l.anchor==='start'?-54:54,l.y-6,7)}if(c.type==='display')s+='<g transform="translate(0,-2) scale(.5)">'+line('M-12 -25H12M-12 0H12M-12 25H12M-15 -22V-3M15 -22V-3M-15 3V22M15 3V22')+'</g>';if(c.type==='hc14')s+='<g data-schmitt-inverter>'+line('M-14 -20L18 0L-14 20ZM-9 -5H-4V4H2V-5H7M26 0H32')+'<circle cx="22" cy="0" r="4"/></g>';return `<g class="sym" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${s}</g>`;}
@@ -80,7 +81,7 @@ switch(c.symbol){
  case 'vccs':s=dependent(line('M22 -10V10M18 5L22 10L26 5'));break;
  case 'cccs':s=dependent(line('M22 -10V10M18 5L22 10L26 5')+line('M-30 -20V20'));break;
  case 'netlabel':s=line('M0 30V8')+'<path d="M-30 -20H30V8H-30Z"/>'+`<g transform="rotate(${-(c.rotation||0)} 0 -6)">${text(String(c.net||'').slice(0,8),0,-2,12)}</g>`;break;
- case 'note':s=String(c.text||'').split(/\s*\|\s*/).map((row,i)=>`<text x="0" y="${i*17}" stroke="none" fill="currentColor" style="font:13px Arial,sans-serif">${row.replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]))}</text>`).join('');break;
+ case 'note':{const size=c.fontSize||13,line=c.fontSize?size*1.2:17,anchor={c:'middle',r:'end'}[c.align];s=String(c.text||'').split(/\s*\|\s*/).map((row,i)=>`<text x="0" y="${i*line}"${anchor?` text-anchor="${anchor}"`:''} stroke="none" fill="currentColor" style="font:${size}px Arial,sans-serif">${row.replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]))}</text>`).join('');break;}
  case 'resistor':s=line('M-50 0H-25M25 0H50')+'<rect x="-25" y="-9" width="50" height="18"/>';break;
  case 'capacitor':s=line('M-50 0H-7M-7 -20V20M7 -20V20M7 0H50');if(c.type==='electrolytic')s+=line('M-25 -15H-15M-20 -20V-10');break;
 case 'inductor':s=line('M-50 0H-26M26 0H50')+'<path d="M-26 0a6.5 10 0 0 1 13 0a6.5 10 0 0 1 13 0a6.5 10 0 0 1 13 0a6.5 10 0 0 1 13 0" fill="none"/>';break;

@@ -762,12 +762,17 @@ ${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')
  async importBundle(bundle){
   const {importSchematic}=await import('./kicad-sch.mjs');
   let project=null;
-  if(bundle.sheets?.length){try{project=importSchematic(bundle.sheets,bundle.name);}catch(error){this.api.toast('Esquema no importado: '+error.message);}}
+  if(bundle.sheets?.length){try{project=importSchematic(bundle.sheets,bundle.name);for(const warning of project.warnings||[])this.api.log?.(warning);}catch(error){this.api.toast('Esquema no importado: '+error.message);}}
   // A board alone starts a project of its own: it has nothing to do with the open sheet.
   project??=bundle.pcb?{version:1,id:crypto.randomUUID(),name:String(bundle.name||'Proyecto KiCad').slice(0,100),description:'Importado de KiCad',components:[],wires:[]}:null;
+  // A schematic that cannot be shown must never cost the board.
   if(project){
    try{this.api.replaceProject(project);}
-   catch(error){this.api.toast('Esquema no importado: '+error.message);this.api.replaceProject({version:1,id:crypto.randomUUID(),name:String(bundle.name||'Proyecto KiCad').slice(0,100),description:'',components:[],wires:[]});}
+   catch(error){
+    this.api.toast('Esquema no importado: '+error.message);
+    this.api.log?.('Esquema no importado: '+error.message);
+    try{this.api.replaceProject({version:1,id:crypto.randomUUID(),name:String(bundle.name||'Proyecto KiCad').slice(0,100),description:'',components:[],wires:[]});}catch{}
+   }
   }
   if(bundle.pro){this.rules=normalizeRules(rulesFromPro(bundle.pro));this.pro=bundle.pro;this.editor.rules=this.rules;}
   if(bundle.pcb){
@@ -825,7 +830,8 @@ ${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')
   }
   host.querySelector('.property-tabs').before(label);
  }
- // Small boards also survive a closed window, like the schematic does.
+ // Boards survive a closed window, like the schematic does. A board with its copper
+ // fills runs to a few megabytes, which is about what browser storage holds.
  autosave(){
   clearTimeout(this.autosaveTimer);
   this.autosaveTimer=setTimeout(()=>{
@@ -833,9 +839,9 @@ ${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')
     const items=this.board?this.board.tracks.length+this.board.footprints.length*20:0;
     if(items>40000){localStorage.removeItem('circuitlab-board');return;}
     const text=this.serialize();
-    if(text&&text.length<1.5e6)localStorage.setItem('circuitlab-board',JSON.stringify({id:this.api.project().id,board:text,rules:this.rules}));
+    if(text&&text.length<4e6)localStorage.setItem('circuitlab-board',JSON.stringify({id:this.api.project().id,board:text,rules:this.rules}));
     else localStorage.removeItem('circuitlab-board');
-   }catch{}
+   }catch{try{localStorage.removeItem('circuitlab-board');}catch{}}
   },800);
  }
  restore(project){
