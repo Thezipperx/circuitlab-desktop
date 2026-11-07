@@ -3,7 +3,7 @@
 // "update from library" finds the part. The user's KiCad libraries, when present,
 // are read directly and take precedence.
 import {quote,number as n,stringify} from './sexpr.mjs';
-import {readFootprint,placeFootprint,flipFootprint,setFootprintField} from './model.mjs';
+import {readFootprint,placeFootprint,flipFootprint,setFootprintField,setFootprintProperty} from './model.mjs';
 
 const uid=()=>crypto.randomUUID();
 const SILK=.12,FAB=.1,COURT=.05;
@@ -272,10 +272,24 @@ export function buildFootprint(id){
  family.fn(g);
  return g.finish();
 }
+// A footprint read from a library file becomes one of the board: it gets an identity and a
+// position, and drops the header the file had of its own.
+export function boardFootprint(node){
+ const raw=structuredClone(node);
+ for(let i=raw.length-1;i>1;i--)if(Array.isArray(raw[i])&&['version','generator','generator_version'].includes(raw[i][0]))raw.splice(i,1);
+ const has=name=>raw.some((item,i)=>i>0&&Array.isArray(item)&&item[0]===name);
+ let at=raw.findIndex((item,i)=>i>0&&Array.isArray(item)&&item[0]==='layer');
+ at=at<0?2:at+1;
+ if(!has('uuid'))raw.splice(at,0,['uuid',quote(crypto.randomUUID())]);
+ if(!has('at'))raw.splice(at+1,0,['at','0','0']);
+ return raw;
+}
 export function instantiate(id,{ref='REF**',value='',x=0,y=0,rot=0,side='front',path='',node=null,board=null}={}){
- const raw=node||buildFootprint(id);
+ const raw=node?boardFootprint(node):buildFootprint(id);
  if(!raw)return null;
  let fp=readFootprint(raw,board);
+ // KiCad gives every footprint on a board a Datasheet and a Description, empty if need be.
+ if(node)for(const name of ['Datasheet','Description'])if(!Object.hasOwn(fp.properties,name))fp=setFootprintProperty(fp,name,'',board);
  if(side==='back')fp=flipFootprint(fp,board);
  fp=setFootprintField(fp,'Reference',ref,board);
  if(value)fp=setFootprintField(fp,'Value',value,board);

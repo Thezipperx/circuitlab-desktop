@@ -1,6 +1,6 @@
 // Interactive board editing: tools, selection, routing and undo. Works on the board
 // model through whole-item replacement, so a snapshot for undo is just five arrays.
-import {placeFootprint,flipFootprint,setFootprintField,makeSegment,makeVia,makeGraphic,makeText,makeZone,readTrack,readZone,readGraphic,readFootprint,rotatePoint,normalizeAngle,zoneFills,netCode} from './model.mjs';
+import {placeFootprint,flipFootprint,setFootprintField,setFieldStyle,setPadProperties,setAttr,makeSegment,makeVia,makeGraphic,makeText,makeZone,makeKeepout,readTrack,readZone,readGraphic,readFootprint,rotatePoint,normalizeAngle,zoneFills,netCode} from './model.mjs';
 import {quote,number,find,replace} from './sexpr.mjs';
 import {padRings,padCenter,padShapes,trackShape,viaShape,shapeDistance,shapeBounds,distanceToPoint,SpatialGrid,onLayer,graphicPoints,isThrough,pointSegment} from './geometry.mjs';
 import {analyzeConnectivity,copperItems,copperLayers,connectedTracks} from './connectivity.mjs';
@@ -13,6 +13,19 @@ import {instantiate} from './footprints.mjs';
 const HISTORY=100;
 export const grids=[.05,.1,.127,.25,.5,.635,1,1.27,2.54,5.08];
 const near=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+// An arc from its center, a start that sets the radius and a point that sets where it ends.
+// It takes the short way round, so a rounded corner is three clicks on the grid.
+export function arcFrom(c,s,e){
+ const r=near(c,s);
+ if(r<1e-6||near(c,e)<1e-6)return null;
+ const start=Math.atan2(s.y-c.y,s.x-c.x);
+ let sweep=Math.atan2(e.y-c.y,e.x-c.x)-start;
+ while(sweep<=-Math.PI)sweep+=2*Math.PI;
+ while(sweep>Math.PI)sweep-=2*Math.PI;
+ if(Math.abs(sweep)<1e-6)return null;
+ const at=a=>({x:Math.round((c.x+r*Math.cos(a))*1e6)/1e6,y:Math.round((c.y+r*Math.sin(a))*1e6)/1e6});
+ return {a:s,m:at(start+sweep/2),b:at(start+sweep),r,start,sweep};
+}
 
 export class BoardEditor{
  constructor({view,rules,notify=()=>{},changed=()=>{},selected=()=>{},status=()=>{},edit=()=>{},menu=()=>{},prompt=async()=>null,toolChanged=()=>{}}){
@@ -189,6 +202,8 @@ export class BoardEditor{
  }
  // Two legs at 45 degrees from the last fixed point to the cursor.
  posturePoints(a,b){
+  // Free angle: one straight leg to the cursor, whatever its direction.
+  if(this.posture==='free')return [a,b];
   const dx=b.x-a.x,dy=b.y-a.y,ax=Math.abs(dx),ay=Math.abs(dy);
   if(ax<1e-6||ay<1e-6||Math.abs(ax-ay)<1e-6)return [a,b];
   const d=Math.min(ax,ay),sx=Math.sign(dx),sy=Math.sign(dy),diagonal={x:sx*d,y:sy*d};
@@ -393,6 +408,8 @@ export class BoardEditor{
    if(prop==='size')replace(raw,'size',['size',number(value)]);
    if(prop==='drill')replace(raw,'drill',['drill',number(value)]);
    if(prop==='net')replace(raw,'net',b.named?['net',quote(value)]:['net',String(netCode(b,value))]);
+   // Exact ends of a segment, or the place of a via.
+   if(prop==='start'||prop==='end'||prop==='at')replace(raw,prop,[prop,number(value.x),number(value.y)]);
    return readTrack(raw,b);
   });
  }
@@ -415,25 +432,9 @@ export class BoardEditor{
    return readGraphic(raw);
   });
  }
- // Reference text: position relative to the part, and whether it prints.
- setFieldText(fp,field,{x,y,hidden}){
-  return this.setItem(fp,(f,b)=>{
-   const raw=structuredClone(f.raw);
-   for(const item of raw){
-    if(!Array.isArray(item)||item[0]!=='property'||item[1]!==quote(field))continue;
-    const at=find(item,'at');
-    if(at&&x!==undefined)at[1]=number(x);
-    if(at&&y!==undefined)at[2]=number(y);
-    if(hidden!==undefined){
-     for(let i=item.length-1;i>1;i--)if(Array.isArray(item[i])&&item[i][0]==='hide')item.splice(i,1);
-     const effects=find(item,'effects');
-     if(effects)for(let i=effects.length-1;i>0;i--)if(Array.isArray(effects[i])&&effects[i][0]==='hide')effects.splice(i,1);
-     if(hidden)item.splice(4,0,['hide','yes']);
-    }
-   }
-   return readFootprint(raw,b);
-  });
- }
+ // A field of the part (Reference, Value…): place relative to the part, angle, size,
+ // layer, and whether it prints.
+ setFieldText(fp,field,style){return this.setItem(fp,(f,b)=>setFieldStyle(f,field,style,b));}
  addDrawing(spec){
   const before=this.snapshot();
   this.board.drawings=[...this.board.drawings,makeGraphic(spec)];
@@ -450,6 +451,13 @@ export class BoardEditor{
   this.commit(before);
   return zone;
  }
+ addKeepout(spec){
+  const before=this.snapshot(),zone=makeKeepout(this.board,spec);
+  this.board.zones=[...this.board.zones,zone];
+  this.commit(before);
+  return zone;
+ }
+ setPad(fp,pad,props,index=null){return this.setItem(fp,(f,b)=>setPadProperties(f,pad,props,b,index));}
  addVia(p){
   const hit=this.netAt(p),net=hit.net,{size,drill}=this.viaOf(net),before=this.snapshot();
   this.board.tracks=[...this.board.tracks,makeVia(this.board,{x:hit.found?hit.point.x:p.x,y:hit.found?hit.point.y:p.y,size,drill,net})];
@@ -497,7 +505,7 @@ export class BoardEditor{
    case 'route':if(!this.route)this.beginRoute(p);else this.fixRoute();break;
    case 'via':this.addVia(this.snap(p));break;
    case 'zone':case 'keepout':this.zoneClick(this.snap(p,{pads:false}));break;
-   case 'line':case 'rect':case 'circle':this.drawClick(this.snap(p));break;
+   case 'line':case 'rect':case 'circle':case 'arc':this.drawClick(this.snap(p));break;
    case 'text':this.textClick(this.onGrid(p));break;
    case 'measure':this.measureClick(this.snap(p));break;
    case 'place':this.placeClick(this.onGrid(p));break;
@@ -617,6 +625,13 @@ export class BoardEditor{
    if(near(a,p)>1e-6){this.addDrawing({kind:'line',layer:this.drawLayer(),width:this.drawWidth(),a,b:p});this.draft={kind,a:p};}
    return;
   }
+  if(kind==='arc'){
+   if(!this.draft.b){if(near(a,p)>1e-6){this.draft.b=p;this.view.request();}return;}
+   const arc=arcFrom(a,this.draft.b,p);
+   this.draft=null;
+   if(arc)this.addDrawing({kind:'arc',layer:this.drawLayer(),width:this.drawWidth(),a:arc.a,m:arc.m,b:arc.b});
+   return;
+  }
   this.draft=null;
   if(near(a,p)<1e-6)return;
   if(kind==='rect')this.addDrawing({kind:'rect',layer:this.drawLayer(),width:this.drawWidth(),a,b:p});
@@ -638,7 +653,8 @@ export class BoardEditor{
  placeClick(p){
   const s=this.placing;
   if(!s)return;
-  const fp=placeFootprint(s.fp,{x:p.x,y:p.y,rot:s.rot},this.board);
+  // Placed on the board, not drawn in the schematic: KiCad's "not in schematic".
+  const fp=setAttr(placeFootprint(s.fp,{x:p.x,y:p.y,rot:s.rot},this.board),'board_only',true,this.board);
   this.addFootprint(fp);
   s.fp=instantiate(s.id,{ref:this.nextReference(s.prefix),node:s.node?structuredClone(s.node):null,board:this.board,x:p.x,y:p.y,rot:s.rot});
  }
@@ -676,7 +692,7 @@ export class BoardEditor{
    case 'b':this.fill();return true;
    case 'u':this.selectConnected();return true;
    case 'w':{const widths=this.widthChoices();const i=widths.indexOf(this.route?.width??this.widthOverride);const next=widths[(i+(shift?-1:1)+widths.length)%widths.length];this.widthOverride=next;if(this.route){this.route.width=next;this.updateRoute();}this.status(`Ancho ${next} mm`);this.toolChanged(this.tool);return true;}
-   case '/':this.posture=!this.posture;if(this.route)this.updateRoute();return true;
+   case '/':this.posture=this.posture===false?true:this.posture===true?'free':false;this.status(this.posture==='free'?'Ángulo libre: un tramo recto hasta el cursor':'Tramos a 0° y 45°');if(this.route)this.updateRoute();this.toolChanged(this.tool);return true;
    case 'ArrowLeft':case 'ArrowRight':case 'ArrowUp':case 'ArrowDown':{
     if(!this.selection.size)return false;
     const step=shift?this.grid*5:this.grid;
@@ -745,6 +761,7 @@ export class BoardEditor{
    else if(d.kind==='line'){ctx.moveTo(d.a.x,d.a.y);ctx.lineTo(c.x,c.y);ctx.stroke();}
    else if(d.kind==='rect'){ctx.strokeRect(d.a.x,d.a.y,c.x-d.a.x,c.y-d.a.y);}
    else if(d.kind==='circle'){ctx.arc(d.a.x,d.a.y,near(d.a,c),0,7);ctx.stroke();}
+   else if(d.kind==='arc'){if(!d.b){ctx.moveTo(d.a.x,d.a.y);ctx.lineTo(c.x,c.y);ctx.stroke();}else{const arc=arcFrom(d.a,d.b,c);if(arc){ctx.arc(d.a.x,d.a.y,arc.r,arc.start,arc.start+arc.sweep,arc.sweep<0);ctx.stroke();}}}
   }
   if(this.measure){
    const a=this.measure.a,b=this.measure.b||c,dist=near(a,b);

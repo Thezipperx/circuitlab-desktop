@@ -1,10 +1,10 @@
 // The board side of the application: mode switch, panels and file operations. The
 // schematic stays untouched; both views share the header, the dock and the project.
-import {readBoard,writeBoard,zoneFills,readZone,readFootprint,readGraphic,setFootprintField,placeFootprint,flipFootprint,makeSegment,makeVia,footprintFromText} from './model.mjs';
+import {readBoard,writeBoard,zoneFills,readZone,readFootprint,readGraphic,setFootprintField,placeFootprint,flipFootprint,makeSegment,makeVia,footprintFromText,setAttr,zoneConnectName,titleBlock,setTitleBlock,setUserLayers} from './model.mjs';
 import {BoardView,colorOf} from './render.mjs';
 import {BoardEditor,grids} from './editor.mjs';
 const maskNames=['Verde','Azul','Rojo','Negro','Blanco','Púrpura'];
-import {schematicNetlist,newBoard,syncBoard,addOutline} from './sync.mjs';
+import {schematicNetlist,boardNetlist,newBoard,syncBoard,addOutline} from './sync.mjs';
 import {footprintFamilies,buildFootprint,hasFootprint} from './footprints.mjs';
 import {packageOptions,virtualTypes} from './part-map.mjs';
 import {defaultRules,normalizeRules,classOf,ipcWidth,ipcCurrent,trackResistance,microstripImpedance} from './rules.mjs';
@@ -23,7 +23,7 @@ const fixed=(v,d=3)=>Number(Number(v).toFixed(d));
 const railTools=[
  ['select','Seleccionar · Esc'],['route','Rutear pista · X'],['via','Agregar vía · V'],null,
  ['zone','Zona de cobre'],['keepout','Zona prohibida'],null,
- ['line','Línea'],['rect','Rectángulo'],['circle','Círculo'],['text','Texto'],null,
+ ['line','Línea'],['rect','Rectángulo'],['circle','Círculo'],['arc','Arco · centro, inicio y fin'],['text','Texto'],null,
  ['measure','Medir'],
 ];
 
@@ -137,7 +137,7 @@ export class PcbWorkspace{
    if(info.text!==undefined)this.api.setStatus(info.text||this.toolHint());
   }
  }
- toolHint(){return {select:'Clic selecciona · arrastrá para mover · doble clic edita',route:'Clic en un pad o pista para empezar · V agrega vía · / cambia el ángulo · W cambia el ancho',via:'Clic coloca una vía',zone:'Clic agrega vértices · doble clic cierra',keepout:'Clic agrega vértices · doble clic cierra',line:'Clic en cada punto · Esc termina',rect:'Dos clics definen el rectángulo',circle:'Centro y radio',text:'Clic para ubicar el texto',measure:'Dos clics miden la distancia',place:'Clic coloca · R rota · F voltea · Esc termina'}[this.editor.tool]||'';}
+ toolHint(){return {select:'Clic selecciona · arrastrá para mover · doble clic edita',route:'Clic en un pad o pista para empezar · V agrega vía · / alterna 45° y ángulo libre · W cambia el ancho',via:'Clic coloca una vía',zone:'Clic agrega vértices · doble clic cierra',keepout:'Clic agrega vértices · doble clic cierra',line:'Clic en cada punto · Esc termina',rect:'Dos clics definen el rectángulo',circle:'Centro y radio',arc:'Clic en el centro, en el inicio y en el final del arco',text:'Clic para ubicar el texto',measure:'Dos clics miden la distancia',place:'Clic coloca · R rota · F voltea · Esc termina'}[this.editor.tool]||'';}
 
  // ---- left panel ----------------------------------------------------------------
  buildSide(){
@@ -328,11 +328,11 @@ ${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')
   box.innerHTML=`<div class="pcb-card"><h2>Placa de circuito impreso</h2><p>${hasParts?'El esquema tiene componentes listos para pasar a una placa.':'El esquema está vacío. Podés empezar una placa en blanco o abrir un proyecto de KiCad.'}</p><div class="pcb-card-row"><label>Capas de cobre<select data-new="copper"><option value="2">2</option><option value="4">4</option><option value="6">6</option></select></label><label>Espesor (mm)<input data-new="thickness" type="number" step="0.1" min="0.4" max="3.2" value="1.6"></label></div><div class="pcb-card-actions"><button type="button" class="primary" data-new-do="schematic"${hasParts?'':' disabled'}>Crear desde el esquema</button><button type="button" data-new-do="blank">Placa en blanco</button><button type="button" data-new-do="kicad">Abrir proyecto KiCad…</button></div></div>`;
   box.onclick=e=>{const b=e.target.closest('[data-new-do]');if(b)this.create(b.dataset.newDo);};
  }
- async create(kind){
+ async create(kind,options={}){
   if(kind==='kicad')return this.openKicad();
   const box=this.stage.querySelector('.pcb-empty');
-  const copper=Number(box.querySelector('[data-new=copper]').value),thickness=Number(box.querySelector('[data-new=thickness]').value)||1.6;
-  const board=newBoard({copper,thickness});
+  const copper=Number(options.copper??box?.querySelector('[data-new=copper]')?.value??2),thickness=Number(options.thickness??box?.querySelector('[data-new=thickness]')?.value)||1.6;
+  const board=newBoard({copper,thickness,userLayers:Number(options.userLayers)||0});
   if(kind==='schematic'){
    const list=schematicNetlist(this.api.project());
    const report=await syncBoard(board,list,{resolve:id=>this.resolveFootprint(id)});
@@ -341,8 +341,10 @@ ${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')
    this.reportSync(report,list);
   }else{addOutline(board);this.setBoard(board);}
  }
+ // The real footprint from KiCad's libraries or the project's own comes first; the built-in
+ // drawing of a common package is the fallback when KiCad is not installed.
  async resolveFootprint(id){
-  if(hasFootprint(id)||!this.api.desktop?.footprintRead)return null;
+  if(!this.api.desktop?.footprintRead)return null;
   try{const node=parseSexpr(await this.api.desktop.footprintRead(id));node[1]=`"${id}"`;return node;}catch{return null;}
  }
  reportSync(report,list){
@@ -392,7 +394,7 @@ ${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')
   if(!b){this.inspector.innerHTML='<h2 class="pcb-title">Placa</h2><p class="pcb-note">Sin placa todavía.</p>';return;}
   if(!items.length){
    const s=boardStats(b);
-   this.inspector.innerHTML=`<h2 class="pcb-title">Placa</h2><dl class="pcb-stats"><dt>Tamaño</dt><dd>${fixed(s.width,2)} × ${fixed(s.height,2)} mm</dd><dt>Capas de cobre</dt><dd>${s.layers}</dd><dt>Huellas</dt><dd>${s.footprints}</dd><dt>Pistas</dt><dd>${s.tracks}</dd><dt>Vías</dt><dd>${s.vias}</dd><dt>Agujeros</dt><dd>${s.holes} en ${s.tools} diámetros</dd><dt>Redes</dt><dd>${b.nets.filter(Boolean).length}</dd><dt>Sin conectar</dt><dd>${this.editor.links?.open??0}</dd></dl><div class="pcb-buttons"><button type="button" data-do="outline" title="Reemplaza el contorno por un rectángulo alrededor de las huellas">Ajustar contorno</button></div>`;
+   this.inspector.innerHTML=`<h2 class="pcb-title">Placa</h2><dl class="pcb-stats"><dt>Tamaño</dt><dd>${fixed(s.width,2)} × ${fixed(s.height,2)} mm</dd><dt>Capas de cobre</dt><dd>${s.layers}</dd><dt>Huellas</dt><dd>${s.footprints}</dd><dt>Pistas</dt><dd>${s.tracks}</dd><dt>Vías</dt><dd>${s.vias}</dd><dt>Agujeros</dt><dd>${s.holes} en ${s.tools} diámetros</dd><dt>Redes</dt><dd>${b.nets.filter(Boolean).length}</dd><dt>Sin conectar</dt><dd>${this.editor.links?.open??0}</dd></dl><div class="pcb-buttons"><button type="button" data-do="outline" title="Reemplaza el contorno por un rectángulo alrededor de las huellas">Ajustar contorno</button></div>${this.setupFields()}`;
    return;
   }
   if(items.length>1){
@@ -407,14 +409,16 @@ ${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')
    const options=c?packageOptions(c.type,pins(c).length).map(o=>[o.id,o.id.split(':').pop()]):[];
    if(c&&!options.some(o=>o[0]===item.lib))options.unshift([item.lib,item.lib.split(':').pop()]);
    const reference=item.texts.find(t=>t.field==='Reference'||t.field==='reference');
-   const nets=item.pads.filter(p=>p.net).slice(0,12).map(p=>`<tr><td>${esc(p.number)}</td><td>${esc(p.net)}</td></tr>`).join('');
-   this.inspector.innerHTML=`<h2 class="pcb-title">${esc(item.ref)}</h2>${this.field('Referencia','ref',item.ref)}${this.field('Valor','value',item.value)}${this.field('X (mm)','x',fixed(item.x),{type:'number',step:.1})}${this.field('Y (mm)','y',fixed(item.y),{type:'number',step:.1})}${this.field('Rotación','rot',fixed(item.rot,2),{type:'number',step:90})}${this.field('Lado','side',item.layer,{options:[['F.Cu','Superior'],['B.Cu','Inferior']]})}${options.length?this.field('Encapsulado','footprint',item.lib,{options}):`<p class="pcb-note">${esc(item.lib)}</p>`}<label class="pcb-check"><input type="checkbox" data-prop="locked"${item.locked?' checked':''}> Bloqueada</label>${reference?`<h3 class="pcb-sub">Texto de referencia</h3>${this.field('X (mm)','refx',fixed(reference.x),{type:'number',step:.25})}${this.field('Y (mm)','refy',fixed(reference.y),{type:'number',step:.25})}<label class="pcb-check"><input type="checkbox" data-prop="refshow"${reference.hidden?'':' checked'}> Mostrar en serigrafía</label>`:''}${nets?`<table class="pcb-table"><thead><tr><th>Pad</th><th>Red</th></tr></thead><tbody>${nets}</tbody></table>`:''}<div class="pcb-buttons"><button type="button" data-do="rotate">Rotar</button><button type="button" data-do="flip">Voltear</button>${c?'<button type="button" data-do="schematic">Ver en esquema</button>':''}</div>`;
+   const zoneChoices=[['inherit','Heredada'],['thermal','Térmica'],['solid','Sólida'],['thru','Solo THT'],['none','Ninguna']];
+   const count={},nets=item.pads.filter(p=>p.number).map(p=>{const index=count[p.number]=(count[p.number]??-1)+1,mode=zoneConnectName(p.zoneConnect);return `<tr><td>${esc(p.number)}</td><td>${esc(p.net||'—')}</td><td><select data-prop="padzone" data-pad="${esc(p.number)}" data-index="${index}" aria-label="Conexión del pad ${esc(p.number)} a las zonas">${zoneChoices.map(([v,l])=>`<option value="${v}"${v===mode?' selected':''}>${l}</option>`).join('')}</select></td></tr>`;}).join('');
+   const valueText=item.texts.find(t=>t.field==='Value'||t.field==='value'),face=item.layer==='B.Cu'?'B':'F',textLayers=[[face+'.SilkS','Serigrafía'],[face+'.Fab','Fabricación']];
+   this.inspector.innerHTML=`<h2 class="pcb-title">${esc(item.ref)}</h2>${this.field('Referencia','ref',item.ref)}${this.field('Valor','value',item.value)}${this.field('X (mm)','x',fixed(item.x),{type:'number',step:.1})}${this.field('Y (mm)','y',fixed(item.y),{type:'number',step:.1})}${this.field('Rotación','rot',fixed(item.rot,2),{type:'number',step:90})}${this.field('Lado','side',item.layer,{options:[['F.Cu','Superior'],['B.Cu','Inferior']]})}${options.length?this.field('Encapsulado','footprint',item.lib,{options}):`<p class="pcb-note">${esc(item.lib)}</p>`}<label class="pcb-check"><input type="checkbox" data-prop="locked"${item.locked?' checked':''}> Bloqueada</label>${reference?`<h3 class="pcb-sub">Texto de referencia</h3>${this.field('X (mm)','refx',fixed(reference.x),{type:'number',step:.25})}${this.field('Y (mm)','refy',fixed(reference.y),{type:'number',step:.25})}${this.field('Ángulo','refangle',fixed(reference.angle,2),{type:'number',step:90})}${this.field('Tamaño (mm)','refsize',fixed(reference.height),{type:'number',step:.1})}${this.field('Capa','reflayer',reference.layer,{options:textLayers})}${this.field('Alineación','refjustify',reference.justify.includes('left')?'left':reference.justify.includes('right')?'right':'center',{options:[['left','Izquierda'],['center','Centro'],['right','Derecha']]})}<label class="pcb-check"><input type="checkbox" data-prop="refshow"${reference.hidden?'':' checked'}> Mostrar en serigrafía</label>`:''}${valueText?`<label class="pcb-check"><input type="checkbox" data-prop="valshow"${valueText.hidden?'':' checked'}> Mostrar el valor</label>`:''}<label class="pcb-check"><input type="checkbox" data-prop="boardonly"${item.attrs.includes('board_only')?' checked':''}> No está en el esquema</label>${nets?`<h3 class="pcb-sub">Pads</h3><div class="pcb-table-wrap"><table class="pcb-table"><thead><tr><th>Pad</th><th>Red</th><th>Zona</th></tr></thead><tbody>${nets}</tbody></table></div>`:''}<div class="pcb-buttons"><button type="button" data-do="rotate">Rotar</button><button type="button" data-do="flip">Voltear</button>${c?'<button type="button" data-do="schematic">Ver en esquema</button>':''}</div>`;
   }else if(item.kind==='segment'||item.kind==='arc'){
    const pts=trackPoints(item);let length=0;for(let i=1;i<pts.length;i++)length+=Math.hypot(pts[i].x-pts[i-1].x,pts[i].y-pts[i-1].y);
    const oz=this.rules.copperOz,capacity=ipcCurrent(item.width,{oz,rise:this.rules.temperatureRise,internal:/^In/.test(item.layer)});
-   this.inspector.innerHTML=`<h2 class="pcb-title">Pista</h2>${this.field('Red','net',item.net,{options:['',...b.nets.filter(Boolean)]})}${this.field('Ancho (mm)','width',item.width,{type:'number',step:.05})}${this.field('Capa','layer',item.layer,{options:copperLayers(b)})}<dl class="pcb-stats"><dt>Largo</dt><dd>${fixed(length,3)} mm</dd><dt>Resistencia</dt><dd>${fixed(trackResistance(length,item.width,oz)*1000,2)} mΩ</dd><dt>Corriente</dt><dd>${fixed(capacity,2)} A (+${this.rules.temperatureRise} °C)</dd></dl><div class="pcb-buttons"><button type="button" data-do="connected">Toda la pista</button><button type="button" data-do="net">Resaltar red</button></div>`;
+   this.inspector.innerHTML=`<h2 class="pcb-title">Pista</h2>${this.field('Red','net',item.net,{options:['',...b.nets.filter(Boolean)]})}${this.field('Ancho (mm)','width',item.width,{type:'number',step:.05})}${this.field('Capa','layer',item.layer,{options:copperLayers(b)})}${item.kind==='segment'?this.field('Inicio X','ax',fixed(item.a.x,4),{type:'number',step:.05})+this.field('Inicio Y','ay',fixed(item.a.y,4),{type:'number',step:.05})+this.field('Fin X','bx',fixed(item.b.x,4),{type:'number',step:.05})+this.field('Fin Y','by',fixed(item.b.y,4),{type:'number',step:.05}):''}<dl class="pcb-stats"><dt>Largo</dt><dd>${fixed(length,3)} mm</dd><dt>Resistencia</dt><dd>${fixed(trackResistance(length,item.width,oz)*1000,2)} mΩ</dd><dt>Corriente</dt><dd>${fixed(capacity,2)} A (+${this.rules.temperatureRise} °C)</dd></dl><div class="pcb-buttons"><button type="button" data-do="connected">Toda la pista</button><button type="button" data-do="net">Resaltar red</button></div>`;
   }else if(item.kind==='via'){
-   this.inspector.innerHTML=`<h2 class="pcb-title">Vía</h2>${this.field('Red','net',item.net,{options:['',...b.nets.filter(Boolean)]})}${this.field('Diámetro (mm)','size',item.size,{type:'number',step:.05})}${this.field('Taladro (mm)','drill',item.drill,{type:'number',step:.05})}<dl class="pcb-stats"><dt>Anillo</dt><dd>${fixed((item.size-item.drill)/2)} mm</dd></dl>`;
+   this.inspector.innerHTML=`<h2 class="pcb-title">Vía</h2>${this.field('Red','net',item.net,{options:['',...b.nets.filter(Boolean)]})}${this.field('X (mm)','vx',fixed(item.x,4),{type:'number',step:.05})}${this.field('Y (mm)','vy',fixed(item.y,4),{type:'number',step:.05})}${this.field('Diámetro (mm)','size',item.size,{type:'number',step:.05})}${this.field('Taladro (mm)','drill',item.drill,{type:'number',step:.05})}<dl class="pcb-stats"><dt>Anillo</dt><dd>${fixed((item.size-item.drill)/2)} mm</dd></dl>`;
   }else if(item.kind==='zone'){
    const fills=zoneFills(item);
    this.inspector.innerHTML=`<h2 class="pcb-title">${item.keepout?'Zona prohibida':'Zona de cobre'}</h2>${item.keepout?'':this.field('Red','net',item.net,{options:['',...b.nets.filter(Boolean)]})}<dl class="pcb-stats"><dt>Capas</dt><dd>${esc(item.layers.join(', '))}</dd><dt>Separación</dt><dd>${item.clearance} mm</dd><dt>Ancho mínimo</dt><dd>${item.minThickness} mm</dd><dt>Prioridad</dt><dd>${item.priority}</dd><dt>Relleno</dt><dd>${fills.length?fills.length+' polígonos':'Sin rellenar'}</dd></dl><div class="pcb-buttons"><button type="button" data-do="fill">Rellenar</button><button type="button" data-do="delete">Eliminar</button></div>`;
@@ -425,6 +429,7 @@ ${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')
   }
  }
  async inspectorChange(e){
+  if(e.target.dataset.setup){this.setupChange(e.target);return;}
   const prop=e.target.dataset.prop,item=this.current;
   if(!prop||!item)return;
   const ed=this.editor,num=Number(e.target.value),value=e.target.value;
@@ -438,12 +443,21 @@ ${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')
    if(prop==='refx'&&Number.isFinite(num))ed.setFieldText(item,'Reference',{x:num});
    if(prop==='refy'&&Number.isFinite(num))ed.setFieldText(item,'Reference',{y:num});
    if(prop==='refshow')ed.setFieldText(item,'Reference',{hidden:!e.target.checked});
+   if(prop==='refangle'&&Number.isFinite(num))ed.setFieldText(item,'Reference',{angle:num});
+   if(prop==='refsize'&&num>0)ed.setFieldText(item,'Reference',{size:num,thickness:Math.round(num*150)/1000});
+   if(prop==='reflayer')ed.setFieldText(item,'Reference',{layer:value});
+   if(prop==='refjustify')ed.setFieldText(item,'Reference',{justify:[value==='center'?'':value,...(item.texts.find(t=>t.field==='Reference'||t.field==='reference')?.justify||[]).filter(w=>w==='top'||w==='bottom')].join(' ')});
+   if(prop==='valshow')ed.setFieldText(item,'Value',{hidden:!e.target.checked});
+   if(prop==='boardonly')ed.setItem(item,(f,b)=>setAttr(f,'board_only',e.target.checked,b));
+   if(prop==='padzone')ed.setPad(item,e.target.dataset.pad,{zoneConnect:value},Number(e.target.dataset.index)||0);
    if(prop==='locked')ed.setItem(item,(f,b)=>{const raw=structuredClone(f.raw);remove(raw,'locked');const at=raw.indexOf('locked');if(at>0)raw.splice(at,1);if(e.target.checked)raw.splice(2,0,['locked','yes']);return readFootprint(raw,b);});
    if(prop==='footprint'){
     const c=this.api.project().components.find(k=>item.path&&item.path.endsWith(k.id));
     if(c){this.api.setComponentFootprint(c.id,value);const list=schematicNetlist(this.api.project());const before=ed.snapshot();await syncBoard(this.board,list,{resolve:id=>this.resolveFootprint(id)});ed.commit(before);ed.select([]);}
    }
   }else if(item.kind==='segment'||item.kind==='arc'||item.kind==='via'){
+   if(['ax','ay','bx','by'].includes(prop)){if(!Number.isFinite(num))return;const end={...(prop[0]==='a'?item.a:item.b)};end[prop[1]]=num;ed.setTrackProperty(item,prop[0]==='a'?'start':'end',end);return;}
+   if(prop==='vx'||prop==='vy'){if(!Number.isFinite(num))return;ed.setTrackProperty(item,'at',{x:prop==='vx'?num:item.x,y:prop==='vy'?num:item.y});return;}
    if(['width','size','drill'].includes(prop)&&!(num>0))return;
    ed.setTrackProperty(item,prop,['width','size','drill'].includes(prop)?num:value);
   }else if(item.kind==='zone'&&prop==='net'){
@@ -454,6 +468,21 @@ ${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')
   }else if(item.kind==='text'&&prop==='text'){
    ed.setItem(item,t=>{const raw=structuredClone(t.raw);raw[1]=quote(value);return readGraphic(raw);});
   }
+ }
+ // Title block and user layers, in the board panel.
+ setupFields(){
+  const t=titleBlock(this.board),users=this.board.layers.filter(l=>/^User\.\d$/.test(l.name)).length;
+  const input=(label,key,value,extra='')=>`<label class="pcb-prop"><span>${label}</span><input data-setup="${key}" value="${esc(value)}"${extra}></label>`;
+  return `<h3 class="pcb-sub">Rótulo</h3>${input('Título','title',t.title,' maxlength="200"')}${input('Revisión','rev',t.rev,' maxlength="60"')}${input('Fecha','date',t.date,' maxlength="40"')}${input('Empresa','company',t.company,' maxlength="120"')}${input('Comentario','comment1',t.comments[0]||'',' maxlength="200"')}<h3 class="pcb-sub">Capas</h3>${input('Capas de usuario','users',users,' type="number" min="0" max="9" step="1"')}`;
+ }
+ setupChange(target){
+  const key=target.dataset.setup,value=target.value;
+  try{
+   if(key==='users'){setUserLayers(this.board,Number(value)||0);this.resetLayers();this.renderSide();}
+   else if(key==='comment1'){const c=titleBlock(this.board).comments.slice();c[0]=value.trim();setTitleBlock(this.board,{comments:c});}
+   else setTitleBlock(this.board,{[key]:value.trim()});
+   this.markDirty();
+  }catch(error){this.api.toast(error.message);this.renderInspector();}
  }
  inspectorAction(name){
   const ed=this.editor;
@@ -516,20 +545,19 @@ ${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')
   const copper=copperLayers(this.board),nets=this.board.nets.filter(Boolean),guess=nets.find(n=>/^(GND|VSS|0V)$/i.test(n))||'';
   const c=classOf(this.rules,guess);
   if(kind==='keepout'){
-   this.api.dialog('Zona prohibida',`<label class="pcb-prop wide"><span>Capas</span><select id="zone-layer">${copper.map(l=>`<option${l===this.editor.layer?' selected':''}>${l}</option>`).join('')}<option value="*">Todas</option></select></label><div class="pcb-checks"><label><input type="checkbox" id="k-tracks" checked> Sin pistas</label><label><input type="checkbox" id="k-vias" checked> Sin vías</label><label><input type="checkbox" id="k-pour" checked> Sin relleno</label></div><div class="dialog-actions"><button class="primary" id="zone-ok">Crear</button></div>`);
+   this.api.dialog('Zona prohibida',`<label class="pcb-prop wide"><span>Capas</span><select id="zone-layer">${copper.map(l=>`<option${l===this.editor.layer?' selected':''}>${l}</option>`).join('')}<option value="*">Todas</option></select></label><div class="pcb-checks"><label><input type="checkbox" id="k-tracks" checked> Sin pistas</label><label><input type="checkbox" id="k-vias" checked> Sin vías</label><label><input type="checkbox" id="k-pour" checked> Sin relleno</label><label><input type="checkbox" id="k-pads"> Sin pads</label><label><input type="checkbox" id="k-footprints"> Sin huellas</label></div><label class="pcb-prop wide"><span>Nombre</span><input id="k-name" type="text" maxlength="100"></label><div class="dialog-actions"><button class="primary" id="zone-ok">Crear</button></div>`);
    document.getElementById('zone-ok').onclick=()=>{
     const value=document.getElementById('zone-layer').value,layers=value==='*'?copper:[value];
-    const flag=id=>document.getElementById(id).checked?'not_allowed':'allowed';
-    const zone=this.editor.addZone({net:'',layers,outline:pts});
-    this.editor.setItem(zone,(z,b)=>{const raw=structuredClone(z.raw);raw.push(['keepout',['tracks',flag('k-tracks')],['vias',flag('k-vias')],['pads','allowed'],['copperpour',flag('k-pour')],['footprints','allowed']]);return readZone(raw,b);});
+    const on=id=>document.getElementById(id).checked;
+    this.editor.addKeepout({layers,outline:pts,tracks:on('k-tracks'),vias:on('k-vias'),copperpour:on('k-pour'),pads:on('k-pads'),footprints:on('k-footprints'),name:document.getElementById('k-name').value.trim().slice(0,100)});
     this.api.closeDialog();
    };
    return;
   }
-  this.api.dialog('Zona de cobre',`<label class="pcb-prop wide"><span>Red</span><select id="zone-net"><option value="">Sin red</option>${nets.map(n=>`<option${n===guess?' selected':''}>${esc(n)}</option>`).join('')}</select></label><label class="pcb-prop wide"><span>Capa</span><select id="zone-layer">${copper.map(l=>`<option${l===this.editor.layer?' selected':''}>${l}</option>`).join('')}<option value="*">Todas</option></select></label><label class="pcb-prop wide"><span>Separación (mm)</span><input id="zone-clear" type="number" step="0.05" value="${c.clearance}"></label><label class="pcb-prop wide"><span>Ancho mínimo (mm)</span><input id="zone-min" type="number" step="0.05" value="0.25"></label><label class="pcb-prop wide"><span>Conexión a pads</span><select id="zone-connect"><option value="thermal">Alivio térmico</option><option value="yes">Sólida</option><option value="thru_hole_only">Alivio solo en THT</option><option value="no">Sin conexión</option></select></label><label class="pcb-prop wide"><span>Prioridad</span><input id="zone-priority" type="number" min="0" step="1" value="0"></label><div class="dialog-actions"><button class="primary" id="zone-ok">Crear y rellenar</button></div>`);
+  this.api.dialog('Zona de cobre',`<label class="pcb-prop wide"><span>Red</span><select id="zone-net"><option value="">Sin red</option>${nets.map(n=>`<option${n===guess?' selected':''}>${esc(n)}</option>`).join('')}</select></label><label class="pcb-prop wide"><span>Capa</span><select id="zone-layer">${copper.map(l=>`<option${l===this.editor.layer?' selected':''}>${l}</option>`).join('')}<option value="*">Todas</option></select></label><label class="pcb-prop wide"><span>Separación (mm)</span><input id="zone-clear" type="number" step="0.05" value="${c.clearance}"></label><label class="pcb-prop wide"><span>Ancho mínimo (mm)</span><input id="zone-min" type="number" step="0.05" value="0.25"></label><label class="pcb-prop wide"><span>Conexión a pads</span><select id="zone-connect"><option value="thermal">Alivio térmico</option><option value="yes">Sólida</option><option value="thru_hole_only">Alivio solo en THT</option><option value="no">Sin conexión</option></select></label><label class="pcb-prop wide"><span>Prioridad</span><input id="zone-priority" type="number" min="0" step="1" value="0"></label><label class="pcb-prop wide"><span>Separación térmica (mm)</span><input id="zone-tgap" type="number" step="0.05" min="0" value="0.5"></label><label class="pcb-prop wide"><span>Ancho de los rayos (mm)</span><input id="zone-tbridge" type="number" step="0.05" min="0.05" value="0.5"></label><label class="pcb-prop wide"><span>Islas</span><select id="zone-islands"><option value="0">Quitar siempre</option><option value="1">Conservar</option></select></label><label class="pcb-prop wide"><span>Nombre</span><input id="zone-name" type="text" maxlength="100"></label><div class="dialog-actions"><button class="primary" id="zone-ok">Crear y rellenar</button></div>`);
   document.getElementById('zone-ok').onclick=()=>{
    const v=id=>document.getElementById(id).value,layer=v('zone-layer');
-   this.editor.addZone({net:v('zone-net'),layers:layer==='*'?copper:[layer],outline:pts,clearance:Number(v('zone-clear'))||.2,minThickness:Number(v('zone-min'))||.25,priority:Number(v('zone-priority'))||0,connect:v('zone-connect')});
+   this.editor.addZone({net:v('zone-net'),layers:layer==='*'?copper:[layer],outline:pts,clearance:Number(v('zone-clear'))||.2,minThickness:Number(v('zone-min'))||.25,priority:Number(v('zone-priority'))||0,connect:v('zone-connect'),thermalGap:Number.isFinite(parseFloat(v('zone-tgap')))?Math.max(0,parseFloat(v('zone-tgap'))):.5,thermalBridge:parseFloat(v('zone-tbridge'))>0?parseFloat(v('zone-tbridge')):.5,islands:Number(v('zone-islands'))||0,name:v('zone-name').trim().slice(0,100)});
    this.api.closeDialog();
    this.editor.fill();
    this.editor.setTool('select');
@@ -571,7 +599,7 @@ ${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')
   if(!result)return null;
   const readings=result.readings||result.series?.at(-1)?.readings;
   if(!readings)return null;
-  const out={},list=schematicNetlist(this.api.project());
+  const out={},list=boardNetlist(this.board,schematicNetlist(this.api.project()));
   for(const part of list.parts){
    const i=Math.abs(readings[part.id]?.current??0);
    if(!Number.isFinite(i)||i<=0)continue;
@@ -583,7 +611,7 @@ ${command('zoom-out','Alejar','zoomOut')}${command('zoom-in','Acercar','zoomIn')
   if(!this.board)return;
   const t=performance.now();
   let netlist=null;
-  if(this.board.footprints.some(f=>f.path)&&this.api.project().components.some(c=>this.board.footprints.some(f=>f.path?.endsWith(c.id))))netlist=schematicNetlist(this.api.project());
+  if(this.board.footprints.some(f=>f.path)&&this.api.project().components.some(c=>this.board.footprints.some(f=>f.path?.endsWith(c.id))))netlist=boardNetlist(this.board,schematicNetlist(this.api.project()));
   this.violations=runDrc(this.board,this.rules,{netlist,netCurrent:this.netCurrents()});
   this.drcTime=performance.now()-t;this.drcFilter='';
   this.editor.markers=this.violations.filter(v=>v.x||v.y);

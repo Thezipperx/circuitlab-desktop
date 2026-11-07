@@ -99,6 +99,10 @@ html:root body .pcb-layer i{width:12px;height:12px;margin:0;border-radius:2px;di
 .pcb-table{width:100%;margin-top:8px;border-collapse:collapse;font-size:11.5px}
 .pcb-table th{position:sticky;top:0;padding:4px 6px;text-align:left;font-weight:600;color:var(--ui-sub);background:var(--ui-surface);border-bottom:1px solid var(--ui-border)}
 .pcb-table td{padding:3px 6px;border-bottom:1px solid var(--ui-border);color:var(--ui-ink)}
+.pcb-table-wrap{max-height:280px;overflow:auto;margin-top:4px;border:1px solid var(--ui-border);border-radius:5px}
+.pcb-table-wrap .pcb-table{margin-top:0}
+.pcb-table-wrap .pcb-table td:nth-child(2){max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pcb-table select{width:100%;min-width:88px;height:22px;padding:0 4px;border:1px solid var(--ui-border);border-radius:4px;background:var(--ui-surface);color:var(--ui-ink);font:500 11px var(--font)}
 .pcb-table.wide tbody tr{cursor:pointer}
 .pcb-table.wide tbody tr:hover{background:var(--ui-field)}
 .pcb-classes .pcb-table input{min-width:44px}

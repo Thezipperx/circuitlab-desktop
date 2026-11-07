@@ -1,7 +1,7 @@
 {
   "name": "circuitlab-desktop",
   "private": true,
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "CircuitLab Studio: diseño y simulación de circuitos",
   "author": "CircuitLab",
   "main": "desktop/main.cjs",
@@ -61,6 +61,9 @@
     },
     "portable": {
       "artifactName": "CircuitLab-${version}-Portable-${arch}.${ext}"
-    }
+    },
+    "asarUnpack": [
+      "desktop/mcp.cjs"
+    ]
   }
 }

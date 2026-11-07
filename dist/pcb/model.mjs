@@ -285,13 +285,20 @@ export function makeGraphic({kind,layer,width=.1,fill=false,a,b,c,r,m,pts,uuid=n
  if(kind==='poly')return readGraphic([prefix+'_poly',['pts',...pts.map(p=>['xy',...xy(p)])],...tail]);
  throw Error('Gráfico desconocido');
 }
-export function makeText({text,x,y,angle=0,layer,height=1,thickness=.15,mirror=false,uuid=newId()}){
- const justify=mirror?[['justify','mirror']]:[];
+export function makeText({text,x,y,angle=0,layer,height=1,thickness=.15,mirror=false,justify:align='',uuid=newId()}){
+ const words=[...String(align||'').split(/s+/).filter(w=>['left','right','top','bottom'].includes(w)),...(mirror?['mirror']:[])];
+ const justify=words.length?[['justify',...words]]:[];
  return readGraphic(['gr_text',quote(text),['at',number(x),number(y),number(angle)],['layer',quote(layer)],['uuid',quote(uuid)],['effects',['font',['size',number(height),number(height)],['thickness',number(thickness)]],...justify]]);
 }
-export function makeZone(board,{net='',layers,outline,clearance=.25,minThickness=.25,priority=0,connect='thermal',thermalGap=.5,thermalBridge=.5,name='',uuid=newId()}){
+export function makeZone(board,{net='',layers,outline,clearance=.25,minThickness=.25,priority=0,connect='thermal',thermalGap=.5,thermalBridge=.5,islands,name='',uuid=newId()}){
  const connectNode=connect==='thermal'?['connect_pads',['clearance',number(clearance)]]:['connect_pads',connect,['clearance',number(clearance)]];
- return readZone(['zone',...(board.named?[['net',quote(net)]]:[netNode(board,net),['net_name',quote(net)]]),...(layers.length===1?[['layer',quote(layers[0])]]:[['layers',...layers.map(quote)]]),['uuid',quote(uuid)],...(name?[['name',quote(name)]]:[]),['hatch','edge','0.5'],...(priority?[['priority',String(priority)]]:[]),connectNode,['min_thickness',number(minThickness)],['filled_areas_thickness','no'],['fill','yes',['thermal_gap',number(thermalGap)],['thermal_bridge_width',number(thermalBridge)]],['polygon',['pts',...outline.map(p=>['xy',number(p.x),number(p.y)])]]],board);
+ return readZone(['zone',...(board.named?[['net',quote(net)]]:[netNode(board,net),['net_name',quote(net)]]),...(layers.length===1?[['layer',quote(layers[0])]]:[['layers',...layers.map(quote)]]),['uuid',quote(uuid)],...(name?[['name',quote(name)]]:[]),['hatch','edge','0.5'],...(priority?[['priority',String(priority)]]:[]),connectNode,['min_thickness',number(minThickness)],['filled_areas_thickness','no'],['fill','yes',['thermal_gap',number(thermalGap)],['thermal_bridge_width',number(thermalBridge)],...(islands===undefined?[]:[['island_removal_mode',String(islands)]])],['polygon',['pts',...outline.map(p=>['xy',number(p.x),number(p.y)])]]],board);
+}
+// A rule area as KiCad writes one: no copper clearance of its own, the restrictions, and
+// placement rules switched off.
+export function makeKeepout(board,{layers,outline,name='',tracks=true,vias=true,pads=false,copperpour=true,footprints=false,uuid=newId()}){
+ const flag=v=>v?'not_allowed':'allowed';
+ return readZone(['zone',...(board.named?[]:[netNode(board,''),['net_name','""']]),...(layers.length===1?[['layer',quote(layers[0])]]:[['layers',...layers.map(quote)]]),['uuid',quote(uuid)],...(name?[['name',quote(name)]]:[]),['hatch','edge','0.5'],['connect_pads',['clearance','0']],['min_thickness','0.25'],['keepout',['tracks',flag(tracks)],['vias',flag(vias)],['pads',flag(pads)],['copperpour',flag(copperpour)],['footprints',flag(footprints)]],['placement',['enabled','no'],['sheetname','""']],['fill',['thermal_gap','0.5'],['thermal_bridge_width','0.5'],['island_removal_mode','0']],['polygon',['pts',...outline.map(p=>['xy',number(p.x),number(p.y)])]]],board);
 }
 // Removes stored fill polygons: they stop matching once the copper changes.
 export function clearZoneFill(zone,board=null){
@@ -309,19 +316,24 @@ function mapZonePoints(node,transform){
   walk(zone);
  }
 }
+// Pads and texts keep their angle between 0 and 360 degrees, as KiCad writes them.
+const fullTurn=a=>{const v=Math.round((((a%360)+360)%360)*1e6)/1e6;return v===360?0:v;};
 function patchAngles(node,delta){
  for(let i=1;i<node.length;i++){
   const item=node[i];
   if(!Array.isArray(item))continue;
   if(['pad','property','fp_text','fp_text_box'].includes(item[0])){
    const at=find(item,'at');
-   if(at){const angle=normalizeAngle(Number(at[3]||0)+delta);if(angle)at[3]=number(angle);else at.length=3;}
+   if(at){const angle=fullTurn(Number(at[3]||0)+delta);if(angle)at[3]=number(angle);else at.length=3;}
   }
  }
 }
 // Moves the footprint to an absolute position and rotation.
 export function placeFootprint(fp,{x=fp.x,y=fp.y,rot=fp.rot},board=null){
- const raw=structuredClone(fp.raw),at=find(raw,'at'),angle=normalizeAngle(rot),delta=angle-fp.rot;
+ const raw=structuredClone(fp.raw),angle=normalizeAngle(rot),delta=angle-fp.rot;
+ // A footprint straight from a library file has no position yet.
+ let at=find(raw,'at');
+ if(!at){at=['at','0','0'];raw.splice(Math.max(2,raw.findIndex((item,i)=>i>0&&Array.isArray(item)&&item[0]==='layer')+1),0,at);}
  at[1]=number(x);at[2]=number(y);
  if(angle)at[3]=number(angle);else at.length=3;
  if(delta)patchAngles(raw,delta);
@@ -370,6 +382,71 @@ export function setFootprintField(fp,name,value,board=null){
  raw.push(['property',quote(name),quote(value)]);
  return readFootprint(raw,board);
 }
+const propertyNode=(raw,name)=>raw.find((item,i)=>i>0&&Array.isArray(item)&&item[0]==='property'&&unquote(item[1])===name);
+// A field the schematic gives the part (MPN, LCSC, Datasheet…). A new one is hidden on the
+// fabrication layer at the part's origin, which is where KiCad puts the fields it copies.
+export function setFootprintProperty(fp,name,value,board=null){
+ const raw=structuredClone(fp.raw),item=propertyNode(raw,name);
+ if(item){if(unquote(item[2])===value)return fp;item[2]=quote(value);return readFootprint(raw,board);}
+ const back=fp.layer==='B.Cu',angle=fullTurn(fp.rot);
+ const node=['property',quote(name),quote(value),['at','0','0',number(angle)],['layer',quote(back?'B.Fab':'F.Fab')],['hide','yes'],['uuid',quote(newId())],['effects',['font',['size','1.27','1.27'],['thickness','0.15']],...(back?[['justify','mirror']]:[])]];
+ let last=-1;raw.forEach((n,i)=>{if(i>0&&Array.isArray(n)&&n[0]==='property')last=i;});
+ raw.splice(last>0?last+1:raw.length,0,node);
+ return readFootprint(raw,board);
+}
+// Where a field prints and how: position relative to the part, angle on the board, layer,
+// letter size and stroke, and whether it shows at all.
+export function setFieldStyle(fp,name,{x,y,angle,size,thickness,layer,hidden,justify}={},board=null){
+ const raw=structuredClone(fp.raw),item=propertyNode(raw,name);
+ if(!item)throw Error(`${fp.ref||'La huella'} no tiene el campo ${name}.`);
+ let at=find(item,'at');
+ if(!at&&(x!==undefined||y!==undefined||angle!==undefined)){at=['at','0','0'];item.splice(3,0,at);}
+ if(at){if(x!==undefined)at[1]=number(x);if(y!==undefined)at[2]=number(y);if(angle!==undefined){const a=fullTurn(angle);if(a)at[3]=number(a);else at.length=3;}}
+ if(layer!==undefined)replace(item,'layer',['layer',quote(layer)]);
+ if(size!==undefined||thickness!==undefined){
+  let effects=find(item,'effects');if(!effects){effects=['effects'];item.push(effects);}
+  let font=find(effects,'font');if(!font){font=['font'];effects.splice(1,0,font);}
+  if(size!==undefined)replace(font,'size',['size',number(size),number(size)]);
+  if(thickness!==undefined)replace(font,'thickness',['thickness',number(thickness)]);
+ }
+ // Alignment: left, right or centred, and top or bottom; a mirrored text stays mirrored.
+ if(justify!==undefined){
+  let effects=find(item,'effects');if(!effects){effects=['effects'];item.push(effects);}
+  const mirror=(find(effects,'justify')||[]).includes('mirror'),words=String(justify).split(/s+/).filter(w=>['left','right','top','bottom'].includes(w));
+  remove(effects,'justify');
+  if(words.length||mirror)effects.push(['justify',...words,...(mirror?['mirror']:[])]);
+ }
+ if(hidden!==undefined){
+  for(let i=item.length-1;i>2;i--)if(Array.isArray(item[i])&&item[i][0]==='hide')item.splice(i,1);
+  const effects=find(item,'effects');
+  if(effects)for(let i=effects.length-1;i>0;i--)if(Array.isArray(effects[i])&&effects[i][0]==='hide')effects.splice(i,1);
+  if(hidden){const after=item.findIndex((n,i)=>i>2&&Array.isArray(n)&&n[0]==='layer');item.splice(after>0?after+1:item.findIndex((n,i)=>i>2&&Array.isArray(n)&&n[0]==='at')+1||3,0,['hide','yes']);}
+ }
+ return readFootprint(raw,board);
+}
+// Per-pad settings that override the zone and the net class: how the pad joins a copper
+// pour, and the gap and spoke width of its thermal relief.
+const ZONE_CONNECT={none:'0',thermal:'1',solid:'2',thru:'3'};
+// Pads that share a number (a tab and its pin) are told apart by their order: index 0 is the
+// first one in the footprint. Without an index, every pad with that number changes.
+export function setPadProperties(fp,numberText,{zoneConnect,thermalGap,thermalWidth,clearance}={},board=null,index=null){
+ const raw=structuredClone(fp.raw);let found=0,seen=-1;
+ for(const item of raw){
+  if(!Array.isArray(item)||item[0]!=='pad'||unquote(item[1])!==String(numberText))continue;
+  seen++;
+  if(index!==null&&index!==undefined&&seen!==index)continue;
+  found++;
+  const order=['clearance','zone_connect','thermal_bridge_width','thermal_bridge_angle','thermal_gap','options','primitives','uuid'];
+  const set=(name,value)=>{remove(item,name);if(value===undefined||value===null)return;const later=order.slice(order.indexOf(name)+1);const at=item.findIndex((n,i)=>i>3&&Array.isArray(n)&&later.includes(n[0]));const node=[name,value];if(at>0)item.splice(at,0,node);else item.push(node);};
+  if(zoneConnect!==undefined){if(zoneConnect!=='inherit'&&!ZONE_CONNECT[zoneConnect])throw Error('zoneConnect debe ser inherit, none, thermal, solid o thru.');set('zone_connect',zoneConnect==='inherit'?null:ZONE_CONNECT[zoneConnect]);}
+  if(thermalGap!==undefined)set('thermal_gap',thermalGap===null?null:number(thermalGap));
+  if(thermalWidth!==undefined)set('thermal_bridge_width',thermalWidth===null?null:number(thermalWidth));
+  if(clearance!==undefined)set('clearance',clearance===null?null:number(clearance));
+ }
+ if(!found)throw Error(`${fp.ref||'La huella'} no tiene el pad ${numberText}.`);
+ return readFootprint(raw,board);
+}
+export const zoneConnectName=value=>['none','thermal','solid','thru'][value]??'inherit';
 export function setPadNets(fp,assign,board){
  const raw=structuredClone(fp.raw);
  for(let i=1;i<raw.length;i++){
@@ -382,12 +459,47 @@ export function setPadNets(fp,assign,board){
  }
  return readFootprint(raw,board);
 }
+const ATTR_ORDER=['smd','through_hole','board_only','exclude_from_pos_files','exclude_from_bom','allow_missing_courtyard','dnp','allow_soldermask_bridges'];
 export function setAttr(fp,name,enabled,board=null){
  const raw=structuredClone(fp.raw);
  let attr=find(raw,'attr');
  if(!attr&&enabled){attr=['attr'];raw.push(attr);}
- if(attr){const at=attr.indexOf(name);if(enabled&&at<0)attr.push(name);if(!enabled&&at>0)attr.splice(at,1);}
+ if(attr){
+  const at=attr.indexOf(name);if(enabled&&at<0)attr.push(name);if(!enabled&&at>0)attr.splice(at,1);
+  const rank=v=>{const i=ATTR_ORDER.indexOf(v);return i<0?ATTR_ORDER.length:i;};
+  attr.splice(1,attr.length-1,...attr.slice(1).sort((a,b)=>rank(a)-rank(b)));
+ }
  return readFootprint(raw,board);
 }
 export const footprintFromText=(text,board=null)=>readFootprint(parseSexpr(text),board);
+
+// ---- board setup ----------------------------------------------------------------------
+// The title block printed on fabrication files and drawings: title, date, revision, company
+// and up to nine comments.
+export function titleBlock(board){
+ const node=board.head.find(h=>h[0]==='title_block');
+ if(!node)return {title:'',date:'',rev:'',company:'',comments:[]};
+ const comments=[];for(const c of findAll(node,'comment'))comments[Number(c[1])-1]=unquote(c[2]);
+ return {title:textOf(node,'title'),date:textOf(node,'date'),rev:textOf(node,'rev'),company:textOf(node,'company'),comments:Array.from(comments,c=>c||'')};
+}
+export function setTitleBlock(board,next){
+ const value={...titleBlock(board),...next};
+ const node=['title_block',...['title','date','rev','company'].filter(k=>value[k]).map(k=>[k,quote(String(value[k]))]),...(value.comments||[]).slice(0,9).map((c,i)=>c?['comment',String(i+1),quote(String(c))]:null).filter(Boolean)];
+ const at=board.head.findIndex(h=>h[0]==='title_block');
+ if(at>=0){if(node.length>1)board.head[at]=node;else board.head.splice(at,1);}
+ else if(node.length>1){const paper=board.head.findIndex(h=>h[0]==='paper');board.head.splice(paper>=0?paper+1:board.head.length,0,node);}
+ return titleBlock(board);
+}
+// User.1 … User.9: the extra drawing layers KiCad numbers 39, 41… A layer that still has
+// drawings stays.
+export function setUserLayers(board,count){
+ const node=board.head.find(h=>h[0]==='layers');
+ if(!node)throw Error('La placa no tiene tabla de capas.');
+ const n=Math.max(0,Math.min(9,Math.round(count)));
+ for(let i=n+1;i<=9;i++)if(board.drawings.some(g=>g.layer===`User.${i}`))throw Error(`User.${i} tiene dibujos: borralos antes de quitar la capa.`);
+ for(let i=node.length-1;i>0;i--)if(Array.isArray(node[i])&&/^"?User\.\d"?$/.test(node[i][1]))node.splice(i,1);
+ for(let i=1;i<=n;i++)node.push([String(37+2*i),quote(`User.${i}`),'user']);
+ board.layers=readLayers(node);
+ return n;
+}
 export const footprintToText=fp=>stringify(fp.raw);

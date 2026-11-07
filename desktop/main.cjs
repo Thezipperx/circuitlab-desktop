@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, protocol, screen, session, shell } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -8,6 +8,18 @@ const os = require('node:os');
 const { execFile } = require('node:child_process');
 const { APP_URL, PROJECT_LIMIT, MIME_TYPES, CONTENT_SECURITY_POLICY, isAppURL,
   isAllowedExternalURL, insideDirectory, assetPath, safeFilename, exportOptions, readProjectFile, atomicWrite, footprintRoots, isLibraryName, modelRoots, kicadCommands, modelCandidates } = require('./security.cjs');
+const { createAutomation } = require('./automation.cjs');
+
+// --mcp: an assistant talks to CircuitLab over stdin and stdout. The window process cannot
+// read a pipe on Windows, so the same executable starts again as plain Node with the same
+// streams, runs the MCP server and this process leaves with its exit code.
+const mcpScript = () => { const file = path.join(__dirname, 'mcp.cjs'), unpacked = file.replace(/app\.asar([\\/])/, 'app.asar.unpacked$1'); return unpacked !== file && require('node:fs').existsSync(unpacked) ? unpacked : file; };
+if (process.argv.includes('--mcp')) {
+  const child = require('node:child_process').spawn(process.execPath, [mcpScript()], { stdio: 'inherit', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true });
+  child.on('exit', code => app.exit(code ?? 0));
+  child.on('error', () => app.exit(1));
+  return;
+}
 
 const smokeArgument = process.argv.find(value => value.startsWith('--smoke-test='));
 const smokePath = smokeArgument ? path.resolve(smokeArgument.slice('--smoke-test='.length)) : null;
@@ -20,10 +32,19 @@ app.setAppUserModelId('ar.circuitlab.desktop');
 app.setName('CircuitLab');
 protocol.registerSchemesAsPrivileged([{ scheme: 'circuitlab', privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } }]);
 
+// Automation is opt-in: --automation opens a local server, --automation-script runs a
+// list of commands and quits, --hidden keeps the window out of sight while it works.
+const switchValue = name => app.commandLine.hasSwitch(name) ? app.commandLine.getSwitchValue(name) : null;
+const automationScript = smokePath ? null : switchValue('automation-script') || null;
+const automationServer = !smokePath && (app.commandLine.hasSwitch('automation') || app.commandLine.hasSwitch('automation-port'));
+const startHidden = !smokePath && app.commandLine.hasSwitch('hidden');
+
 let mainWindow = null;
 let ready = false;
 let activePath = null;
 let projectFolder = null;
+// Footprint libraries a KiCad project brings in its own folder (fp-lib-table with ${KIPRJMOD}).
+let projectLibraries = new Map();
 let pendingKicad = (process.argv.slice(1).find(value => /\.kicad_(pro|pcb)$/i.test(value) && !value.startsWith('-')) || '') || null;
 let documentState = { name: 'CircuitLab', dirty: false };
 let closePending = false;
@@ -38,7 +59,9 @@ const projectValidation = import(pathToFileURL(path.join(distRoot, 'project.mjs'
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, argv) => {
+    // An assistant starting CircuitLab with --automation while it is open gets this window.
+    if (argv.includes('--automation') && !automationStarted) void startAutomation({ announce: true });
     if (!mainWindow) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
@@ -88,6 +111,41 @@ async function validateProjectContent(content) {
   const { validateProject } = await projectValidation;
   validateProject(parsed);
   return content;
+}
+
+// A KiCad project as the editor receives it: settings, board and every sheet it references.
+async function readKicadBundle(file) {
+  const base = file.replace(/\.kicad_(pro|pcb|sch)$/i, ''), name = path.basename(base), folder = path.dirname(base);
+  const read = async target => { try { return await readProjectFile(target); } catch (error) { if (error.code === 'ENOENT') return undefined; throw error; } };
+  const bundle = { name, pro: await read(base + '.kicad_pro'), pcb: await read(base + '.kicad_pcb'), sheets: [] };
+  const seen = new Set();
+  const visit = async target => {
+    const key = path.resolve(target);
+    if (seen.has(key) || seen.size > 200) return;
+    seen.add(key);
+    const text = await read(key);
+    if (!text) return;
+    bundle.sheets.push({ name: path.basename(key), text });
+    for (const match of text.matchAll(/\(property "Sheetfile" "([^"]+)"/g)) await visit(path.join(path.dirname(key), match[1]));
+  };
+  await visit(base + '.kicad_sch');
+  projectFolder = folder;
+  projectLibraries = await readLibraryTable(folder);
+  return bundle;
+}
+// The project's footprint table. Only libraries inside the project folder count: a table
+// could name any folder of the machine.
+async function readLibraryTable(folder) {
+  const out = new Map();
+  let text;
+  try { text = await readProjectFile(path.join(folder, 'fp-lib-table')); } catch { return out; }
+  for (const match of text.matchAll(/\(lib\s*\(name\s+"?([^")]+?)"?\)\s*\(type\s+"?([^")]+?)"?\)\s*\(uri\s+"?([^")]+?)"?\)/g)) {
+    const [, name, type, uri] = match;
+    if (!/^kicad$/i.test(type) || !isLibraryName(name) || !uri.includes('${KIPRJMOD}')) continue;
+    const dir = path.resolve(uri.replace(/\$\{KIPRJMOD\}/g, folder));
+    if (insideDirectory(folder, dir)) out.set(name, dir);
+  }
+  return out;
 }
 
 function updateTitle() {
@@ -146,22 +204,7 @@ function installIPC() {
     pendingKicad = null;
     const { canceled, filePaths } = chosen;
     if (canceled || !filePaths[0]) return null;
-    const base = filePaths[0].replace(/\.kicad_(pro|pcb|sch)$/i, ''), name = path.basename(base), folder = path.dirname(base);
-    const read = async file => { try { return await readProjectFile(file); } catch (error) { if (error.code === 'ENOENT') return undefined; throw error; } };
-    const bundle = { name, pro: await read(base + '.kicad_pro'), pcb: await read(base + '.kicad_pcb'), sheets: [] };
-    const seen = new Set();
-    const visit = async file => {
-      const key = path.resolve(file);
-      if (seen.has(key) || seen.size > 200) return;
-      seen.add(key);
-      const text = await read(key);
-      if (!text) return;
-      bundle.sheets.push({ name: path.basename(key), text });
-      for (const match of text.matchAll(/\(property "Sheetfile" "([^"]+)"/g)) await visit(path.join(path.dirname(key), match[1]));
-    };
-    await visit(base + '.kicad_sch');
-    projectFolder = folder;
-    return bundle;
+    return readKicadBundle(filePaths[0]);
   }));
   handle('circuitlab:save-kicad', value => withDialog(async () => {
     if (!value || typeof value !== 'object' || !value.files || typeof value.files !== 'object') throw Error('El proyecto no es válido.');
@@ -181,12 +224,14 @@ function installIPC() {
     return out;
   };
   handle('circuitlab:footprint-libraries', async () => {
-    const names = new Set();
+    const names = new Set(projectLibraries.keys());
     for (const root of await libraryRoots()) for (const entry of await fs.readdir(root, { withFileTypes: true })) if (entry.isDirectory() && entry.name.endsWith('.pretty')) names.add(entry.name.slice(0, -7));
     return [...names].sort();
   });
   handle('circuitlab:footprint-list', async library => {
     if (!isLibraryName(library)) throw Error('Librería inválida.');
+    const own = projectLibraries.get(library);
+    if (own) { try { return (await fs.readdir(own)).filter(name => name.endsWith('.kicad_mod')).map(name => name.slice(0, -10)).sort(); } catch {} }
     for (const root of await libraryRoots()) {
       try { return (await fs.readdir(path.join(root, library + '.pretty'))).filter(name => name.endsWith('.kicad_mod')).map(name => name.slice(0, -10)).sort(); } catch {}
     }
@@ -195,6 +240,9 @@ function installIPC() {
   handle('circuitlab:footprint-read', async id => {
     const [library, name, extra] = typeof id === 'string' ? id.split(':') : [];
     if (extra !== undefined || !isLibraryName(library) || !isLibraryName(name)) throw Error('Huella inválida.');
+    // The project's own library wins, as in KiCad's project table.
+    const own = projectLibraries.get(library);
+    if (own) { try { return await readProjectFile(path.join(own, name + '.kicad_mod')); } catch (error) { if (error.code !== 'ENOENT') throw error; } }
     for (const root of await libraryRoots()) {
       try { return await readProjectFile(path.join(root, library + '.pretty', name + '.kicad_mod')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
@@ -248,6 +296,15 @@ function installIPC() {
   }));
 }
 
+// What an assistant such as Claude needs in its configuration to drive this CircuitLab.
+async function showAssistantSetup() {
+  // The executable runs the server as plain Node: nothing but the protocol reaches stdout.
+  const config = { mcpServers: { circuitlab: { command: process.execPath, args: [mcpScript()], env: { ELECTRON_RUN_AS_NODE: '1' } } } };
+  const text = JSON.stringify(config, null, 2);
+  const { response } = await dialog.showMessageBox(mainWindow, { type: 'info', title: 'Conectar un asistente', message: 'Configuración MCP para Claude u otro asistente', detail: text + '\n\nPegala en la configuración de servidores MCP del asistente. Al usarla, CircuitLab se abre (o se conecta a esta ventana) y el asistente maneja el editor con los mismos comandos que la interfaz.', buttons: ['Copiar configuración', 'Cerrar'], defaultId: 0, cancelId: 1, noLink: true });
+  if (response === 0) clipboard.writeText(text);
+}
+
 function installMenu() {
   const item = (label, name, accelerator) => ({ label, accelerator, click: () => command(name) });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -255,7 +312,7 @@ function installMenu() {
     { label: '&Edición', submenu: [item('Deshacer', 'undo', 'CmdOrCtrl+Z'), item('Rehacer', 'redo', 'CmdOrCtrl+Y'), { type: 'separator' }, item('Cortar', 'cut', 'CmdOrCtrl+X'), item('Copiar', 'copy', 'CmdOrCtrl+C'), item('Pegar', 'paste', 'CmdOrCtrl+V'), item('Seleccionar todo', 'selectAll', 'CmdOrCtrl+A')] },
     { label: '&Ver', submenu: [item('Esquema', 'mode-schematic', 'F6'), item('Placa', 'mode-pcb', 'F7'), item('Placa en 3D', 'mode-3d', 'F8'), { type: 'separator' }, item('Buscar comandos', 'palette', 'CmdOrCtrl+K'), { type: 'separator' }, item('Osciloscopio', 'scope', 'CmdOrCtrl+Shift+O'), item('Análisis', 'analysis', 'CmdOrCtrl+Shift+A'), { type: 'separator' }, { role: 'resetZoom', label: 'Tamaño normal de la interfaz' }, { role: 'zoomIn', label: 'Aumentar interfaz' }, { role: 'zoomOut', label: 'Reducir interfaz' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Pantalla completa' }] },
     { label: '&Simulación', submenu: [item('Iniciar / pausar', 'simulate', 'F5')] },
-    { label: 'A&yuda', submenu: [item('Guía de CircuitLab', 'help', 'F1'), item('Circuitos de ejemplo', 'examples'), { type: 'separator' }, { label: 'Acerca de CircuitLab', click: () => dialog.showMessageBox(mainWindow, { type: 'info', title: 'CircuitLab', message: 'CircuitLab · Escritorio', detail: 'Versión ' + app.getVersion() + '\nDiseñá, simulá y explorá tus circuitos sin conexión.\nBasado en CircuitLab 0.15.5.', buttons: ['Cerrar'] }) }] },
+    { label: 'A&yuda', submenu: [item('Guía de CircuitLab', 'help', 'F1'), item('Circuitos de ejemplo', 'examples'), { type: 'separator' }, { label: 'Conectar un asistente (MCP)…', click: () => void showAssistantSetup() }, { type: 'separator' }, { label: 'Acerca de CircuitLab', click: () => dialog.showMessageBox(mainWindow, { type: 'info', title: 'CircuitLab', message: 'CircuitLab · Escritorio', detail: 'Versión ' + app.getVersion() + '\nDiseñá, simulá y explorá tus circuitos sin conexión.\nBasado en CircuitLab 0.15.5.', buttons: ['Cerrar'] }) }] },
   ]));
 }
 
@@ -359,7 +416,7 @@ async function start() {
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true,
       nodeIntegration: false, nodeIntegrationInWorker: false, webSecurity: true,
       spellcheck: false, devTools: !app.isPackaged || Boolean(smokePath),
-      navigateOnDragDrop: false, backgroundThrottling: !smokePath },
+      navigateOnDragDrop: false, backgroundThrottling: !smokePath && !automationScript && !automationServer },
   });
   protectWindow(mainWindow);
   mainWindow.on('close', confirmClose);
@@ -368,10 +425,33 @@ async function start() {
   mainWindow.on('maximize', queueBounds);
   mainWindow.on('unmaximize', queueBounds);
   mainWindow.on('closed', () => { clearTimeout(boundsTimer); mainWindow = null; });
-  mainWindow.once('ready-to-show', () => { if (!smokePath) { if (bounds.maximized) mainWindow.maximize(); mainWindow.show(); } });
+  mainWindow.once('ready-to-show', () => { if (!smokePath && !startHidden) { if (bounds.maximized) mainWindow.maximize(); mainWindow.show(); } });
   await mainWindow.loadURL(APP_URL);
   if (smokePath) void runSmoke();
   else if (pendingKicad) rendererReady.then(() => mainWindow?.webContents.send('circuitlab:command', 'open-kicad')).catch(() => {});
+  if (automationScript || automationServer) void startAutomation();
+}
+
+let automationStarted = false;
+async function startAutomation({ announce = false } = {}) {
+  automationStarted = true;
+  const automation = createAutomation({ app, window: () => mainWindow, ready: rendererReady, readKicadBundle, atomicWrite, readProjectFile, profileRoot });
+  try {
+    if (automationScript) {
+      const { ok, target } = await automation.script(automationScript, switchValue('automation-out'));
+      console.log((ok ? 'Guion completo: ' : 'Guion con errores: ') + target);
+      allowClose = true;
+      app.exit(ok ? 0 : 1);
+      return;
+    }
+    const port = Number(switchValue('automation-port')) || 0;
+    const info = await automation.serve(port);
+    console.error('Automatización en ' + info.url + ' · token en ' + path.join(profileRoot, 'automation.json'));
+    if (announce) void mainWindow?.webContents.executeJavaScript("globalThis.circuitlabPcb?.api.toast('Un asistente se conectó: la automatización está activa hasta cerrar CircuitLab.')").catch(() => {});
+  } catch (error) {
+    console.error('Automatización: ' + error.message);
+    if (automationScript) { allowClose = true; app.exit(2); }
+  }
 }
 
 async function runSmoke() {

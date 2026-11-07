@@ -66,7 +66,8 @@ function librarySymbol(id,c,pinList,pads,power={},source=null,unit=1){
   return ['pin','passive','line',['at',number(p.x),number(p.y),String(angle)],['length',art?'0':'2.54'],['name',quote(name.replace(/[̲̅]/g,'')||'~'),['effects',['font',['size','1.016','1.016']]]],['number',quote(pads[i]||String(i+1)),['effects',['font',['size','1.016','1.016']]]]];
  });
  // Supply pins the symbol does not draw: hidden power inputs join their net by name.
- Object.entries(power).forEach(([number_,net],i)=>pinNodes.push(['pin','power_in','line',['at',number(-5.08+i*2.54),'0','0'],['length','0'],['hide','yes'],['name',quote(net),['effects',['font',['size','1.016','1.016']]]],['number',quote(number_),['effects',['font',['size','1.016','1.016']]]]]));
+ // A hidden no-connect pin goes back as one, and KiCad gives it the same "unconnected" name.
+ Object.entries(power).forEach(([number_,net],i)=>{const stub=net.startsWith('unconnected-(');pinNodes.push(['pin',stub?'no_connect':'power_in','line',['at',number(-5.08+i*2.54),'0','0'],['length','0'],['hide','yes'],['name',quote(stub?'NC':net),['effects',['font',['size','1.016','1.016']]]],['number',quote(number_),['effects',['font',['size','1.016','1.016']]]]]);});
  const body=art?artGraphics(art):shape?shape.map(graphic):[['rectangle',['start',number(box[0]),number(box[1])],['end',number(box[2]),number(box[3])],stroke(),['fill',['type','background']]]];
  const drawn=['symbol',quote(`${id}_${unit}_1`),...body,...pinNodes];
  if(unit>1)return drawn;
@@ -102,7 +103,7 @@ export function exportSchematic(project,name){
   if(!symbols.has(key))symbols.set(key,librarySymbol(id,byType[c.type]||c,list,pads,hidden,own?c:null));
   else if(unit>1){const node=symbols.get(key);node.splice(node.length-1,0,librarySymbol(id,byType[c.type]||c,list,pads,hidden,c,unit));}
   const rot=((c.rotation||0)%360+360)%360,value=c.part||(c.unit?format(c.value,c.unit):String(c.value??''));
-  parts.push(['symbol',['lib_id',quote(key)],['at',number(X(c.x)),number(Y(c.y)),String((360-rot)%360)],...(c.mirror?[['mirror',rot%180?'x':'y']]:[]),['unit',String(unit)],['exclude_from_sim','no'],['in_bom','yes'],['on_board',c.offBoard?'no':'yes'],['dnp','no'],['fields_autoplaced','yes'],['uuid',quote(c.id)],property('Reference',reference,...fieldAt(c,'ref',-6)),property('Value',value,...fieldAt(c,'value',6)),property('Footprint',choice?.id||'',X(c.x),Y(c.y),true),property('Datasheet','',X(c.x),Y(c.y),true),property('Description','',X(c.x),Y(c.y),true),...[...pads,...Object.keys(hidden)].map(n=>['pin',quote(n),['uuid',quote(uid())]]),['instances',['project',quote(name),['path',quote('/'+root),['reference',quote(reference)],['unit',String(unit)]]]]]);
+  parts.push(['symbol',['lib_id',quote(key)],['at',number(X(c.x)),number(Y(c.y)),String((360-rot)%360)],...(c.mirror?[['mirror',rot%180?'x':'y']]:[]),['unit',String(unit)],['exclude_from_sim','no'],['in_bom',c.symbolFields&&Object.hasOwn(c.symbolFields,'exclude_from_bom')?'no':'yes'],['on_board',c.offBoard?'no':'yes'],['dnp',c.symbolFields&&Object.hasOwn(c.symbolFields,'dnp')?'yes':'no'],['fields_autoplaced','yes'],['uuid',quote(c.id)],property('Reference',reference,...fieldAt(c,'ref',-6)),property('Value',value,...fieldAt(c,'value',6)),property('Footprint',choice?.id||'',X(c.x),Y(c.y),true),property('Datasheet',c.symbolFields?.Datasheet||'',X(c.x),Y(c.y),true),property('Description',c.symbolFields?.Description||'',X(c.x),Y(c.y),true),...Object.entries(c.symbolFields||{}).filter(([k])=>!['Datasheet','Description','exclude_from_bom','dnp'].includes(k)).map(([k,v])=>property(k,v,X(c.x),Y(c.y),true)),...[...pads,...Object.keys(hidden)].map(n=>['pin',quote(n),['uuid',quote(uid())]]),['instances',['project',quote(name),['path',quote('/'+root),['reference',quote(reference)],['unit',String(unit)]]]]]);
  }
  // Every net carries its name, so the board and the sheet agree on it in KiCad too.
  const named=new Set(['GND']);
@@ -110,7 +111,8 @@ export function exportSchematic(project,name){
   const c=project.components.find(k=>k.id===part.id),choice=packageFor(c,pins(c).length);
   pins(c).forEach((p,i)=>{
    const net=part.pads[choice.pads[i]];
-   if(!net||named.has(net))return;
+   // KiCad names a lone pin by itself; a label there would only add an ERC warning.
+   if(!net||named.has(net)||net.startsWith('unconnected-('))return;
    named.add(net);
    labels.push(['global_label',quote(net),['shape','input'],['at',number(X(p.x)),number(Y(p.y)),'0'],['effects',['font',['size','1.27','1.27']],['justify','left','bottom']],['uuid',quote(uid())]]);
   });
@@ -149,6 +151,54 @@ const pinOrder={resistor:['1','2'],capacitor:['1','2'],electrolytic:['1','2'],in
 const PAPER={A5:[210,148],A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841],A:[279.4,215.9],B:[431.8,279.4],C:[558.8,431.8],D:[863.6,558.8],E:[1117.6,863.6],USLetter:[279.4,215.9],USLegal:[355.6,215.9],USLedger:[431.8,279.4]};
 const SHEET_GRAPHICS=new Set(['polyline','rectangle','circle','arc','bezier']);
 const key=(x,y)=>`${Math.round(x*100)},${Math.round(y*100)}`;
+// ---- KiCad's net names -------------------------------------------------------------
+// The same rules KiCad applies, so a board made from the sheet carries the names KiCad
+// would give it: the strongest driver of each net names it (global label, power symbol,
+// local label, hierarchical label, sheet pin, then a pin); local names carry the sheet
+// path; a net named after a pin prefers a pin with a name and then the alphabetically
+// first one; a pin alone on its net is "unconnected".
+const netText=s=>String(s??'').replace(/[\r\n]/g,'').replace(/\//g,'{slash}');
+const unitLetter=unit=>{let s='',n=unit;do{n--;s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26);}while(n>0);return s;};
+const shownPinName=q=>q.name&&q.name!=='~'?q.name:'';
+// What follows the reference in a pin's net name: "A", "GPIO0", or "GND-Pad3" when
+// another pin of the unit has the same name. Empty for a pin known only by its number.
+function pinLabel(s,q){
+ const name=shownPinName(q);
+ if(!name||name===q.number)return '';
+ const multiple=s.pins.some(p=>p!==q&&shownPinName(p)===name&&p.number!==q.number);
+ return netText(name)+(multiple?`-Pad${netText(q.number)}`:'');
+}
+function pinNetName(s,q,alone){
+ const open=alone||q.type==='no_connect'?'unconnected-(':'Net-(',label=pinLabel(s,q),pad=`-Pad${netText(q.number)}`;
+ if(label)return `${open}${s.reference}${s.lib.units>1?unitLetter(s.unit):''}-${label}${open==='unconnected-('&&!label.endsWith(pad)?pad:''})`;
+ return `${open}${s.reference}${pad})`;
+}
+const PRIORITY={pin:1,sheetPin:2,hierarchical:3,local:4,localPower:5,power:6,global:7};
+function kicadNetNames(found,nets){
+ const drivers=new Map(),pinCount=new Map();
+ const add=(root,d)=>{if(!drivers.has(root))drivers.set(root,[]);drivers.get(root).push(d);};
+ for(const d of [...found.labels,...found.drivers])if(d.priority)add(nets.find(d.point),d);
+ for(const page of found.pages)for(const s of [...page.symbols,...page.flags])for(const q of s.pins){const r=nets.find(s.prefix+key(q.wx,q.wy));pinCount.set(r,(pinCount.get(r)||0)+1);}
+ for(const page of found.pages)for(const s of page.symbols){
+  if(!s.reference||s.reference.startsWith('#')||s.offBoard)continue;
+  for(const q of s.pins){
+   if(q.type==='power_in'&&q.hidden)continue;
+   const r=nets.find(s.prefix+key(q.wx,q.wy));
+   add(r,{priority:PRIORITY.pin,full:pinNetName(s,q,pinCount.get(r)===1),depth:0});
+  }
+ }
+ const better=(a,b)=>{
+  if(a.priority!==b.priority)return a.priority>b.priority;
+  if(a.priority>=PRIORITY.hierarchical&&a.depth!==b.depth)return a.depth<b.depth;
+  if(!!a.power!==!!b.power)return !!a.power;
+  const la=a.full.includes('-Pad'),lb=b.full.includes('-Pad');
+  if(la!==lb)return lb;
+  return a.full<b.full;
+ };
+ const names=new Map();
+ for(const [root,list]of drivers){let best=list[0];for(const d of list)if(better(d,best))best=d;names.set(root,best.full);}
+ return names;
+}
 class Nets{
  constructor(){this.parent=new Map();}
  find(a){if(!this.parent.has(a)){this.parent.set(a,a);return a;}let r=a;while(this.parent.get(r)!==r)r=this.parent.get(r);while(this.parent.get(a)!==r){const n=this.parent.get(a);this.parent.set(a,r);a=n;}return r;}
@@ -212,7 +262,8 @@ function readInstance(files,fileName,path,prefix,nets,out,meta,depth=0){
    const tag=head==='global_label'?'G:'+name:prefix+'L:'+name;
    nets.join(at(x,y),tag);
    page.labels.push({kind:head,name,x,y,angle:Number(p[3]||0),shape:textOf(item,'shape',1,'passive'),effects:effectsOf(item),point:at(x,y)});
-   out.labels.push({tag,name,point:at(x,y),weight:head==='global_label'?3:head==='label'?2:1});
+   const global=head==='global_label';
+   out.labels.push({tag,name,point:at(x,y),weight:global?3:head==='label'?2:1,priority:global?PRIORITY.global:head==='label'?PRIORITY.local:PRIORITY.hierarchical,full:(global?'':meta.path)+netText(unquote(item[1])),depth});
   }else if(head==='text'){
    const p=find(item,'at');
    if(p)page.texts.push({text:plainText(unquote(item[1])),x:Number(p[1]),y:Number(p[2]),angle:Number(p[3]||0),effects:effectsOf(item)});
@@ -231,14 +282,14 @@ function readInstance(files,fileName,path,prefix,nets,out,meta,depth=0){
    const T=placement(rot,mirror);
    const pinsHere=unitPins(lib,unit,style).map(q=>{const [rx,ry]=T.point(q.x,q.y);return {...q,wx:x+rx,wy:y+ry};});
    for(const q of pinsHere)points.push([q.wx,q.wy]);
-   const entry={lib,libId,x,y,rot,mirror,unit,style,props,fields,reference,pins:pinsHere,uuid:textOf(item,'uuid'),prefix,offBoard:textOf(item,'on_board',1,'yes')==='no'};
+   const entry={lib,libId,x,y,rot,mirror,unit,style,props,fields,reference,pins:pinsHere,uuid:textOf(item,'uuid'),prefix,offBoard:textOf(item,'on_board',1,'yes')==='no',outOfBom:textOf(item,'in_bom',1,'yes')==='no',dnp:textOf(item,'dnp',1,'no')==='yes'};
    if(lib.power){
     const powered=pinsHere.filter(q=>q.type==='power_in');
-    for(const q of powered){const name=fields.Value||q.name,tag=(lib.local?prefix+'L:':'G:')+name;nets.join(at(q.wx,q.wy),tag);out.labels.push({tag,name,point:at(q.wx,q.wy),weight:4});}
+    for(const q of powered){const name=fields.Value||q.name,tag=(lib.local?prefix+'L:':'G:')+name;nets.join(at(q.wx,q.wy),tag);out.labels.push({tag,name,point:at(q.wx,q.wy),weight:4,priority:lib.local?PRIORITY.localPower:PRIORITY.power,full:(lib.local?meta.path:'')+netText(name),depth,power:true});}
     (powered.length?page.powers:page.flags).push(entry);
     continue;
    }
-   for(const q of pinsHere)if(q.type==='power_in'&&q.hidden)nets.join(at(q.wx,q.wy),'G:'+q.name);
+   for(const q of pinsHere)if(q.type==='power_in'&&q.hidden){nets.join(at(q.wx,q.wy),'G:'+q.name);out.drivers.push({point:at(q.wx,q.wy),priority:PRIORITY.power,full:netText(q.name),depth});}
    page.symbols.push(entry);
   }else if(head==='sheet'){
    const uuid=textOf(item,'uuid'),props=findAll(item,'property'),fields=fieldsOf(props);
@@ -248,6 +299,7 @@ function readInstance(files,fileName,path,prefix,nets,out,meta,depth=0){
     const q=find(pin,'at'),x=Number(q[1]),y=Number(q[2]);
     points.push([x,y]);
     nets.join(at(x,y),child+'L:'+plainText(unquote(pin[1])));
+    out.drivers.push({point:at(x,y),priority:PRIORITY.sheetPin,full:meta.path+netText(unquote(pin[1])),depth});
     pinList.push({name:plainText(unquote(pin[1])),shape:pin[2],x,y,angle:Number(q[3]||0),effects:effectsOf(pin),point:at(x,y)});
    }
    const s=find(item,'at'),size=find(item,'size');
@@ -261,11 +313,11 @@ function readInstance(files,fileName,path,prefix,nets,out,meta,depth=0){
  // Anything landing inside a wire joins it.
  for(const [x,y]of points)for(const s of segments)if(onSegment(x,y,s))nets.join(at(x,y),at(s.ax,s.ay));
  for(const l of page.labels)l.bus=page.buses.some(s=>onSegment(l.x,l.y,s));
- joinBuses(page,nets,prefix);
+ joinBuses(page,nets,prefix,out,depth);
 }
 // A bus carries names, not copper: members match by position in every name it goes by,
 // whether that is a label here or a sheet pin leading to another page.
-function joinBuses(page,nets,prefix){
+function joinBuses(page,nets,prefix,out,depth){
  if(!page.buses.length)return;
  const groups=new Nets(),id=i=>'b'+i;
  page.buses.forEach((a,i)=>page.buses.forEach((b,j)=>{if(i<j&&(onSegment(a.ax,a.ay,b)||onSegment(a.bx,a.by,b)||onSegment(b.ax,b.ay,a)||onSegment(b.bx,b.by,a)))groups.join(id(i),id(j));}));
@@ -273,6 +325,12 @@ function joinBuses(page,nets,prefix){
  const vector=name=>{const m=/^(.*)\[(\d+)\.\.(\d+)\]$/.exec(name);if(!m)return null;const a=Number(m[2]),b=Number(m[3]),step=a<=b?1:-1;return Array.from({length:Math.abs(b-a)+1},(_,k)=>m[1]+(a+k*step));};
  const aliases=new Map(),add=(group,scope,names)=>{if(group===null||!names)return;if(!aliases.has(group))aliases.set(group,[]);aliases.get(group).push(names.map(n=>scope+n));};
  for(const l of page.labels)if(l.bus)add(groupAt(l.x,l.y),l.kind==='global_label'?'G:':prefix+'L:',vector(l.name));
+ // Each member of a labelled bus is named by that label, as strongly as the label itself.
+ for(const l of page.labels){
+  if(!l.bus)continue;
+  const global=l.kind==='global_label',priority=global?PRIORITY.global:l.kind==='label'?PRIORITY.local:PRIORITY.hierarchical;
+  for(const member of vector(l.name)||[])out.drivers.push({point:(global?'G:':prefix+'L:')+member,priority,full:(global?'':page.path)+netText(member),depth});
+ }
  for(const box of page.boxes)for(const pin of box.pins)add(groupAt(pin.x,pin.y),box.child+'L:',vector(pin.name));
  for(const list of aliases.values())for(let i=1;i<list.length;i++)list[0].forEach((tag,k)=>{if(list[i][k])nets.join(tag,list[i][k]);});
 }
@@ -341,9 +399,13 @@ function reconcile(project,expected,addLabel){
  return {added,shorted};
 }
 export function importSchematic(sheets,name='Proyecto KiCad'){
- const files=new Map(sheets.map(s=>[s.name,s.text])),nets=new Nets(),found={pages:[],labels:[]};
+ const files=new Map(sheets.map(s=>[s.name,s.text])),nets=new Nets(),found={pages:[],labels:[],drivers:[]};
  readInstance(files,sheets[0].name,'','',nets,found,{name:'',path:'/',order:1});
  if(!found.pages.some(p=>p.symbols.length))throw Error('El esquema no tiene componentes.');
+ // In KiCad a local or hierarchical label joins the global label or power net that has its name.
+ const tags=[...nets.parent.keys()],globals=new Set(tags.filter(k=>k.startsWith('G:')).map(k=>k.slice(2)));
+ for(const k of tags){const i=k.indexOf('L:');if(i>=0&&globals.has(k.slice(i+2)))nets.join(k,'G:'+k.slice(i+2));}
+ const kicad=kicadNetNames(found,nets),kicadByName=new Map();
  const named=new Map();
  for(const l of found.labels.sort((a,b)=>b.weight-a.weight||a.name.length-b.name.length)){const r=nets.find(l.point);if(!named.has(r))named.set(r,l.name);}
  // Labels join nets by name across sheets, so two nets must never end up with one name.
@@ -357,6 +419,7 @@ export function importSchematic(sheets,name='Proyecto KiCad'){
   let name=base,n=1;
   while(taken.has(name)&&taken.get(name)!==r)name=`${base}_${++n}`;
   taken.set(name,r);finalName.set(r,name);
+  if(kicad.has(r))kicadByName.set(name,kicad.get(r));
   return name;
  };
  const pages=found.pages.slice().sort((a,b)=>a.order-b.order);
@@ -371,6 +434,9 @@ export function importSchematic(sheets,name='Proyecto KiCad'){
   const ground=net==='GND',c=makeComponent(ground?'ground':'netlabel',x,y);
   c.ref=nextRef(ground?'GND':'N');
   if(!ground)c.net=net;
+  // The name KiCad gives the net, when the sheet's own label cannot carry it.
+  const full=kicadByName.get(net);
+  if(full&&full!==(ground?'GND':net))c.netName=full;
   c.art={...art,net};
   expected.set(c.id,[net]);
   return place(c);
@@ -406,8 +472,16 @@ export function importSchematic(sheets,name='Proyecto KiCad'){
    if(type==='kicadpart'){c.pinList=terminals.map(p=>(p.name&&p.name!=='~'?plainText(p.name):p.number).slice(0,20));c.padList=terminals.map(p=>p.number);}
    else{try{const v=parseValue(value);if(Number.isFinite(v)&&v>0)c.value=v;}catch{}}
    if(s.fields.Footprint)c.footprint=s.fields.Footprint.slice(0,160);
-   const supplies=s.pins.filter(q=>q.hidden&&q.type==='power_in');
-   if(supplies.length)c.hiddenPads=Object.fromEntries(supplies.map(q=>[q.number,netName(s.prefix+key(q.wx,q.wy))]));
+   // The rest of the symbol's fields (MPN, LCSC, Datasheet…) go to the footprint, as KiCad copies them.
+   // A symbol left out of the BOM or not fitted reaches the footprint as an empty field, as in KiCad's netlist.
+   const extra=[...Object.entries(s.fields).filter(([k])=>k&&!['Reference','Value','Footprint'].includes(k)),...(s.outOfBom?[['exclude_from_bom','']]:[]),...(s.dnp?[['dnp','']]:[])].slice(0,64);
+   if(extra.length)c.symbolFields=Object.fromEntries(extra.map(([k,v])=>[k.slice(0,100).replace(/[\u0000-\u001f]/g,' '),String(v??'').slice(0,2000)]));
+   c.pinNames=terminals.map(q=>pinLabel(s,q));
+   // Hidden supply pins join their net by name; hidden no-connect pins stay alone, under
+   // the "unconnected" name KiCad gives them.
+   const supplies=s.pins.filter(q=>q.hidden&&q.type==='power_in'),stubs=s.pins.filter(q=>q.hidden&&q.type==='no_connect');
+   const supplyName=q=>{const point=s.prefix+key(q.wx,q.wy);return kicad.get(nets.find(point))||netName(point);};
+   if(supplies.length||stubs.length)c.hiddenPads=Object.fromEntries([...supplies.map(q=>[q.number,supplyName(q)]),...stubs.map(q=>[q.number,pinNetName(s,q,true)])]);
    const drawing=drawSymbol(s.lib,{unit:s.unit,style:s.style,rot:s.rot,mirror:s.mirror});
    for(const q of s.props){
     const field=unquote(q[1]);

@@ -35,6 +35,7 @@ import {Studio} from './studio.mjs';
 import {AnalysisPanel} from './analysis-panel.mjs';
 import {Dock} from './dock.mjs';
 import {PageView,viewOf} from './pages.mjs';
+import {installAutomation} from './automation.mjs';
 const $=id=>document.getElementById(id),esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let project=loadExample('rc'),selected=null,category='Pasivos',tool='select',placing=null,wireStart=null,wirePoints=[],pointer=null,result=null,undoStack=[],redoStack=[],view={x:0,y:0,w:1000,h:620},toastTimer,saveTimer,installPrompt;
 let liveMode=false,liveState=null,liveTimer,inputTimer,revision=0,requestId=0,pending=null,scopeCursor=null,magnet=null,showGrid=localStorage.getItem('circuitlab-grid')!=='false';
@@ -284,6 +285,7 @@ const pcb=new PcbWorkspace({
  setComponentFootprint:(id,value)=>{const c=project.components.find(item=>item.id===id);if(!c)return;snapshot();if(value)c.footprint=value;else delete c.footprint;changed({keepInspector:true});},
 });
 globalThis.circuitlabPcb=pcb;
+installAutomation();
 pcb.restore(project);
 const pages=new PageView({layer:$('page-layer'),tabs:$('page-tabs'),onSelect:()=>fit()});
 {const baseRender=render;render=options=>{baseRender(options);pages.update(project);studio.afterRender();pcb.afterRender();};}

@@ -230,3 +230,60 @@ for(const demo of ['ecc83/ecc83-pp.kicad_sch','pic_programmer/pic_programmer.kic
    }
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
  });
+
+// ---- net names ------------------------------------------------------------------------
+test('las redes llevan el nombre que les da KiCad',()=>{
+ const local=(name,x,y,u)=>`(label "${name}" (at ${x} ${y} 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "${u}"))`;
+ const global=(name,x,y,u)=>`(global_label "${name}" (shape input) (at ${x} ${y} 0) (effects (font (size 1.27 1.27)) (justify left)) (uuid "${u}"))`;
+ const body=[
+  // A pin with a name beats a bare pad number; a pin alone is "unconnected".
+  placed('Device:R','R1',100,100),placed('Lib:BIG','U1',150,100,{value:'BIG'}),
+  wire(100,103.81,120,103.81),wire(120,103.81,120,97.46),wire(120,97.46,137.46,97.46),
+  // A local label carries the sheet path, a global one does not.
+  placed('Device:R','R2',200,100),placed('Device:R','R3',220,100),wire(200,96.19,220,96.19),wire(200,103.81,220,103.81),
+  local('VIN',210,96.19,'l1'),global('VOUT',210,103.81,'g1'),
+  // A local label joins the global net of the same name.
+  placed('Device:R','R4',300,100),placed('Device:R','R5',340,100),local('VCC',300,96.19,'l2'),global('VCC',340,96.19,'g2'),
+  // Units carry their letter when the pin has a name.
+  placed('Amp:DUAL','U2',400,100,{unit:1,value:'DUAL'}),placed('Amp:DUAL','U2',400,130,{unit:2,value:'DUAL'}),placed('Device:R','R6',380,120),
+  wire(394.92,100,380,100),wire(380,100,380,116.19),
+ ].join('\n');
+ const p=load(sheet(body,resistor+chip(2)+dual));
+ const pads=Object.fromEntries(schematicNetlist(p).parts.map(q=>[q.ref,q.pads]));
+ assert.deepEqual(pads.R1,{1:'unconnected-(R1-Pad1)',2:'Net-(U1-P1)'});
+ assert.deepEqual(pads.U1,{1:'Net-(U1-P1)',2:'unconnected-(U1-P2-Pad2)'});
+ assert.deepEqual([pads.R2,pads.R3],[{1:'/VIN',2:'VOUT'},{1:'/VIN',2:'VOUT'}]);
+ assert.equal(pads.R4['1'],'VCC');
+ assert.equal(pads.R5['1'],'VCC');
+ assert.deepEqual(pads.U2,{1:'Net-(U2A-A)',2:'unconnected-(U2B-B-Pad2)'});
+ assert.equal(pads.R6['1'],'Net-(U2A-A)');
+});
+test('el DRC compara conexiones: un nombre automático distinto no es un error',async()=>{
+ const {loadExample}=await import('../dist/examples.mjs');
+ const {newBoard,boardNetlist}=await import('../dist/pcb/sync.mjs');
+ const project=loadExample('rc'),list=schematicNetlist(project),board=newBoard();
+ await syncBoard(board,list);
+ const renamed={...list,parts:list.parts.map(q=>({...q,pads:Object.fromEntries(Object.entries(q.pads).map(([pad,n])=>[pad,n.startsWith('Net-(')?n.replace(/\)$/,'-B)'):n]))}))};
+ const mismatches=netlist=>runDrc(board,normalizeRules({}),{netlist}).filter(v=>v.type==='net_mismatch').length;
+ assert.ok(mismatches(renamed)>0);
+ assert.equal(mismatches(boardNetlist(board,renamed)),0);
+ // A pad that really moved to another net is still reported.
+ const moved={...list,parts:list.parts.map((q,i)=>i?q:{...q,pads:{...q.pads,1:q.pads['2']}})};
+ assert.ok(mismatches(boardNetlist(board,moved))>0);
+});
+const kicadPadNames=(file,dir)=>{
+ const out=path.join(dir,path.basename(file)+'.names.net');
+ execFileSync(cli,['sch','export','netlist','--format','kicadsexpr','-o',out,file],{stdio:'pipe'});
+ const names=new Map();
+ for(const n of findAll(find(parseSexpr(fs.readFileSync(out,'utf8')),'nets'),'net'))for(const x of findAll(n,'node'))names.set(`${textOf(x,'ref')}-${textOf(x,'pin')}`,textOf(n,'name'));
+ return names;
+};
+for(const demo of ['ecc83/ecc83-pp.kicad_sch','pic_programmer/pic_programmer.kicad_sch','complex_hierarchy/complex_hierarchy.kicad_sch','video/video.kicad_sch','openair-max/One-Air-Max.kicad_sch','tiny_tapeout/tinytapeout-demo.kicad_sch','stickhub/StickHub.kicad_sch','interf_u/interf_u.kicad_sch'])
+ test(`mismos nombres de red que KiCad: ${path.basename(demo)}`,{skip:!available||!fs.existsSync(path.join(demos,demo))},()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'clab-names-')),file=path.join(demos,demo);
+  try{
+   const theirs=kicadPadNames(file,dir),project=validateProject(importSchematic(readSheets(file),'demo')),wrong=[];
+   for(const part of schematicNetlist(project).parts)for(const [pad,net]of Object.entries(part.pads)){const k=`${part.ref}-${pad}`;if(theirs.has(k)&&theirs.get(k)!==net)wrong.push(`${k}: ${net} · KiCad ${theirs.get(k)}`);}
+   assert.deepEqual(wrong.slice(0,5),[]);
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+ });
