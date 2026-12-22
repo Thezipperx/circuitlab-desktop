@@ -19,7 +19,7 @@ export class Dock{
   this.createPane('log').className+=' dock-list';
   section.querySelector('#readings-body').hidden=false;
   this.nav=document.createElement('nav');this.nav.className='dock-tabs';this.nav.setAttribute('role','tablist');this.nav.setAttribute('aria-label','Panel inferior');
-  this.nav.innerHTML=panes.map(([id,name])=>`<button type="button" role="tab" data-pane="${id}" data-mode="${id==='log'?'both':'schematic'}" aria-selected="${id==='scope'}">${name}<b hidden></b></button>`).join('');
+  this.nav.innerHTML=panes.map(([id,name])=>`<button type="button" role="tab" data-pane="${id}" aria-selected="${id==='scope'}">${name}<b hidden></b></button>`).join('');
   heading.prepend(this.nav);
   this.nav.addEventListener('click',e=>{const b=e.target.closest('[data-pane]');if(b)this.show(b.dataset.pane);});
   // A click on the strip that does not hit a control collapses or restores it.
@@ -30,27 +30,6 @@ export class Dock{
  }
  get docked(){return this.scopeWindow.state.mode==='docked';}
  get collapsed(){const s=this.scopeWindow.state;return !s.open||s.minimized;}
- // Panes of another view of the project stay registered, out of sight.
- addPane(id,label,mode){
-  const pane=this.createPane(id),button=document.createElement('button');
-  button.type='button';button.setAttribute('role','tab');button.dataset.pane=id;button.dataset.mode=mode;button.setAttribute('aria-selected','false');button.hidden=true;button.innerHTML=`${label}<b hidden></b>`;
-  this.nav.insertBefore(button,this.nav.querySelector('[data-pane=log]'));
-  return pane;
- }
- setMode(mode){
-  this.mode=mode;
-  const remembered=this.remember??={};
-  remembered[this.currentMode||'schematic']=this.active;
-  this.currentMode=mode;
-  let visible=false;
-  for(const b of this.nav.querySelectorAll('[data-pane]')){b.hidden=!(b.dataset.mode===mode||b.dataset.mode==='both');if(!b.hidden&&b.dataset.pane===this.active&&b.dataset.mode!=='both')visible=true;}
-  const next=visible?this.active:remembered[mode]||(mode==='pcb'?'drc':'scope');
-  const collapsed=this.collapsed;
-  this.active=next;this.section.dataset.pane=next;this.board.dataset.dock=next;
-  for(const b of this.nav.querySelectorAll('[data-pane]'))b.setAttribute('aria-selected',String(b.dataset.pane===next));
-  if(!collapsed)this.onShow(next);
-  this.onPane?.(next);
- }
  createPane(name){const pane=document.createElement('div');pane.className='dock-pane';pane.dataset.pane=name;this.section.append(pane);this.panes.set(name,pane);return pane;}
  pane(name){return this.panes.get(name);}
  show(name){

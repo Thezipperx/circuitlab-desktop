@@ -1,6 +1,6 @@
 import {Device} from './device-core.mjs';
 import {compileSketch,advanceSketch} from './sketch-runtime.mjs';
-import {boardSpecs,defaultSketches} from './mcu-board.mjs';
+import {boardSpecs,boardPins,defaultSketches} from './mcu-board.mjs';
 const compiledCache=new Map();
 function program(c){const source=c.firmware??defaultSketches[c.type],key=c.type+':'+source+':'+JSON.stringify(c.libraries||[]);if(compiledCache.has(key))return compiledCache.get(key);const p=compileSketch(source,c.type,{libraries:c.libraries||[]});compiledCache.set(key,p);if(compiledCache.size>32)compiledCache.delete(compiledCache.keys().next().value);return p;}
 function periodicLevel(time,frequency,duty){const cycles=time*frequency,whole=Math.round(cycles),tolerance=4*Number.EPSILON*Math.max(1,Math.abs(cycles)),phase=Math.abs(cycles-whole)<=tolerance?0:cycles-Math.floor(cycles);return phase<duty-tolerance?1:0;}
@@ -33,12 +33,14 @@ export function nextMicrocontrollerEventTime(c,prior={},after,dc=false){
 }
 export function buildMicrocontroller(c,context){
  const b=boardSpecs[c.type];if(!b)return null;const d=new Device(c,context),g=b.groundTerminal,s=b.supplyTerminal,r=b.resetTerminal,sample=context.holdSequential?(context.acceptedV||context.v):(context.sampleV||context.v),at=i=>sample[i]||0,rail=Math.max(0,d.diff(s,g)),supply=at(s)-at(g),powered=supply>b.voltage*.5,reset=at(r)-at(g)<supply*.3;
- const nominal=b.voltage,resistance=c.outputResistance||(c.type==='arduino'?25:40),prior=context.prior||{},compiled=program(c);
+ const nominal=b.voltage,resistance=c.outputResistance||b.resistance,prior=context.prior||{},compiled=program(c);
  d.input(s,g);d.resistor(r,s,10000);d.input(r,g);for(const ground of b.groundPins)if(ground!==g)d.resistor(ground,g,.001);
  // The UNO exposes its onboard 3.3 V regulator; the Dev Module exposes 5 V
  // feeding the 3.3 V rail. All regulators draw their delivered pin current.
- if(c.type==='arduino'){const high=rail>=3.3,ratio=high?0:1,target=high?3.3:rail,G=1/5;d.branch(1,g,G,high?3.3:0);if(ratio)d.coupled(1,g,s,g,-G);if(d.diff(1,g)<target){d.current(s,g,G*(high?3.3:0));if(ratio)d.coupled(s,g,s,g,G);d.coupled(s,g,1,g,-G);}}
- else{const vin=29;d.input(vin,g);if(d.diff(vin,g)>1){const high=d.diff(vin,g)>=4.3,G=1/1,target=high?3.3:Math.max(0,d.diff(vin,g)-1);if(target>0){d.branch(s,g,G,high?3.3:-1);if(!high)d.coupled(s,g,vin,g,-G);if(d.diff(s,g)<target){d.current(vin,g,G*(high?3.3:-1));if(!high)d.coupled(vin,g,vin,g,G);d.coupled(vin,g,s,g,-G);}}}}
+ if(b.regulator?.output!==undefined){const high=rail>=3.3,ratio=high?0:1,target=high?3.3:rail,G=1/5;d.branch(1,g,G,high?3.3:0);if(ratio)d.coupled(1,g,s,g,-G);if(d.diff(1,g)<target){d.current(s,g,G*(high?3.3:0));if(ratio)d.coupled(s,g,s,g,G);d.coupled(s,g,1,g,-G);}}
+ for(const p of boardPins[c.type])if(p.gpio===null&&![s,r,b.regulator?.input,b.regulator?.output,...b.groundPins].includes(p.index))d.input(p.index,g);
+ for(const linked of b.linked||[])d.resistor(linked,s,.1);
+ if(b.regulator?.input!==undefined){const vin=b.regulator.input;d.input(vin,g);if(d.diff(vin,g)>1){const high=d.diff(vin,g)>=4.3,G=1/1,target=high?3.3:Math.max(0,d.diff(vin,g)-1);if(target>0){d.branch(s,g,G,high?3.3:-1);if(!high)d.coupled(s,g,vin,g,-G);if(d.diff(s,g)<target){d.current(vin,g,G*(high?3.3:-1));if(!high)d.coupled(vin,g,vin,g,G);d.coupled(vin,g,s,g,-G);}}}}
  let runtime=prior.runtime||null,bootTime=prior.bootTime??context.time;
  const enabled=powered&&!reset;
  if(!context.holdSequential){if(!enabled){runtime=null;bootTime=context.time;}else if(!context.dc){if(prior.powered!==true||prior.reset===true||runtime?.identity!==compiled.identity||prior.programRevision!==(c.programRevision||0)){runtime=null;bootTime=context.time;}const voltages=Object.fromEntries(Object.entries(b.gpioToTerminal).map(([pin,terminal])=>[pin,at(terminal)-at(g)]));runtime=advanceSketch(compiled,runtime,{time:Math.max(0,context.time-bootTime),voltages,serialInput:c.serialInput||'',referenceVoltage:supply,maxInstructions:4096});}else runtime=null;}
@@ -57,7 +59,7 @@ export function buildMicrocontroller(c,context){
  // A program error releases GPIO, but retains a visible diagnostic and circuit
  // measurements. It never executes arbitrary host code or silently advances.
  const runtimeError=runtime?.error?`Línea ${runtime.error.line}: ${runtime.error.message}`:null;
- d.current(s,g,powered?(c.quiescentCurrent??(c.type==='arduino'?.01:.08)):0);
+ d.current(s,g,powered?(c.quiescentCurrent??b.consumption):0);
  d.next={powered,reset,bootTime,runtime,programRevision:c.programRevision||0};d.voltage={p:s,n:g};d.currentPin=s;
  d.meta={powered,reset,board:b.name,running:!!active&&!runtime?.halted,uptime:runtime?.time||0,serialOutput:runtime?.serialOutput||'',runtimeError,pins:runtime?.pins||{},budgetExhausted:runtime?.budgetExhausted||false,led:!!(active&&runtime.pins?.[b.ledPin]&&gpioLevel(runtime.pins[b.ledPin],Math.max(0,context.time-bootTime))),warnings:[...new Set(warnings)],dcFirmwareStopped:!!context.dc};
  return d.describe();

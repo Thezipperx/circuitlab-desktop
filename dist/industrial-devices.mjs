@@ -1,4 +1,5 @@
 import {Device} from './device-core.mjs';
+import {poweredOutput} from './supply-devices.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false)=>({label,value,unit,min,max,integer});
 const pin=(x,y,name)=>({x,y,name});
@@ -57,11 +58,6 @@ function induction(d,threePhase){
  const rmsSquared=d.dc?voltageSquared:(p.rmsSquared||0)+alphaAverage*(voltageSquared-(p.rmsSquared||0));
  d.next={currents,omega:nextOmega,rotationAngle:angle,rotorPower:meanPower,rmsSquared,alpha,beta,direction,...(Number.isFinite(lastCross)?{lastCross}:{})};
  d.meta={rpm:nextOmega*60/(2*Math.PI),synchronousRpm:120*c.frequency/c.poles,slip:clamp(1-direction*nextOmega/ws,0,1),torque,rotationAngle:angle,phaseSequence:threePhase?(alternating?(direction>0?'U → V → W':'U → W → V'):'Sin campo giratorio'):'Auxiliar ideal · sentido positivo',rmsVoltage:Math.sqrt(Math.max(0,rmsSquared)),alternating,mechanicalPower:torque*nextOmega,dissipatedPower:currents.reduce((sum,i)=>sum+factor*(c.statorResistance+c.rotorResistance)*i*i,0)+c.friction*nextOmega**2,educationalEquivalent:true,...(d.dc?{warnings:['El motor AC necesita análisis transitorio y alimentación alterna para calcular giro.']}: {})};
-}
-
-function poweredOutput(d,pin,ground,supply,on){
- const rail=Math.max(0,d.diff(supply,ground));if(rail<=0){d.input(pin,ground);return;}
- const g=1/d.c.outputResistance;d.branch(pin,ground,g);if(on){d.coupled(pin,ground,supply,ground,-g);if(d.diff(pin,ground)<rail){d.branch(supply,ground,g);d.coupled(supply,ground,pin,ground,-g);}}
 }
 
 export function buildIndustrial(component,context){

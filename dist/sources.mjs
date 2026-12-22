@@ -1,7 +1,7 @@
 // Time-domain stimulus shapes of the function generator and the PWL source.
-import {parseValue} from './catalog.mjs';
+import {parseValue} from './values.mjs';
 export const waveSourceTypes=new Set(['funcgen','pwl']);
-export const waveformNames=['Senoidal','Cuadrada','Triangular','Diente de sierra','Barrido (chirp)','Modulación AM','Ruido blanco'];
+export const waveformNames=['Senoidal','Cuadrada','Triangular','Diente de sierra','Barrido (chirp)','Modulación AM','Ruido blanco','Modulación FM','Ruido gaussiano','PWL (tramos)'];
 
 // Deterministic white noise: the same time always gives the same value, which
 // keeps Newton iterations and resumed captures reproducible.
@@ -11,7 +11,7 @@ function noiseAt(index){let h=Math.imul(index|0,0x9E3779B1);h^=h>>>16;h=Math.imu
 export function sourceWaveform(c,time,dc=false){
  if(c.type==='pwl')return pwlValue(c,time,dc);
  const offset=c.offset||0;
- if(dc)return offset;
+ if(dc)return c.waveform===9?offset+pwlValue(c,0,true):offset;
  const amplitude=c.value,frequency=c.frequency||100,shape=c.waveform??0;
  const cycles=time*frequency+(c.phase||0)/360,position=cycles-Math.floor(cycles);
  switch(shape){
@@ -21,6 +21,10 @@ export function sourceWaveform(c,time,dc=false){
   case 4:{const span=c.sweepTime||.01,local=time%span,rate=((c.sweepFrequency||10*frequency)-frequency)/span;return offset+amplitude*Math.sin(2*Math.PI*(frequency*local+rate*local*local/2));}
   case 5:return offset+amplitude*(1+(c.modulationDepth??.5)*Math.sin(2*Math.PI*(c.modulationFrequency||frequency/10)*time))*Math.sin(2*Math.PI*cycles);
   case 6:return offset+amplitude*noiseAt(Math.floor(time*frequency*2));
+  case 7:return offset+amplitude*Math.sin(2*Math.PI*cycles+(c.modulationDepth??.5)*Math.sin(2*Math.PI*(c.modulationFrequency||frequency/10)*time));
+  // The value is the standard deviation: a sum of twelve uniform draws is close to normal.
+  case 8:{const slot=Math.floor(time*frequency*2);let sum=0;for(let k=0;k<12;k++)sum+=noiseAt(slot*12+k);return offset+amplitude*sum/2;}
+  case 9:return offset+pwlValue(c,time,false);
   default:return offset+amplitude*Math.sin(2*Math.PI*cycles);
  }
 }

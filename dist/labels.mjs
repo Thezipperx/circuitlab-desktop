@@ -7,7 +7,7 @@ const textWidth=text=>Array.from(text).reduce((width,char)=>width+(/[WM@%—]/u.
 function annotationLines(c,r){
  if(c.art)return r&&Number.isFinite(r.voltage)&&!['ground','netlabel'].includes(c.type)?[format(Math.abs(r.voltage)<1e-9?0:r.voltage,'V')]:[];
  const lines=[c.ref,c.type==='ground'?'GND':['npn','pnp'].includes(c.type)?'β = '+format(c.value):['switch','button'].includes(c.type)?c.value?'Cerrado':'Abierto':format(c.value,c.unit)];
- if(['opamp','comparator','inamp'].includes(c.type))lines[1]='A = '+format(c.value);
+ if(['opamp','opampsupply','comparator','inamp'].includes(c.type))lines[1]='A = '+format(c.value);
  if(c.type==='netlabel')lines[1]=c.net||'';
  if(c.part)lines[1]=c.part;
  if(c.type==='bsource')lines[1]=String(c.expression).slice(0,18);

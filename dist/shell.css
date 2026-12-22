@@ -44,7 +44,6 @@ html:root body .header-actions #save-btn,html:root[data-theme=dark] body .header
 html:root body .header-actions #save-btn:hover{background:var(--ui-accent-hi)}
 html:root body #simulate-btn,html:root body .hud-actions>button.primary{background:var(--ui-accent);border-color:transparent;color:var(--ui-on-accent);box-shadow:none}
 html:root body #simulate-btn:hover,html:root body .hud-actions>button.primary:hover{background:var(--ui-accent-hi)}
-.mode-switch button[aria-selected=true],html:root[data-theme=dark] .mode-switch button[aria-selected=true]{background:var(--ui-accent);color:var(--ui-on-accent)}
 
 /* ───────── Barra superior: comandos, a todo el ancho ───────── */
 html:root body .toolbar{display:flex;align-items:center;height:var(--ui-toolbar);min-height:var(--ui-toolbar);padding:0 8px 0 6px;gap:6px;background:var(--ui-frame);border-bottom:1px solid var(--ui-frame-line);box-shadow:none;position:relative;z-index:31}
@@ -75,15 +74,10 @@ html:root body .tool-rail .tool:focus-visible{outline:2px solid var(--ui-accent)
 .panel-resizer:after{background:var(--ui-border-strong)}
 .panel-resizer:hover:after,.panel-resizer:focus:after{background:var(--ui-accent)}
 
-/* Cada vista muestra sus herramientas. */
-.rail-pcb,.rail-3d{display:none}
-body[data-mode=pcb] .rail-schematic,body[data-mode='3d'] .rail-schematic{display:none}
-body[data-mode=pcb] .rail-pcb,body[data-mode='3d'] .rail-3d{display:flex}
-
 /* La cabecera entra siempre: el nombre del proyecto cede primero. */
 html:root body .project-title{flex:1 1 150px;min-width:70px}
 html:root body .project-title input{width:100%;min-width:0;max-width:280px}
-html:root body .header .mode-switch,html:root body .hud-actions,html:root body .header-actions{flex:none}
+html:root body .hud-actions,html:root body .header-actions{flex:none}
 @media(max-width:1320px){html:root body #save-state,html:root body .brand small{display:none}}
 @media(max-width:1200px){html:root body #projects-btn,html:root body #examples-btn{display:none}}
 @media(max-width:940px){html:root body #firmware-btn,html:root body #palette-btn{display:none}html:root body .header{gap:8px}}

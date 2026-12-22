@@ -87,7 +87,8 @@ test('R5-07: many windows, endpoint duties, and a changed dt retain a continuous
 });
 test('R5-16: 119 and 146-gate chains converge through the advertised 150-component limit',()=>{
  for(const [count,type]of [[119,'buffer'],[146,'buffer'],[145,'not']]){const f=chain(count,type),result=simulate(f.p,{mode:'dc',faults:false}),voltage=type==='not'&&count%2?0:5;assert.ok(f.p.components.length<=150);near(result.readings[f.gates.at(-1).id].voltage,voltage);near(result.readings[f.load.id].current,voltage/1000);near(result.wireEffects['input-return'].current,0);}
- const tooLarge=chain(397);assert.equal(tooLarge.p.components.length,401);assert.throws(()=>simulate(tooLarge.p),/400 componentes/);
+ // Reference symbols after the first cost nothing and do not count.
+ const tooLarge=chain(398);assert.equal(tooLarge.p.components.length,402);assert.throws(()=>simulate(tooLarge.p),/400 componentes/);
 });
 test('R5-16: a self-inverting feedback loop still reports lack of convergence',()=>{
  const {p,add,link}=circuit(),g=add('ground',0,200),q=add('not',200,100),load=add('resistor',400,100);link('feedback',q,0,q,1,{x:150,y:0},{x:250,y:0});link('load',q,1,load,0);link('ground',load,1,g,0,{x:450,y:170});assert.throws(()=>simulate(p,{mode:'dc',faults:false}),/no converge/);

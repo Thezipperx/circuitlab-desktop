@@ -41,7 +41,7 @@ function clock(d,pin,ground,rail){
 function dff(d){
  const ground=7,supply=6,rail=Math.max(0,d.diff(supply,ground)),sampleRail=Math.max(0,sampledDiff(d,supply,ground)),powered=sampleRail>0;
  input(d,[0,1,2,3,supply],ground);
- const edge=clock(d,1,ground,sampleRail),preset=powered&&!sampledHigh(d,2,ground,sampleRail),clear=powered&&!sampledHigh(d,3,ground,sampleRail);
+ const edge=clock(d,1,ground,sampleRail),activeHigh=!!d.c.asyncActiveHigh,preset=powered&&sampledHigh(d,2,ground,sampleRail)===activeHigh,clear=powered&&sampledHigh(d,3,ground,sampleRail)===activeHigh;
  let q=d.prior.q===true||d.prior.q===1;
  if(!d.holdSequential){if(!powered||clear)q=false;else if(preset)q=true;else if(edge.rising)q=sampledHigh(d,0,ground,sampleRail);}
  d.next.q=q;d.next.powered=powered;

@@ -1,5 +1,6 @@
 import {format} from './catalog.mjs';
 import {stripLights} from './led-strip-layout.mjs';
+import {boardSpecs} from './mcu-board.mjs';
 export function deviceDetails(c,reading){const m=reading?.meta;if(!m||reading?.effect?.failed||!Object.keys(m).length)return [];const values=[];const add=(name,value,unit='')=>values.push([name,typeof value==='number'?format(value,unit):value]);if(Number.isFinite(m.meanPower)){add('Potencia instantánea',m.instantPower,'W');add('Potencia media',m.meanPower,'W');add('Energía',m.energy,'J');}if(Number.isFinite(m.charge))add('Carga',(m.charge*100).toFixed(1)+' %');if(Number.isFinite(m.photocurrent))add('Fotocorriente',m.photocurrent,'A');if(m.state===0||m.state===1)add('Estado Q',String(m.state));if(Number.isFinite(m.sum))add('Suma',String(m.sum));if(Number.isFinite(m.dissipatedPower))add('Pérdidas',m.dissipatedPower,'W');
  if(m.powered===false)add('Estado','Sin alimentación');if(m.referenceValid===false)add('Referencia','VREF inválida · conversión deshabilitada');if(c.type==='relay')add('Contacto',m.closed?'COM → NO':'COM → NC');
  if(c.type==='contactor'){add('Bobina',m.coilCurrent,'A');add('Polos de potencia',m.closed?'3 NO cerrados':'3 NO abiertos');add('Auxiliar 13–14',m.auxNO?'Cerrado':'Abierto');add('Auxiliar 21–22',m.auxNC?'Cerrado':'Abierto');}
@@ -18,12 +19,22 @@ export function deviceDetails(c,reading){const m=reading?.meta;if(!m||reading?.e
  if(['counter','adc','dac','seven'].includes(c.type)&&m.code!==undefined)add('Código',String(m.code)+' · '+m.code.toString(2).padStart(4,'0'));
  if(c.type==='dff'){add('Q',m.q?'1':'0');if(m.conflict)add('PRE / CLR','Ambos activos: prioridad CLR');}
  if(c.type==='mux')add('Entrada seleccionada','D'+m.selected);
+ if(m.elements>1){add('Mayor corriente interna',m.elementCurrent,'A');if(m.totalCurrent!==undefined)add('Corriente de los LED',m.totalCurrent,'A');}
+ if(m.dutyCycle!==undefined&&m.dutyCycle!==null)add('Ciclo de trabajo',(m.dutyCycle*100).toFixed(1)+' %');
+ if(m.averaged)add('Conmutación','Promediada en el punto de operación');
+ if(Number.isFinite(m.inputPower)){add('Salida',m.outputVoltage,'V');add('Potencia de entrada',m.inputPower,'W');}
+ if(Number.isFinite(m.plateCurrent))add('Corriente de placa',m.plateCurrent,'A');
+ if(['relay2','relaylatch'].includes(c.type))add('Contactos',m.closed?'COM → NO':'COM → NC');
+ if(Array.isArray(m.outputs))add('Salidas',m.outputs.map(v=>v===null?'Z':v?'1':'0').join(' '));
  if(c.type==='display'){add('Dígito',m.digit??'—');add('Corriente total',m.totalCurrent,'A');}
- if(c.type==='regulator')add('Regulación',m.regulated?'Dentro de margen':'Fuera de margen');
- if(['arduino','esp32'].includes(c.type)){add('Programa',m.reset?'En reset':m.dcFirmwareStopped?'Detenido en análisis DC':m.runtimeError?'Error':m.running?'Ejecutando':'Detenido');add('LED incorporado '+(c.type==='arduino'?'L · D13':'GPIO2'),m.led?'Encendido':'Apagado');add('Tiempo del micro',m.uptime,'s');if(m.runtimeError)add('Diagnóstico',m.runtimeError);if(m.budgetExhausted)add('Ejecución','Presupuesto por paso alcanzado');}
+ if(['regulator','regulatorneg'].includes(c.type))add('Regulación',m.regulated?'Dentro de margen':'Fuera de margen');
+ if(boardSpecs[c.type]){add('Programa',m.reset?'En reset':m.dcFirmwareStopped?'Detenido en análisis DC':m.runtimeError?'Error':m.running?'Ejecutando':'Detenido');add('LED incorporado '+boardSpecs[c.type].light,m.led?'Encendido':'Apagado');add('Tiempo del micro',m.uptime,'s');if(m.runtimeError)add('Diagnóstico',m.runtimeError);if(m.budgetExhausted)add('Ejecución','Presupuesto por paso alcanzado');}
  if(c.type==='lm35'&&m.supplyValid===false)add('Alimentación','Fuera de especificación (< 4 V)');
- if(['hc00','hc86'].includes(c.type)){add('Entradas',m.inputs.map((bit,i)=>(i?'B':'A')+': '+(bit?'1':'0')).join(' · '));add('Salida Y',m.powered?(m.active?'1':'0'):'Alta impedancia');}
+ if(m.inputs&&!m.implicitSupply){add('Entradas',m.inputs.map((bit,i)=>(i?'B':'A')+': '+(bit?'1':'0')).join(' · '));add('Salida Y',m.powered?(m.active?'1':'0'):'Alta impedancia');}
  if(c.type==='cd4051'){add('Canal','X'+m.selected);add('Estado',m.enabled?'Conectado a COM':'Inhibido · alta impedancia');}
+ if(c.type==='opampsupply')add('Salida',m.powered?(m.saturated?'En el límite de su excursión':'Lineal'):'Sin alimentación');
+ if(c.type==='cd4066')add('Llave',m.active?'Cerrada':'Abierta');
+ if(c.type==='bulb')add('Filamento',m.filamentTemperature,'K');
  if(c.type==='hallswitch'){add('Campo B',m.magneticField,'mT');add('Colector',m.active?'Activo · OUT bajo':'Liberado · requiere pull-up');}
  if(c.type==='rgbstrip'){add('Longitud',c.ledCount+' LED · '+format(m.lengthMeters,'m'));['R','G','B'].forEach((name,i)=>add('Corriente '+name,m.channelCurrents?.[i]||0,'A'));add('Corriente total',m.totalCurrent,'A');}
  if(['ws2812','ws2811'].includes(c.type)){if(c.type==='ws2811')add('LEDs físicos',String(c.ledCount));add('Píxeles',String(c.type==='ws2811'?c.ledCount/3:c.ledCount));add('Tramas recibidas',m.frames||0);add('Estado de datos',m.protocolError?'Datos inválidos':m.frames?'Trama recibida':'Esperando trama');if(m.protocolError)add('Diagnóstico DIN',m.protocolError);add('Corriente total',m.totalCurrent,'A');if(m.supplyValid===false)add('Alimentación','Fuera del margen de '+(m.supplyRange||(c.type==='ws2811'?'9–13,2 V':'3,7–5,3 V')));}
@@ -32,10 +43,11 @@ export function deviceDetails(c,reading){const m=reading?.meta;if(!m||reading?.e
  return values;
 }
 // Visual feedback follows accepted electrical readings, never changes the solver.
-export function deviceVisual(c,reading){const m=reading?.meta;if(!m||reading?.effect?.failed)return '';const group=s=>`<g class="device-state" fill="none" stroke="currentColor" stroke-width="2" pointer-events="none">${s}</g>`;
+export function deviceVisual(c,reading){const m=reading?.meta;if(!m||reading?.effect?.failed||c.art)return '';const group=s=>`<g class="device-state" fill="none" stroke="currentColor" stroke-width="2" pointer-events="none">${s}</g>`;
  if(['rgbstrip','ws2812','ws2811'].includes(c.type))return stripLights(c,reading);
- if(c.type==='display'){const paths=['M-6 -14H6','M8 -12V-2','M8 2V12','M-6 14H6','M-8 2V12','M-8 -12V-2','M-6 0H6'];return group(paths.map((p,i)=>`<path d="${p}" stroke="${m.segments?.[i]?'#ff6657':'currentColor'}" opacity="${m.segments?.[i]?Math.max(.35,m.brightness?.[i]||0):.12}" stroke-width="3"/>`).join('')+`<circle cx="13" cy="15" r="1.8" fill="${m.segments?.[7]?'#ff6657':'currentColor'}" opacity="${m.segments?.[7]?1:.12}"/>`);}
- if(['arduino','esp32'].includes(c.type)){const label=c.type==='arduino'?'LED incorporado L · D13':'LED incorporado GPIO2',on=!!m.led,color=c.type==='arduino'?'#ffcf4a':'#43df9d';return group(`<g data-builtin-led data-led-state="${on?'on':'off'}" role="img" aria-label="${label}: ${on?'encendido':'apagado'}"><title>${label}: ${on?'encendido':'apagado'}</title><circle cx="0" cy="-15" r="5" fill="${on?color:'none'}" stroke="${color}" opacity="${on?1:.3}"/><text x="0" y="-25" text-anchor="middle" font-size="8" stroke="none" fill="currentColor">L</text></g>`);}
+ if(c.type==='rgbled')return group(['#ff4b3e','#36c95f','#3b82ff'].map((color,i)=>`<circle cx="0" cy="${i*30-30}" r="9" fill="${color}" stroke="none" opacity="${Math.max(0,m.brightness?.[i]||0)*.9}"/>`).join(''));
+ if(['display','segdisplay'].includes(c.type)&&m.segments){const paths=['M-6 -14H6','M8 -12V-2','M8 2V12','M-6 14H6','M-8 2V12','M-8 -12V-2','M-6 0H6'];return group(paths.map((p,i)=>`<path d="${p}" stroke="${m.segments?.[i]?'#ff6657':'currentColor'}" opacity="${m.segments?.[i]?Math.max(.35,m.brightness?.[i]||0):.12}" stroke-width="3"/>`).join('')+`<circle cx="13" cy="15" r="1.8" fill="${m.segments?.[7]?'#ff6657':'currentColor'}" opacity="${m.segments?.[7]?1:.12}"/>`);}
+ if(boardSpecs[c.type]){const label='LED incorporado '+boardSpecs[c.type].light,on=!!m.led,color=boardSpecs[c.type].avr?'#ffcf4a':'#43df9d';return group(`<g data-builtin-led data-led-state="${on?'on':'off'}" role="img" aria-label="${label}: ${on?'encendido':'apagado'}"><title>${label}: ${on?'encendido':'apagado'}</title><circle cx="0" cy="-15" r="5" fill="${on?color:'none'}" stroke="${color}" opacity="${on?1:.3}"/><text x="0" y="-25" text-anchor="middle" font-size="8" stroke="none" fill="currentColor">L</text></g>`);}
  if(c.type==='relay')return group(`<path d="M-22 -60L20 ${m.closed?-30:-60}" stroke="#3580e3" stroke-width="3"/>`);
  if(c.type==='servo')return group(`<g transform="rotate(${Math.max(0,Math.min(180,m.angle??90))-90})"><path d="M0 0V-22" stroke="#3580e3" stroke-width="4"/><circle r="4" fill="#3580e3"/></g>`);
  if(['motor','motorac','motor3ac'].includes(c.type)){const angle=(m.rotationAngle||0)*180/Math.PI;return group(`<g transform="rotate(${angle})"><path d="M-19 -10A22 22 0 0 1 19 -10M15 -15L19 -10L12 -8" stroke="#3580e3"/></g>`);}

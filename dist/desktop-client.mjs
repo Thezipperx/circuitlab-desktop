@@ -2,16 +2,13 @@
 export class DesktopSession {
  constructor({api,project,document:fullDocument,prepare,load,notify,status,backup,confirmReplace,actions={}}){
   Object.assign(this,{api,project,fullDocument:fullDocument||project,prepare,load,notify,status,backup,confirmReplace,actions});
-  this.boardDirty=false;
   this.baseline=this.serialize();this.file=null;this.dirty=false;this.opening=false;this.busy=false;
   this.unsubscribe=api.onCommand(command=>this.command(command));
   this.update();api.signalReady();
  }
  serialize(){return JSON.stringify(this.project(),null,2);}
  update(extra={}){this.api.setDocument({name:this.project().name,dirty:this.dirty,...extra});this.status(this.file?`${this.dirty?'Cambios sin guardar · ':'Guardado · '}${this.file.name}`:this.dirty?'Cambios sin guardar · copia local automática':'Copia local · guardá un archivo para compartir');}
- changed(){this.dirty=this.boardDirty||this.serialize()!==this.baseline;this.update();}
- // The board is compared by its edits, not by serializing it on every change.
- boardEdited(){this.boardDirty=true;this.dirty=true;this.update();}
+ changed(){this.dirty=this.serialize()!==this.baseline;this.update();}
  editing(){this.dirty=true;this.update();}
  beforeReplace(){
   this.backup();
@@ -25,7 +22,7 @@ export class DesktopSession {
    const light=this.serialize(),content=JSON.stringify(this.fullDocument(),null,2);
    const result=await this.api.saveProject({content,suggestedName:this.project().name+'.circuitlab',saveAs});
    if(!result)return false;
-   this.file=result;this.baseline=light;this.boardDirty=false;this.changed();
+   this.file=result;this.baseline=light;this.changed();
    this.notify('Proyecto guardado en '+result.name);return true;
   }catch(error){this.notify('No se pudo guardar: '+error.message);return false;}
   finally{this.busy=false;}
@@ -38,7 +35,7 @@ export class DesktopSession {
    const next=JSON.parse(file.content);
    this.opening=true;
    try{this.load(next);}finally{this.opening=false;}
-   this.file=file;this.baseline=this.serialize();this.dirty=false;this.boardDirty=false;this.update();
+   this.file=file;this.baseline=this.serialize();this.dirty=false;this.update();
    this.notify('Proyecto abierto: '+file.name);return true;
   }catch(error){this.notify('No se pudo abrir: '+error.message);return false;}
   finally{this.busy=false;}

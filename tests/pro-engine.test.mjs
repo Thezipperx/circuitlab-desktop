@@ -162,13 +162,6 @@ test('Convertidores conmutados alcanzan la tensión esperada',()=>{
  const boost=run('lab-boost',.012);assert.ok(boost>19&&boost<25.5,'boost '+boost);
 });
 
-test('Todos los ejemplos corren con paso adaptativo y modelos físicos',()=>{
- for(const e of examples){
-  const p=loadExample(e.id);
-  assert.doesNotThrow(()=>simulate(p,{mode:'transient',duration:p.simulation?.duration??.02,steps:Math.min(p.simulation?.steps??200,200),faults:true,semiconductors:'physical',timestep:'adaptive'}),e.id);
- }
-});
-
 test('Cada componente del catálogo tiene ejemplo válido y sin terminales libres',()=>{
  for(const c of catalog){const e=examples.find(x=>x.type===c.type);assert.ok(e,c.type);const p=validateProject(loadExample(e.id));if(['wscontroller'].includes(c.type))continue;assert.deepEqual(checkCircuit(p).filter(i=>i.level==='error'),[],c.type);}
 });

@@ -3,6 +3,11 @@ import {knownLabels} from './known-components.mjs';
 import {industrialLabels} from './industrial-devices.mjs';
 import {ledStripLayout} from './led-strip-layout.mjs';
 import {proLabels} from './pro-devices.mjs';
+import {supplyLabels} from './supply-devices.mjs';
+import {logicLabels} from './logic-devices.mjs';
+import {arrayLabels} from './array-devices.mjs';
+import {powerLabels} from './power-devices.mjs';
+import {boardSpecs} from './mcu-board.mjs';
 
 const chipNames={arduino:'UNO',esp32:'ESP32',dff:'D FF',counter:'CTR',mux:'MUX',display:'7 SEG','555':'NE555',seven:'BCD',adc:'ADC',dac:'DAC'};
 const pinFont=9;
@@ -14,7 +19,7 @@ export function chipLayout(type){
  const body={x:-48,y:adjustable?-32:middle-height/2,w:96,h:adjustable?64:height};
  const labels=rows.map((p,index)=>({index,name:p.name,x:p.x===0?0:p.x<0?-42:42,y:p.x===0?body.y+body.h-9:p.y+3,fontSize:pinFont,anchor:p.x===0?'middle':p.x<0?'start':'end'}));
  const leads=rows.map((p,index)=>({index,d:p.x===0?`M${p.x} ${p.y}V${body.y+body.h}`:`M${p.x} ${p.y}H${p.x<0?body.x:body.x+body.w}`}));
- return {body,labels,leads,title:{text:chipNames[type]||knownLabels[type]||industrialLabels[type]||proLabels[type]||type.toUpperCase(),x:0,y:body.y-8,fontSize:10}};
+ return {body,labels,leads,title:{text:chipNames[type]||knownLabels[type]||industrialLabels[type]||proLabels[type]||supplyLabels[type]||arrayLabels[type]||powerLabels[type]||logicLabels[type]||boardSpecs[type]?.label||type.toUpperCase(),x:0,y:body.y-8,fontSize:10}};
 }
 
 // Courier New has a fixed 0.6 em advance. Combining overbars do not advance.
@@ -36,12 +41,13 @@ export function symbolBounds(c){
  else if(c.type==='probe')box={x:-10,y:-36,w:20,h:46};
  else if(c.type==='netlabel')box={x:-34,y:-24,w:68,h:60};
  else if(c.type==='note'){const rows=String(c.text||'').split(/\s*\|\s*/),size=c.fontSize||13,line=c.fontSize?size*1.2:17,width=Math.max(60,...rows.map(r=>r.length*size*.55));box={x:(c.align==='r'?-width:c.align==='c'?-width/2:0)-6,y:-size-3,w:width+12,h:rows.length*line+10};}
- else if(['npn','pnp','nmos','pmos','jfet','bridge','igbt','darlington','tl431'].includes(c.type))box={x:-56,y:-56,w:112,h:112};
+ else if(['npn','pnp','nmos','pmos','jfet','pjfet','bridge','igbt','darlington','tl431','npnbias','pnpbias','nmosdep','triode','pentode','tubediode','dpdt','transformer2'].includes(c.type))box={x:-56,y:-56,w:112,h:112};
  else if(c.type==='relay')box={x:-56,y:-66,w:112,h:103};
  else if(c.type==='contactor')box={x:-68,y:-100,w:136,h:207};
  else if(c.type==='motor3ac')box={x:-66,y:-40,w:132,h:80};
  else if(c.type==='limitswitch')box={x:-56,y:-42,w:112,h:84};
- else if(['regulator','scr','triac'].includes(c.type))box={x:-56,y:-37,w:112,h:c.type==='regulator'?93:83};
+ else if(['regulator','regulatorneg','scr','triac'].includes(c.type))box={x:-56,y:-37,w:112,h:c.type.startsWith('regulator')?93:83};
+ else if(c.type==='opampsupply')box={x:-66,y:-66,w:132,h:132};
  else if(c.type==='pot')box={x:-56,y:-37,w:112,h:83};
  else if(c.type==='ldr')box={x:-56,y:-44,w:112,h:81};
  else if(c.type==='servo')box={x:-56,y:-48,w:112,h:85};

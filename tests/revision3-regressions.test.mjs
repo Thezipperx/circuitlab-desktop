@@ -1,3 +1,5 @@
+import {valueChanged} from '../dist/parts.mjs';
+import {StoredBoard} from '../dist/stored-board.mjs';
 import {readSavedProjects} from '../dist/saved-projects.mjs';
 import {firmwareButton} from '../dist/firmware-ui.mjs';
 import {FieldEdits} from '../dist/field-edits.mjs';
@@ -39,7 +41,7 @@ function editor(extra={}){
   elements.set(id,el);
  }return elements.get(id);};
  for(const [id]of Object.values(settingFields))get(id);
- const ctx=vm.createContext({$:get,firmwareButton,firmwareEditor:{open(){},refresh(){}},fieldEdits:new FieldEdits(),placing:null,placementRotation:0,wirePointLengths:[],netAnchor:null,numericSettings,settingValue,modelStatus,modelSummary,document:{activeElement:null,querySelectorAll:()=>[]},localStorage:{data:new Map(),getItem(k){return this.data.get(k)||null;},setItem(k,v){this.data.set(k,v);}},
+ const ctx=vm.createContext({valueChanged,boards:new StoredBoard({storage:{getItem:()=>null,setItem(){},removeItem(){}}}),$:get,firmwareButton,firmwareEditor:{open(){},refresh(){}},fieldEdits:new FieldEdits(),placing:null,placementRotation:0,wirePointLengths:[],netAnchor:null,numericSettings,settingValue,modelStatus,modelSummary,document:{activeElement:null,querySelectorAll:()=>[]},localStorage:{data:new Map(),getItem(k){return this.data.get(k)||null;},setItem(k,v){this.data.set(k,v);}},
   setTimeout:fn=>{timers.set(++timerId,fn);return timerId;},clearTimeout:id=>timers.delete(id),project:fixture(),selected:null,revision:0,requestId:0,pending:null,queuedSimulation:null,
   liveMode:false,liveState:null,liveTrace:null,recoveryBackup:null,result:null,saveTimer:null,liveTimer:null,undoStack:[],redoStack:[],pointer:null,magnet:null,lastComponentPress:null,lastLabelPress:null,
   tool:'select',placing:null,pastePending:false,wireStart:null,wirePoints:[],propertyTab:'main',labelsEditing:false,view:{x:0,y:0,w:1000,h:620},

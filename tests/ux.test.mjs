@@ -24,7 +24,7 @@ test('Biblioteca educativa incluye los 77 modelos, ambos microcontroladores y la
  assert.equal(libraryItems(catalog,{...options,availability:'schematic'}).length,0);
  assert.equal(libraryItems(catalog,{search:'CONDENSADOR'}).some(c=>c.type==='capacitor'),true);
  assert.equal(libraryItems(catalog,{search:'potenciómetro'})[0].type,'pot');
- assert.equal(libraryItems(catalog,{search:'arduino'}).length,1);
+ assert.deepEqual(libraryItems(catalog,{search:'arduino'}).map(c=>c.type),['arduino','arduinomega','arduinomicro']);
  assert.equal(libraryItems(catalog,{search:'arduino',availability:'all'})[0].model,'dynamic');
 });
 test('Favoritos y recientes encuentran componentes fuera de la categoría activa',()=>{

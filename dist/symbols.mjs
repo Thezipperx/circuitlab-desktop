@@ -1,6 +1,7 @@
 import {chipLayout} from './symbol-layout.mjs';
 import {stripSymbol} from './led-strip-layout.mjs';
 import {artMarkup} from './art.mjs';
+import {format} from './catalog.mjs';
 // The head follows the shaft, including at either end of the resistive track.
 export function potWiperGeometry(position=.5){
  const t=Number.isFinite(position)?Math.max(0,Math.min(1,position)):.5,tip={x:-25+50*t,y:11};
@@ -41,6 +42,21 @@ case 'actuator':s='<rect x="-30" y="-18" width="44" height="36" rx="3"/>'+line('
 case 'limitswitch':{const pressed=c.value===1;s=line('M-50 0H-20M20 -20H50M20 20H50M0 -35V-16M-7 -35H7M-20 0L16 '+(pressed?'18':'-18'))+'<circle cx="-20" r="2.2" fill="currentColor"/><circle cx="20" cy="-20" r="2.6"/><circle cx="20" cy="20" r="2.6"/>'+text('NC',39,-26,8)+text('NO',39,33,8);break;}
 case 'regulator':s='<rect x="-28" y="-24" width="56" height="48"/>'+line('M-50 0H-28M28 0H50M0 24V50')+text('7805',0,-6,10)+text('IN',-19,4,7)+text('OUT',17,4,7)+text('GND',0,19,7);break;
 case 'crystal':s=line('M-50 0H-14M-14 -20V20M14 -20V20M14 0H50')+'<rect x="-7" y="-15" width="14" height="30"/>';break;
+case 'pjfet':s='<circle r="27"/>'+line('M0 -50V-20H-12V20H0V50M-50 0H-12')+'<path d="M-13 -6L-25 0L-13 6Z" fill="currentColor"/>';break;
+case 'opampsupply':s='<path d="M-30 -36L36 0L-30 36Z" class="sym-tint"/>'+line('M-60 -20H-30M-60 20H-30M36 0H60M0 -60V-19.6M0 60V19.6')+text('+',-21,-15,14)+text('−',-21,25,14)+text('V+',10,-44,8)+text('V−',10,50,8);break;
+case 'regulatorneg':s='<rect x="-28" y="-24" width="56" height="48"/>'+line('M-50 0H-28M28 0H50M0 24V50')+text('−'+format(c.value,'V'),0,-9,9)+text('IN',-19,4,7)+text('OUT',17,4,7)+text('GND',0,19,7);break;
+case 'ferrite':s=line('M-50 0H-22M22 0H50')+'<rect x="-22" y="-9" width="44" height="18" rx="8"/>'+line('M-9 14L9 -14');break;
+case 'bulb':s='<circle r="24"/>'+line('M-50 0H-14L-9 -9L-3 9L3 -9L9 9L14 0H50');break;
+case 'rgbled':s=['R','G','B'].map((n,i)=>{const y=i*30-30;return line(`M-50 ${y}H-10M10 ${y}H28`)+`<path class="sym-tint" d="M-10 ${y-9}V${y+9}L10 ${y}Z"/>`+line(`M10 ${y-9}V${y+9}`)+text(n,-30,y-5,9);}).join('')+line('M28 -30V30M28 0H50');break;
+case 'dualdiode':{const mode=c.arrangement??0,tri=(x,y,right)=>`<path class="sym-tint" d="M${x-(right?8:-8)} ${y-8}V${y+8}L${x+(right?8:-8)} ${y}Z"/>`+line(`M${x+(right?8:-8)} ${y-8}V${y+8}`);s=line('M-50 -20H25V20H-50M25 0H50')+tri(-10,-20,mode!==1)+tri(-10,20,mode===0);break;}
+case 'dpdt':{const on=Number(c.value)>=1;s=[-30,30].map(y=>line(`M-50 ${y}H-20M20 ${y-10}H50M20 ${y+10}H50M-20 ${y}L16 ${on?y+9:y-9}`)+`<circle cx="-20" cy="${y}" r="2.2" fill="currentColor"/><circle cx="20" cy="${y-10}" r="2.6"/><circle cx="20" cy="${y+10}" r="2.6"/>`).join('')+line('M-2 -30V30').replace('<path ','<path stroke-dasharray="4 3" ');break;}
+case 'npnbias':case 'pnpbias':{const n=c.type==='npnbias';s='<circle r="30"/>'+line('M-50 0H-26M-10 0H-4M-4 -15V15M-4 -7L14 -20V-24M0 -50V-24H14M-4 7L14 20V24M0 50V24H14M-7 0V8M-7 19V24H0')+'<rect x="-26" y="-4" width="16" height="8"/><rect x="-10" y="8" width="6" height="11"/>'+`<path d="${n?'M14 20L6 18.5L10 13Z':'M-3 8L5 9L1.5 14.5Z'}" fill="currentColor"/>`;break;}
+case 'nmosdep':s='<circle r="27"/>'+line('M-50 0H-14V-14V14M0 -50V-14H-8M0 50V14H-8M-8 0H0V14')+'<path d="M-8 -18V18" stroke-width="4"/><path d="M-8 0L0 -4V4Z" fill="currentColor"/>';break;
+case 'triode':case 'pentode':{const p=c.type==='pentode';s='<circle r="30"/>'+line('M0 -50V-18M-14 -18H14M0 50V24M-12 24V18H12V22')+line(`M-50 ${p?10:0}H-14M-8 ${p?10:0}H-2M4 ${p?10:0}H10`)+(p?line('M50 -10H14M8 -10H2M-4 -10H-10'):'');break;}
+case 'tubediode':s='<circle r="30"/>'+line('M0 -50V-14M-14 -14H14M0 50V20M-12 20V14H12V18');break;
+case 'ssr':case 'optotriac':s='<rect x="-34" y="-34" width="68" height="68" rx="2"/>'+line('M-50 -20H-20V-8M-20 8V20H-50M-27 8H-13')+'<path class="sym-tint" d="M-27 -8H-13L-20 8Z"/>'+line('M-9 -5L-1 -5M-9 3L-1 3')+(c.type==='ssr'?line('M50 -20H18V-10M18 10V20H50M18 10L10 -8')+'<circle cx="18" cy="-10" r="2.2"/><circle cx="18" cy="10" r="2.2"/>':line('M50 -20H18V-9M18 9V20H50M8 -9H28M8 9H28')+'<path d="M8 -9H18L13 9Z" fill="currentColor"/><path d="M18 9H28L23 -9Z" fill="currentColor"/>');break;
+case 'transformer2':s=line('M-50 -40H-20M-50 40H-20M50 -40H20M50 -10H20M50 10H20M50 40H20M-20 -40C2 -40 2 -20 -20 -20C2 -20 2 0 -20 0C2 0 2 20 -20 20C2 20 2 40 -20 40M20 -40C2 -40 2 -25 20 -25C2 -25 2 -10 20 -10M20 10C2 10 2 25 20 25C2 25 2 40 20 40M-3 -42V42M3 -42V42');break;
+case 'isource':s='<circle r="24"/>'+line('M-50 0H-24M24 0H50M-14 0H8')+'<path d="M8 -5L16 0L8 5Z" fill="currentColor"/>'+line('M-10 14C-6 6 -3 6 0 14C3 22 6 22 10 14');break;
 case 'jfet':s='<circle r="27"/>'+line('M0 -50V-20H-12V20H0V50M-50 0H-12')+'<path d="M-25 -6L-13 0L-25 6Z" fill="currentColor"/>';break;
 case 'scr':s='<path d="M-15 -16L13 0L-15 16Z" fill="currentColor"/><path d="M13 -17V17" stroke-width="3.6" stroke-linecap="butt"/>'+line('M-50 0H-15M13 0H50M13 9L20 16V40');break;
 case 'triac':s='<path d="M-18 -20V0L18 -10Z" fill="currentColor"/><path d="M18 0V20L-18 10Z" fill="currentColor"/><path d="M-18 -22V22M18 -22V22" stroke-width="3.6" stroke-linecap="butt"/>'+line('M-50 0H-18M18 0H50M10 17.8L20 29V40');break;

@@ -1,9 +1,11 @@
+import {valueChanged} from '../dist/parts.mjs';
 import {readSavedProjects} from '../dist/saved-projects.mjs';
 import {firmwareButton} from '../dist/firmware-ui.mjs';
 // Native DOM/timers/Worker transport substitutes; handlers are read from the current app.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
+import {StoredBoard} from '../dist/stored-board.mjs';
 import {catalog,byType,makeComponent,pins,format,parseValue} from '../dist/catalog.mjs';
 import {simulate,topology} from '../dist/engine.mjs';
 import {snapPoint,magneticPosition,relocateWires} from '../dist/geometry.mjs';
@@ -58,8 +60,8 @@ function editor(extra={}){
   elements.set(id,el);return el;
  };
  for(const [id,type,fallback,allowed]of Object.values(settingFields)){const el=get(id);el.value=String(fallback);el.checked=fallback===true;if(allowed&&!el.options.length)el.options=allowed.map(value=>({value:String(value)}));}
- ctx=vm.createContext({$:get,document,localStorage:{getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v)},setTimeout:(fn,delay)=>{timers.set(++timerId,{fn,delay});return timerId;},clearTimeout:id=>timers.delete(id),performance:{now:()=>now},structuredClone,crypto,readSavedProjects,Math,JSON,Number,
-  firmwareButton,firmwareEditor:{open(){},refresh(){}},project:fixture(),selected:null,catalog,byType,makeComponent,pins,format,parseValue,simulate,topology,snapPoint,magneticPosition,relocateWires,validateProject,validateProperty,validateRating,settingFields,captureSimulation,restoreSimulation,numericSettings,settingValue,validateSettingInput,fieldEdits:new FieldEdits(),control,controlFraction,controlValue,duplicate,loadExample,examples,appendTrace,liveRate,liveBatch,samplingPlan,scopeTraces,labelLayout,componentBounds,ratingsOf,ratingLabels,symbol,modelDefinitions,deviceDetails,deviceVisual,libraryItems,modelStatus,modelSummary,netView,netMembers,signalValues,signalChoice,choiceSignal,signalLabel,signalMembers,anchorLabel,
+ ctx=vm.createContext({valueChanged,$:get,document,localStorage:{getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v)},setTimeout:(fn,delay)=>{timers.set(++timerId,{fn,delay});return timerId;},clearTimeout:id=>timers.delete(id),performance:{now:()=>now},structuredClone,crypto,readSavedProjects,Math,JSON,Number,
+  firmwareButton,firmwareEditor:{open(){},refresh(){}},boards:new StoredBoard({storage:{getItem:()=>null,setItem(){},removeItem(){}}}),project:fixture(),selected:null,catalog,byType,makeComponent,pins,format,parseValue,simulate,topology,snapPoint,magneticPosition,relocateWires,validateProject,validateProperty,validateRating,settingFields,captureSimulation,restoreSimulation,numericSettings,settingValue,validateSettingInput,fieldEdits:new FieldEdits(),control,controlFraction,controlValue,duplicate,loadExample,examples,appendTrace,liveRate,liveBatch,samplingPlan,scopeTraces,labelLayout,componentBounds,ratingsOf,ratingLabels,symbol,modelDefinitions,deviceDetails,deviceVisual,libraryItems,modelStatus,modelSummary,netView,netMembers,signalValues,signalChoice,choiceSignal,signalLabel,signalMembers,anchorLabel,
   category:'Pasivos',availability:'simulatable',collection:'all',favorites:[],recent:[],libraryPreview:'resistor',tool:'select',placing:null,wireStart:null,wirePoints:[],pointer:null,result:null,undoStack:[],redoStack:[],view:{x:0,y:0,w:1000,h:620},liveMode:false,liveState:null,liveTimer:null,inputTimer:null,saveTimer:null,revision:0,requestId:0,pending:null,scopeCursor:null,magnet:null,lastComponentPress:null,lastLabelPress:null,queuedSimulation:null,recoveryBackup:null,pastePending:false,copiedComponent:null,labelsEditing:false,propertyTab:'main',liveOriginWall:0,liveOriginTime:0,liveTrace:null,liveSpan:.02,liveSpeed:1,liveLag:false,placementRotation:0,repeatPlacement:false,previewPoint:null,wirePointLengths:[],netAnchor:null,measurementStart:null,hoverSignal:null,
   worker:{postMessage:m=>posts.push(structuredClone(m))},scopeChannels,instrument:{positions:{time:[.25,.75],level:[.35,.65]},traces:[]},currentFlow:{paused:false},esc:escapeHTML,
   toast:m=>events.push(['toast',m]),download:(...args)=>downloads.push(args),render:opts=>{events.push(['render',opts]);if(document.activeElement!==get('project-name'))get('project-name').value=ctx.project.name;},drawScope:()=>events.push(['drawScope']),fit:()=>events.push(['fit']),openProperties:()=>events.push(['openProperties']),animatePanels:(el,fn)=>fn(),

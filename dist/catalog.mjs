@@ -1,11 +1,16 @@
+export {parseValue} from './values.mjs';
 import {extraPins} from './pin-layouts.mjs';
 import {extendedTypes,modelDefaults} from './model-definitions.mjs';
 import {knownCatalog} from './known-components.mjs';
 import {stripCatalog} from './led-strips.mjs';
 import {industrialCatalog} from './industrial-devices.mjs';
-import {defaultSketches} from './mcu-board.mjs';
+import {defaultSketches,boardSpecs,boardCatalog} from './mcu-board.mjs';
 import {controlCatalog} from './control-devices.mjs';
 import {proCatalog} from './pro-devices.mjs';
+import {supplyCatalog} from './supply-devices.mjs';
+import {logicCatalog} from './logic-devices.mjs';
+import {arrayCatalog} from './array-devices.mjs';
+import {powerCatalog} from './power-devices.mjs';
 const c=(type,name,category,symbol,value,unit,prefix,model='linear',extra={})=>({type,name,category,symbol,value,unit,prefix,model,...extra});
 export const catalog=[
  c('resistor','Resistencia','Pasivos','resistor',1000,'Ω','R'),c('capacitor','Capacitor','Pasivos','capacitor',.000001,'F','C','linear',{ic:0}),c('inductor','Inductor','Pasivos','inductor',.01,'H','L','linear',{ic:0}),c('pot','Potenciómetro','Pasivos','pot',10000,'Ω','RV','linear',{position:.5}),c('electrolytic','Capacitor electrolítico','Pasivos','capacitor',.0001,'F','C','linear',{ic:0}),c('fuse','Fusible ideal','Pasivos','resistor',.01,'Ω','F'),c('ldr','Fotoresistencia','Pasivos','resistor',10000,'Ω','R'),c('thermistor','Termistor (R fija)','Pasivos','resistor',10000,'Ω','RT'),
@@ -16,8 +21,9 @@ export const catalog=[
  c('voltmeter','Voltímetro','Instrumentos','meter',0,'V','VM'),c('ammeter','Amperímetro','Instrumentos','meter',0,'A','AM'),c('probe','Sonda de tensión','Instrumentos','probe',0,'V','TP'),c('ohmmeter','Ohmímetro','Instrumentos','meter',0,'Ω','OM','symbol'),
  ...[['arduino','Arduino Uno'],['esp32','ESP32'],['555','Temporizador NE555'],['regulator','Regulador 7805'],['crystal','Cristal de cuarzo'],['jfet','Transistor JFET'],['scr','Tiristor SCR'],['triac','TRIAC'],['bridge','Puente rectificador'],['optocoupler','Optoacoplador'],['speaker','Altavoz'],['buzzer','Buzzer'],['servo','Servomotor'],['connector','Conector'],['dip','DIP switch'],['seven','Decoder BCD'],['adc','Conversor ADC'],['dac','Conversor DAC']].map(([t,n])=>c(t,n,t==='arduino'||t==='esp32'?'Microcontroladores':'Otros','box',5,'V','U','symbol')),
 ];
-catalog.push(...knownCatalog,...stripCatalog,...industrialCatalog,...controlCatalog,...proCatalog);
-for(const d of catalog)if(['arduino','esp32'].includes(d.type))Object.assign(d,{model:'dynamic',firmware:defaultSketches[d.type],libraries:[],serialInput:'',outputResistance:d.type==='arduino'?25:40,quiescentCurrent:d.type==='arduino'?.01:.08});
+catalog.push(...knownCatalog,...stripCatalog,...industrialCatalog,...controlCatalog,...proCatalog,...supplyCatalog,...arrayCatalog,...powerCatalog,...logicCatalog);
+catalog.push(...boardCatalog);
+for(const d of catalog)if(boardSpecs[d.type])Object.assign(d,{model:'dynamic',firmware:defaultSketches[d.type],libraries:[],serialInput:'',outputResistance:boardSpecs[d.type].resistance,quiescentCurrent:boardSpecs[d.type].consumption});
 const nominalOverrides={esp32:{name:'ESP32 Dev Module',value:3.3,unit:'V'},crystal:{value:16e6,unit:'Hz'},speaker:{value:8,unit:'Ω'},bridge:{value:.7,unit:'V umbral'},optocoupler:{value:100,unit:'% CTR'},connector:{value:2,unit:'contactos'},jfet:{value:-2,unit:'V corte'},scr:{value:.01,unit:'A puerta'},triac:{value:.01,unit:'A puerta'}};
 for(const d of catalog)if(nominalOverrides[d.type])Object.assign(d,nominalOverrides[d.type]);
 for(const d of catalog)if(extendedTypes.includes(d.type))Object.assign(d,{model:'dynamic'},modelDefaults(d.type));
@@ -27,7 +33,14 @@ export const byType=Object.assign(Object.create(null),Object.fromEntries(catalog
 // Parts imported from KiCad with no model here: known to the editor, not to the library.
 byType.kicadpart={type:'kicadpart',name:'Componente KiCad',category:'Otros',symbol:'box',value:0,unit:'',prefix:'U',model:'symbol'};
 export const gateTypes=['and','or','not','nand','nor','xor','xnor','buffer'];
-export function pins(c){let p;if(c.art?.pins)p=c.art.pins;else if(c.type==='kicadpart'){const list=c.pinList||[],half=Math.ceil(list.length/2);p=list.map((_,i)=>i<half?[-60,(i-Math.floor(half/2))*20]:[60,(i-half-Math.floor((list.length-half)/2))*20]);}else if(Object.hasOwn(extraPins,c.type))p=extraPins[c.type].map(p=>[p.x,p.y]);else if(['ground','probe'].includes(c.type))p=[[0,-30]];else if(['npn','pnp','nmos','pmos'].includes(c.type))p=[[0,-50],[-50,0],[0,50]];else if(['opamp','comparator'].includes(c.type))p=[[-50,-20],[-50,20],[50,0]];else if(gateTypes.includes(c.type))p=['not','buffer'].includes(c.type)?[[-50,0],[50,0]]:[[-50,-20],[-50,20],[50,0]];else if(c.type==='pot')p=[[-50,0],[50,0],[0,40]];else p=[[-50,0],[50,0]];if(c.mirror)p=p.map(([x,y])=>[-x,y]);let a=(c.rotation||0)*Math.PI/180;return p.map(([x,y])=>({x:c.x+Math.round(x*Math.cos(a)-y*Math.sin(a)),y:c.y+Math.round(x*Math.sin(a)+y*Math.cos(a))}));}
+function drawnPins(c){let p;if(c.art?.pins)p=c.art.pins;else if(c.type==='kicadpart'){const list=c.pinList||[],half=Math.ceil(list.length/2);p=list.map((_,i)=>i<half?[-60,(i-Math.floor(half/2))*20]:[60,(i-half-Math.floor((list.length-half)/2))*20]);}else if(Object.hasOwn(extraPins,c.type))p=extraPins[c.type].map(p=>[p.x,p.y]);else if(['ground','probe'].includes(c.type))p=[[0,-30]];else if(['npn','pnp','nmos','pmos'].includes(c.type))p=[[0,-50],[-50,0],[0,50]];else if(['opamp','comparator'].includes(c.type))p=[[-50,-20],[-50,20],[50,0]];else if(gateTypes.includes(c.type))p=['not','buffer'].includes(c.type)?[[-50,0],[50,0]]:[[-50,-20],[-50,20],[50,0]];else if(c.type==='pot')p=[[-50,0],[50,0],[0,40]];else p=[[-50,0],[50,0]];if(c.mirror)p=p.map(([x,y])=>[-x,y]);let a=(c.rotation||0)*Math.PI/180;return p.map(([x,y])=>({x:c.x+Math.round(x*Math.cos(a)-y*Math.sin(a)),y:c.y+Math.round(x*Math.sin(a)+y*Math.cos(a))}));}
+// Terminals with no place on the sheet, such as a chip's supply pins kept in another unit of its
+// KiCad symbol, reach their net by name. An empty name leaves the terminal alone.
+export function pins(c){
+ const list=drawnPins(c);
+ if(c.netPins)for(const [index,net]of Object.entries(c.netPins))if(list[index])list[index]={x:c.x,y:c.y,net,key:net?'net:'+net:'open:'+c.id+':'+index};
+ return list;
+}
+export const pinKey=p=>p.key??`${p.x},${p.y}`;
 export function format(v,unit=''){if(!Number.isFinite(v))return '—';if(v===0)return '0'+(unit?' '+unit:'');const scales=[[1e9,'G'],[1e6,'M'],[1e3,'k'],[1,''],[1e-3,'m'],[1e-6,'µ'],[1e-9,'n'],[1e-12,'p']];const [s,p]=scales.find(([s])=>Math.abs(v)>=s)||scales.at(-1);return `${Number((v/s).toPrecision(4))} ${p}${unit}`.trim();}
-export function parseValue(str){const m=String(str).trim().replace('μ','µ').match(/^([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?)\s*(meg|[GMkmuµnp])?\s*(?:Ω|ohm|V|A|F|H|Hz|s|W|K|lx)?$/i);if(!m)throw Error('Valor inválido. Ejemplos: 1000, 4,7k, 100n, 10u.');const scale={G:1e9,g:1e9,M:1e6,meg:1e6,k:1e3,m:1e-3,u:1e-6,'µ':1e-6,n:1e-9,p:1e-12};const prefix=m[2],factor=prefix?(scale[prefix]??scale[prefix.toLowerCase()]):1;if(factor===undefined)throw Error('Prefijo desconocido.');const v=Number(m[1].replace(',','.'))*factor;if(!Number.isFinite(v))throw Error('El valor debe ser finito.');return v;}
 export function makeComponent(type,x,y,components=[]){const d=typeof type==='string'&&Object.hasOwn(byType,type)?byType[type]:null;if(!d)throw Error('Componente desconocido');let n=1;while(components.some(c=>c.ref===d.prefix+n))n++;return {...d,id:crypto.randomUUID(),ref:d.prefix+n,x,y,rotation:0};}

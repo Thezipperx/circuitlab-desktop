@@ -1,5 +1,7 @@
 import {makeComponent,pins} from './catalog.mjs';
 import {industrialPins} from './industrial-devices.mjs';
+import {supplyPins,supplyGates} from './supply-devices.mjs';
+const layouts={...industrialPins,...supplyPins};
 const definitions={
  motorac:['Motor AC monofásico · arranque','Motor a 230 V RMS (325,3 V pico), 50 Hz y cuatro polos. El equivalente incluye arranque auxiliar ideal: observá corriente, velocidad, par y deslizamiento en transitorio.'],
  motor3ac:['Motor AC trifásico · tres fases','Tres senoidales de 230,9 V RMS por fase (400 V RMS entre líneas), a 50 Hz y fases 0°, −120° y 120°. Motor en estrella: intercambiar dos fases invierte el sentido de giro.'],
@@ -10,13 +12,20 @@ const definitions={
  hc00:['74HC00 · NAND con alimentación','Una sección NAND del 74HC00. A alterna a 5 Hz y B queda alto; Y invierte A. VCC/GND explícitos y carga de 1 kΩ.'],
  hc86:['74HC86 · XOR con alimentación','Una sección XOR del 74HC86. A y B alternan a 5 Hz y 2 Hz: Y queda alto cuando sus niveles difieren. VCC/GND explícitos y carga de 1 kΩ.'],
  cd4051:['CD4051 · señal analógica por X2','A = 0, B = 1, C = 0 eligen X2; INH = 0 habilita. X2 recibe una senoidal de 1 V pico y offset de 2,5 V. COM la entrega a una carga de 10 kΩ por el canal bidireccional de 125 Ω.'],
- hallswitch:['Sensor Hall · histéresis y pull-up','Sensor digital alimentado a 5 V, campo inicial de 8 mT y resistencia pull-up externa de 1 kΩ. OUT baja cuando B ≥ 5 mT y se libera cuando B ≤ 2 mT; cambiá el campo en Avanzadas.']
+ hallswitch:['Sensor Hall · histéresis y pull-up','Sensor digital alimentado a 5 V, campo inicial de 8 mT y resistencia pull-up externa de 1 kΩ. OUT baja cuando B ≥ 5 mT y se libera cuando B ≤ 2 mT; cambiá el campo en Avanzadas.'],
+ opampsupply:['Operacional con alimentación simple','Seguidor de tensión alimentado con +12 V y 0 V. La entrada oscila entre −2 y +14 V, y la salida se recorta cerca de cada riel. Elegí un modelo comercial para ver otra excursión.'],
+ ...Object.fromEntries(Object.entries(supplyGates).map(([type,g])=>[type,[`${g.part} · ${g.name} con alimentación`,`Una sección del ${g.part}. ${g.inputs>1?'A alterna a 5 Hz y B a 2 Hz':'La entrada alterna a 5 Hz'}. VCC/GND explícitos y carga de 1 kΩ.`]])),
+ cd4066:['CD4066 · llave analógica','CTRL alterna a 2 Hz y deja pasar una senoidal de 20 Hz hacia una carga de 10 kΩ mientras está alto.'],
+ pjfet:['JFET canal P · corriente según la puerta','La puerta varía entre 0 y +3 V sobre la fuente: la corriente de drenador baja hasta cortarse en 2 V.'],
+ regulatorneg:['Regulador negativo · −5 V','Entrada de −12 V y carga de 100 Ω. La salida queda 5 V por debajo de GND.'],
+ ferrite:['Ferrite · filtro de ruido','Una señal de 100 MHz atraviesa el ferrite hacia 50 Ω: casi toda la tensión queda en el componente.'],
+ bulb:['Lámpara incandescente · pico de encendido','Lámpara de 12 V y 5 W conectada a 12 V: la corriente arranca unas 15 veces más alta y baja al calentarse el filamento.']
 };
 function builder(type){
  const [name,description]=definitions[type],p={version:1,id:crypto.randomUUID(),name,description,components:[],wires:[]};
  const add=(kind,x,y,rotation=0,value,extra={})=>{const c=makeComponent(kind,x,y,p.components);Object.assign(c,{rotation},extra);if(value!==undefined)c.value=value;p.components.push(c);return c;};
  const wire=(...points)=>{const clean=points.filter((q,i)=>!i||q.x!==points[i-1].x||q.y!==points[i-1].y);for(let i=1;i<clean.length;i++)if(clean[i].x!==clean[i-1].x&&clean[i].y!==clean[i-1].y)throw Error('Ruta de ejemplo no ortogonal');if(clean.length>1)p.wires.push({id:crypto.randomUUID(),points:clean});};
- const ground=q=>add('ground',q.x,q.y+30),device=add(type,1000,800,0,undefined,type==='hallswitch'?{magneticField:8}:{}),layout=industrialPins[type];let firstSource,firstLoad;
+ const ground=q=>add('ground',q.x,q.y+30),device=add(type,1000,800,0,undefined,type==='hallswitch'?{magneticField:8}:{}),layout=layouts[type];let firstSource,firstLoad;
  const bank=index=>layout.map((q,i)=>i).filter(i=>(layout[i].x<0)===(layout[index].x<0)),row=index=>{let y=810+(bank(index).indexOf(index)-(bank(index).length-1)/2)*60;const ys=pins(device).map(p=>p.y);while(ys.includes(y))y+=10;return y;};
  const track=index=>layout[index].x<0?800+bank(index).indexOf(index)*10:1120+bank(index).indexOf(index)*10;
  const fan=(index,end)=>{const q=pins(device)[index],x=track(index);wire(end,{x,y:end.y},{x,y:q.y},q);};
@@ -29,7 +38,7 @@ function contactorExample(){
  const {p,device,supply,reference,load,preset}=builder('contactor');supply(0,24);reference(1);for(const i of [2,4,6,8,10]){supply(i,24);load(i+1,1000);}return preset(.1);
 }
 function generic(type){
- const {device,supply,reference,load,preset}=builder(type);
+ const b=builder(type),{device,supply,reference,load,preset}=b;
  if(type==='motorac'){supply(0,230*Math.SQRT2,'ac',{frequency:50,ratings:{maxCurrent:30}});reference(1);return preset(.6,{quantityB:'current'});}
  if(type==='motor3ac'){[0,-120,120].forEach((phase,i)=>supply(i,400/Math.sqrt(3)*Math.SQRT2,'ac',{frequency:50,phase,ratings:{maxCurrent:30}}));return preset(.6,{quantityB:'current'});}
  if(type==='solenoid'){supply(0,24,'pulse',{frequency:2,duty:.5,ratings:{maxCurrent:5}});reference(1);return preset(1,{quantityB:'current'});}
@@ -38,6 +47,13 @@ function generic(type){
  if(['hc00','hc86'].includes(type)){supply(0,5,'clock',{frequency:5,duty:.5});supply(1,5,type==='hc86'?'clock':'dc',{frequency:2,duty:.5});supply(2,5);reference(3);load(4);return preset(.6);}
  if(type==='cd4051'){for(let i=0;i<8;i++)supply(i,i===2?1:0,i===2?'ac':'dc',i===2?{frequency:5,offset:2.5}:{});load(8,10000);[0,5,0,0,5].forEach((value,i)=>supply(9+i,value));reference(14);reference(15);return preset(.6);}
  if(type==='hallswitch'){supply(0,5);reference(1);load(2,1000,true);return preset(.02,{mode:'dc'});}
+ if(supplyGates[type]){const n=supplyGates[type].inputs;supply(0,5,'clock',{frequency:5,duty:.5});if(n>1)supply(1,5,'clock',{frequency:2,duty:.5});supply(n,5);reference(n+1);load(n+2);return preset(.6);}
+ if(type==='opampsupply'){const {p,add,wire,ground}=b,u=device,q=pins(u),a=add('ac',760,900,90,8,{frequency:50,offset:6}),vp=add('dc',1200,740,90,12),r=add('resistor',1160,900,90,10000);wire(q[0],{x:760,y:780},pins(a)[0]);ground(pins(a)[1]);wire(q[2],{x:1000,y:690},pins(vp)[0]);ground(pins(vp)[1]);ground(q[3]);wire(q[4],{x:1160,y:800},pins(r)[0]);ground(pins(r)[1]);wire(q[1],{x:900,y:820},{x:900,y:960},{x:1100,y:960},{x:1100,y:800});p.simulation={mode:'transient',duration:.04,steps:1000,speed:'auto',channelA:a.ref,channelB:r.ref};return p;}
+ if(type==='cd4066'){supply(0,2,'ac',{frequency:20,offset:2.5});supply(1,5,'clock',{frequency:2,duty:.5});supply(2,5);reference(3);load(4,10000);return preset(.6);}
+ if(type==='pjfet'){supply(1,1.5,'ac',{frequency:50,offset:1.5});const i=supply(0,-10);reference(2);b.p.simulation={mode:'transient',duration:.04,steps:1000,speed:'auto',channelA:b.p.components.find(c=>c.type==='ac').ref,channelB:i.ref,quantityB:'current'};return b.p;}
+ if(type==='regulatorneg'){supply(0,-12);load(1,100);reference(2);return preset(.02,{mode:'dc'});}
+ if(type==='ferrite'){supply(0,1,'ac',{frequency:1e8});load(1,50);return preset(5e-8);}
+ if(type==='bulb'){supply(0,12,'dc',{ratings:{maxCurrent:10}});reference(1);return preset(.5,{quantityB:'current'});}
  throw Error('Tipo industrial sin ejemplo');
 }
 export function industrialStarterExample(){

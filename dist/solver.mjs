@@ -4,6 +4,7 @@
 // non-linear circuit once its operating region stops changing, restamp the same
 // matrix on every step: those solves then cost O(n^2) instead of O(n^3).
 
+export class OutOfRangeError extends Error{constructor(){super('Resultado fuera de rango: revisá valores extremos o fuentes sin resistencia.');this.name='OutOfRangeError';}}
 export class SingularMatrixError extends Error {
  constructor(unknown){
   super('Circuito singular: revisá nodos flotantes, cortocircuitos y fuentes ideales en paralelo.');
@@ -83,7 +84,7 @@ export class LinearSolver {
  solve(A,b){
   if(this.sameMatrix(A))this.reuses++;else this.factor(A);
   const x=this.substitute(b);
-  for(let i=0;i<x.length;i++)if(!Number.isFinite(x[i])||Math.abs(x[i])>1e12)throw Error('Resultado fuera de rango: revisá valores extremos o fuentes sin resistencia.');
+  for(let i=0;i<x.length;i++)if(!Number.isFinite(x[i])||Math.abs(x[i])>1e12)throw new OutOfRangeError();
   return x;
  }
 }

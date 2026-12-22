@@ -1,7 +1,7 @@
 import {pins} from './catalog.mjs';
 export const GRID=10;
 export const snapPoint=p=>({x:Math.round(p.x/GRID)*GRID,y:Math.round(p.y/GRID)*GRID});
-export function magneticPosition(c,position,components,tolerance=10){const candidate={...c,...snapPoint(position)},own=pins(candidate);let best=null;for(const other of components){if(other.id===c.id)continue;for(const a of own)for(const b of pins(other)){const distance=Math.hypot(b.x-a.x,b.y-a.y);if(distance<=tolerance&&(!best||distance<best.distance))best={distance,dx:b.x-a.x,dy:b.y-a.y,target:b};}}return best?{x:candidate.x+best.dx,y:candidate.y+best.dy,target:best.target}:{x:candidate.x,y:candidate.y,target:null};}
+export function magneticPosition(c,position,components,tolerance=10){const placed=c=>pins(c).filter(p=>p.key===undefined),candidate={...c,...snapPoint(position)},own=placed(candidate);let best=null;for(const other of components){if(other.id===c.id)continue;for(const a of own)for(const b of placed(other)){const distance=Math.hypot(b.x-a.x,b.y-a.y);if(distance<=tolerance&&(!best||distance<best.distance))best={distance,dx:b.x-a.x,dy:b.y-a.y,target:b};}}return best?{x:candidate.x+best.dx,y:candidate.y+best.dy,target:best.target}:{x:candidate.x,y:candidate.y,target:null};}
 const same=(a,b)=>a.x===b.x&&a.y===b.y;
 const onSegment=(p,a,b)=>a.x===b.x?p.x===a.x&&p.y>=Math.min(a.y,b.y)&&p.y<=Math.max(a.y,b.y):p.y===a.y&&p.x>=Math.min(a.x,b.x)&&p.x<=Math.max(a.x,b.x);
 function safeRoute(start,end,wires,protectedPins,preferred=[]){
@@ -11,6 +11,7 @@ function safeRoute(start,end,wires,protectedPins,preferred=[]){
  for(const ps of candidates()){const path=clean(ps);if(path.length>=2&&valid(path))return path;}throw Error('No hay espacio para conservar las conexiones. Mové el componente a una zona más despejada.');
 }
 export function relocateWires(wires,oldPins,newPins,{stationaryPins=[],tetherIds=[]}={}){
+ oldPins=oldPins.filter(p=>p.key===undefined);newPins=newPins.filter(p=>p.key===undefined);stationaryPins=stationaryPins.filter(p=>p.key===undefined);
  const shared=oldPins.map(p=>stationaryPins.some(q=>same(p,q))||wires.filter(w=>same(w.points[0],p)||same(w.points.at(-1),p)).length>1||wires.some(w=>w.points.some((b,i)=>i>0&&onSegment(p,w.points[i-1],b)&&!same(p,w.points[0])&&!same(p,w.points.at(-1)))));
  // Interior junctions may be implicit: a branch can end halfway along a segment.
  // Keep the trunk between all junctions and route only the movable terminal tails.

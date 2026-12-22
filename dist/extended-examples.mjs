@@ -1,5 +1,6 @@
 import {makeComponent,pins} from './catalog.mjs';
 import {industrialExample} from './industrial-examples.mjs';
+import {deviceExample} from './device-examples.mjs';
 
 // Each specimen has its own sources, loads and explicit reference. Wire corners
 // use the same 10-unit grid as component terminals; crossings have no junction.
@@ -166,4 +167,4 @@ function timerExample(){
 }
 
 const factories={relay:relayExample,transformer:transformerExample,motor:()=>energized('motor'),ohmmeter:ohmmeterExample,crystal:crystalExample,speaker:()=>energized('speaker'),buzzer:()=>energized('buzzer'),servo:servoExample,connector:connectorExample,dip:dipExample,jfet:jfetExample,scr:()=>thyristorExample('scr'),triac:()=>thyristorExample('triac'),bridge:bridgeExample,optocoupler:optocouplerExample,'555':timerExample,regulator:regulatorExample,dff:dffExample,counter:counterExample,mux:muxExample,display:displayExample,seven:sevenExample,adc:adcExample,dac:dacExample};
-export function extendedExample(type){return typeof type==='string'&&types.has(type)?factories[type]():industrialExample(type);}
+export function extendedExample(type){return typeof type==='string'&&types.has(type)?factories[type]():industrialExample(type)||deviceExample(type);}

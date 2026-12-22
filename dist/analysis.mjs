@@ -109,6 +109,7 @@ function reactivePatches(project,top,size,readings={},temperature=27){
   if(['nmos','pmos'].includes(c.type)&&(c.cgs>0||c.cgd>0))patches.push((re,im,w)=>{stampAdmittance(re,im,size,ns[1],ns[2],0,w*(c.cgs||0));stampAdmittance(re,im,size,ns[1],ns[0],0,w*(c.cgd||0));});
   if(['capacitor','electrolytic'].includes(c.type))patches.push((re,im,w)=>stampAdmittance(re,im,size,ns[0],ns[1],0,w*c.value));
   else if(c.type==='inductor')patches.push((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-1e6,0);stampAdmittance(re,im,size,ns[0],ns[1],0,-1/(w*c.value));});
+  else if(c.type==='ferrite')patches.push((re,im,w)=>{const dc=c.dcResistance??.1,x=w*c.value/(TWO_PI*(c.cornerFrequency??3e7)),norm=c.value**2+x*x,[yr,yi]=reciprocal(dc+c.value*x*x/norm,c.value**2*x/norm);stampAdmittance(re,im,size,ns[0],ns[1],yr-1/dc,yi);});
   else if(c.type==='speaker')patches.push((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-1/c.value,0);const [yr,yi]=reciprocal(c.value,w*(c.inductance??.0002));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});
   else if(c.type==='relay')patches.push((re,im,w)=>{const r=c.windingResistance??400;stampAdmittance(re,im,size,ns[0],ns[1],-1/r,0);const [yr,yi]=reciprocal(r,w*(c.inductance??.5));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});
   else if(c.type==='crystal')patches.push((re,im,w)=>{
@@ -130,9 +131,31 @@ function reactivePatches(project,top,size,readings={},temperature=27){
 }
 
 // One dominant pole gives a real op-amp its finite gain-bandwidth product.
-function opampPoles(project,top,lin){
- const voltageSources=new Map(lin.sources.map((id,i)=>[id,lin.nodes+i]));
- return project.components.filter(c=>c.type==='opamp'&&c.gbw>0&&voltageSources.has(c.id)).map(c=>({row:voltageSources.get(c.id),plus:top.cp[c.id][0],minus:top.cp[c.id][1],gain:c.value,gbw:c.gbw}));
+// Each pole lists the matrix rows that hold the static gain and the factor it has there. An
+// amplifier biased against a rail has no gain in the matrix, so it has nothing to correct.
+function opampPoles(project,top,lin,readings){
+ const voltageSources=new Map(lin.sources.map((id,i)=>[id,lin.nodes+i])),poles=[];
+ for(const c of project.components){
+  if(!['opamp','opampsupply'].includes(c.type)||!(c.gbw>0))continue;
+  const ns=top.cp[c.id],r=readings[c.id];
+  if(!r||r.effect?.failed)continue;
+  const pole={plus:ns[0],minus:ns[1],gain:c.value,gbw:c.gbw};
+  if(c.type==='opamp'){
+   const [plus,minus]=r.pinVoltages;
+   if(voltageSources.has(c.id)&&Math.abs(c.value*(plus-minus))<=(c.rail||12))poles.push({...pole,rows:[[voltageSources.get(c.id),-1]]});
+  }else if(r.meta.powered&&!r.meta.saturated){
+   const g=1/c.outputResistance;
+   poles.push({...pole,rows:[[ns[4],-g],[r.current<0?ns[2]:ns[3],g]]});
+  }
+ }
+ return poles;
+}
+// Replaces A0 by A(jw) = A0 / (1 + jw A0 / wGBW) wherever the amplifier's gain was stamped.
+function stampPoles(poles,re,im,size,w){
+ for(const pole of poles){
+  const [gr,gi]=reciprocal(1,w*pole.gain/(TWO_PI*pole.gbw)),dr=pole.gain*(gr-1),di=pole.gain*gi;
+  for(const [row,factor]of pole.rows)if(row>=0)for(const [column,sign]of [[pole.plus,factor],[pole.minus,-factor]])if(column>=0){re[row*size+column]+=sign*dr;im[row*size+column]+=sign*di;}
+ }
 }
 
 function complexOutput(output,project,top,lin,solution,w){
@@ -193,8 +216,8 @@ export function acAnalysis(project,{source,start=10,stop=1e6,points=200,outputs=
  if(!outputs.length)throw Error('Elegí al menos una señal de salida.');
  const stimulus=project.components.find(c=>c.id===source);
  if(!stimulus)throw Error('Elegí la fuente que excita el circuito.');
- const op=simulate(project,{...simulation,mode:'dc',linearize:true}),lin=op.linearization,top=op.topology,{size,nodes}=lin;
- const {patches,approximated}=reactivePatches(project,top,size,op.readings,simulation.temperature),poles=opampPoles(project,top,lin);
+ const op=simulate(project,{...simulation,mode:'dc',linearize:true}),lin=op.linearization,top={...op.topology,cp:lin.cp},{size,nodes}=lin;
+ const {patches,approximated}=reactivePatches(project,top,size,op.readings,simulation.temperature),poles=opampPoles(project,top,lin,op.readings);
  const base=new Float64Array(size*size);
  for(let i=0;i<size;i++)base.set(lin.matrix[i],i*size);
  const branch=lin.sources.indexOf(stimulus.id),ns=top.cp[stimulus.id];
@@ -203,12 +226,7 @@ export function acAnalysis(project,{source,start=10,stop=1e6,points=200,outputs=
  for(const f of frequency){
   const w=TWO_PI*f,re=base.slice(),im=new Float64Array(size*size),bRe=new Float64Array(size),bIm=new Float64Array(size);
   for(const patch of patches)patch(re,im,w);
-  for(const pole of poles){
-   // Row: V(out) - A(jw)(V+ - V-) = 0 with A(jw) = A0 / (1 + jw A0 / wGBW).
-   const [gr,gi]=reciprocal(1,w*pole.gain/(TWO_PI*pole.gbw)),dr=pole.gain*(gr-1),di=pole.gain*gi;
-   if(pole.plus>=0){re[pole.row*size+pole.plus]-=dr;im[pole.row*size+pole.plus]-=di;}
-   if(pole.minus>=0){re[pole.row*size+pole.minus]+=dr;im[pole.row*size+pole.minus]+=di;}
-  }
+  stampPoles(poles,re,im,size,w);
   if(branch>=0)bRe[nodes+branch]=1;
   else{if(ns[0]>=0)bRe[ns[0]]-=1;if(ns[1]>=0)bRe[ns[1]]+=1;}
   const solution=solveComplex(re,im,bRe,bIm,size);
@@ -365,7 +383,7 @@ export function monteCarlo(project,{runs=50,tolerances={resistor:.05,capacitor:.
 export function thevenin(project,{positive,negative=null,exclude=null,simulation={}}={}){
  if(exclude&&[positive?.component,negative?.component].includes(exclude))throw Error('Elegí los nodos con otro componente: el retirado no puede definirlos.');
  const network=exclude?{...project,components:project.components.filter(c=>c.id!==exclude)}:project;
- const op=simulate(network,{...simulation,mode:'dc',faults:false,linearize:true}),lin=op.linearization,top=op.topology;
+ const op=simulate(network,{...simulation,mode:'dc',faults:false,linearize:true}),lin=op.linearization,top={...op.topology,cp:lin.cp};
  const node=anchor=>anchor?top.cp[anchor.component]?.[anchor.terminal]??-1:-1,p=node(positive),n=node(negative);
  if(p===n)throw Error('Elegí dos nodos distintos.');
  const at=(x,i)=>i<0?0:x[i],voltage=at(lin.solution,p)-at(lin.solution,n);
@@ -413,8 +431,8 @@ export function noiseAnalysis(project,{source,start=10,stop=1e6,points=120,outpu
  if(!(start>0&&stop>start))throw Error('Definí una frecuencia inicial positiva y menor que la final.');
  const stimulus=project.components.find(c=>c.id===source);
  if(!stimulus)throw Error('Elegí la fuente que se refiere a la entrada.');
- const temperature=simulation.temperature??27,op=simulate(project,{...simulation,mode:'dc',faults:false,linearize:true}),lin=op.linearization,top=op.topology,{size,nodes}=lin;
- const {patches}=reactivePatches(project,top,size,op.readings,temperature),poles=opampPoles(project,top,lin),generators=noiseSources(project,top,op.readings,temperature);
+ const temperature=simulation.temperature??27,op=simulate(project,{...simulation,mode:'dc',faults:false,linearize:true}),lin=op.linearization,top={...op.topology,cp:lin.cp},{size,nodes}=lin;
+ const {patches}=reactivePatches(project,top,size,op.readings,temperature),poles=opampPoles(project,top,lin,op.readings),generators=noiseSources(project,top,op.readings,temperature);
  if(!generators.length)throw Error('El circuito no tiene fuentes de ruido.');
  const base=new Float64Array(size*size);for(let i=0;i<size;i++)base.set(lin.matrix[i],i*size);
  const branch=lin.sources.indexOf(stimulus.id),target=project.components.find(c=>c.id===output.component),ns=top.cp[target.id],outP=output.kind==='node'?ns[output.terminal]:ns[0],outN=output.kind==='node'?-1:ns[1];
@@ -423,7 +441,7 @@ export function noiseAnalysis(project,{source,start=10,stop=1e6,points=120,outpu
  for(let index=0;index<frequency.length;index++){
   const f=frequency[index],w=TWO_PI*f,re=base.slice(),im=new Float64Array(size*size);
   for(const patch of patches)patch(re,im,w);
-  for(const pole of poles){const [gr,gi]=reciprocal(1,w*pole.gain/(TWO_PI*pole.gbw)),dr=pole.gain*(gr-1),di=pole.gain*gi;if(pole.plus>=0){re[pole.row*size+pole.plus]-=dr;im[pole.row*size+pole.plus]-=di;}if(pole.minus>=0){re[pole.row*size+pole.minus]+=dr;im[pole.row*size+pole.minus]+=di;}}
+  stampPoles(poles,re,im,size,w);
   // Forward solve for the gain; adjoint solve for every source's transfer at once.
   const tr=new Float64Array(size*size),ti=new Float64Array(size*size);
   for(let i=0;i<size;i++)for(let j=0;j<size;j++){tr[j*size+i]=re[i*size+j];ti[j*size+i]=im[i*size+j];}
