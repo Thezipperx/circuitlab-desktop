@@ -10,10 +10,10 @@ const oscillator=value=>({frequency:field('Frecuencia si faltan R y C externos',
 const supply=(on,off,idle)=>({onVoltage:field('Tensión de arranque',on,'V'),offVoltage:field('Tensión de corte',off,'V'),quiescentCurrent:field('Consumo en marcha',idle,'A',0)});
 export const controllerDefinitions={
  uc3842:{summary:'Controlador PWM de modo corriente (UC3842 a UC3845, UCC380x). RT de REF a RC y CT de RC a GND fijan la frecuencia. CS termina cada ciclo cuando alcanza (COMP − 1,4 V)/3, con máximo de 1 V. Usá el análisis transitorio.',fields:{...oscillator(100000),...supply(16,10,.011),halfRate:field('Ciclo máximo',0,'',0,1,true,['Hasta 96 % (3842, 3843)','Hasta 48 % (3844, 3845)']),outputResistance:field('Resistencia de salida',10,'Ω')}},
- tl494:{summary:'Controlador PWM TL494 con dos amplificadores de error, tiempo muerto ajustable y dos transistores de salida de 200 mA. RT y CT fijan la frecuencia. Con OC en REF las salidas alternan, y con OC a masa trabajan juntas.',fields:{...oscillator(50000),...supply(6.4,5.5,.0075),switchResistance:field('Resistencia de cada transistor',4,'Ω')}},
+ tl494:{summary:'Controlador PWM TL494 con dos amplificadores de error, tiempo muerto ajustable y dos transistores de salida de 200 mA. RT y CT fijan la frecuencia. Con OC en REF las salidas alternan, y con OC a masa trabajan juntas.',fields:{...oscillator(50000),...supply(6.4,5.5,.0075),bandwidth:field('Ancho de banda de los amplificadores',800000,'Hz'),switchResistance:field('Resistencia de cada transistor',4,'Ω')}},
  sg3525:{summary:'Controlador PWM SG3525 para puentes y push-pull: dos salidas alternadas, arranque suave en SS y apagado en SD. RT, CT y la resistencia entre CT y DIS fijan el oscilador; cada salida trabaja a la mitad.',fields:{...oscillator(100000),...supply(8,7,.014),outputResistance:field('Resistencia de salida',10,'Ω')}},
  gatedriver:{summary:'Excitador de medio puente (IR2101, IR2104, IR2110). LO maneja la llave inferior y HO la superior, referida a VS y alimentada por el capacitor entre VB y VS. Sin tiempo muerto interno ni retardos.',fields:{inputMode:field('Entradas',0,'',0,2,true,['HIN y LIN directas','HIN directa y LIN negada','IN y SD̅']),outputResistance:field('Resistencia de salida',20,'Ω'),minimumSupply:field('Alimentación mínima de cada salida',8,'V'),threshold:field('Umbral de entrada',2,'V'),quiescentCurrent:field('Consumo en reposo',.0003,'A',0)}},
- offline:{summary:'Regulador para fuentes de red con la llave adentro. BP se alimenta solo desde D y necesita un capacitor a S. Valor: límite de corriente. El control puede saltear ciclos o modular el ancho, según la familia.',fields:{frequency:field('Frecuencia de conmutación',132000,'Hz',10,1e7),controlMode:field('Control',0,'',0,2,true,['EN a masa saltea ciclos (TinySwitch)','Corriente en FB saltea ciclos (LinkSwitch)','Corriente en BP reduce el ancho (TOPSwitch)']),switchResistance:field('Resistencia de la llave',8,'Ω'),maximumDuty:field('Ciclo máximo',.65,'',.05,.95),bypassVoltage:field('Tensión de BP',5.8,'V'),quiescentCurrent:field('Consumo interno',.0003,'A',0)}},
+ offline:{summary:'Regulador para fuentes de red con la llave adentro. BP se alimenta solo desde D y necesita un capacitor a S. Valor: límite de corriente. El control puede saltear ciclos o modular el ancho, según la familia.',fields:{frequency:field('Frecuencia de conmutación',132000,'Hz',10,1e7),controlMode:field('Control',0,'',0,2,true,['EN a masa saltea ciclos (TinySwitch)','Corriente en FB saltea ciclos (LinkSwitch)','Corriente en BP reduce el ancho (TOPSwitch)']),switchResistance:field('Resistencia de la llave',8,'Ω'),maximumDuty:field('Ciclo máximo',.65,'',.05,.95),bypassVoltage:field('Tensión de BP',5.8,'V'),outputCapacitance:field('Capacidad del drenador',5e-11,'F',0),quiescentCurrent:field('Consumo interno',.0003,'A',0)}},
  cd4046:{summary:'CD4046: oscilador controlado por tensión y dos comparadores de fase para armar un PLL. R1 y C1 fijan el rango de frecuencia y R2 el mínimo. PC2 es el comparador por flancos de tres estados.',fields:{outputResistance:field('Resistencia de salida',400,'Ω'),quiescentCurrent:field('Consumo en reposo',.00002,'A',0),frequency:field('Frecuencia máxima si faltan R1 y C1',10000,'Hz',.01,1e7)}},
  cd4047:{summary:'CD4047: multivibrador astable o monoestable. El período en Q es 4,4·R·C y el pulso monoestable dura 2,48·R·C. R va entre R y RC, y el capacitor entre C y RC.',fields:{outputResistance:field('Resistencia de salida',400,'Ω'),quiescentCurrent:field('Consumo en reposo',.00002,'A',0),frequency:field('Frecuencia en Q si faltan R y C',1000,'Hz',.01,1e7)}},
 };
@@ -79,7 +79,7 @@ export function buildController(component,context){
   const [comp,fb,cs,rc,ref,vcc,out,ground]=[0,1,2,3,4,5,6,7],on=started(vcc,ground);
   d.input(vcc,ground);d.input(fb,ground);d.input(cs,ground,1e6);d.voltage={p:out,n:ground};d.currentPin=out;
   if(!on){d.input(ref,ground,1e5);d.input(comp,ground,1e5);d.input(rc,ground,1e6);d.input(out,ground,1e4);d.current(vcc,ground,d.diff(vcc,ground)>1?.0003:0);d.next={on:false,cycle};d.meta={powered:false,active:false,dutyCycle:0};break;}
-  d.output(ref,ground,5,vcc,.3);d.current(vcc,ground,c.quiescentCurrent);amplifier(d,comp,ground,null,fb,{offset:c.value});
+  d.output(ref,ground,5,vcc,.3);d.consume(vcc,ground,c.quiescentCurrent);amplifier(d,comp,ground,null,fb,{offset:c.value});
   const limit=v=>Math.max(0,Math.min(1,(v-1.4)/3)),idle=c.halfRate&&cycle%2===1,ends=start+.96*period;
   let offAt=fresh?(idle||limit(was(comp,ground))<=0?start:ends):prior.offAt,duty=prior.duty||0;
   if(!fresh&&prior.high&&was(cs,ground)>=limit(was(comp,ground)))offAt=Math.min(offAt,time);
@@ -97,15 +97,20 @@ export function buildController(component,context){
   for(const i of [p1,m1,p2,m2,dtc,oc,vcc])d.input(i,ground,1e8);for(const [a,b]of [[c1,e1],[c2,e2]]){d.input(a,ground);d.input(b,ground);}
   d.voltage={p:c1,n:e1};d.currentPin=c1;
   if(!on){for(const i of [ref,comp,ct,rt])d.input(i,ground,1e5);d.next={on:false,cycle};d.meta={powered:false,active:false,dutyCycle:0};break;}
-  d.output(ref,ground,5,vcc,.3);d.output(rt,ground,3.7,vcc,50);d.current(vcc,ground,c.quiescentCurrent);
+  d.output(ref,ground,5,vcc,.3);d.output(rt,ground,3.7,vcc,50);d.consume(vcc,ground,c.quiescentCurrent);
   // Either amplifier can raise COMP; only the 0.7 mA sink lowers it.
-  const second=d.diff(p2,m2)>d.diff(p1,m1),[plus,minus]=second?[p2,m2]:[p1,m1],wanted=1000*d.diff(plus,minus),target=Math.min(4.5,wanted),v=d.diff(comp,ground);
-  if(v<target){d.branch(comp,ground,.001,target===wanted?0:target);if(target===wanted)d.coupled(comp,ground,plus,minus,-1);}
+  // Each one has its bandwidth: within a step it moves in proportion to its input, not by its
+  // whole gain. It lets go of COMP over some millivolts, so the solution never sits on a corner.
+  const v=d.diff(comp,ground),gain=1000,k=dc?0:2*Math.PI*c.bandwidth*dt,amps=[[p1,m1],[p2,m2]].map(([p,n],i)=>{const slope=dc?gain:k/(1+k/gain),rest=dc?0:(prior.amps?.[i]??0)/(1+k/gain),wanted=rest+slope*d.diff(p,n),span=value=>Math.max(-.5,Math.min(4.5,value)),before=rest+slope*was(p,n);
+   // Whether the output is at a limit comes from the accepted voltages, so that the law does not change within a step.
+   const free=dc?span(wanted)===wanted:span(before)===before;return {p,n,slope,free,wanted:free?wanted:span(dc?wanted:before),held:span(wanted)};}),lead=amps[1].wanted>amps[0].wanted?amps[1]:amps[0],linear=lead.free;
+  const width=.02,u=Math.max(-700,(lead.wanted-v)/width),share=.001/(1+Math.exp(-u)),given=.001*width*(u>40?u:Math.log1p(Math.exp(u))),follow=linear?share*lead.slope:0;
+  d.branch(comp,ground,share);if(follow)d.coupled(comp,ground,lead.p,lead.n,-follow);d.current(comp,ground,-given-share*v+follow*d.diff(lead.p,lead.n));
   if(v>.2)d.current(comp,ground,.0007);else d.resistor(comp,ground,.2/.0007);
   const threshold=(a,b)=>Math.max(.03,(a-.7)/3,(b+.12)/3),onAt=!fresh&&prior.high?prior.onAt:start+period*threshold(was(comp,ground),was(dtc,ground)),high=!dc&&time>=onAt-1e-6*period&&onAt<start+.999*period,both=d.diff(oc,ground)<2;
   d.branch(ct,ground,.01,3*(time-start)*f);
   [[c1,e1],[c2,e2]].forEach(([a,b],k)=>{const v=d.diff(a,b);d.branch(a,b,high&&(both||cycle%2===k)&&v>.4?1/c.switchResistance:1e-9,high&&(both||cycle%2===k)&&v>.4?.4:0);});
-  d.next={on,cycle,high,onAt:high?onAt:start+period*threshold(d.diff(comp,ground),d.diff(dtc,ground))};
+  d.next={on,cycle,high,amps:dc?undefined:amps.map(a=>a.held),onAt:high?onAt:start+period*threshold(d.diff(comp,ground),d.diff(dtc,ground))};
   if(d.next.onAt<=time&&!high)d.next.onAt=time+1e-6*period;
   d.meta={powered:true,active:high,dutyCycle:Math.max(0,1-(onAt-start)*f)*(both?1:.5),switchingFrequency:both?f:f/2};break;
  }
@@ -113,7 +118,7 @@ export function buildController(component,context){
   const [inv,ni,sync,osc,ct,rt,dis,ss,ref,vin,outb,vc,ground,outa,sd,comp]=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],on=started(vin,ground);
   for(const i of [inv,ni,vin,vc,sync,osc])d.input(i,ground,1e8);d.input(sd,ground,2e4);d.input(dis,ground,1e8);d.voltage={p:outa,n:ground};d.currentPin=outa;
   if(!on){for(const i of [ref,ct,rt,ss,comp,outa,outb])d.input(i,ground,1e5);d.next={on:false,cycle};d.meta={powered:false,active:false,dutyCycle:0};break;}
-  d.output(ref,ground,c.value,vin,.3);d.output(rt,ground,3.7,vin,50);d.current(vin,ground,c.quiescentCurrent);
+  d.output(ref,ground,c.value,vin,.3);d.output(rt,ground,3.7,vin,50);d.consume(vin,ground,c.quiescentCurrent);
   const stopped=was(sd,ground)>.8,v=d.diff(comp,ground),e=.001*d.diff(ni,inv);
   if(stopped)d.resistor(ss,ground,1000);else if(d.diff(ss,ground)<5)d.current(ss,ground,-5e-5);else d.branch(ss,ground,1e-3,5.05);d.input(ss,ground,1e8);
   if(Math.abs(e)<1e-4)d.coupled(comp,ground,inv,ni,.001);else d.current(comp,ground,-Math.sign(e)*1e-4);
@@ -128,7 +133,7 @@ export function buildController(component,context){
   const [vcc,hin,lin,com,vb,ho,vs,lo]=[0,1,2,3,4,5,6,7],a=d.diff(hin,com)>c.threshold,b=d.diff(lin,com)>c.threshold,low=c.inputMode===2?b&&!a:c.inputMode===1?!b:b,high=c.inputMode===2?a&&b:a,live=was(vcc,com)>c.minimumSupply*(prior.live?.9:1),floating=was(vb,vs)>c.minimumSupply*(prior.floating?.9:1);
   d.next={live,floating};
   d.input(hin,com,1e5);d.input(lin,com,1e5);d.input(vcc,com);d.input(vb,vs,1e8);d.input(vs,com,1e9);
-  if(live)d.current(vcc,com,c.quiescentCurrent);
+  d.consume(vcc,com,c.quiescentCurrent,live);
   totem(d,lo,com,vcc,live&&low,c.outputResistance);totem(d,ho,vs,vb,live&&floating&&high,c.outputResistance);
   d.voltage={p:ho,n:vs};d.currentPin=ho;d.meta={powered:live,active:high,outputs:[live&&low,live&&floating&&high]};break;
  }
@@ -136,27 +141,33 @@ export function buildController(component,context){
   const [bp,fb,drain,source]=[0,1,2,3],top=c.bypassVoltage,v=was(bp,source),on=prior.on?v>top*.84:v>=top-.05,wide=c.controlMode===2;
   d.input(drain,source,1e8);d.voltage={p:drain,n:source};d.currentPin=drain;
   // BP charges from the drain while the switch is open, and a shunt keeps it from rising.
-  const across=d.diff(drain,source),fill=!prior.high&&across>15&&d.diff(bp,source)<top;
-  if(fill){if(top-d.diff(bp,source)>.02)d.current(drain,bp,.004);else{d.current(drain,bp,.2*top);d.coupled(drain,bp,bp,source,-.2);}}
+  const across=d.diff(drain,source),swing=dc?0:c.outputCapacitance/dt;
+  // The drain keeps some capacitance: with the switch open nothing else holds it.
+  if(swing)d.branch(drain,source,swing,prior.drain??was(drain,source));
+  const fill=!prior.high&&across>15;
+  // The accepted voltage picks the law, so that it stays the same within a step.
+  if(fill){if(top-v>.05)d.current(drain,bp,.004);else{d.current(drain,bp,.08*top);d.coupled(drain,bp,bp,source,-.08);}}
   d.input(bp,source,1e7);let shunt=0;if(d.diff(bp,source)>top)shunt=d.branch(bp,source,1/15,top);
-  if(on)d.current(bp,source,c.quiescentCurrent);
+  d.consume(bp,source,c.quiescentCurrent,on);
   let control=0;
   if(c.controlMode===0){const i=d.branch(fb,source,1/2000,1.5);control=i;}else if(c.controlMode===1){d.input(fb,source,1e7);if(d.diff(fb,source)>1.65)control=d.branch(fb,source,1/300,1.65);}else d.input(fb,source,1e7);
-  if(dc||!on){d.branch(drain,source,1e-9);d.next={on:dc?false:on,cycle,high:false,control,shunt};d.meta={powered:on,active:false,dutyCycle:0};break;}
+  if(dc||!on){d.branch(drain,source,1e-9);d.next={on:dc?false:on,cycle,high:false,control,shunt,drain:across};d.meta={powered:on,active:false,dutyCycle:0};break;}
   const skip=c.controlMode===0?(prior.control||0)<-.00024:c.controlMode===1?(prior.control||0)>4.9e-5:false,width=wide?Math.max(0,Math.min(c.maximumDuty,c.maximumDuty-160*Math.max(0,(prior.shunt||0)-.002))):c.maximumDuty,ends=start+width*period;
-  let offAt=fresh?skip||width<.01?start:ends:prior.offAt;if(!fresh&&prior.high&&prior.current>=c.value)offAt=Math.min(offAt,time);
+  // The drain capacitance empties through the switch at turn-on; the limit ignores that instant.
+  let offAt=fresh?skip||width<.01?start:ends:prior.high&&!prior.seen?ends:prior.offAt;
+  const seen=time-start>.02*period;if(!fresh&&prior.high&&prior.seen&&prior.current>=c.value)offAt=Math.min(offAt,time);
   const high=time<offAt-1e-6*period,i=d.branch(drain,source,high?1/c.switchResistance:1e-9);let next=offAt;
-  if(high){next=ends;if(i>=c.value)next=time;else if(prior.high&&!fresh&&i>prior.current)next=Math.min(ends,time+(c.value-i)/(i-prior.current)*dt);}
+  if(high){next=ends;if(!seen)next=Math.min(ends,start+.021*period);else if(i>=c.value)next=time;else if(prior.high&&prior.seen&&!fresh&&i>prior.current)next=Math.min(ends,time+(c.value-i)/(i-prior.current)*dt);}
   // A slow average of the control current stands for the internal filter.
   const blend=1-Math.exp(-dt*2*Math.PI*7000);
-  d.next={on,cycle,high,offAt:next,current:i,control,shunt:(prior.shunt||0)+(shunt-(prior.shunt||0))*(wide?blend:1),spent:fresh?0:(prior.spent||0)+(high?dt:0),duty:fresh?(prior.spent||0)*f:prior.duty||0};
-  d.meta={powered:true,active:high,dutyCycle:d.next.duty,switchCurrent:i,dissipatedPower:Math.max(0,i*i*c.switchResistance)};break;
+  d.next={on,cycle,high,seen,drain:across,offAt:next,current:i,control,shunt:(prior.shunt||0)+(shunt-(prior.shunt||0))*(wide?blend:1),spent:fresh?0:(prior.spent||0)+(high?dt:0),duty:fresh?(prior.spent||0)*f:prior.duty||0};
+  d.meta={powered:true,active:high,dutyCycle:d.next.duty,switchCurrent:i,dissipatedPower:Math.min(i*i,c.value**2*1.5)*c.switchResistance};break;
  }
  case 'cd4046':{
   const [sig,cin,vcoin,inh,ca,cb,r1,r2,vdd,vss,pc1,pc2,pcp,vco,sf]=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14],rail=d.diff(vdd,vss),powered=rail>2.5,live=i=>d.diff(i,vss)>rail/2;
   for(const i of [sig,cin,inh,vdd])d.input(i,vss);d.input(vcoin,vss,1e12);for(const i of [ca,cb,r1,r2])d.input(i,vss,1e8);d.voltage={p:vco,n:vss};d.currentPin=vco;
   if(!powered){for(const i of [pc1,pc2,pcp,vco,sf])d.input(i,vss);d.next={};d.meta={powered};break;}
-  d.current(vdd,vss,c.quiescentCurrent);
+  d.consume(vdd,vss,c.quiescentCurrent);
   const span=was(vdd,vss),half=i=>was(i,vss)>span/2,levels=[half(sig),half(cin)],before=prior.levels||levels,ups=levels.map((x,k)=>x&&!before[k]);let state=prior.state||0;
   if(!dc&&ups[0]!==ups[1])state=Math.max(-1,Math.min(1,state+(ups[0]?1:-1)));
   const base=c.lowest||0,rate=half(inh)?0:base+(c.frequency-base)*Math.max(0,Math.min(1,was(vcoin,vss)/Math.max(.1,span))),phase=dc?0:((prior.phase||0)+(prior.rate||0)*dt+1e-9)%1,high=phase<.5&&rate>0,edge=rate>0?time+((phase<.5?.5:1)-phase)/rate:null;
@@ -169,7 +180,7 @@ export function buildController(component,context){
   const [cc,cr,rc,astn,ast,minus,plus,rst,vdd,vss,osc,q,qn]=[0,1,2,3,4,5,6,7,8,9,10,11,12],rail=d.diff(vdd,vss),powered=rail>2.5,span=was(vdd,vss),half=i=>was(i,vss)>span/2;
   for(const i of [cc,cr,rc,astn,ast,minus,plus,rst,vdd])d.input(i,vss);d.voltage={p:q,n:vss};d.currentPin=q;
   if(!powered){for(const i of [osc,q,qn])d.input(i,vss);d.next={};d.meta={powered};break;}
-  d.current(vdd,vss,c.quiescentCurrent);
+  d.consume(vdd,vss,c.quiescentCurrent);
   const free=half(ast)||!half(astn),levels=[half(minus),half(plus)],before=prior.levels||levels,fired=!dc&&(!before[1]&&levels[1]&&!levels[0]||before[0]&&!levels[0]&&levels[1]),pulse=2.48/(4.4*c.frequency);
   let phase=0,until=prior.until||0,high=false,ring=false,edge=null;
   if(half(rst))until=0;

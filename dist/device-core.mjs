@@ -10,6 +10,9 @@ export class Device {
  diff(p,n){return this.at(p)-this.at(n);}
  branch(p,n,g,emf=0){this.branches.push({p,n,g,emf});return g*(this.diff(p,n)-emf);}
  resistor(p,n,resistance){return this.branch(p,n,1/resistance);}
+ // Supply current of a chip. In the last ten millivolts it fades with the voltage: a constant current that
+ // switches on at zero leaves no steady solution for a rail that is starting, or without ground.
+ consume(p,n,current,powered=true){if(!(current>0))return 0;if(this.diff(p,n)<.01)return this.resistor(p,n,.01/current);return powered?this.current(p,n,current):0;}
  current(p,n,current){this.currents.push({p,n,current});return current;}
  coupled(p,n,cp,cn,g){this.couplings.push({p,n,cp,cn,g});return g*this.diff(cp,cn);}
  diode(p,n,threshold=.7,resistance=.5){const value=this.diff(p,n);if(this.physical){const e=diodeEvaluate(value,physicalDiode(threshold,resistance,this.temperature));return this.branch(p,n,e.conductance,value-e.current/e.conductance);}return this.branch(p,n,value>threshold?1/resistance:1e-10,value>threshold?threshold:0);}

@@ -43,7 +43,7 @@ export function buildCoupled(component,context){
  switch(c.type){
  case 'digiso':{
   const sides=[[0,1,2],[3,4,5]],live=sides.map(([s,g])=>d.diff(s,g)>1.5),channels=(c.elements||[['i',6,7,0],['i',8,9,1]]).filter(e=>e[0]==='i');
-  sides.forEach(([s,g,e],k)=>{d.input(s,g);d.resistor(e,s,1e6);d.input(g,-1,1e12);if(live[k])d.current(s,g,c.quiescentCurrent);});
+  sides.forEach(([s,g,e],k)=>{d.input(s,g);d.resistor(e,s,1e6);d.input(g,-1,1e12);d.consume(s,g,c.quiescentCurrent,live[k]);});
   const levels=channels.map(([,from,to,way])=>{
    const [s,g]=sides[way?1:0],[os,og,oe]=sides[way?0:1],high=live[way?1:0]?d.diff(from,g)>d.diff(s,g)/2:!!c.defaultLevel;
    d.input(from,g);
@@ -57,7 +57,7 @@ export function buildCoupled(component,context){
   d.input(vcc,ground);d.resistor(en,vcc,2e5);d.input(ground,-1,1e12);
   const on=lit&&powered&&d.diff(en,ground)>.8;
   if(!powered)d.input(out,ground);
-  else{d.current(vcc,ground,c.quiescentCurrent);if(c.outputKind===0){if(on)d.resistor(out,ground,c.outputResistance);else d.input(out,ground,1e9);}else pushPull(d,out,ground,vcc,c.outputKind===1?on:!on,c.outputResistance);}
+  else{d.consume(vcc,ground,c.quiescentCurrent);if(c.outputKind===0){if(on)d.resistor(out,ground,c.outputResistance);else d.input(out,ground,1e9);}else pushPull(d,out,ground,vcc,c.outputKind===1?on:!on,c.outputResistance);}
   d.next={input:i,lit};d.voltage={p:out,n:ground};d.currentPin=out;d.meta={powered,active:on,inputCurrent:i};break;
  }
  case 'optoac':{

@@ -38,7 +38,7 @@ export function buildAnalog(component,context){
   const supply=d.diff(0,2),target=Math.min(c.value,Math.max(0,supply-c.dropout)),g=1/c.outputResistance;
   if(target>0&&target<c.value){d.branch(1,2,g,-c.dropout);d.coupled(1,2,0,2,-g);if(d.diff(1,2)<target){d.branch(0,2,g,c.dropout);d.coupled(0,2,1,2,-g);}}
   else outputCurrent(d,1,2,target,0,c.outputResistance);
-  d.current(0,2,supply>0?c.quiescentCurrent:0);d.voltage={p:1,n:2};d.currentPin=1;d.meta={regulated:supply>=c.value+c.dropout,outputVoltage:d.diff(1,2),inputVoltage:supply};break;
+  d.consume(0,2,c.quiescentCurrent);d.voltage={p:1,n:2};d.currentPin=1;d.meta={regulated:supply>=c.value+c.dropout,outputVoltage:d.diff(1,2),inputVoltage:supply};break;
  }
  case '555':{
   const supply=d.diff(4,0),control=d.diff(7,0),resetVoltage=d.diff(3,0),acceptedSupply=!dc&&Number.isFinite(prior.supply)?prior.supply:supply,acceptedReset=!dc&&Number.isFinite(prior.resetVoltage)?prior.resetVoltage:resetVoltage,powered=acceptedSupply>.5,reset=acceptedReset<.7;
@@ -46,11 +46,14 @@ export function buildAnalog(component,context){
   // Compare accepted capacitor/input voltages in transient mode. This prevents
   // one implicit step from repeatedly switching its own discharge transistor.
   const trigger=!dc&&Number.isFinite(prior.trigger)?prior.trigger:d.diff(1,0),threshold=!dc&&Number.isFinite(prior.threshold)?prior.threshold:d.diff(6,0),level=!dc&&Number.isFinite(prior.control)?prior.control:control;
-  let high=prior.high===true;if(!powered||reset)high=false;else if(threshold>level)high=false;else if(trigger<level/2)high=true;
+  // The first instant has no accepted voltages to compare: the output waits low for one step.
+  let high=prior.high===true;if(!powered||reset||!dc&&!Number.isFinite(prior.threshold))high=false;else if(threshold>level)high=false;else if(trigger<level/2)high=true;
   if(high){const g=1/c.outputResistance;d.branch(2,0,g);d.coupled(2,0,4,0,-g);if(d.diff(2,0)<supply){d.branch(4,0,g);d.coupled(4,0,2,0,-g);}}
   else d.resistor(2,0,c.outputResistance);
-  d.resistor(5,0,high?1e10:.5);d.current(4,0,powered?.005:0);
-  d.next={high,trigger:d.diff(1,0),threshold:d.diff(6,0),control,supply,resetVoltage};d.voltage={p:2,n:0};d.currentPin=2;d.meta={active:high,powered,reset,lowerThreshold:control/2,upperThreshold:control,discharging:!high};break;
+  d.resistor(5,0,high?1e10:.5);d.consume(4,0,.005,powered);
+  // How long the timing capacitor needs to reach the threshold that it is heading for.
+  const goal=high?control-d.diff(6,0):control/2-d.diff(1,0),speed=dc||!Number.isFinite(prior.threshold)?0:(high?d.diff(6,0)-prior.threshold:d.diff(1,0)-prior.trigger)/d.dt;
+  d.next={high,trigger:d.diff(1,0),threshold:d.diff(6,0),control,supply,resetVoltage,wait:powered&&goal*speed>0?goal/speed:null,turning:powered&&!dc&&(high?goal<0:goal>0)};d.voltage={p:2,n:0};d.currentPin=2;d.meta={active:high,powered,reset,lowerThreshold:control/2,upperThreshold:control,discharging:!high};break;
  }
  }
  return d.describe();
