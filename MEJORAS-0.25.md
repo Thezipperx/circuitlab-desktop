@@ -10,6 +10,7 @@
 
 - **Duración:** se respeta la que elegís aunque haya una fuente rápida. Antes el botón Simular la acortaba a cuatro ciclos de esa fuente: el variador de `ejemplos/` mostraba 2 ms en lugar de 250. La ventana automática queda solo para la duración inicial de 20 ms.
 - **Circuitos con microcontroladores:** cuando un paso no se asienta, se reintenta con uno más corto, igual que en los demás circuitos. El variador se detenía a los 94 ms al simularlo con el botón.
+- **Ventana tapada o minimizada:** los cálculos ya no se frenan cuando otra ventana cubre a CircuitLab. Windows los hacía casi tres veces más lentos. Al minimizar, el modo en vivo se sigue pausando.
 - **Aviso de resolución:** aparece cuando quedan menos de 16 muestras por ciclo, y no antes.
 
 ## Comprobación
