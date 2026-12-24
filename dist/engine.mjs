@@ -17,6 +17,7 @@ import {logicChips,logicSequential,seedLogic} from './logic-devices.mjs';
 import {switchingTypes,switchingFrequency,switchingEdges} from './power-devices.mjs';
 import {controllerTiming,controllerSwitching} from './converter-control.mjs';
 import {copyData} from './values.mjs';
+import {crossingMargins} from './crossings.mjs';
 import {busTypes,nextBusEvent} from './bus-devices.mjs';
 const referenceTypes=['dc','battery','ac','pulse','clock','logic','funcgen'];
 // Horizontal and vertical wire segments, found by the row or column they lie on.
@@ -193,7 +194,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  // history exists, and after an ideal source edge, where y' is discontinuous.
  const coefficients=(id,y1)=>{const h=dt,state=integrator[id];if(integration==='euler'||restartIntegration||!state)return {alpha:1/h,beta:-y1/h};if(integration==='trapezoidal')return {alpha:2/h,beta:-2*y1/h-state.slope};const r=h/state.step;if(!(r>.2&&r<2.4))return {alpha:1/h,beta:-y1/h};return {alpha:(1+2*r)/((1+r)*h),beta:(-(1+r)*y1+r*r/(1+r)*state.older)/h};};
  const accept=(id,y,{alpha,beta})=>{const old=history[id]||0,state=integrator[id];if(adaptive){const scale=stateScale[id]=Math.max(stateScale[id]||0,Math.abs(y));if(state&&!restartIntegration){const predicted=old+(old-state.older)*dt/state.step;stepError=Math.max(stepError,Math.abs(y-predicted)/(.02*Math.max(Math.abs(y),.05*scale)+1e-9));}}integrator[id]={older:old,step:dt,slope:alpha*y+beta};history[id]=y;};
- const sourceEdge=(a,b)=>{for(const c of cs)if(['pulse','clock'].includes(c.type)||['funcgen','isource'].includes(c.type)&&c.waveform===1){if(source(c,a,false)!==source(c,b,false))return true;}return false;};
+ const sourceEdge=(a,b)=>{for(const c of cs)if(['pulse','clock'].includes(c.type)||['funcgen','isource'].includes(c.type)&&c.waveform===1){if(source(c,a,false)!==source(c,b,false))return true;}else if(adaptive&&['funcgen','isource'].includes(c.type)&&c.waveform===3){const f=c.frequency||100,o=(c.phase||0)/360+.5;if(Math.floor(a*f+o)!==Math.floor(b*f+o))return true;}return false;};
  const diodeModel=(forwardVoltage,seriesResistance,family,part=null)=>{const own=part&&diodeOf.get(part);if(own)return own;const id=forwardVoltage+'|'+seriesResistance+'|'+family+'|'+(part?.saturationCurrent||0)+'|'+(part?.ideality||0)+'|'+(part?.seriesResistance||0);let model=diodeModels.get(id);if(!model){model=diodeParameters({forwardVoltage,seriesResistance,temperature,...(diodeFamilies[family]||diodeFamilies.generic),...(part?.saturationCurrent>0?{saturationCurrent:part.saturationCurrent,ideality:part.ideality||1.8,seriesResistance:part.seriesResistance||seriesResistance}:{})});diodeModels.set(id,model);}if(part)diodeOf.set(part,model);return model;};
  const bjtParameters=c=>({betaForward:c.value,saturation:saturationAt(c.saturationCurrent??1e-14,temperature),betaReverse:c.reverseBeta??1,early:c.earlyVoltage??100,vt});
  const mosParameters=c=>({threshold:Math.abs(c.value),transconductance:c.transconductance??.1,lambda:c.lambda??.01});
@@ -203,7 +204,51 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  const measuredVoltage=c.type==='logic'?-v:['npn','pnp','nmos','pmos'].includes(c.type)?get(x,p)-get(x,z):gateTypes.includes(c.type)||['opamp','comparator'].includes(c.type)?get(x,top.cp[c.id].at(-1)):v;const terminalCurrents=ns.map(()=>0);if(gateTypes.includes(c.type)||['opamp','comparator'].includes(c.type)){terminalCurrents[ns.length-1]=I;}else if(c.type==='logic'){terminalCurrents[0]=-I;terminalCurrents[1]=I;}else if(['npn','pnp'].includes(c.type)){const s=c.type==='npn'?1:-1,be=get(x,n)-get(x,z),ib=broken?0:physical?s*bjtEvaluate(s*be,s*(get(x,n)-get(x,p)),bjtParameters(c)).base:s*be>.7?(be-s*.7)/1000:be*1e-10;terminalCurrents[0]=I;terminalCurrents[1]=ib;terminalCurrents[2]=-I-ib;}else if(['nmos','pmos'].includes(c.type)){terminalCurrents[0]=I;terminalCurrents[2]=-I;}else if(c.type==='pot'){const pos=Math.max(.001,Math.min(.999,c.position??.5)),other=(get(x,n)-get(x,z))/(c.value*(1-pos));terminalCurrents[0]=I;terminalCurrents[1]=other;terminalCurrents[2]=-I-other;}else if(ns.length>1){terminalCurrents[0]=I;terminalCurrents[1]=-I;}
  if(broken){terminalCurrents.fill(0);for(let i=1;i<ns.length;i++){const leakage=(get(x,ns[0])-get(x,ns[i]))*1e-10;terminalCurrents[0]+=leakage;terminalCurrents[i]-=leakage;}I=terminalCurrents[c.type==='logic'?1:gateTypes.includes(c.type)||['opamp','comparator'].includes(c.type)?ns.length-1:0];}const reading={voltage:measuredVoltage,current:I,power:broken?terminalCurrents.reduce((sum,current,i)=>sum+get(x,ns[i])*current,0):['pot','npn','pnp'].includes(c.type)?(get(x,p)-get(x,z))*terminalCurrents[0]+(get(x,n)-get(x,z))*terminalCurrents[1]:measuredVoltage*I,node:get(x,p),pinVoltages:ns.map(n=>get(x,n)),terminalCurrents,referenceCurrent:gateTypes.includes(c.type)||['opamp','comparator'].includes(c.type)?-terminalCurrents.reduce((sum,current)=>sum+current,0):0};
  reading.effect=advanceThermal(c,reading,damage[c.id],dc?0:dt,faults,limits.get(c));damage[c.id]=reading.effect;return reading;};
- const run=(time,dc,physicalDt=outputDt)=>{dt=physicalDt;if(!dc&&sourceEdge(lastSourceTime,time))restartIntegration=true;let x=previous.slice(),converged=false,sampleSolution=null,holdSequential=!dc&&hasSampled;const phases=holdSequential?2:1;
+ // Thresholds. A step that goes past a crossing is not accepted: another one ends right before it, and a
+ // tiny one goes through. The result of the crossing then starts at its instant.
+ const carriers=cs.filter(c=>c.type==='ac'||['funcgen','isource'].includes(c.type)&&[0,2,3].includes(c.waveform??0));
+ // Too many cycles to follow each one: then only the oscillators are worth it.
+ const few=carriers.reduce((n,c)=>n+duration*(c.frequency||100),0)<=20000;
+ const watched=adaptive?parts.map(part=>({part,margins:crossingMargins(part.c)})).filter(w=>w.margins&&(few||w.part.c.type==='555')).map(w=>({...w,tries:[],jumps:[],found:[],skip:[],last:[],from:null,before:null})):[];
+ let crossingWidth=0,landing=null,opened=resume,crossed=false;
+ const TRIES=20,JUMPS=3;
+ const marginsAt=w=>{if(w.from!==previous){w.from=previous;w.last.length=0;w.before=w.margins(pinsAt(w.part.ns,previous),devices[w.part.c.id]||{});}return w.before;};
+ const newSpan=(from,target)=>{for(const w of watched){w.tries.length=0;w.skip.length=0;}crossingWidth=Math.max((target-from)/1000,64*Number.EPSILON*Math.abs(target));landing=null;if(!opened){opened=true;landing=from+crossingWidth/2;}};
+ // Null if the step can be accepted; otherwise the instant where it has to end.
+ const shortened=(x,time,sampleSolution)=>{
+  // Parts that switch on the frozen solution are judged on it: once they switch, feedback may take the
+  // input back to where it was.
+  let best=Infinity,found=null;crossed=false;
+  for(const w of watched){
+   if(faults&&damage[w.part.c.id]?.failed)continue;
+   const before=marginsAt(w),after=w.margins(pinsAt(w.part.ns,w.part.sampled&&sampleSolution||x),devices[w.part.c.id]||{});
+   for(let i=0;i<before.length;i++){
+    const a=before[i],b=after[i],longer=w.last[i]; // the attempt from this same start that went too far
+    if(longer&&a*b>0){
+     // It did not get any closer: the input jumps later on, and what moves it has its own instant.
+     if(!w.skip[i]&&Math.abs(b-a)<.1*Math.abs(longer.b-a)*dt/longer.dt){w.skip[i]=true;w.jumps[i]=(w.jumps[i]||0)+1;}
+     continue;
+    }
+    if(!(a*b<=0)||a===0||w.skip[i])continue;
+    const still=longer&&Math.abs(b)>.5*Math.abs(longer.b); // it moved at the very beginning of the step
+    if(dt<=crossingWidth){
+     // Only what was looked for counts: the edges between chips have tiny steps of their own.
+     if(longer||time===landing)crossed=true;
+     if(still)w.jumps[i]=(w.jumps[i]||0)+1;else if(longer){w.found[i]=true;w.jumps[i]=0;}continue;
+    }
+    // An input that only ever jumps, as those between chips, is not worth more attempts.
+    if(!w.found[i]&&w.jumps[i]>=JUMPS&&(w.jumps[i]=w.jumps[i]+1)%64)continue;
+    if((w.tries[i]||0)>=TRIES)continue;
+    w.last[i]={b,dt};
+    const part=Math.min(Math.abs(a)/(Math.abs(a)+Math.abs(b)),still?.125:1);if(part<best){best=part;found={w,i};}
+   }
+  }
+  if(!found)return null;
+  const from=time-dt,at=from+best*dt,edge=crossingWidth/4;found.w.tries[found.i]=(found.w.tries[found.i]||0)+1;
+  if(at-edge>from+edge){landing=at+edge;return at-edge;}
+  landing=null;return Math.min(at+edge,from+crossingWidth);
+ };
+ const run=(time,dc,physicalDt=outputDt)=>{dt=physicalDt;const restarted=restartIntegration;if(!dc&&sourceEdge(lastSourceTime,time))restartIntegration=true;let x=previous.slice(),converged=false,sampleSolution=null,holdSequential=!dc&&hasSampled;const phases=holdSequential?2:1;
  // An iteration that runs away is a failed attempt, not the end: the recovery below may still solve it.
  let runaway=null;const newton=()=>{try{return iterate();}catch(error){if(!(error instanceof OutOfRangeError))throw error;runaway=error;return false;}};
  // Circuits with strong feedback can bounce between two states for ever. The last recovery walks
@@ -256,7 +301,9 @@ const e=bjtEvaluate(vbe,vbc,model);
  const guess=()=>{if(homotopy.strayRun>0){homotopy.strayRun--;if(held())return true;restart();}if(guarded())return true;if(!homotopy.strayWorks||!held())return false;homotopy.strayRun=30;return true;};
  for(let phase=0;phase<phases;phase++){converged=guess();if(!converged){restart();try{converged=stepping();}finally{homotopy.gmin=0;homotopy.scale=1;}}
  if(!converged)converged=held();
- if(!converged){if(runaway)throw runaway;const near=restless<0?[]:cs.filter(c=>top.cp[c.id].includes(restless)),out=Error('El circuito no converge. Revisá realimentaciones y modelos no lineales; reducí el paso temporal.'+(near.length?' Ocurrió '+(dc?'':'en t = '+format(time,'s')+', ')+'cerca de '+near.slice(0,4).map(c=>c.ref).join(', ')+'.':''));out.components=near.map(c=>c.id);throw out;}if(holdSequential){sampleSolution=x.slice();holdSequential=false;}}const readings=Object.create(null),pendingDevices=Object.create(null);for(const part of parts)readings[part.c.id]=read(part,x,time,dc,holdSequential,sampleSolution,pendingDevices);for(const j of parasitics){const r=readings[j.c.id],ns=top.cp[j.c.id],v=get(x,ns[j.a])-get(x,ns[j.b]);if(dc){history[j.id]=v;delete integrator[j.id];continue;}const k=coefficients(j.id,history[j.id]||0),i=j.value*(k.alpha*v+k.beta);accept(j.id,v,k);if(!r?.terminalCurrents)continue;r.terminalCurrents[j.a]+=i;r.terminalCurrents[j.b]-=i;if(j.a===0)r.current+=i;}
+ if(!converged){if(runaway)throw runaway;const near=restless<0?[]:cs.filter(c=>top.cp[c.id].includes(restless)),out=Error('El circuito no converge. Revisá realimentaciones y modelos no lineales; reducí el paso temporal.'+(near.length?' Ocurrió '+(dc?'':'en t = '+format(time,'s')+', ')+'cerca de '+near.slice(0,4).map(c=>c.ref).join(', ')+'.':''));out.components=near.map(c=>c.id);throw out;}if(holdSequential){sampleSolution=x.slice();holdSequential=false;}}
+ if(watched.length&&!dc){const end=shortened(x,time,sampleSolution);if(end!==null&&end<time){restartIntegration=restarted;return {end};}}
+ const readings=Object.create(null),pendingDevices=Object.create(null);for(const part of parts)readings[part.c.id]=read(part,x,time,dc,holdSequential,sampleSolution,pendingDevices);for(const j of parasitics){const r=readings[j.c.id],ns=top.cp[j.c.id],v=get(x,ns[j.a])-get(x,ns[j.b]);if(dc){history[j.id]=v;delete integrator[j.id];continue;}const k=coefficients(j.id,history[j.id]||0),i=j.value*(k.alpha*v+k.beta);accept(j.id,v,k);if(!r?.terminalCurrents)continue;r.terminalCurrents[j.a]+=i;r.terminalCurrents[j.b]-=i;if(j.a===0)r.current+=i;}
  Object.assign(devices,pendingDevices);previous=x;
  // A device that switches a capacitor abruptly asks for a fresh start: a second-order formula
  // would carry the old slope past the discontinuity.
@@ -272,7 +319,7 @@ const e=bjtEvaluate(vbe,vbc,model);
  // A bus or a sketch sets the pace of its own edges, not that of a timer or a filter beside it:
  // the local error of the capacitors and inductors shortens the steps here too.
  const paced=adaptive&&cs.some(c=>['capacitor','electrolytic','inductor'].includes(c.type));let pace=Infinity,shorter=Infinity;
- const runProtocolTo=target=>{let row=null;const span=target-protocolTime;if(paced)pace=Math.min(pace,span);
+ const runProtocolTo=target=>{let row=null,cut=Infinity;const span=target-protocolTime;if(watched.length)newSpan(protocolTime,target);if(paced)pace=Math.min(pace,span);
   while(protocolTime<target){const tolerance=16*Number.EPSILON*Math.max(1,Math.abs(protocolTime),Math.abs(target));let event=Infinity;
    for(const c of protocolComponents){if(faults&&damage[c.id]?.failed)continue;const next=nextProtocolEventTime(c,devices[c.id]||{},protocolTime,false);
     if(next!==Infinity&&(!Number.isFinite(next)||next<=protocolTime))throw Error('Agenda WS2812 inválida: el próximo evento debe estar en el futuro.');event=Math.min(event,next);}
@@ -285,30 +332,31 @@ const e=bjtEvaluate(vbe,vbc,model);
     const uncertain=protocolComponents.some(c=>{if(!wsReceivers.has(c.type))return false;const ns=top.cp[c.id],din=get(previous,ns[1])-get(previous,ns[2]);const bounds=stripSignalBounds(c);return din>bounds.low&&din<bounds.highLevel;});
     next=Math.min(next,protocolTime+(uncertain?10e-9:50e-9));
    }
-   if(paced)next=Math.min(next,protocolTime+pace,timerEdge(protocolTime,span));
-   next=Math.min(next,protocolTime+shorter);
-   if(switchers.length||paced&&periodic.length){const edge=nextEdge(protocolTime,next,1e-12);next=Math.min(next,protocolTime+longestStep,edge<Infinity?edge:next);}
+   if(paced)next=Math.min(next,protocolTime+pace);
+   next=Math.min(next,protocolTime+shorter,cut,landing>protocolTime?landing:Infinity);let reset=false;
+   if(switchers.length||(paced||watched.length)&&(periodic.length||watched.length&&few&&carriers.length)){const edge=nextEdge(protocolTime,next,1e-12);if(edge<next&&edge<=protocolTime+longestStep)reset=ramp;next=Math.min(next,protocolTime+longestStep,edge<Infinity?edge:next);}
    if(Math.abs(next-target)<=tolerance)next=target;if(!(next>protocolTime))throw Error('Agenda WS2812 sin avance temporal.');
-   if(++protocolSteps>protocolLimit)throw Error(!protocolComponents.length?'Comunicación digital: se superó el límite de 100 000 pasos internos. Reducí la duración de captura o hacé menos transferencias.':'Datos WS: se superó el límite de 100 000 pasos internos. Reducí la duración de captura, la frecuencia de tramas o la cantidad de píxeles.');
-   stepError=0;const taken=next-protocolTime;try{row=run(next,false,taken);}catch(error){
+   if(++protocolSteps>(watched.length?10:1)*protocolLimit)throw Error(!protocolComponents.length?'Comunicación digital: se superó el límite de '+(watched.length?'1 000 000':'100 000')+' pasos internos. Reducí la duración de captura o hacé menos transferencias.':'Datos WS: se superó el límite de 100 000 pasos internos. Reducí la duración de captura, la frecuencia de tramas o la cantidad de píxeles.');
+   stepError=0;const taken=next-protocolTime;try{const tried=run(next,false,taken);if(tried.end!==undefined){cut=tried.end;continue;}row=tried;cut=Infinity;}catch(error){
     // A failed step changes nothing yet, so retry it shorter, as between plain samples.
+    cut=Infinity;
     if(taken<span/4096||taken<1e-12||/singular/i.test(error.message))throw error;shorter=taken/4;continue;
    }
    protocolTime=next;shorter=shorter*2<span?shorter*2:Infinity;
-   if(paced){if(stepError>1)pace=Math.max(span/256,Math.min(pace,taken)/2);else if(stepError<.15&&taken>pace*.99)pace=Math.min(span,pace*2);if(timers.length&&turning()){pace=Math.min(pace,span/16);restartIntegration=true;}}
+   if(paced){if(stepError>1)pace=Math.max(span/256,Math.min(pace,taken)/2);else if(stepError<.15&&taken>pace*.99)pace=Math.min(span,pace*2);}if(crossed){restartIntegration=true;pace=Math.min(pace,span/8);}if(reset&&watched.length)landing=next+crossingWidth/2;
 if(next>=mcuSettlement-tolerance)mcuSettlement=Infinity;if(Math.abs(next-mcuEvent)<=tolerance||Math.abs(next-busEvent)<=tolerance)mcuSettlement=next+1e-9;if(next<target&&next>=event-1e-9-tolerance)captureEvent(row);
   }return row;
  };
- // A 555 changes state when its capacitor crosses a threshold: a step that ends there keeps the
- // period, instead of adding to it whatever was left of a longer step.
- const timers=adaptive?cs.filter(c=>c.type==='555'):[],timerEdge=(from,span)=>{let best=Infinity;for(const c of timers){const wait=devices[c.id]?.wait;if(Number.isFinite(wait))best=Math.min(best,from+Math.max(wait*1.0001,span/512));}return best;},turning=()=>timers.some(c=>devices[c.id]?.turning);
  // Local-error step control between output samples. Circuits made only of basic
  // elements can reject a step by restoring their small state; models with their
  // own memory shrink the next step instead, because their state is not cheap to undo.
- const switchers=mode==='transient'?cs.filter(c=>switchingTypes.has(c.type)):[],periodic=cs.filter(c=>['pulse','clock'].includes(c.type)||['funcgen','isource'].includes(c.type)&&c.waveform===1),pwlTimes=cs.filter(c=>(c.type==='pwl'||c.type==='isource'&&c.waveform===9)&&!c.repeat).flatMap(c=>pwlBreakpoints(c));
+ const switchers=mode==='transient'?cs.filter(c=>switchingTypes.has(c.type)):[],periodic=cs.filter(c=>['pulse','clock'].includes(c.type)||['funcgen','isource'].includes(c.type)&&[1,3].includes(c.waveform)),pwlTimes=cs.filter(c=>(c.type==='pwl'||c.type==='isource'&&c.waveform===9)&&!c.repeat).flatMap(c=>pwlBreakpoints(c));
  // Edges are approached from below: a backward method evaluates sources at the
  // end of the step, so landing on the edge would apply the new level too early.
- const nextEdge=(from,to,guard)=>{let best=Infinity;const consider=edge=>{if(edge>from+guard*1.5&&edge<best)best=edge;};for(const c of periodic){const f=c.frequency||100,offset=['funcgen','isource'].includes(c.type)?(c.phase||0)/360:0,first=Math.floor(from*f+offset);for(const cycle of [first,first+1,first+2])for(const part of [0,c.duty??.5])consider((cycle+part-offset)/f);}for(const edge of pwlTimes)consider(edge);for(const c of switchers)for(const edge of switchingEdges(c,devices[c.id],from))consider(edge);return best<=to+guard?best-guard:Infinity;};
+ let ramp=false; // the edge found is the reset of a sawtooth
+ const nextEdge=(from,to,guard)=>{let best=Infinity;ramp=false;const consider=(edge,reset=false)=>{if(edge>from+guard*1.5&&edge<best){best=edge;ramp=reset;}};for(const c of periodic){const f=c.frequency||100,offset=['funcgen','isource'].includes(c.type)?(c.phase||0)/360:0,first=Math.floor(from*f+offset);for(const cycle of [first,first+1,first+2])if(c.waveform===3&&c.type!=='pulse'&&c.type!=='clock')consider((cycle+.5-offset)/f,true);else for(const part of [0,c.duty??.5])consider((cycle+part-offset)/f);}
+  // Between its peaks a carrier crosses a threshold at most once.
+  if(watched.length&&few)for(const c of carriers)if(c.waveform!==3){const f=c.frequency||100,offset=(c.phase||0)/360,first=Math.floor(from*f+offset);for(const cycle of [first,first+1])for(const part of [.25,.75])consider((cycle+part-offset)/f);}for(const edge of pwlTimes)consider(edge);for(const c of switchers)for(const edge of switchingEdges(c,devices[c.id],from))consider(edge);return best<=to+guard?best-guard:Infinity;};
  // A switching converter needs several steps in each cycle, however far apart the samples are.
  const cycles=switchers.reduce((n,c)=>n+duration*switchingFrequency(c),0),longestStep=switchers.length?1/(Math.max(5,Math.min(16,400000/Math.max(1,cycles)))*Math.max(...switchers.map(switchingFrequency))):Infinity;
  if(cycles>1e5)throw Error('La captura abarca '+Math.round(cycles)+' ciclos de conmutación: reducí la duración o la frecuencia del conversor.');
@@ -316,18 +364,23 @@ if(next>=mcuSettlement-tolerance)mcuSettlement=Infinity;if(Math.abs(next-mcuEven
  let subdivisions=resume&&initialState.subdivisions?initialState.subdivisions:adaptive||mode==='transient'&&cs.some(c=>switchingTypes.has(c.type))?16:1,lastAdvance=startTime,substeps=0;const substepBudget=250000;
  const advance=target=>{
   if(!adaptive&&!switchers.length)return run(target,false);
-  let time=lastAdvance,row=null;const span=target-time,tiny=span*1e-9;
+  let time=lastAdvance,row=null,cut=Infinity;const span=target-time,tiny=span*1e-9;if(watched.length)newSpan(time,target);
   while(target-time>tiny){
-   let next=Math.min(target,time+Math.min(span/subdivisions,longestStep),timerEdge(time,span));const guard=Math.min(span*1e-6,longestStep*1e-4),edge=nextEdge(time,next,guard),hit=edge<Infinity;if(hit)next=edge;else if(target-next<=tiny)next=target;
+   let next=Math.min(target,time+Math.min(span/subdivisions,longestStep));const guard=Math.min(span*1e-6,longestStep*1e-4),edge=nextEdge(time,next,guard),edgeHit=edge<Infinity;if(edgeHit)next=edge;else if(target-next<=tiny)next=target;
+   const limit=Math.min(cut,landing>time?landing:Infinity),short=limit<next;if(short)next=limit;
    const saved=rollback?{history:{...history},integrator:{...integrator},damage:{...damage},previous,restart:restartIntegration,source:lastSourceTime}:null;
-   stepError=0;try{row=run(next,false,next-time);}catch(error){
+   const hit=edgeHit&&!short,reset=hit&&ramp;stepError=0;try{const tried=run(next,false,next-time);if(tried.end!==undefined){cut=tried.end;continue;}row=tried;cut=Infinity;}catch(error){
+    cut=Infinity;
     // A failed step changes nothing yet, so retry it shorter, like SPICE.
     if(subdivisions>=4096||/singular/i.test(error.message))throw error;subdivisions*=4;continue;
    }substeps++;
    const refine=stepError>1&&subdivisions<256&&substeps<substepBudget&&!hit;
    if(refine&&saved){Object.assign(history,saved.history);for(const id in integrator)delete integrator[id];Object.assign(integrator,saved.integrator);Object.assign(damage,saved.damage);previous=saved.previous;restartIntegration=saved.restart;lastSourceTime=saved.source;subdivisions*=2;continue;}
    if(refine)subdivisions*=2;else if(stepError<.15&&subdivisions>1)subdivisions/=2;
-   if(hit)subdivisions=Math.max(subdivisions,8);if(timers.length&&turning()){subdivisions=Math.max(subdivisions,16);restartIntegration=true;}
+   if(hit)subdivisions=Math.max(subdivisions,8);
+   if(crossed){restartIntegration=true;subdivisions=Math.max(subdivisions,8);}
+   // What starts at the reset of a sawtooth may end before the next sample.
+   if(reset&&watched.length)landing=next+crossingWidth/2;
    time=next;
   }
   lastAdvance=target;return row;
