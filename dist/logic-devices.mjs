@@ -179,8 +179,10 @@ export const logicCatalog=Object.values(rows).map(r=>({type:r.type,name:`${r.par
 const known=new Map();
 const defaults=type=>{let values=known.get(type);if(!values)known.set(type,values=Object.fromEntries(Object.entries(logicDefinitions[type].fields).map(([key,f])=>[key,f.value])));return values;};
 
-// Low enough to empty the capacitor against the smallest timing resistor in use, about 1.3 kΩ.
-const DISCHARGE=5;
+// The capacitor of a monostable is empty at this part of the supply. The switch that empties it has to
+// win against the smallest timing resistor in use, about 1 kΩ.
+export const DISCHARGED=.004;
+const DISCHARGE=1;
 // An asynchronous clear or load leaves the same state whatever it was before. A clock edge at the very
 // instant of its release does not count: the real part needs a recovery time.
 const still=()=>false,forced=(r,levels)=>r.step(0,levels,still,still)===r.step(1,levels,still,still);
@@ -203,7 +205,7 @@ export function buildLogic(component,context){
    const charge=at(r.timing.pin);
    if(r.reset(levels)){state=0;discharging=false;}
    else if((!r.once||!state)&&r.trigger(levels,rise,fall)){state=1;discharging=true;}
-   else if(discharging&&charge<span*.004)discharging=false;
+   else if(discharging&&charge<span*DISCHARGED)discharging=false;
    else if(state&&!discharging&&charge>span*r.timing.threshold)state=0;
   }else state=stepped(r,state,levels,before,rise,fall);
   d.next={state,levels:span>.5?levels:[],...(r.timing?{discharging,restart:discharging||!!prior.discharging}:{})};

@@ -58,12 +58,12 @@ export function buildCoupled(component,context){
   const on=lit&&powered&&d.diff(en,ground)>.8;
   if(!powered)d.input(out,ground);
   else{d.consume(vcc,ground,c.quiescentCurrent);if(c.outputKind===0){if(on)d.resistor(out,ground,c.outputResistance);else d.input(out,ground,1e9);}else pushPull(d,out,ground,vcc,c.outputKind===1?on:!on,c.outputResistance);}
-  d.next={input:i,lit};d.voltage={p:out,n:ground};d.currentPin=out;d.meta={powered,active:on,inputCurrent:i};break;
+  d.next={input:i,lit,soon:i>=c.value*(lit?c.hysteresis:1)!==lit};d.voltage={p:out,n:ground};d.currentPin=out;d.meta={powered,active:on,inputCurrent:i};break;
  }
  case 'optoac':{
-  const i=d.diode(0,1,c.forwardVoltage,20)-d.diode(1,0,c.forwardVoltage,20),drive=Math.max(0,Math.abs(dc?i:prior.input??i)-1e-7)*c.value/100,v=d.diff(2,3),limit=drive*c.saturationResistance;
-  if(drive>0&&v<limit)d.resistor(2,3,c.saturationResistance);else if(v>=limit){d.branch(2,3,1e-9);d.current(2,3,drive);}else d.input(2,3);
-  d.next={input:i};d.voltage={p:2,n:3};d.currentPin=2;d.meta={active:drive>1e-6,inputCurrent:i};break;
+  const i=d.diode(0,1,c.forwardVoltage,20)-d.diode(1,0,c.forwardVoltage,20),one=d.junction(0,1,c.forwardVoltage,20),other=d.junction(1,0,c.forwardVoltage,20),ratio=c.value/100,drive=Math.max(0,one.current+other.current-1e-7)*ratio,v=d.diff(2,3),limit=drive*c.saturationResistance;
+  if(drive>0&&v<limit)d.resistor(2,3,c.saturationResistance);else if(drive>0){const gain=ratio*(one.conductance-other.conductance);d.branch(2,3,1e-9);d.coupled(2,3,0,1,gain);d.current(2,3,drive-gain*one.value);}else d.input(2,3);
+  d.next={};d.voltage={p:2,n:3};d.currentPin=2;d.meta={active:drive>1e-6,inputCurrent:i};break;
  }
  case 'stepper':case 'stepper6':{
   const half=c.type==='stepper6',windings=half?[[0,1,0,1],[2,1,0,-1],[3,4,1,1],[5,4,1,-1]]:[[0,1,0,1],[2,3,1,1]],teeth=c.value/4,k=c.holdingTorque/(c.ratedCurrent*(half?1:Math.SQRT2)),old=prior.currents||windings.map(()=>0);
