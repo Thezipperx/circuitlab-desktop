@@ -29,6 +29,8 @@ function logic(c,n,timing){
  const s=n,g=n+1;
  return (v,state)=>{const rail=v[s]-v[g];if(!(rail>.5))return Array(n).fill(NaN);return Array.from({length:n},(_,i)=>timing&&i===timing.pin?state.state&&!state.discharging?v[i]-v[g]-rail*timing.threshold:NaN:v[i]-v[g]-rail/2);};
 }
+// These compare the voltages of the previous step, so their output changes one step after the crossing.
+export const delayedTypes=new Set(['lm393','vswitch','555']);
 // A function of the voltages of the pins and the accepted state, or null for parts without thresholds.
 export function crossingMargins(c){
  if(Object.hasOwn(basic,c.type))return basic[c.type](c);
