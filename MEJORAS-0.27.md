@@ -23,7 +23,7 @@ El error del PWM está medido sobre el rango de la salida, contra una corrida de
 
 ## Comprobación
 
-De las 664 simulaciones transitorias de los ejemplos, 643 dan lo mismo que en la 0.26.0. Las otras 21 cambian: mejoran el LM393, el 555 y dos monoestables, y el resto se mueve en una décima o menos.
+De las 664 simulaciones transitorias de los ejemplos, 643 dan lo mismo que en la 0.26.0. Las otras 21 cambian: mejoran el LM393, el 555 y dos monoestables, y el resto se mueve en 0,12 puntos porcentuales o menos.
 
 ## Límites
 
