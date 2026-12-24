@@ -1,6 +1,6 @@
 // Thresholds are crossed at their instant, whatever the number of samples asked for.
 import test from 'node:test';import assert from 'node:assert/strict';
-import {simulate} from '../dist/engine.mjs';import {makeComponent} from '../dist/catalog.mjs';import {crossingMargins} from '../dist/crossings.mjs';
+import {simulate} from '../dist/engine.mjs';import {makeComponent} from '../dist/catalog.mjs';import {crossingMargins} from '../dist/crossings.mjs';import {pulseMetrics,statistics} from '../dist/measurements.mjs';
 const c=(type,ref,value,nets,more={})=>Object.assign(makeComponent(type,0,0,[]),{id:ref,ref,value,netPins:Object.fromEntries(nets.map((n,i)=>[i,n])),...more});
 const circuit=(...parts)=>({version:1,id:'p',name:'p',wires:[],components:[c('ground','GND',0,['GND']),c('dc','VCC',5,['VCC','GND']),...parts]});
 const run=(p,duration,steps,more={})=>simulate(p,{mode:'transient',duration,steps,timestep:'adaptive',...more});
@@ -50,4 +50,17 @@ test('margins follow the accepted state of a part with hysteresis',()=>{
  const m=crossingMargins({type:'lm393',hysteresis:.2});assert.ok(Math.abs(m([1,1,0,0],{high:true})[0]-.1)<1e-12);assert.ok(Math.abs(m([1,1,0,0],{high:false})[0]+.1)<1e-12);
  assert.equal(crossingMargins({type:'resistor'}),null);assert.deepEqual(crossingMargins({type:'comparator',value:1e5,rail:5})([1,1.00001]),[0]);
  assert.ok(Number.isNaN(crossingMargins({type:'hc04'})([1,0,0,0],{})[0]));
+});
+test('the capture holds both sides of each edge, also when the sawtooth resets on a sample',()=>{
+ for(const [kind,parts]of Object.entries(comparators)){
+  const p=circuit(ref(.37),saw(),...parts,...filter),r=run(p,.01,80,{captureEvents:true,compactCapture:true}),rows=r.series.slice(1),times=rows.map(s=>s.time),out=rows.map(s=>s.readings.RF.pinVoltages[0]);
+  assert.ok(times.every((t,i)=>!i||t>times[i-1]));const m=pulseMetrics(times,out);assert.ok(m.rise<2e-7&&m.fall<2e-7,`${kind} ${m.rise} ${m.fall}`);
+  assert.ok(Math.abs(m.duty*(times.at(-1)-times[0])-20*.37*5e-4)<5e-6,`${kind} ${m.duty}`);assert.ok(Math.abs(statistics(times,out).frequency-2000)<1);
+  // What the scope draws does not change what is calculated.
+  assert.deepEqual(rows.filter(s=>!s.event).map(s=>s.nodes),run(p,.01,80).series.slice(1).map(s=>s.nodes));
+ }
+});
+test('with more edges than fit, the capture keeps none instead of a part',()=>{
+ const parts=[ref(.37),saw({frequency:20000}),...comparators.comparator,...filter],short=run(circuit(...parts),.001,40,{captureEvents:true,compactCapture:true});assert.ok(short.series.some(s=>s.edge));
+ const long=run(circuit(...parts),.15,300,{captureEvents:true,compactCapture:true});assert.equal(long.series.length,301);assert.ok(!long.series.some(s=>s.event));
 });

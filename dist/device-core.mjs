@@ -25,6 +25,11 @@ export class Device {
  current(p,n,current){this.currents.push({p,n,current});return current;}
  coupled(p,n,cp,cn,g){this.couplings.push({p,n,cp,cn,g});return g*this.diff(cp,cn);}
  diode(p,n,threshold=.7,resistance=.5){const value=this.diff(p,n);if(this.physical){const e=diodeEvaluate(value,physicalDiode(threshold,resistance,this.temperature));return this.branch(p,n,e.conductance,value-e.current/e.conductance);}return this.branch(p,n,value>threshold?1/resistance:1e-10,value>threshold?threshold:0);}
+ // Current of a junction and its slope at the present voltage, for what amplifies that current.
+ junction(p,n,threshold,resistance){
+  const value=this.diff(p,n);if(this.physical){const {current,conductance}=diodeEvaluate(value,physicalDiode(threshold,resistance,this.temperature));return {value,current,conductance};}
+  return value>threshold?{value,current:(value-threshold)/resistance,conductance:1/resistance}:{value,current:0,conductance:0};
+ }
  input(pin,ground=-1,resistance=1e9){return this.resistor(pin,ground,resistance);}
  output(pin,ground,value,supply=null,resistance=50){const i=this.branch(pin,ground,1/resistance,value);if(supply!==null)this.current(supply,ground,Math.max(0,-i));return i;}
  describe(){return {branches:this.branches,currents:this.currents,couplings:this.couplings,next:this.next,meta:this.meta,voltage:this.voltage,currentPin:this.currentPin};}

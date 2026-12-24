@@ -102,8 +102,10 @@ export function buildPro(component,context){
    d.meta={charge,emf};break;
   }
   case 'solarcell':{
-   const cells=Math.max(1,c.openVoltage/.6),nvt=1.3*cells*thermalVoltage(context.temperature??27),photo=c.value*c.irradiance/1000,model={saturation:c.value/Math.expm1(c.openVoltage/nvt),nvt,rs:c.seriesResistance},e=diodeEvaluate(d.diff(0,1),model);
-   d.branch(0,1,e.conductance,d.diff(0,1)-e.current/e.conductance);d.current(0,1,-photo);
+   const cells=Math.max(1,c.openVoltage/.6),nvt=1.3*cells*thermalVoltage(context.temperature??27),photo=c.value*c.irradiance/1000,model={saturation:c.value/Math.expm1(c.openVoltage/nvt),nvt,rs:c.seriesResistance},v=d.diff(0,1),
+    // The resistance is on the way out: seen from the terminals, the photocurrent lifts the junction by its drop.
+    e=diodeEvaluate(v+photo*c.seriesResistance,model);
+   d.branch(0,1,e.conductance,v-e.current/e.conductance);d.current(0,1,-photo);
    d.meta={photocurrent:photo};break;
   }
   case 'varistor':{
@@ -139,10 +141,10 @@ export function buildPro(component,context){
    d.voltage={p:0,n:2};d.meta={active:on};break;
   }
   case 'darlington':{
-   const ib=d.diode(1,2,1.3,1000),target=c.value*Math.max(0,ib),vce=d.diff(0,2);
+   const ib=d.diode(1,2,1.3,1000),base=d.junction(1,2,1.3,1000),target=c.value*Math.max(0,base.current),vce=d.diff(0,2);
    d.branch(0,2,1e-9);
-   if(ib>0&&target>Math.max(0,vce-.9)*2)d.branch(0,2,2,.9);
-   else if(ib>0){const gain=c.value/1000;d.coupled(0,2,1,2,gain);d.current(0,2,-gain*1.3);}
+   if(target>Math.max(0,vce-.9)*2)d.branch(0,2,2,.9);
+   else if(target>0){const gain=c.value*base.conductance;d.coupled(0,2,1,2,gain);d.current(0,2,target-gain*base.value);}
    d.voltage={p:0,n:2};d.meta={baseCurrent:ib,saturated:target>Math.max(0,vce-.9)*2};break;
   }
   case 'tl431':{

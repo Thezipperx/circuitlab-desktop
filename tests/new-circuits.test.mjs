@@ -1,0 +1,77 @@
+// Faults that the second set of large circuits brought to light.
+import test from 'node:test';import assert from 'node:assert/strict';
+import {simulate} from '../dist/engine.mjs';import {makeComponent} from '../dist/catalog.mjs';import {thermalVoltage} from '../dist/semiconductors.mjs';
+const c=(type,ref,value,nets,more={})=>Object.assign(makeComponent(type,0,0,[]),{id:ref,ref,...(value===null?{}:{value}),netPins:Object.fromEntries(nets.map((n,i)=>[i,n]).filter(n=>n[1])),...more});
+const circuit=(...parts)=>({version:1,id:'p',name:'p',wires:[],components:[c('ground','GND',0,['GND']),c('dc','VCC',5,['VCC','GND']),...parts]});
+const transient=(p,duration,steps,more={})=>simulate(p,{mode:'transient',duration,steps,timestep:'adaptive',...more});
+
+test('a presettable divider built with 74HC192 divides by the number that it loads',()=>{
+ // The borrow of the last digit loads both: the clock of the tens rises at the instant of the release.
+ for(const n of [47,62,30]){
+  const bits=(v,k)=>[0,1,2,3].map(i=>Math.floor(v/2**i)%2?'VCC':'GND'),f=1000,p=circuit(c('clock','CK',5,['IN','GND'],{frequency:f}),
+   c('hc192','U1',5,[...bits(n%10),'VCC','IN','LD','GND','VCC','GND','','','','','','B0']),c('hc192','U2',5,[...bits(Math.floor(n/10)),'VCC','B0','LD','GND','VCC','GND','A','B','C','D','','LD']));
+  const r=transient(p,.2,800),level=r.series.map(s=>[10,11,12,13].reduce((q,k,i)=>q+(s.readings.U2.pinVoltages?.[k]>2.5?2**i:0),0)),loads=[];
+  for(let i=1;i<level.length;i++)if(level[i]===Math.floor(n/10)&&level[i-1]===0)loads.push(r.series[i].time);
+  assert.ok(loads.length>=2,String(n));assert.ok(Math.abs((loads.at(-1)-loads[0])/(loads.length-1)*f-n)<.5,`${n}: ${(loads[1]-loads[0])*f}`);
+ }
+});
+test('a clock edge that comes with the release of an asynchronous clear is ignored; the next one counts',()=>{
+ const p=circuit(c('clock','CK',5,['IN','GND'],{frequency:1000,duty:.5}),c('hc393','U1',5,['IN','CLR','VCC','GND','Q0']),c('hc04','U2',5,['IN','VCC','GND','N']),c('hc393','U3',5,['N','N','VCC','GND','Z0']),c('dc','V2',0,['CLR','GND']));
+ // U3 is cleared while N is high and its clock falls at that same instant: it never gets to count.
+ const r=transient(p,.0105,210),q=r.series.at(-1).readings;assert.equal(r.series.some(s=>s.readings.U3.pinVoltages?.[4]>2.5),false);assert.ok(r.series.some(s=>s.readings.U1.pinVoltages?.[4]>2.5)&&q.U1);
+});
+test('a monostable ends its pulse with every timing resistor that its datasheet allows',()=>{
+ for(const [type,factor,nets]of [['cd4538',1,['IN','VCC','VCC','RC','VCC','GND','Q','']],['hc221',Math.LN2,['GND','IN','VCC','RC','VCC','GND','Q','']]])for(const R of [2000,5000,10000,100000]){
+  // The integral of the output in a second capacitor is the width of the three pulses.
+  const width=factor*R*1e-8,p=circuit(c('clock','CK',5,['IN','GND'],{frequency:1/(6*width),duty:.5}),c(type,'U1',5,nets),c('resistor','R1',R,['VCC','RC']),c('capacitor','C1',1e-8,['RC','GND']),c('resistor','RI',1e6,['Q','I']),c('capacitor','CI',1e-6,['I','GND']));
+  const got=transient(p,24*width,600).readings.CI.voltage/5/3/width;assert.ok(Math.abs(got-1)<.015,`${type} ${R}: ${got}`);
+ }
+});
+test('a CD4046 does not need more steps than its own edges',()=>{
+ const p=circuit(c('dc','V2',2.5,['VC','GND']),c('cd4046','U1',5,['GND','GND','VC','GND','CA','CB','R1','','VCC','GND','','','','F','']),c('capacitor','C1',1e-9,['CA','CB']),c('resistor','R1',10000,['R1','GND'])),r=transient(p,.01,100);
+ const f=.5/(1e4*1.032e-9);assert.ok(r.solverStats.substeps<3*2*f*.01+300,String(r.solverStats.substeps));assert.ok(Math.abs(r.readings.U1.meta.frequency/f-1)<1e-6);
+});
+test('a solar panel gives its short circuit current, its open voltage and the power of one diode with a series resistance',()=>{
+ const at=load=>simulate({version:1,id:'p',name:'p',wires:[],components:[c('ground','GND',0,['GND']),c('solarcell','PV',5,['A','GND'],{openVoltage:21,irradiance:600,seriesResistance:.1}),c('resistor','RL',load,['A','GND'])]},{mode:'dc'}).readings.RL.voltage;
+ const nvt=1.3*35*thermalVoltage(27),sat=5/Math.expm1(21/nvt);
+ assert.ok(Math.abs(at(1e-3)/1e-3-3)<1e-3);assert.ok(Math.abs(at(1e6)-nvt*Math.log1p(3/sat))<1e-3);
+ for(const load of [4,5.5,8]){const v=at(load),i=v/load;assert.ok(Math.abs(3-sat*Math.expm1((v+i*.1)/nvt)-i)<1e-3,`${load}: ${v}`);}
+});
+test('the PWM of a board gives no aliasing warning when the engine follows its edges',()=>{
+ const nets=Array.from({length:32},(_,i)=>'M'+i);const p=circuit(c('arduino','M1',5,nets.slice(0,Object.keys(makeComponent('arduino',0,0,[])).length?32:32),{firmware:'void setup(){pinMode(9,OUTPUT);analogWrite(9,100);}void loop(){delay(10);}'}));
+ const warned=captureEvents=>transient(p,.02,20,{captureEvents}).warnings.some(w=>/PWM/.test(w));assert.equal(warned(true),false);
+});
+test('a Darlington never gives energy back, and amplifies its base current',()=>{
+ for(const semiconductors of ['ideal','physical']){
+  const at=vb=>simulate(circuit(c('dc','VB',vb,['IN','GND']),c('resistor','RB',1000,['IN','B']),c('darlington','Q1',2000,['C','B','E']),c('resistor','RC',10,['VCC','C']),c('resistor','RE',10,['E','GND'])),{mode:'dc',semiconductors}).readings.Q1;
+  for(let vb=0;vb<=5;vb+=.1){const q=at(vb),[ic,ib]=q.terminalCurrents;assert.ok(ic>-1e-8,`${semiconductors} ${vb}: ${ic}`);assert.ok(q.power>-1e-8,`${semiconductors} ${vb}: ${q.power}`);if(!q.meta.saturated&&ib>1e-6)assert.ok(Math.abs(ic/ib-2000)<20,`${semiconductors} ${vb}: ${ic/ib}`);}
+  const on=at(5);assert.ok(on.meta.saturated&&on.voltage<1.2);
+ }
+});
+test('trigger devices fire at their voltage, whatever the number of samples',()=>{
+ const supply=20,parts={
+  ujt:[c('ujt','Q1',.65,['E','B2','GND']),c('resistor','R1',47000,['S','E']),c('capacitor','C1',1e-7,['E','GND']),c('resistor','R2',330,['S','B2'])],
+  put:[c('put','Q1',.6,['E','G','K']),c('resistor','R1',470000,['S','E']),c('capacitor','C1',1e-8,['E','GND']),c('resistor','R2',10000,['S','G']),c('resistor','R3',15000,['G','GND']),c('resistor','R4',47,['K','GND'])]};
+ for(const [kind,list]of Object.entries(parts))for(const steps of [240,1500]){
+  const r=transient(circuit(c('dc','V2',supply,['S','GND']),...list),.06,steps,{captureEvents:true}),falls=[],s=r.series;for(let i=1;i<s.length;i++)if(s[i-1].readings.C1.voltage>=6&&s[i].readings.C1.voltage<6)falls.push(s[i].time);
+  const period=(falls.at(-1)-falls[1])/(falls.length-2),peak=kind==='ujt'?.65*supply*7000/7330+.6:12.6,valley=kind==='ujt'?1.58:.81;
+  const exact=4.7e-3*Math.log((supply-valley)/(supply-peak));assert.ok(Math.abs(period/exact-1)<.02,`${kind} ${steps}: ${period} ${exact}`);
+ }
+});
+test('phase control with a zero crossing detector, a board and an optotriac fires at its angle',()=>{
+ // The detector warns when the line falls to the voltage that leaves half the supply at its output.
+ const board=Array(8).fill('');Object.assign(board,{0:'VCC',1:'GND',2:'RST',4:'DIS',5:'ZC'});
+ const p=circuit(c('ac','V1',311,['L','GND'],{frequency:50,ratings:{maxVoltage:1000,maxCurrent:50,maxPower:9000}}),c('resistor','RA',66000,['L','Z1']),c('optoac','U1',100,['Z1','GND','ZC','GND']),c('resistor','RB',10000,['VCC','ZC']),c('resistor','RC',10000,['VCC','RST']),
+  c('attiny85','M1',5,board,{firmware:'volatile bool z=false;void f(){z=true;}void setup(){pinMode(1,OUTPUT);attachInterrupt(digitalPinToInterrupt(2),f,RISING);}void loop(){if(!z)return;z=false;delayMicroseconds(5000);digitalWrite(1,HIGH);delayMicroseconds(150);digitalWrite(1,LOW);}'}),
+  c('resistor','RD',330,['DIS','LA']),c('optotriac','U2',.005,['LA','GND','MB','G']),c('resistor','RE',360,['H','MB']),c('resistor','RF',330,['G','GND']),c('triac','Q1',.02,['H','GND','G']),c('resistor','RL',50,['L','H'],{ratings:{maxPower:5000}}));
+ const fired=[200,1000].map(steps=>{const r=transient(p,.05,steps,{captureEvents:true}),s=r.series;for(let i=1;i<s.length;i++)if(s[i].time>.03&&Math.abs(s[i].readings.RL.voltage)>50)return s[i].time-.03;return NaN;});
+ for(const t of fired)assert.ok(Math.abs(t-.00482)<2e-5,String(fired));
+});
+test('the five new circuits of ejemplos/ open and start',async()=>{
+ const fs=await import('node:fs'),{validateProject}=await import('../dist/project.mjs');
+ for(const [name,pages]of [['sintetizador-pll',7],['cargador-solar',5],['control-de-potencia-ca',7],['mesa-posicionadora',7],['amplificador-clase-d',8]]){
+  const p=validateProject(JSON.parse(fs.readFileSync(new URL('../ejemplos/'+name+'.circuitlab',import.meta.url),'utf8'))),s=p.simulation;assert.equal(p.pages.length,pages,name);
+  const part=60,r=transient(p,s.duration/part,Math.round(s.steps/part),{semiconductors:'physical',captureEvents:true});assert.ok(p.components.every(q=>!r.readings[q.id]?.effect?.failed),name);
+  for(const channel of [s.channelA,s.channelB])assert.ok(p.components.some(q=>q.ref===channel||q.id===channel),name+' '+channel);
+ }
+});

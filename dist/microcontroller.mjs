@@ -60,7 +60,7 @@ export function buildMicrocontroller(c,context){
    const level=gpioLevel(pin,Math.max(0,context.time-bootTime)),G=1/resistance;
    d.branch(terminal,g,G);d.coupled(terminal,g,s,g,-G*level);
    if(d.diff(terminal,g)<rail*level){d.coupled(s,g,s,g,G*level);d.coupled(s,g,terminal,g,-G);}
-   if((pin.pwm?.frequency||pin.tone?.frequency)&&context.dt*(pin.pwm?.frequency||pin.tone?.frequency)>1/16)warnings.push('PWM/tono: reducí el paso a 1/16 del período o menos para representar los pulsos sin aliasing.');
+   if(!context.followsEdges&&(pin.pwm?.frequency||pin.tone?.frequency)&&context.dt*(pin.pwm?.frequency||pin.tone?.frequency)>1/16)warnings.push('PWM/tono: reducí el paso a 1/16 del período o menos para representar los pulsos sin aliasing.');
   }else{d.input(terminal,g);if(pin?.mode==='INPUT_PULLUP')d.resistor(terminal,s,30000);}
  }
  // A program error releases GPIO, but retains a visible diagnostic and circuit

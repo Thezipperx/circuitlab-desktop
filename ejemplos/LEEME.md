@@ -1,6 +1,6 @@
 # Circuitos de ejemplo grandes
 
-Cinco proyectos para exigir el simulador. Se abren con Archivo → Abrir y se calculan con el botón Simular. Necesitan la versión 0.27.0 o una posterior: las anteriores acortan la captura, no llegan al final o miden mal la corriente del variador.
+Diez proyectos para exigir el simulador. Se abren con Archivo → Abrir y se calculan con el botón Simular. Necesitan la versión 0.28.0 o una posterior: con las anteriores algunos no llegan al final o dan resultados equivocados.
 
 | Archivo | Qué exige | Componentes | Captura | Tiempo de cálculo |
 |---|---|---|---|---|
@@ -9,6 +9,11 @@ Cinco proyectos para exigir el simulador. Se abren con Archivo → Abrir y se ca
 | `computadora-8-bits` | Lógica digital y memorias | 62 | 50 ms | 40 s |
 | `estacion-de-medicion` | Firmware, buses y sensores | 98 | 25 ms | 35 s |
 | `amplificador-de-audio` | Analógica lineal y válvulas | 131 | 60 ms | 5 s |
+| `sintetizador-pll` | Lazo de fase, contadores y displays | 65 | 80 ms | 50 s |
+| `cargador-solar` | Panel, batería y seguimiento de potencia | 73 | 60 ms | 1 min |
+| `control-de-potencia-ca` | Tiristores, disparadores y contactores | 81 | 100 ms | 10 s |
+| `mesa-posicionadora` | Motores, sensores y memoria | 65 | 100 ms | 15 s |
+| `amplificador-clase-d` | PWM con comparadores y realimentación | 78 | 3 ms | 30 s |
 
 Mientras calcula, una barra muestra el avance y permite cancelar. Usá la captura única que ya viene elegida: el modo en vivo no alcanza el tiempo real con estos circuitos. Los componentes son modelos genéricos, así que sirven para estudiar, no para construir.
 
@@ -73,7 +78,7 @@ Secuencia que se ve en la captura:
 
 1. El bus se carga por la resistencia de 68 Ω y a los 65 ms cierra el contactor.
 2. 15 ms después el Arduino habilita el inversor y sube la frecuencia hasta 49 Hz.
-3. El motor llega a 1460 rpm. El pico de corriente en el arranque es de 7,2 A.
+3. El motor llega a 1450 rpm. El pico de corriente en el arranque es de 3,5 A.
 
 **Para probar:** subí `loadTorque` del motor (**M1**) o bajá **R53**, que fija el límite de corriente. La protección corta el inversor y el monitor serie pasa al estado 3. **RV1** es la consigna de velocidad.
 
@@ -137,3 +142,92 @@ El monitor serie de **U11** muestra, por trama: número, errores, temperatura, p
 Con 0,1 V de entrada a 1 kHz entrega 13 V de pico sobre 8 Ω, unos 10 W, con 1,1 % de distorsión. Casi toda viene de las válvulas. El relé conecta el parlante a los 16 ms.
 
 **Para probar:** **RV3** es el volumen, **RV1** y **RV2** los tonos y **RV4** la corriente de reposo. Con más volumen se ve cómo satura la segunda válvula.
+
+---
+
+# Sintetizador PLL con frecuencímetro
+
+| Hoja | Etapa |
+|---|---|
+| 1 | Reloj de 10 kHz, divisores hasta 1 kHz y ventana de medición de 10 ms |
+| 2 | CD4046: comparador de fase, filtro del lazo y oscilador controlado |
+| 3 | Divisor programable con dos 74HC192 y selección entre dos números |
+| 4 y 5 | Control de la medición, contadores y memoria |
+| 6 | Decodificadores y displays |
+| 7 | Registro Johnson de ocho etapas, suma ponderada y filtro |
+
+El lazo multiplica 1 kHz por 47 y, a los 40 ms, por 62. La tensión de control se asienta en 2,425 V y en 3,20 V. El frecuencímetro mide en cientos de hertz: muestra 471 y después 619, con el ±1 propio de contar pulsos.
+
+**Para probar:** los contactos de **S1** cambian las unidades del primer número. En el osciloscopio, **U25** es la senoide: antes del filtro tiene 9 % de distorsión y después, 0,1 %.
+
+---
+
+# Cargador solar con seguimiento de máxima potencia
+
+| Hoja | Etapa |
+|---|---|
+| 1 | Dos paneles de 5 A, uno con 60 % de luz, protección y medición de tensión y corriente |
+| 2 | Reductor sincrónico de 31 kHz |
+| 3 | Batería de 12 V con protección de polaridad, lámpara y salida USB |
+| 4 | ESP32 y su alimentación |
+| 5 | Conversores ADS1115 y MCP4725, sensor Si7021 e indicadores con PCF8574 |
+
+El programa mueve el ciclo de trabajo y se queda con lo que aumenta la potencia. Los dos paneles juntos pueden dar 128,2 W a 17,15 V, y el lazo llega a ese punto en unos 30 ms. El monitor serie de **U6** muestra tensión, corriente, potencia, batería y temperatura.
+
+**Para probar:** cambiá `irradiance` en **PV1** o **PV2** y volvé a simular: el punto de trabajo se corre solo.
+
+---
+
+# Tablero de control de potencia en CA
+
+| Hoja | Etapa |
+|---|---|
+| 1 | Red de 220 V, fusible, varistor, vatímetro y fuentes de 12 V y 5 V |
+| 2 | Atenuador clásico con diac y triac |
+| 3 | Control de fase con ATtiny85, detector de cruce por cero y optotriac |
+| 4 | Rectificador semicontrolado con dos SCR y un transistor uniunión |
+| 5 | Arranque de un motor con contactor y enclavamiento |
+| 6 | Temporizador con transistor uniunión programable y electroválvula |
+| 7 | Termostato con relé de estado sólido |
+
+| Medida | Simulación | Cálculo |
+|---|---|---|
+| Disparo del calefactor | 4,817 ms | 4,82 ms |
+| Tensión eficaz del calefactor | 158,9 V | 161 V, sin la caída del triac |
+| Tensión eficaz de la lámpara del atenuador | 209 V | 210 V, sin la caída del triac |
+
+**Para probar:** **RP2** mueve el ángulo de disparo del calefactor y **RP1**, el del atenuador. **S2** es la parada del motor.
+
+---
+
+# Mesa posicionadora con Raspberry Pi Pico
+
+| Hoja | Etapa |
+|---|---|
+| 1 | Alimentación y Raspberry Pi Pico |
+| 2 | Eje X: motor bipolar con L293D |
+| 3 | Eje Y: motor unipolar con 74HC595 y ULN2003 |
+| 4 | Fin de carrera, sensor Hall, interruptores y ultrasonido |
+| 5 | Acelerómetro, termómetro y memoria SPI |
+| 6 | Luz, barrera óptica, fotodiodo y termistor por un multiplexor |
+| 7 | Servo, pinza con relé de enclavamiento y alarma |
+
+El programa lee todo, guarda un registro en la memoria y mueve los dos ejes 36 pasos. El monitor serie de **U3** muestra 2915 µs de eco para 50 cm, 0,98 g, 36,5 °C y el dato que recuperó de la memoria, 5042.
+
+---
+
+# Amplificador clase D realimentado
+
+| Hoja | Etapa |
+|---|---|
+| 1 | Alimentación de 24 V y referencia |
+| 2 | Entrada, amplificador de error y medición de la salida |
+| 3 | Triangular de 100 kHz |
+| 4 | Modulador y tiempo muerto |
+| 5 y 6 | Medio puente cada una |
+| 7 | Filtro LC y carga de 8 Ω |
+| 8 | Corte por sobrecorriente con memoria |
+
+Con 0,8 V de entrada a 1 kHz entrega 15,9 V de pico, unos 16 W, con 0,5 % de distorsión y 94 % de rendimiento.
+
+**Para probar:** bajá **RL1** a 2 Ω: la protección corta la salida a los 125 µs.

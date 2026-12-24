@@ -203,13 +203,13 @@ export function buildArray(component,context){
  case 'relaylatch':buildRelay(c,d,true);break;
  case 'ssr':{
   const i=d.diode(0,1,c.forwardVoltage,20),drive=dc?i:prior.input??i,on=prior.on?drive>c.value*.6:drive>=c.value;
-  d.resistor(2,3,on?c.onResistance:1e9);d.next={input:i,on};d.voltage={p:2,n:3};d.currentPin=2;d.meta={active:on,inputCurrent:i};break;
+  d.resistor(2,3,on?c.onResistance:1e9);d.next={input:i,on,soon:(on?i>c.value*.6:i>=c.value)!==on};d.voltage={p:2,n:3};d.currentPin=2;d.meta={active:on,inputCurrent:i};break;
  }
  case 'optotriac':{
   const i=d.diode(0,1,c.forwardVoltage,20),drive=dc?i:prior.input??i,across=!dc&&d.acceptedV?d.acceptedV[2]-d.acceptedV[3]:d.diff(2,3),lit=drive>=c.value&&(!c.zeroCross||Math.abs(across)<=c.inhibitVoltage),held=prior.on===true&&Math.abs(prior.current||0)>=c.holdingCurrent&&Math.sign(prior.current)===Math.sign(across||prior.current),on=held||lit;
   // Fired or not, current only starts once the voltage exceeds the drop in that direction.
   let current;if(on){const v=d.diff(2,3),side=Math.abs(v)>c.onVoltage?Math.sign(v):0;current=d.branch(2,3,side?.5:1e-6,side*c.onVoltage);}else current=d.branch(2,3,1e-9);
-  d.next={input:i,on,current};d.voltage={p:2,n:3};d.currentPin=2;d.meta={active:on&&Math.abs(current)>1e-5,inputCurrent:i};break;
+  d.next={input:i,on,current,soon:i>=c.value!==drive>=c.value};d.voltage={p:2,n:3};d.currentPin=2;d.meta={active:on&&Math.abs(current)>1e-5,inputCurrent:i};break;
  }
  case 'transformer2':{
   const L=[c.primaryInductance,c.primaryInductance/c.value**2,c.primaryInductance/c.ratio2**2],h=dc?0:1/dt,old=prior.currents||[0,0,0],M=L.map((a,i)=>L.map((b,j)=>i===j?a:c.coupling*Math.sqrt(a*b))),G=inverse3(M.map((r,i)=>r.map((m,j)=>m*h+(i===j?c.windingResistance:0)))),e=M.map(r=>h*r.reduce((s,m,j)=>s+m*old[j],0));
