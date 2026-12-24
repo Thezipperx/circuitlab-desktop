@@ -45,7 +45,7 @@ function editor(extra={}){
   setTimeout:fn=>{timers.set(++timerId,fn);return timerId;},clearTimeout:id=>timers.delete(id),project:fixture(),selected:null,revision:0,requestId:0,pending:null,queuedSimulation:null,
   liveMode:false,liveState:null,liveTrace:null,recoveryBackup:null,result:null,saveTimer:null,liveTimer:null,undoStack:[],redoStack:[],pointer:null,magnet:null,lastComponentPress:null,lastLabelPress:null,
   tool:'select',placing:null,pastePending:false,wireStart:null,wirePoints:[],propertyTab:'main',labelsEditing:false,view:{x:0,y:0,w:1000,h:620},
-  instrument:{positions:{time:[.25,.75],level:[.35,.65]},draw(){}},worker:{postMessage:x=>posts.push(structuredClone(x))},esc:String,format,parseValue,measure,pins,byType,makeComponent,
+  instrument:{positions:{time:[.25,.75],level:[.35,.65]},draw(){}},runProgress:{update(){},hide(){}},worker:{postMessage:x=>posts.push(structuredClone(x))},esc:String,format,parseValue,measure,pins,byType,makeComponent,
   duplicate,validateProject,validateProperty,validateRating,captureSimulation,restoreSimulation,relocateWires,snapPoint,magneticPosition,control,controlFraction,controlValue,appendTrace,
   structuredClone,performance,crypto,readSavedProjects,Math,Number,JSON,labelLayout,labelScale:()=>1,pointFromEvent:e=>snapPoint({x:e.clientX||0,y:e.clientY||0}),rawPoint:e=>({x:e.clientX||0,y:e.clientY||0}),
   toast:m=>events.push(['toast',m]),commitProperties(){},resetLiveClock(){},render:()=>events.push(['render']),drawScope(){},renderProperties(){},scheduleLive:()=>events.push(['schedule']),
