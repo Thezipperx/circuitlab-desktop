@@ -1,22 +1,22 @@
 # Circuitos de ejemplo grandes
 
-Cinco proyectos para exigir el simulador. Se abren con Archivo → Abrir y se calculan con el botón Simular. Necesitan la versión 0.24.1 o una posterior: con la 0.24.0 no se simulan bien.
+Cinco proyectos para exigir el simulador. Se abren con Archivo → Abrir y se calculan con el botón Simular. Necesitan la versión 0.25.0 o una posterior: las anteriores acortan la captura o no llegan al final.
 
 | Archivo | Qué exige | Componentes | Captura | Tiempo de cálculo |
 |---|---|---|---|---|
 | `fuente-conmutada-240w` | Conmutación rápida y lazos de control | 134 | 5 ms | 2 min |
 | `variador-trifasico` | Potencia y electromecánica | 125 | 250 ms | 1 min 45 s |
 | `computadora-8-bits` | Lógica digital y memorias | 62 | 50 ms | 1 min 15 s |
-| `estacion-de-medicion` | Firmware, buses y sensores | 98 | 25 ms | 1 min 35 s |
+| `estacion-de-medicion` | Firmware, buses y sensores | 98 | 25 ms | 2 min 20 s |
 | `amplificador-de-audio` | Analógica lineal y válvulas | 131 | 60 ms | 10 s |
 
-Usá la captura única que ya viene elegida: el modo en vivo no alcanza el tiempo real con estos circuitos. Los componentes son modelos genéricos, así que sirven para estudiar, no para construir.
+Mientras calcula, una barra muestra el avance y permite cancelar. Usá la captura única que ya viene elegida: el modo en vivo no alcanza el tiempo real con estos circuitos. Los componentes son modelos genéricos, así que sirven para estudiar, no para construir.
 
 ---
 
 # Fuente conmutada de 240 W
 
-`fuente-conmutada-240w.circuitlab` se abre con Archivo → Abrir. Tiene 134 componentes en nueve hojas y necesita la versión 0.24.1 o una posterior: con la 0.24.0 el cálculo no converge.
+`fuente-conmutada-240w.circuitlab` se abre con Archivo → Abrir. Tiene 134 componentes en nueve hojas y necesita la versión 0.24.1 o una posterior.
 
 | Hoja | Etapa |
 |---|---|
