@@ -80,7 +80,7 @@ define('schematic.set',{summary:'Cambia valores de una parte. Se puede deshacer.
   return {ref,values:next};
  }});
 const defaults=c=>makeComponent(c.type,0,0,[]);
-const TEXTS=new Set(['expression','points']),PLACE=new Set(['x','y','rotation']);
+const TEXTS=new Set(['expression','points','contents']),PLACE=new Set(['x','y','rotation']);
 const editable=c=>c.type==='kicadpart'?[]:Object.entries({...defaults(c),...c}).filter(([k,v])=>!PLACE.has(k)&&(typeof v==='number'||TEXTS.has(k)&&typeof v==='string')).map(([k])=>k);
 define('schematic.netlist',{summary:'Redes del esquema con los terminales que une cada una.',ui:'Resaltar una red con un clic en su cable',params:{refs:'solo redes que tocan estas partes · opcional',limit:'cantidad máxima de redes · opcional'},
  run:({refs,limit=100000}={})=>{

@@ -11,6 +11,9 @@ import {supplyCatalog} from './supply-devices.mjs';
 import {logicCatalog} from './logic-devices.mjs';
 import {arrayCatalog} from './array-devices.mjs';
 import {powerCatalog} from './power-devices.mjs';
+import {coupledCatalog} from './coupled-devices.mjs';
+import {controllerCatalog} from './converter-control.mjs';
+import {busCatalog} from './bus-devices.mjs';
 const c=(type,name,category,symbol,value,unit,prefix,model='linear',extra={})=>({type,name,category,symbol,value,unit,prefix,model,...extra});
 export const catalog=[
  c('resistor','Resistencia','Pasivos','resistor',1000,'Ω','R'),c('capacitor','Capacitor','Pasivos','capacitor',.000001,'F','C','linear',{ic:0}),c('inductor','Inductor','Pasivos','inductor',.01,'H','L','linear',{ic:0}),c('pot','Potenciómetro','Pasivos','pot',10000,'Ω','RV','linear',{position:.5}),c('electrolytic','Capacitor electrolítico','Pasivos','capacitor',.0001,'F','C','linear',{ic:0}),c('fuse','Fusible ideal','Pasivos','resistor',.01,'Ω','F'),c('ldr','Fotoresistencia','Pasivos','resistor',10000,'Ω','R'),c('thermistor','Termistor (R fija)','Pasivos','resistor',10000,'Ω','RT'),
@@ -21,7 +24,7 @@ export const catalog=[
  c('voltmeter','Voltímetro','Instrumentos','meter',0,'V','VM'),c('ammeter','Amperímetro','Instrumentos','meter',0,'A','AM'),c('probe','Sonda de tensión','Instrumentos','probe',0,'V','TP'),c('ohmmeter','Ohmímetro','Instrumentos','meter',0,'Ω','OM','symbol'),
  ...[['arduino','Arduino Uno'],['esp32','ESP32'],['555','Temporizador NE555'],['regulator','Regulador 7805'],['crystal','Cristal de cuarzo'],['jfet','Transistor JFET'],['scr','Tiristor SCR'],['triac','TRIAC'],['bridge','Puente rectificador'],['optocoupler','Optoacoplador'],['speaker','Altavoz'],['buzzer','Buzzer'],['servo','Servomotor'],['connector','Conector'],['dip','DIP switch'],['seven','Decoder BCD'],['adc','Conversor ADC'],['dac','Conversor DAC']].map(([t,n])=>c(t,n,t==='arduino'||t==='esp32'?'Microcontroladores':'Otros','box',5,'V','U','symbol')),
 ];
-catalog.push(...knownCatalog,...stripCatalog,...industrialCatalog,...controlCatalog,...proCatalog,...supplyCatalog,...arrayCatalog,...powerCatalog,...logicCatalog);
+catalog.push(...knownCatalog,...stripCatalog,...industrialCatalog,...controlCatalog,...proCatalog,...supplyCatalog,...arrayCatalog,...powerCatalog,...coupledCatalog,...controllerCatalog,...busCatalog,...logicCatalog);
 catalog.push(...boardCatalog);
 for(const d of catalog)if(boardSpecs[d.type])Object.assign(d,{model:'dynamic',firmware:defaultSketches[d.type],libraries:[],serialInput:'',outputResistance:boardSpecs[d.type].resistance,quiescentCurrent:boardSpecs[d.type].consumption});
 const nominalOverrides={esp32:{name:'ESP32 Dev Module',value:3.3,unit:'V'},crystal:{value:16e6,unit:'Hz'},speaker:{value:8,unit:'Ω'},bridge:{value:.7,unit:'V umbral'},optocoupler:{value:100,unit:'% CTR'},connector:{value:2,unit:'contactos'},jfet:{value:-2,unit:'V corte'},scr:{value:.01,unit:'A puerta'},triac:{value:.01,unit:'A puerta'}};

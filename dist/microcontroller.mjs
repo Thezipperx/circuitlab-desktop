@@ -20,6 +20,7 @@ export function nextMicrocontrollerEventTime(c,prior={},after,dc=false){
   const wake=bootTime+runtime.sleepUntil;
   next=wake>after+epsilon?wake:after+1e-9;
  }
+ if(!runtime.masked)for(const t of Object.values(runtime.timers||{}))if(t.next!==null){const at=bootTime+t.next;next=Math.min(next,at>after+epsilon?at:after+1e-9);}
  const periodic=(frequency,duty,start=0)=>{
   if(!(frequency>0)||!(duty>0&&duty<1))return Infinity;
   const elapsed=after-bootTime-start,cycle=Math.floor(elapsed*frequency),fall=bootTime+start+(cycle+duty)/frequency,rise=bootTime+start+(cycle+1)/frequency;
@@ -31,6 +32,11 @@ export function nextMicrocontrollerEventTime(c,prior={},after,dc=false){
  }
  return next;
 }
+// Whether the sketch moves lines faster than the output samples.
+export const usesBus=c=>{try{return program(c).wired;}catch{return false;}};
+// The solver asks several times for the same instant, always with the same frozen levels.
+const advanced=new WeakMap();
+function advanceOnce(c,compiled,runtime,env,sample){const old=advanced.get(c);if(old&&runtime&&old.runtime===runtime&&old.compiled===compiled&&old.time===env.time&&old.input===env.serialInput&&old.sample.length===sample.length&&old.sample.every((v,i)=>v===sample[i]))return old.result;const result=advanceSketch(compiled,runtime,env);if(runtime)advanced.set(c,{runtime,compiled,time:env.time,input:env.serialInput,sample:sample.slice(),result});return result;}
 export function buildMicrocontroller(c,context){
  const b=boardSpecs[c.type];if(!b)return null;const d=new Device(c,context),g=b.groundTerminal,s=b.supplyTerminal,r=b.resetTerminal,sample=context.holdSequential?(context.acceptedV||context.v):(context.sampleV||context.v),at=i=>sample[i]||0,rail=Math.max(0,d.diff(s,g)),supply=at(s)-at(g),powered=supply>b.voltage*.5,reset=at(r)-at(g)<supply*.3;
  const nominal=b.voltage,resistance=c.outputResistance||b.resistance,prior=context.prior||{},compiled=program(c);
@@ -43,7 +49,7 @@ export function buildMicrocontroller(c,context){
  if(b.regulator?.input!==undefined){const vin=b.regulator.input;d.input(vin,g);if(d.diff(vin,g)>1){const high=d.diff(vin,g)>=4.3,G=1/1,target=high?3.3:Math.max(0,d.diff(vin,g)-1);if(target>0){d.branch(s,g,G,high?3.3:-1);if(!high)d.coupled(s,g,vin,g,-G);if(d.diff(s,g)<target){d.current(vin,g,G*(high?3.3:-1));if(!high)d.coupled(vin,g,vin,g,G);d.coupled(vin,g,s,g,-G);}}}}
  let runtime=prior.runtime||null,bootTime=prior.bootTime??context.time;
  const enabled=powered&&!reset;
- if(!context.holdSequential){if(!enabled){runtime=null;bootTime=context.time;}else if(!context.dc){if(prior.powered!==true||prior.reset===true||runtime?.identity!==compiled.identity||prior.programRevision!==(c.programRevision||0)){runtime=null;bootTime=context.time;}const voltages=Object.fromEntries(Object.entries(b.gpioToTerminal).map(([pin,terminal])=>[pin,at(terminal)-at(g)]));runtime=advanceSketch(compiled,runtime,{time:Math.max(0,context.time-bootTime),voltages,serialInput:c.serialInput||'',referenceVoltage:supply,maxInstructions:4096});}else runtime=null;}
+ if(!context.holdSequential){if(!enabled){runtime=null;bootTime=context.time;}else if(!context.dc){if(prior.powered!==true||prior.reset===true||runtime?.identity!==compiled.identity||prior.programRevision!==(c.programRevision||0)){runtime=null;bootTime=context.time;}const voltages=Object.fromEntries(Object.entries(b.gpioToTerminal).map(([pin,terminal])=>[pin,at(terminal)-at(g)]));runtime=advanceOnce(c,compiled,runtime,{time:Math.max(0,context.time-bootTime),voltages,serialInput:c.serialInput||'',referenceVoltage:supply,maxInstructions:4096},sample);}else runtime=null;}
  // A DC analysis is an electrical operating point: firmware time does not run.
  const active=enabled&&runtime&&!runtime.error&&!runtime.halted;
  const warnings=context.dc?['El análisis DC no ejecuta firmware; elegí Transitorio para avanzar el programa.']:[];

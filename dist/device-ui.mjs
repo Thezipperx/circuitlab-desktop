@@ -1,6 +1,7 @@
 import {format} from './catalog.mjs';
 import {stripLights} from './led-strip-layout.mjs';
 import {boardSpecs} from './mcu-board.mjs';
+import {busTypes} from './bus-devices.mjs';
 export function deviceDetails(c,reading){const m=reading?.meta;if(!m||reading?.effect?.failed||!Object.keys(m).length)return [];const values=[];const add=(name,value,unit='')=>values.push([name,typeof value==='number'?format(value,unit):value]);if(Number.isFinite(m.meanPower)){add('Potencia instantánea',m.instantPower,'W');add('Potencia media',m.meanPower,'W');add('Energía',m.energy,'J');}if(Number.isFinite(m.charge))add('Carga',(m.charge*100).toFixed(1)+' %');if(Number.isFinite(m.photocurrent))add('Fotocorriente',m.photocurrent,'A');if(m.state===0||m.state===1)add('Estado Q',String(m.state));if(Number.isFinite(m.sum))add('Suma',String(m.sum));if(Number.isFinite(m.dissipatedPower))add('Pérdidas',m.dissipatedPower,'W');
  if(m.powered===false)add('Estado','Sin alimentación');if(m.referenceValid===false)add('Referencia','VREF inválida · conversión deshabilitada');if(c.type==='relay')add('Contacto',m.closed?'COM → NO':'COM → NC');
  if(c.type==='contactor'){add('Bobina',m.coilCurrent,'A');add('Polos de potencia',m.closed?'3 NO cerrados':'3 NO abiertos');add('Auxiliar 13–14',m.auxNO?'Cerrado':'Abierto');add('Auxiliar 21–22',m.auxNC?'Cerrado':'Abierto');}
@@ -21,6 +22,12 @@ export function deviceDetails(c,reading){const m=reading?.meta;if(!m||reading?.e
  if(c.type==='mux')add('Entrada seleccionada','D'+m.selected);
  if(m.elements>1){add('Mayor corriente interna',m.elementCurrent,'A');if(m.totalCurrent!==undefined)add('Corriente de los LED',m.totalCurrent,'A');}
  if(m.dutyCycle!==undefined&&m.dutyCycle!==null)add('Ciclo de trabajo',(m.dutyCycle*100).toFixed(1)+' %');
+ if(['stepper','stepper6'].includes(c.type)){add('Ángulo',m.angle.toFixed(1)+'°');add('Pasos',m.steps.toFixed(1));add('Velocidad',m.rpm,'rpm');}
+ if(Number.isFinite(m.switchingFrequency))add('Frecuencia',m.switchingFrequency,'Hz');
+ if(m.clock)add('Hora del reloj',m.clock);
+ if(m.written!==undefined)add('Bytes grabados',String(m.written));
+ if(m.distance!==undefined)add('Distancia',m.distance+' cm');
+ if(busTypes.includes(c.type)&&m.code!==undefined)add('Código',String(m.code));
  if(m.averaged)add('Conmutación','Promediada en el punto de operación');
  if(Number.isFinite(m.inputPower)){add('Salida',m.outputVoltage,'V');add('Potencia de entrada',m.inputPower,'W');}
  if(Number.isFinite(m.plateCurrent))add('Corriente de placa',m.plateCurrent,'A');
@@ -50,7 +57,7 @@ export function deviceVisual(c,reading){const m=reading?.meta;if(!m||reading?.ef
  if(boardSpecs[c.type]){const label='LED incorporado '+boardSpecs[c.type].light,on=!!m.led,color=boardSpecs[c.type].avr?'#ffcf4a':'#43df9d';return group(`<g data-builtin-led data-led-state="${on?'on':'off'}" role="img" aria-label="${label}: ${on?'encendido':'apagado'}"><title>${label}: ${on?'encendido':'apagado'}</title><circle cx="0" cy="-15" r="5" fill="${on?color:'none'}" stroke="${color}" opacity="${on?1:.3}"/><text x="0" y="-25" text-anchor="middle" font-size="8" stroke="none" fill="currentColor">L</text></g>`);}
  if(c.type==='relay')return group(`<path d="M-22 -60L20 ${m.closed?-30:-60}" stroke="#3580e3" stroke-width="3"/>`);
  if(c.type==='servo')return group(`<g transform="rotate(${Math.max(0,Math.min(180,m.angle??90))-90})"><path d="M0 0V-22" stroke="#3580e3" stroke-width="4"/><circle r="4" fill="#3580e3"/></g>`);
- if(['motor','motorac','motor3ac'].includes(c.type)){const angle=(m.rotationAngle||0)*180/Math.PI;return group(`<g transform="rotate(${angle})"><path d="M-19 -10A22 22 0 0 1 19 -10M15 -15L19 -10L12 -8" stroke="#3580e3"/></g>`);}
+ if(['motor','motorac','motor3ac','stepper','stepper6'].includes(c.type)){const angle=(m.rotationAngle||0)*180/Math.PI;return group(`<g transform="rotate(${angle})"><path d="M-19 -10A22 22 0 0 1 19 -10M15 -15L19 -10L12 -8" stroke="#3580e3"/></g>`);}
  if(c.type==='contactor'&&m.closed)return group('<rect x="-24" y="-89" width="48" height="18" stroke="#3580e3"/>');
  if(['solenoid','actuator'].includes(c.type)){const x=14+34*Math.max(0,Math.min(1,m.extension||0));return group(`<path d="M14 ${c.type==='solenoid'?25:0}H${x}M${x} ${c.type==='solenoid'?19:-7}V${c.type==='solenoid'?31:7}" stroke="#3580e3" stroke-width="3"/>`);}
  if(c.type==='hallswitch'&&m.active)return group('<circle cx="0" cy="0" r="6" fill="#3580e3" stroke="none"/>');

@@ -1,6 +1,7 @@
 // Switching regulators, converter modules, charge pumps, and amplifiers with their supply:
 // instrumentation, current sense and audio.
 import {Device} from './device-core.mjs';
+import {controllerSwitching,controllerFrequency,controllerEdges} from './converter-control.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false,options=null)=>({label,value,unit,min,max,integer,...(options?{options}:{})});
 const pin=(x,y,name)=>({x,y,name});
@@ -35,11 +36,12 @@ const known=new Map();
 const defaults=type=>{let values=known.get(type);if(!values)known.set(type,values=Object.fromEntries(Object.entries(powerDefinitions[type].fields).map(([key,f])=>[key,f.value])));return values;};
 
 // ---- Timing ------------------------------------------------------------------------------
-export const switchingTypes=new Set(['buckreg','boostreg','chargepump']);
-export const switchingFrequency=c=>c.type==='chargepump'?c.value:c.frequency??powerDefinitions[c.type].fields.frequency.value;
+export const switchingTypes=new Set(['buckreg','boostreg','chargepump',...controllerSwitching]);
+export const switchingFrequency=c=>controllerSwitching.includes(c.type)?controllerFrequency(c):c.type==='chargepump'?c.value:c.frequency??powerDefinitions[c.type].fields.frequency.value;
 const cycleAt=(time,frequency)=>Math.floor(time*frequency*(1+1e-14)+1e-9);
 // Instants after `from` where a switch opens or closes, given its accepted state.
 export function switchingEdges(c,prior,from){
+ if(controllerSwitching.includes(c.type))return controllerEdges(c,prior,from);
  const f=switchingFrequency(c),cycle=cycleAt(from,f),out=[(cycle+1)/f];
  if(c.type==='chargepump')out.push((cycle+.5)/f,(cycle+1.5)/f);else if(prior?.offAt>from)out.push(prior.offAt);
  return out;
@@ -134,13 +136,14 @@ export function buildPower(component,context){
  }
  case 'inampsupply':{
   const [plus,minus,rg1,rg2,vp,vn,ref,out]=[0,1,2,3,4,5,6,7],powered=d.diff(vp,vn)>1.5,buffer=100;
+  const middle=d.v.length>8?[[ref,-1,.5],[8,-1,.5]]:[[ref,-1,1]];if(d.v.length>8)d.input(8,vn,1e11);
   for(const i of [plus,minus,ref])d.input(i,vn,1e11);d.input(vp,vn);
   // Each side of RG follows one input; the current through RG sets the extra gain.
   d.input(rg1,vn,1e12);d.input(rg2,vn,1e12);
   d.voltage={p:out,n:-1};d.currentPin=out;
   if(!powered){d.input(out,vn);d.meta={powered};break;}
   d.coupled(rg1,vn,rg1,minus,buffer);d.coupled(rg2,vn,rg2,plus,buffer);d.current(vp,vn,c.quiescentCurrent);
-  const r=railOutput(d,{plus:vp,minus:vn,out,terms:[[ref,-1,1],[plus,minus,c.value],[plus,rg2,buffer*c.gainResistor/2],[rg1,minus,buffer*c.gainResistor/2]],high:c.highHeadroom,low:c.lowHeadroom,resistance:c.outputResistance});
+  const r=railOutput(d,{plus:vp,minus:vn,out,terms:[...middle,[plus,minus,c.value],[plus,rg2,buffer*c.gainResistor/2],[rg1,minus,buffer*c.gainResistor/2]],high:c.highHeadroom,low:c.lowHeadroom,resistance:c.outputResistance});
   d.meta={powered,saturated:r.saturated,dissipatedPower:r.loss+d.diff(vp,vn)*c.quiescentCurrent};break;
  }
  default:{ // audioamp

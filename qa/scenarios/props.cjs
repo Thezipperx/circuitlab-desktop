@@ -1,0 +1,23 @@
+module.exports=async({js,shot,wait,click})=>{
+ const out={};
+ await js("globalThis.circuitlabStudio.api.openExample('component-funcgen')");await wait(300);
+ await js(`(()=>{const s=globalThis.circuitlabStudio,c=s.api.project().components.find(c=>c.type==='funcgen');s.api.select(c.id);s.api.openProperties();})()`);await wait(300);
+ await shot('30-generador');
+ out.fields=await js(`[...document.querySelectorAll('#properties label')].map(l=>l.firstChild.textContent).join(' | ')`);
+ await js(`document.querySelector('[data-property=waveform]').value='1';document.getElementById('properties').onchange({target:document.querySelector('[data-property=waveform]')})`);await wait(150);
+ out.wave=await js(`globalThis.circuitlabStudio.api.project().components.find(c=>c.type==='funcgen').waveform`);
+ await js(`document.querySelector('[data-property-tab=advanced]').click()`);await wait(120);
+ out.advanced=await js(`[...document.querySelectorAll('#properties label')].map(l=>l.firstChild.textContent).join(' | ')`);
+ await js("globalThis.circuitlabStudio.api.openExample('component-netlabel')");await wait(300);
+ await js(`(()=>{const s=globalThis.circuitlabStudio,c=s.api.project().components.find(c=>c.type==='netlabel');s.api.select(c.id);s.api.openProperties();})()`);await wait(250);
+ out.net=await js(`document.querySelector('[data-property=net]')?.value`);
+ await shot('31-etiquetas');
+ await js("globalThis.circuitlabStudio.api.openExample('component-vcvs')");await wait(300);await shot('32-fuente-e');
+ await js("document.getElementById('help-btn').click()");await wait(250);await js(`document.querySelector('[data-help-page=analysis]').click()`);await wait(200);await shot('33-ayuda');
+ await js("document.getElementById('dialog').close()");
+ await js("document.getElementById('simulation-menu').open=true");await wait(250);await shot('34-simulacion');
+ await js("document.getElementById('simulation-menu').open=false;document.querySelector('[data-editor-action]');");
+ await js(`(()=>{const a=document.getElementById('new-project');})()`);
+ await js("globalThis.circuitlabStudio.api.replace({...globalThis.circuitlabStudio.api.project(),components:[],wires:[]});globalThis.circuitlabStudio.api.render()");await wait(200);await shot('35-vacio');
+ return out;
+};

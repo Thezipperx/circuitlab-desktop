@@ -7,6 +7,9 @@ import {supplyLabels} from './supply-devices.mjs';
 import {logicLabels} from './logic-devices.mjs';
 import {arrayLabels} from './array-devices.mjs';
 import {powerLabels} from './power-devices.mjs';
+import {coupledLabels} from './coupled-devices.mjs';
+import {controllerLabels} from './converter-control.mjs';
+import {busLabels} from './bus-devices.mjs';
 import {boardSpecs} from './mcu-board.mjs';
 
 const chipNames={arduino:'UNO',esp32:'ESP32',dff:'D FF',counter:'CTR',mux:'MUX',display:'7 SEG','555':'NE555',seven:'BCD',adc:'ADC',dac:'DAC'};
@@ -19,7 +22,7 @@ export function chipLayout(type){
  const body={x:-48,y:adjustable?-32:middle-height/2,w:96,h:adjustable?64:height};
  const labels=rows.map((p,index)=>({index,name:p.name,x:p.x===0?0:p.x<0?-42:42,y:p.x===0?body.y+body.h-9:p.y+3,fontSize:pinFont,anchor:p.x===0?'middle':p.x<0?'start':'end'}));
  const leads=rows.map((p,index)=>({index,d:p.x===0?`M${p.x} ${p.y}V${body.y+body.h}`:`M${p.x} ${p.y}H${p.x<0?body.x:body.x+body.w}`}));
- return {body,labels,leads,title:{text:chipNames[type]||knownLabels[type]||industrialLabels[type]||proLabels[type]||supplyLabels[type]||arrayLabels[type]||powerLabels[type]||logicLabels[type]||boardSpecs[type]?.label||type.toUpperCase(),x:0,y:body.y-8,fontSize:10}};
+ return {body,labels,leads,title:{text:chipNames[type]||knownLabels[type]||industrialLabels[type]||proLabels[type]||supplyLabels[type]||arrayLabels[type]||powerLabels[type]||coupledLabels[type]||controllerLabels[type]||busLabels[type]||logicLabels[type]||boardSpecs[type]?.label||type.toUpperCase(),x:0,y:body.y-8,fontSize:10}};
 }
 
 // Courier New has a fixed 0.6 em advance. Combining overbars do not advance.

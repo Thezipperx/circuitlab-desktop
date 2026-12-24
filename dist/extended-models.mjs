@@ -10,4 +10,7 @@ import {buildSupply} from './supply-devices.mjs';
 import {buildLogic} from './logic-devices.mjs';
 import {buildArray} from './array-devices.mjs';
 import {buildPower} from './power-devices.mjs';
-export const buildExtended=(c,context)=>buildElectromechanical(c,context)||buildAnalog(c,context)||buildDigital(c,context)||buildKnown(c,context)||buildMicrocontroller(c,context)||buildLedStrip(c,context)||buildControlled(c,context)||buildPro(c,context)||buildSupply(c,context)||buildLogic(c,context)||buildArray(c,context)||buildPower(c,context);
+import {buildCoupled} from './coupled-devices.mjs';
+import {buildController} from './converter-control.mjs';
+import {buildBus} from './bus-devices.mjs';
+export const buildExtended=(c,context)=>buildElectromechanical(c,context)||buildAnalog(c,context)||buildDigital(c,context)||buildKnown(c,context)||buildMicrocontroller(c,context)||buildLedStrip(c,context)||buildControlled(c,context)||buildPro(c,context)||buildSupply(c,context)||buildLogic(c,context)||buildArray(c,context)||buildPower(c,context)||buildCoupled(c,context)||buildController(c,context)||buildBus(c,context);

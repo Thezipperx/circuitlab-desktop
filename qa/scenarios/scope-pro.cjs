@@ -1,0 +1,24 @@
+module.exports=async({js,shot,wait,size,pdf,key,click})=>{
+ const out={};
+ const open=id=>js(`globalThis.circuitlabStudio.api.openExample(${JSON.stringify(id)})`);
+ await open('lab-boost');await wait(300);
+ await js("document.getElementById('simulation-playback').value='single'");
+ const set=(id,v)=>js(`(()=>{const e=document.getElementById('${id}');e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ const opts=await js(`[...document.getElementById('channel-c').options].map(o=>o.textContent).slice(0,8)`);out.opts=opts;
+ const pick=await js(`[...document.getElementById('channel-c').options].find(o=>/D1/.test(o.textContent))?.value`);if(pick)await set('channel-c',pick);
+ await js("document.getElementById('simulate-btn').click()");await wait(1500);await shot('60-boost');
+ out.stats=await js("(document.getElementById('quick-statistics').click(),new Promise(r=>setTimeout(()=>r(document.getElementById('scope-measures').innerText),400)))");
+ await open('lab-rc-bode');await wait(300);
+ await set('trigger-mode','rising');await set('trigger-level','0');
+ await js("document.getElementById('simulation-playback').value='live';document.getElementById('simulate-btn').click()");await wait(1200);await shot('61-disparo');
+ await js("document.getElementById('simulate-btn').click()");await wait(300);await set('trigger-mode','off');
+ await size(1280,720);await wait(300);await shot('62-1280');
+ out.overflow=await js(`(()=>{const t=document.querySelector('.toolbar'),h=document.querySelector('.header');return {toolbar:[t.scrollWidth,t.clientWidth],header:[h.scrollWidth,h.clientWidth]};})()`);
+ await size(1024,700);await wait(300);await shot('63-1024');
+ out.overflow2=await js(`(()=>{const t=document.querySelector('.toolbar'),h=document.querySelector('.header');return {toolbar:[t.scrollWidth,t.clientWidth],header:[h.scrollWidth,h.clientWidth]};})()`);
+ await size(1440,900);await wait(200);
+ await open('lab-ce-amp');await wait(300);
+ await js("document.getElementById('theme-toggle').click()");await wait(200);await shot('64-oscuro');await js("document.getElementById('theme-toggle').click()");
+ await js(`(()=>{let s=document.getElementById('print-sheet');if(!s){s=document.createElement('div');s.id='print-sheet';document.body.append(s);}s.innerHTML=globalThis.circuitlabStudio.sheetMarkup();})()`);await wait(200);await pdf('65-plano');
+ return out;
+};

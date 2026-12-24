@@ -1,6 +1,7 @@
 // Families whose terminals need more than a pin list: parts with several elements inside,
 // relays with several poles, tubes, converters, wide logic and microcontroller modules.
 import {logicChips} from '../logic-devices.mjs';
+import {recognizeBus} from './bus-symbols.mjs';
 import {boardPins,boardSpecs} from '../mcu-board.mjs';
 
 const EMPTY_SKETCH='void setup() {\n}\n\nvoid loop() {\n}\n';
@@ -235,6 +236,8 @@ export function recognizeMore(h){
     // A numbered pinout is used only if every pin of the symbol agrees with it.
     const n=r.inputs.length,agrees=set=>set.every((q,i)=>{const p=all.find(x=>x.number===q);if(!p)return false;if(i===n)return plusNames.includes(pinName(p.name));if(i===n+1)return groundNames.includes(pinName(p.name));return i<n?p.type!=='output':p.type!=='input'||r.type==='cd4060';});
     const set=(r.padSets||[r.pads]).map(s=>s.split(',')).find(s=>s.slice(0,n).every(q=>has(q))&&s.slice(n+2).every(q=>has(q))&&agrees(s));
+    // The outer end of the timing capacitor is ground inside the chip.
+    const ends=r.timing?{'74HC123':['14','6'],'74HC221':['14','6'],'74LS121':['10','10'],CD4538:['1','15']}[r.part]:null,end=ends?.[Math.max(0,(r.padSets||[]).findIndex(s=>s===set?.join(',')))];if(set&&end&&all.some(p=>p.number===end))return match(r.type,[...set,end],family,['4528','4098','14528'].includes(key)?{generic:true}:{});
     if(set)return match(r.type,set,family,['4528','4098','14528'].includes(key)?{generic:true}:{});
    }
   }
@@ -260,6 +263,6 @@ export function recognizeMore(h){
   const spec=boardSpecs[board],gpio=boardPins[board].filter((q,i)=>q.gpio!==null&&resolved[i]!==null).length;
   if(resolved[spec.supplyTerminal]&&resolved[spec.groundTerminal]&&gpio>=Math.min(5,spec.gpios.length))return match(board,resolved,{firmware:EMPTY_SKETCH},{program:true});
  }
- return undefined;
+ return recognizeBus(h);
 }
 const knownReference=name=>/^(LM2596|LM2576|LM2577)-ADJ|^(MP1584|MP2307|MT3608|XL6009)/.test(name);

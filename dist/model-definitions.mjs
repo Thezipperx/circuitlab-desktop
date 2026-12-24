@@ -8,6 +8,9 @@ import {supplyDefinitions} from './supply-devices.mjs';
 import {logicDefinitions} from './logic-devices.mjs';
 import {arrayDefinitions} from './array-devices.mjs';
 import {powerDefinitions} from './power-devices.mjs';
+import {coupledDefinitions} from './coupled-devices.mjs';
+import {controllerDefinitions} from './converter-control.mjs';
+import {busDefinitions} from './bus-devices.mjs';
 import {boardDefinitions} from './mcu-board.mjs';
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false)=>({label,value,unit,min,max,integer});
 export const modelDefinitions={
@@ -36,7 +39,7 @@ export const modelDefinitions={
  adc:{summary:'ADC de 4 bits: redondea a 16 niveles entre 0 y VREF, captura por flanco ascendente de CLK y limita entradas fuera de rango. Inicializa código = 0; salidas lógicas con alimentación implícita.',fields:{outputResistance:field('Resistencia de salida',50,'Ω')}},
  dac:{summary:'DAC de 4 bits: VOUT = VREF × código / 15, limitado por VCC. Tiene alimentación explícita y resistencia de salida; admite los extremos 0 y VREF.',fields:{outputResistance:field('Resistencia de salida',50,'Ω')}}
 };
-Object.assign(modelDefinitions,knownDefinitions,stripDefinitions,industrialDefinitions,controlDefinitions,proDefinitions,supplyDefinitions,arrayDefinitions,powerDefinitions,logicDefinitions,boardDefinitions,{
+Object.assign(modelDefinitions,knownDefinitions,stripDefinitions,industrialDefinitions,controlDefinitions,proDefinitions,supplyDefinitions,arrayDefinitions,powerDefinitions,coupledDefinitions,controllerDefinitions,busDefinitions,logicDefinitions,boardDefinitions,{
  arduino:{summary:'Arduino Uno R3. Ejecuta sketches con sintaxis Arduino mediante una VM segura: GPIO, ADC de 10 bits, PWM, tiempos y Serial. VCC de 5 V y RESET explícitos. No emula instrucciones AVR ni bibliotecas ajenas a las API soportadas.',fields:{outputResistance:field('Resistencia de salida GPIO',25,'Ω'),quiescentCurrent:field('Consumo en reposo',.01,'A',0)}},
  esp32:{summary:'ESP32 Dev Module clásico. GPIO de 3,3 V, entradas 34–39, ADC lineal de 12 bits, PWM LEDC, DAC 25/26 y Serial. Alimentación 3V3 o 5V y EN explícitos. No emula Xtensa, RTOS, Wi-Fi ni Bluetooth.',fields:{outputResistance:field('Resistencia de salida GPIO',40,'Ω'),quiescentCurrent:field('Consumo en reposo',.08,'A',0)}}
 });

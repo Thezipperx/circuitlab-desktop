@@ -1,11 +1,16 @@
+import {switchingTypes} from './power-devices.mjs';
+import {boardSpecs} from './mcu-board.mjs';
+
 export function rcTimeConstant(project){
  const rs=project.components.filter(c=>['resistor','pot'].includes(c.type)).map(c=>c.value);
  const caps=project.components.filter(c=>['capacitor','electrolytic'].includes(c.type)).map(c=>c.value);
  return rs.length&&caps.length?Math.min(...rs)*Math.max(...caps):null;
 }
+// The pace of an RC charge suits a circuit that moves on its own, not one with its own clock:
+// there a shunt resistor or a decoupling capacitor would set an endless wait.
 export function liveRate(project,mode,span){
  if(mode!=='auto')return Number(mode);
- const tau=rcTimeConstant(project),hasPeriodic=project.components.some(c=>['ac','pulse','clock','funcgen'].includes(c.type));
+ const tau=rcTimeConstant(project),hasPeriodic=project.components.some(c=>['ac','pulse','clock','funcgen'].includes(c.type)||switchingTypes.has(c.type)||boardSpecs[c.type]);
  return tau&&!hasPeriodic?tau:span/4;
 }
 // A fixed, finer live step keeps slow motion fluid without consuming future time.

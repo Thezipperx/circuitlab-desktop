@@ -130,6 +130,34 @@ add('hc279','74LS279','latch S̅R̅','S̅ R̅','Q',(i,s)=>[s===1||!i[0]],{sectio
 add('hc123','74HC123','monoestable redisparable','A̅ B CLR̅ RC','Q Q̅',(i,s)=>pair(i,s?1:0),{section:'1/2',timing:{pin:3,threshold:.36},trigger:(i,rise,fall)=>i[2]&&(fall(0)&&i[1]||rise(1)&&!i[0]||rise(2)&&i[1]&&!i[0]),reset:i=>!i[2],padSets:['1,2,3,15,16,8,13,4','9,10,11,7,16,8,5,12'],demo:'0c1r'});
 add('cd4538','CD4538','monoestable de precisión','A B̅ RST̅ RC','Q Q̅',(i,s)=>pair(i,s?1:0),{section:'1/2',timing:{pin:3,threshold:.632},trigger:(i,rise,fall)=>i[2]&&(rise(0)&&i[1]||fall(1)&&!i[0]),reset:i=>!i[2],padSets:['4,5,3,2,16,8,6,7','12,11,13,14,16,8,10,9'],demo:'c11r'});
 
+// ---- Less common functions --------------------------------------------------------------------
+const pick=(i,from,count,select)=>i[from+num(i,select,count)];
+add('hc251','74HC251','multiplexor 8 a 1 de tres estados','D0 D1 D2 D3 D4 D5 D6 D7 A B C OE̅','Y W̅',i=>i[11]?z(2):[pick(i,0,3,8),!pick(i,0,3,8)],{pads:'4,3,2,1,15,14,13,12,11,10,9,7,16,8,5,6',demo:'01001011cde0'});
+const twoFour=(i,live)=>[2,7].map((from,k)=>{const v=i[from+num(i,0,2)];return live(i[k?11:6],v);});
+add('hc253','74HC253','doble multiplexor 4 a 1 de tres estados','A B 1C0 1C1 1C2 1C3 1G̅ 2C0 2C1 2C2 2C3 2G̅','1Y 2Y',i=>twoFour(i,(off,v)=>off?null:v),{pads:'14,2,6,5,4,3,1,10,11,12,13,15,16,8,7,9',demo:'cd010101100e'});
+add('hc352','74LS352','doble multiplexor 4 a 1 inversor','A B 1C0 1C1 1C2 1C3 1G̅ 2C0 2C1 2C2 2C3 2G̅','1Y̅ 2Y̅',i=>twoFour(i,(off,v)=>off||!v),{pads:'14,2,6,5,4,3,1,10,11,12,13,15,16,8,7,9',demo:'cd0101011000'});
+add('hc258','74HC258','4 multiplexores 2 a 1 inversores de tres estados','S 1A 1B 2A 2B 3A 3B 4A 4B OE̅','1Y̅ 2Y̅ 3Y̅ 4Y̅',i=>[0,1,2,3].map(k=>i[9]?null:!i[1+2*k+(i[0]?1:0)]),{pads:'1,2,3,5,6,14,13,11,10,15,16,8,4,7,12,9',demo:'c01de10010'});
+add('hc173','74HC173','registro de 4 bits de tres estados','OE̅1 OE̅2 CLK E̅1 E̅2 D0 D1 D2 D3 CLR',names('Q',0,3),(i,s)=>i[0]||i[1]?z(4):bits(s,4),{step:(s,i,rise)=>i[9]?0:rise(2)&&!i[3]&&!i[4]?num(i,5,4):s,pads:'1,2,7,9,10,14,13,12,11,15,16,8,3,4,5,6',demo:'00c00de100'});
+add('hc590','74HC590','contador de 8 bits con registro','OE̅ CLR̅ CE̅ CPC CPR',names('Q',0,7)+' RCO̅',(i,s)=>[...(i[0]?z(8):bits(Math.floor(s/256),8)),!(s%256===255&&!i[2])],{step:(s,i,rise)=>{const count=s%256,held=rise(4)?count:Math.floor(s/256);return held*256+(!i[1]?0:rise(3)&&!i[2]?(count+1)%256:count);},pads:'14,10,12,11,13,16,8,15,1,2,3,4,5,6,7,9',demo:'010cc'});
+add('hc594','74HC594','registro de desplazamiento con latch borrable','SER SRCLK SRCLR̅ RCLK RCLR̅','QA QB QC QD QE QF QG QH QH′',(i,s)=>[...bits(Math.floor(s/256),8),s%256>=128],{step:(s,i,rise)=>{const shift=s%256,held=!i[4]?0:rise(3)?shift:Math.floor(s/256);return held*256+(!i[2]?0:rise(1)?(shift*2)%256+(i[0]?1:0):shift);},pads:'14,11,10,12,13,16,8,15,1,2,3,4,5,6,7,9',demo:'ec1c1'});
+add('hc166','74HC166','registro paralelo-serie de 8 bits','SER A B C D E F G H INH CLK CLR̅ LD̅','QH',(i,s)=>[s>=128],{step:(s,i,rise)=>!i[11]?0:!rise(10)||i[9]?s:i[12]?(s*2)%256+(i[0]?1:0):num(i,1,8),pads:'1,2,3,4,5,10,11,12,14,6,7,9,15,16,8,13',demo:'0101100100c1e'});
+add('hc195','74HC195','registro de desplazamiento de 4 bits con JK̅','CLR̅ J K̅ P0 P1 P2 P3 LD̅ CLK','Q0 Q1 Q2 Q3 Q̅3',(i,s)=>[...bits(s,4),s<8],{step:(s,i,rise)=>!i[0]?0:!rise(8)?s:!i[7]?num(i,3,4):(s*2)%16+(i[1]&&i[2]?1:!i[1]&&!i[2]?0:i[1]?1-s%2:s%2),pads:'1,2,3,4,5,6,7,9,10,16,8,15,14,13,12,11',demo:'1ee00001c'});
+for(const [type,part,low]of [['hc137','74HC137',true],['hc237','74HC237',false]])add(type,part,'decodificador 3 a 8 con latch'+(low?', salidas bajas':''),'A0 A1 A2 LE̅ E̅1 E2',Y8,(i,s)=>{const at=i[3]?s:num(i,0,3);return Array.from({length:8},(_,k)=>(k===at&&!i[4]&&i[5])!==low);},{step:(s,i)=>i[3]?s:num(i,0,3),pads:'1,2,3,4,5,6,16,8,15,14,13,12,11,10,9,7',demo:'cde001'});
+for(const [type,part,open]of [['hc155','74LS155',false],['hc156','74LS156',true]])add(type,part,'doble decodificador 2 a 4'+(open?' de colector abierto':''),'A B 1C 1G̅ 2C̅ 2G̅','1Y̅0 1Y̅1 1Y̅2 1Y̅3 2Y̅0 2Y̅1 2Y̅2 2Y̅3',i=>[0,1,2,3,4,5,6,7].map(k=>!(k%4===num(i,0,2)&&(k<4?i[2]&&!i[3]:!i[4]&&!i[5]))),{open,pads:'13,3,1,2,14,15,16,8,7,6,5,4,9,10,11,12',demo:'cde0e0'});
+for(const [type,part,top]of [['hc168','74LS168',10],['hc169','74HC169',16]])add(type,part,(top===10?'contador de décadas':'contador binario')+' reversible sincrónico','U/D̅ CLK A B C D ENP̅ LD̅ ENT̅','QA QB QC QD RCO̅',(i,s)=>[...bits(s,4),!(!i[8]&&(i[0]?s===top-1:s===0))],{step:(s,i,rise)=>!rise(1)?s:!i[7]?num(i,2,4)%16:i[6]||i[8]?s:i[0]?(s+1)%top:(s+top-1)%top,pads:'1,2,3,4,5,6,7,9,10,16,8,14,13,12,11,15',demo:'1c0000010'});
+add('hc181','74LS181','unidad aritmética y lógica de 4 bits','A0 A1 A2 A3 B0 B1 B2 B3 S0 S1 S2 S3 M Cn','F0 F1 F2 F3 A=B P̅ G̅ Cn+4',i=>{const p=[],g=[];for(let k=0;k<4;k++){const a=i[k],b=i[4+k];p.push(a||b&&i[8]||!b&&i[9]);g.push(a&&!b&&i[10]||a&&b&&i[11]);}const sum=num(p,0,4)+num(g,0,4),total=sum+(i[13]?0:1),f=i[12]?p.map((x,k)=>x===g[k]):bits(total%16,4);return [...f,f.every(Boolean),!p.every(Boolean),!(sum>15),!(total>15)];},{pads:'2,23,21,19,1,22,20,18,6,5,4,3,8,7,24,12,9,10,11,13,14,15,17,16',demo:'cde0110010010 1'.replace(' ','')});
+add('hc378','74HC378','registro de 6 bits con habilitación','E̅ D0 D1 D2 D3 D4 D5 CLK',names('Q',0,5),(i,s)=>bits(s,6),{step:(s,i,rise)=>rise(7)&&!i[0]?num(i,1,6):s,pads:'1,3,4,6,11,13,14,9,16,8,2,5,7,10,12,15',demo:'0de1010c'});
+add('hc145','74LS145','decodificador BCD a decimal de colector abierto','A B C D',names('Y̅',0,9),i=>Array.from({length:10},(_,k)=>k!==num(i,0,4)),{open:true,pads:'15,14,13,12,16,8,1,2,3,4,5,6,7,9,10,11',demo:'cde0'});
+add('hc670','74HC670','archivo de 4 registros de 4 bits','D1 D2 D3 D4 RA RB WA WB GR̅ GW̅','Q1 Q2 Q3 Q4',(i,s)=>i[8]?z(4):bits(Math.floor(s/16**num(i,4,2)),4),{step:(s,i)=>{if(i[9])return s;const at=16**num(i,6,2);return s+(num(i,0,4)-Math.floor(s/at)%16)*at;},pads:'15,1,2,3,5,4,14,13,11,12,16,8,10,9,7,6',demo:'cde1000000'});
+add('cd4543','CD4543','BCD a 7 segmentos con latch y fase','LD A B C D PH BL','a b c d e f g',(i,s)=>{const n=i[0]?num(i,1,4):s,on=i[6]||n>9?0:SEGMENTS[n];return bits(on,7).map(v=>v!==i[5]);},{step:(s,i)=>i[0]?num(i,1,4):s,pads:'1,5,3,2,4,6,7,16,8,9,10,11,12,13,15,14',demo:'1cde000'});
+add('cd4033','CD4033','contador de décadas a 7 segmentos','CLK INH RBI LT RST','CO RBO a b c d e f g',(i,s)=>{const dark=s===0&&!i[2];return [s<5,!dark,...bits(i[3]?127:dark?0:SEGMENTS[s],7)];},{step:(s,i,rise)=>i[4]?0:rise(0)&&!i[1]?(s+1)%10:s,pads:'1,2,3,14,15,16,8,5,4,10,12,13,9,11,6,7',demo:'c0100'});
+add('hc121','74LS121','monoestable no redisparable','A̅1 A̅2 B RC','Q Q̅',(i,s)=>pair(i,s?1:0),{timing:{pin:3,threshold:.5},once:true,trigger:(i,rise,fall)=>rise(2)&&(!i[0]||!i[1])||i[2]&&(fall(0)&&i[1]||fall(1)&&i[0]||fall(0)&&fall(1)),reset:()=>false,pads:'3,4,5,11,14,7,6,1',demo:'00cr'});
+add('hc221','74HC221','monoestable con borrado','A̅ B CLR̅ RC','Q Q̅',(i,s)=>pair(i,s?1:0),{section:'1/2',timing:{pin:3,threshold:.5},once:true,trigger:(i,rise,fall)=>i[2]&&(fall(0)&&i[1]||rise(1)&&!i[0]||rise(2)&&i[1]&&!i[0]),reset:i=>!i[2],padSets:['1,2,3,15,16,8,13,4','9,10,11,7,16,8,5,12'],demo:'0c1r'});
+// Open-collector versions of common gates.
+for(const [type,part,name,inputs,rule,section]of [['hc33','74LS33','NOR','A B',i=>!any(i),'1/4'],['hc136','74LS136','XOR','A B',i=>i[0]!==i[1],'1/4'],['hc12','74LS12','NAND de 3 entradas',ABC,i=>!all(i),'1/3'],['hc15','74LS15','AND de 3 entradas',ABC,i=>all(i),'1/3'],['hc22','74LS22','NAND de 4 entradas',ABCD,i=>!all(i),'1/2']])add(type,part,name+' de colector abierto',inputs,'Y',i=>[rule(i)],{section,open:true});
+// Gates whose function depends on how they are wired.
+for(const [type,part,rule]of [['lvc1g57','74LVC1G57',([a,b,c])=>c?b:!a],['lvc1g58','74LVC1G58',([a,b,c])=>!(c?b:!a)],['lvc1g97','74LVC1G97',([a,b,c])=>c?a:b],['lvc1g98','74LVC1G98',([a,b,c])=>!(c?a:b)]])add(type,part,'compuerta configurable','IN0 IN1 IN2','Y',i=>[rule(i)],{pads:'3,1,6,5,2,4'});
+
 export const logicChips=rows;
 export const logicTypes=Object.keys(rows);
 export const logicSequential=logicTypes.filter(t=>rows[t].step||rows[t].timing);
@@ -165,7 +193,7 @@ export function buildLogic(component,context){
   else if(r.timing){
    const charge=at(r.timing.pin);
    if(r.reset(levels)){state=0;discharging=false;}
-   else if(r.trigger(levels,rise,fall)){state=1;discharging=true;}
+   else if((!r.once||!state)&&r.trigger(levels,rise,fall)){state=1;discharging=true;}
    else if(discharging&&charge<span*.004)discharging=false;
    else if(state&&!discharging&&charge>span*r.timing.threshold)state=0;
   }else state=r.step(state,levels,rise,fall);
@@ -182,6 +210,8 @@ export function buildLogic(component,context){
   else if(r.open){if(level)d.input(first+k,g,1e9);else d.resistor(first+k,g,c.outputResistance);}
   else poweredOutput(d,first+k,g,s,level);
  });
+ // Terminals beyond the outputs are ground inside the package.
+ for(let k=first+r.outputs.length;k<d.v.length;k++)d.resistor(k,g,1);
  d.voltage={p:first,n:g};d.currentPin=s;d.meta={powered,implicitSupply:false,supplyVoltage:rail,outputs:out,...(r.step?{count:state}:{})};
  return d.describe();
 }

@@ -32,8 +32,8 @@ export const arrayDefinitions={
  isource:{summary:'Fuente de corriente con forma de onda: senoidal, cuadrada, triangular, sierra, chirp, AM, FM, ruido o PWL. La corriente circula de + a − por dentro de la fuente. En análisis de continua entrega solo el offset.',fields:{waveform:field('Forma de onda',0,'',0,9,true,waveforms),sweepFrequency:field('Frecuencia final del chirp',10000,'Hz'),sweepTime:field('Duración del chirp',.01,'s'),modulationFrequency:field('Frecuencia de modulación',100,'Hz'),modulationDepth:field('Índice de modulación',.5,'',0,1e4)}},
  cd4052:{summary:'Doble multiplexor analógico de 4 canales. A y B eligen el canal e INH los abre todos. VDD, VSS y VEE explícitos.',fields:{onResistance:field('Resistencia de canal',125,'Ω'),quiescentCurrent:field('Consumo en reposo',4e-8,'A',0)}},
  cd4053:{summary:'Triple llave analógica inversora: A, B y C mandan X, Y y Z. INH las abre todas. VDD, VSS y VEE explícitos.',fields:{onResistance:field('Resistencia de canal',125,'Ω'),quiescentCurrent:field('Consumo en reposo',4e-8,'A',0)}},
- cd4067:{summary:'Multiplexor analógico de 16 canales, bidireccional. A, B, C y D eligen el canal e INH lo abre.',fields:{onResistance:field('Resistencia de canal',125,'Ω'),quiescentCurrent:field('Consumo en reposo',4e-8,'A',0)}},
- analogspdt:{summary:'Llave analógica inversora (ADG419, 74LVC1G3157): COM se une a S0 con IN bajo y a S1 con IN alto.',fields:{onResistance:field('Resistencia de canal',10,'Ω'),threshold:field('Umbral de IN / V+',.5,'',.05,.95),quiescentCurrent:field('Consumo en reposo',1e-7,'A',0)}},
+ cd4067:{summary:'Multiplexor analógico de 16 canales, bidireccional. A, B, C y D eligen el canal e INH lo abre.',fields:{inhibitLevel:field('INH abre los canales con nivel',1,'',0,1,true,['Bajo','Alto']),onResistance:field('Resistencia de canal',125,'Ω'),quiescentCurrent:field('Consumo en reposo',4e-8,'A',0)}},
+ analogspdt:{summary:'Llave analógica inversora (ADG419, 74LVC1G3157): COM se une a S0 con IN bajo y a S1 con IN alto.',fields:{onResistance:field('Resistencia de canal',10,'Ω'),threshold:field('Umbral de IN / V+',.5,'',.05,.95),swapped:field('COM se une a S1',0,'',0,1,true,['Con IN alto','Con IN bajo']),quiescentCurrent:field('Consumo en reposo',1e-7,'A',0)}},
 };
 const range=(prefix,n)=>Array.from({length:n},(_,i)=>prefix+i);
 export const arrayPins={
@@ -78,7 +78,8 @@ const defaults=type=>{let values=known.get(type);if(!values)known.set(type,value
 
 // ---- Elements ----------------------------------------------------------------------------
 // [kind, from, to, parameter, colour]: r resistor, d diode, l light-emitting diode, s contact
-// closed in one position, b contact closed by one bit. Without a parameter the part's own
+// closed in one position, b contact closed by one bit, z zener from anode to cathode, y the
+// same in both directions, i channel of an isolator. Without a parameter the part's own
 // value applies. A symbol brought from KiCad lists its own elements, one per real element.
 export const elementTypes=['rgbled','dualdiode','resnet','segdisplay','dpdt'];
 const COLOURS=['red','green','blue'];
@@ -91,7 +92,7 @@ const layouts={
 };
 export const elementsOf=c=>c.elements||layouts[c.type]({...defaults(c.type),...c});
 export function validateElements(list){
- if(!Array.isArray(list)||!list.length||list.length>256||list.some(e=>!Array.isArray(e)||e.length<3||e.length>5||!['r','d','l','s','b'].includes(e[0])||[e[1],e[2]].some(i=>!Number.isInteger(i)||i<0||i>1023)||e[3]!==undefined&&e[3]!==null&&!(Number.isFinite(e[3])&&e[3]>=0&&e[3]<1e12)||e[4]!==undefined&&!/^[a-z0-9]{1,12}$/.test(e[4])))throw Error('Elementos internos inválidos.');
+ if(!Array.isArray(list)||!list.length||list.length>256||list.some(e=>!Array.isArray(e)||e.length<3||e.length>5||!['r','d','l','s','b','z','y','i'].includes(e[0])||[e[1],e[2]].some(i=>!Number.isInteger(i)||i<0||i>1023)||e[3]!==undefined&&e[3]!==null&&!(Number.isFinite(e[3])&&e[3]>=0&&e[3]<1e12)||e[4]!==undefined&&!/^[a-z0-9]{1,12}$/.test(e[4])))throw Error('Elementos internos inválidos.');
  return list;
 }
 function buildElements(c,d){
@@ -100,6 +101,8 @@ function buildElements(c,d){
   const v=d.diff(p,n);let i;
   if(kind==='r')i=d.resistor(p,n,parameter??c.value);
   else if(kind==='s')i=d.resistor(p,n,Math.round(c.value)===parameter?c.contactResistance:1e10);
+  else if(kind==='z'){i=d.diode(p,n,.7,.5)-d.diode(n,p,parameter,.5);reverse=0;}
+  else if(kind==='y')i=d.diode(p,n,parameter,.5)-d.diode(n,p,parameter,.5);
   else if(kind==='b')i=d.resistor(p,n,Math.floor(c.value/2**parameter)%2===1?c.contactResistance:1e10);
   else{i=d.diode(p,n,parameter??(c.type==='rgbled'?2:c.value),kind==='l'?c.segmentResistance??10:c.dynamicResistance??.5);reverse=Math.max(reverse,-v);if(kind==='l')lights.push(i);}
   currents.push(i);strongest=Math.max(strongest,Math.abs(i));hottest=Math.max(hottest,Math.abs(v*i));
@@ -145,13 +148,13 @@ export function buildArray(component,context){
  const c={...defaults(component.type),...component},d=new Device(c,{...context,dt:Math.max(1e-15,context.dt||1e-6)}),{prior,dc,dt}=d;
  if(elementTypes.includes(c.type)){buildElements(c,d);return d.describe();}
  if(switches[c.type]){
-  const s=switches[c.type],rail=d.diff(s.supply,s.ground),powered=rail>.5,level=i=>d.diff(i,s.ground)>rail*(c.threshold??.5),open=!powered||s.inhibit!==null&&level(s.inhibit),picked=[];
+  const s=switches[c.type],rail=d.diff(s.supply,s.ground),powered=rail>.5,level=i=>d.diff(i,s.ground)>rail*(c.threshold??.5),open=!powered||s.inhibit!==null&&level(s.inhibit)===((c.inhibitLevel??1)===1),picked=[];
   for(const i of [...new Set(s.channels.flatMap(([,,select])=>select)),...(s.inhibit===null?[]:[s.inhibit]),s.supply])d.input(i,s.ground);
   if(s.low!==s.ground)d.input(s.low,s.ground);
   if(powered)d.current(s.supply,s.ground,c.quiescentCurrent);
   let overrange=false;
   for(const [common,inputs,select]of s.channels){
-   const n=select.reduce((sum,i,k)=>sum+(level(i)?2**k:0),0);picked.push(n);
+   const n=select.reduce((sum,i,k)=>sum+(level(i)!==!!c.swapped?2**k:0),0);picked.push(n);
    d.input(common,s.low,1e10);
    inputs.forEach((i,k)=>{d.input(i,s.low,1e10);d.resistor(i,common,!open&&k===n?c.onResistance:1e10);});
    if(powered&&!open&&[common,inputs[n]].some(i=>d.at(i)<d.at(s.low)-1e-6||d.at(i)>d.at(s.supply)+1e-6))overrange=true;

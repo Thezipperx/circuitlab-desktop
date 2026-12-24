@@ -3,6 +3,7 @@
 import {makeComponent,pins,byType} from './catalog.mjs';
 import {logicChips} from './logic-devices.mjs';
 import {boardSpecs,boardPins,addedBoards} from './mcu-board.mjs';
+import {busExamples} from './bus-examples.mjs';
 
 const clock=frequency=>['clock',5,{frequency,duty:.5}];
 // nets: one per terminal ('0' is ground, '' stays open). parts: [type, value, nets, extra].
@@ -58,7 +59,7 @@ function board(type){
  const name=(Object.entries(b.analogNames).find(([,p])=>p===source)||[source])[0],firmware=`// ${b.name}: el potenciómetro fija el ritmo del LED.\nvoid setup() {\n  Serial.begin(9600);\n  pinMode(${led}, OUTPUT);\n}\nvoid loop() {\n  int lectura = analogRead(${name});\n  Serial.println(lectura);\n  digitalWrite(${led}, HIGH);\n  delay(20 + lectura / ${b.adcBits===12?40:10});\n  digitalWrite(${led}, LOW);\n  delay(20 + lectura / ${b.adcBits===12?40:10});\n}\n`;
  return {name:`${b.name} · potenciómetro y LED`,description:'El sketch lee un potenciómetro, informa el valor por Serial y cambia el ritmo de un LED con resistencia de 330 Ω.',nets,parts:[V(b.voltage,'VCC'),['pot',10000,['VCC','0','POT'],{position:.3}],R(330,'OUT','LED'),['led',2,['LED','0']]],simulation:run(.5),device:{firmware}};
 }
-const recipes={...table,...Object.fromEntries(Object.keys(logicChips).map(t=>[t,()=>logic(t)])),...Object.fromEntries(addedBoards.map(t=>[t,()=>board(t)]))};
+const recipes={...table,...busExamples({E,run,R,V,C}),...Object.fromEntries(Object.keys(logicChips).map(t=>[t,()=>logic(t)])),...Object.fromEntries(addedBoards.map(t=>[t,()=>board(t)]))};
 export const deviceExampleTypes=Object.keys(recipes);
 
 export function deviceExample(type){
@@ -70,16 +71,18 @@ export function deviceExample(type){
  const mark=(net,q,below=false,above=false)=>{if(net==='0')add('ground',q.x,q.y+(above?-30:30),above?180:0);else if(net){const l=add('netlabel',q.x,q.y+(below?30:-30),below?180:0);l.net=net;}};
  const {part:_name,...props}=recipe.device,device=add(type,1000,800,0,props.value,props);if(recipe.device.part)device.part=recipe.device.part;
  const open=recipe.nets.flatMap((n,i)=>n?[]:[i]);if(open.length&&!boardSpecs[type])device.ncPins=open;
- const terminals=pins(device),sides=[-1,1].map(side=>terminals.map((q,i)=>i).filter(i=>(q=>side<0?q.x<1000:q.x>=1000)(terminals[i])));
+ const boards=recipe.parts.filter(q=>q[2].length>6),refs=new Map();
  const uses=new Map();for(const n of [...recipe.nets,...recipe.parts.flatMap(q=>q[2])])uses.set(n,(uses.get(n)||0)+1);
- const pending=recipe.parts.slice();let first=null,load=null;
- const refs=new Map();
- sides.forEach((whole,s)=>{const bank=whole.filter(i=>recipe.nets[i]),middle=bank.length?Math.round(bank.reduce((sum,i)=>sum+terminals[i].y,0)/bank.length/10)*10+10:0;let hanging=false;const left=s===0,sign=left?-1:1,taken=new Set(whole.map(i=>terminals[i].y));let last=-Infinity;
+ const pending=recipe.parts.filter(q=>!boards.includes(q));let first=null,load=null;
+ // The part goes in the middle; boards and other tall parts, to its right.
+ const spread=(device,nets,center)=>{
+ const terminals=pins(device),sides=[-1,1].map(side=>terminals.map((q,i)=>i).filter(i=>(q=>side<0?q.x<center:q.x>=center)(terminals[i])));
+ sides.forEach((whole,s)=>{const bank=whole.filter(i=>nets[i]),middle=bank.length?Math.round(bank.reduce((sum,i)=>sum+terminals[i].y,0)/bank.length/10)*10+10:0;let hanging=false;const left=s===0,sign=left?-1:1,taken=new Set(whole.map(i=>terminals[i].y));let last=-Infinity;
   bank.forEach((index,k)=>{
-   const net=recipe.nets[index],q=terminals[index],alone=net!=='0'&&!pending.some(([,,n])=>n.length===2&&n[0]===net&&n[1]==='0');
+   const net=nets[index],q=terminals[index],alone=net!=='0'&&!pending.some(([,,n])=>n.length===2&&n[0]===net&&n[1]==='0');
    // A label needs room under the ground of the row above.
    let y=Math.max(last+(hanging&&(alone||uses.get(net)>2)?110:70),middle+Math.round((k-(bank.length-1)/2)*7)*10);while(taken.has(y))y+=10;last=y;hanging=net==='0';
-   const track=1000+sign*(110+k*10),end={x:1000+sign*(130+bank.length*10),y};
+   const track=center+sign*(110+k*10),end={x:center+sign*(130+bank.length*10),y};
    wire(end,{x:track,y},{x:track,y:q.y},q);
    const at=pending.findIndex(([,,nets])=>nets.length===2&&nets[0]===net&&nets[1]==='0'&&net!=='0');
    if(at<0){mark(net,end);return;}
@@ -88,9 +91,13 @@ export function deviceExample(type){
    mark('0',pins(c)[1]);
   });
  });
+ };
+ spread(device,recipe.nets,1000);
+ boards.forEach((board,k)=>{const [kind,value,nets,extra]=board,c=add(kind,1700+700*k,800,0,value,extra);refs.set(board,c);const free=nets.flatMap((n,i)=>n?[]:[i]);if(free.length&&!boardSpecs[kind])c.ncPins=free;spread(c,nets,1700+700*k);});
  // Whatever joins two nets goes below, upright, with a label at each end.
  const low=Math.max(...p.components.map(c=>c.y))+190;
- pending.forEach((source,k)=>{const [kind,value,nets,extra]=source,column=k%8,x=520+column*140,y=low+Math.floor(k/8)*220,c=add(kind,x,y,nets.length===2?90:0,value,extra);refs.set(source,c);pins(c).forEach((q,i)=>{if(nets.length===2){const out={x:q.x,y:q.y+(i?20:-20)};wire(q,out);mark(nets[i],out,i===1,i===0);}else{const out={x:q.x+(q.x<x?-20:q.x>x?20:0),y:q.y+(q.x===x?20:0)};wire(q,out);if(q.x===x){const l=add('netlabel',out.x,out.y+30,180);l.net=nets[i];}else mark(nets[i],out);}});});
+ let slot=0;
+ pending.forEach(source=>{const [kind,value,nets,extra]=source,wide=nets.length>2?1:0;if(slot%8+2*wide>7)slot=Math.ceil(slot/8)*8;slot+=wide;const column=slot%8,x=520+column*140,y=low+Math.floor(slot/8)*280;slot+=1+wide;const c=add(kind,x,y,nets.length===2?90:0,value,extra);refs.set(source,c);pins(c).forEach((q,i)=>{if(nets.length===2){const out={x:q.x,y:q.y+(i?20:-20)};wire(q,out);mark(nets[i],out,i===1,i===0);}else{const out={x:q.x+(q.x<x?-20:q.x>x?20:0),y:q.y+(q.x===x?q.y<y?-20:20:0)};wire(q,out);if(q.x===x)mark(nets[i],out,q.y>=y,q.y<y);else mark(nets[i],out);}});});
  const parts=recipe.parts.map(q=>refs.get(q)),sources=['clock','ac','pwl','pulse'];
  first=parts.find(c=>sources.includes(c.type))||parts[0]||device;
  load=recipe.simulation.quantityB||recipe.simulation.channelB==='device'?device:recipe.simulation.channelB==='last'?parts.at(-1):recipe.parts.map((q,i)=>[q,parts[i]]).filter(([q])=>['resistor','led','speaker'].includes(q[0])&&q[2].includes('0')).at(0)?.[1]||parts.at(-1)||device;
