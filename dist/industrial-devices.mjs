@@ -9,7 +9,7 @@ const motorFields={frequency:field('Frecuencia de alimentación',50,'Hz',1,400),
 const logicFields={outputResistance:field('Resistencia de salida',50,'Ω'),quiescentCurrent:field('Consumo en reposo',.00001,'A',0)};
 export const industrialDefinitions={
  motorac:{summary:'Motor AC monofásico: equivalente RL con rotor R/s, arranque auxiliar ideal en sentido positivo e inercia. El par deriva de la potencia media del rotor y la velocidad síncrona 120·f/p. Requiere transitorio y tensión alterna; ajustá f al generador. No incluye devanado auxiliar real, capacitor, saturación ni diseño de un motor comercial.',fields:motorFields},
- motor3ac:{summary:'Motor AC trifásico en estrella sin neutro accesible. Equivalente RL por fase con rotor R/s e inercia; calcula secuencia de fases, par y deslizamiento. Requiere tres senoidales equilibradas y transitorio; ajustá f al generador. No representa fallas de fase, saturación ni un motor comercial.',fields:motorFields},
+ motor3ac:{summary:'Motor AC trifásico en estrella sin neutro accesible. Equivalente RL por fase con rotor R/s e inercia; calcula secuencia de fases, par y deslizamiento. Requiere una alimentación equilibrada, senoidal o de un variador, y transitorio; ajustá f al generador o activá Seguir la frecuencia. No representa fallas de fase, saturación ni un motor comercial.',fields:{...motorFields,followFrequency:field('Seguir la frecuencia',0,'',0,1,true,['No: usa la indicada','Sí: la que llega'])}},
  contactor:{summary:'Contactor con bobina DC RL, histéresis, tres polos NO, auxiliar 13–14 NO y 21–22 NC. Todos los contactos están aislados de la bobina; el auxiliar NO permite automantenimiento cableado. Sin rebote, arco ni retardo mecánico. Bobina nominal DC; no conectar como bobina AC.',fields:coilFields},
  solenoid:{summary:'Solenoide DC: bobina RL y fuerza proporcional a I², con masa, resorte de retorno, amortiguación y topes. Indica carrera y fuerza; no incluye inductancia dependiente de posición ni FEM de movimiento, por lo que no sirve para balance energético mecánico ni dimensionamiento real.',fields:{windingResistance:field('Resistencia de bobina',24,'Ω'),inductance:field('Inductancia de bobina',.1,'H'),forceConstant:field('Constante de fuerza',30,'N/A²'),mass:field('Masa móvil',.05,'kg'),spring:field('Resorte de retorno',200,'N/m'),damping:field('Amortiguación',4,'N·s/m'),stroke:field('Carrera máxima',.03,'m'),loadForce:field('Fuerza resistente',0,'N',0)}},
  actuator:{summary:'Actuador lineal DC reversible: R/L, FEM proporcional a velocidad y fuerza proporcional a corriente, inercia, fricción y topes de carrera. Cambiá la polaridad para volver. Se bloquea mecánicamente en el tope y aumenta la corriente; necesita corte externo para evitar sobrecarga. Sin caja reductora detallada.',fields:{windingResistance:field('Resistencia de bobinado',6,'Ω'),inductance:field('Inductancia',.02,'H'),forceConstant:field('Constante FEM / fuerza',40,'V·s/m = N/A'),mass:field('Masa equivalente',2,'kg'),friction:field('Fricción viscosa',200,'N·s/m'),stroke:field('Carrera máxima',.1,'m'),initialPosition:field('Posición inicial / carrera',0,'',0,1),loadForce:field('Fuerza resistente',0,'N',0)}},
@@ -41,11 +41,19 @@ const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 const coil=(d,resistance,inductance)=>d.branch(0,1,1/(resistance+(d.dc?0:inductance/d.dt)),d.dc?0:-inductance/d.dt*(d.prior.current||d.prior.coilCurrent||0));
 
 function induction(d,threePhase){
- const c=d.c,p=d.prior,dt=d.dt,ws=4*Math.PI*c.frequency/c.poles,oldOmega=p.omega||0;
+ const c=d.c,p=d.prior,dt=d.dt,oldOmega=p.omega||0;
  const phase=d.v.slice(0,threePhase?3:2),alpha=threePhase?(2*phase[0]-phase[1]-phase[2])/3:phase[0]-phase[1],beta=threePhase?(phase[1]-phase[2])/Math.sqrt(3):0;
- const cross=threePhase&&(p.alpha||0)*beta-(p.beta||0)*alpha,changing=threePhase?Math.abs(cross)>1e-8:Number.isFinite(p.alpha)&&alpha*p.alpha<0;
+ // The stator flux turns smoothly even when an inverter feeds pulses, whose instantaneous voltage
+ // jumps back and forth inside each carrier cycle.
+ const leak=1+dt*Math.PI*c.frequency/2,fluxA=threePhase&&!d.dc?((p.fluxA||0)+dt*alpha)/leak:0,fluxB=threePhase&&!d.dc?((p.fluxB||0)+dt*beta)/leak:0,size=Math.hypot(p.fluxA||0,p.fluxB||0)*Math.hypot(fluxA,fluxB);
+ const cross=threePhase&&(p.fluxA||0)*fluxB-(p.fluxB||0)*fluxA,turning=size>1e-8?cross/size/dt:0,
+  // Below a fifth of a turn per second, or without voltage, there is only rounding noise.
+  changing=threePhase?Math.abs(turning)>.4*Math.PI:Number.isFinite(p.alpha)&&alpha*p.alpha<0;
  const lastCross=changing?d.time:p.lastCross,alternating=!d.dc&&Number.isFinite(lastCross)&&d.time-lastCross<1.5/c.frequency;
- const direction=threePhase?(changing?Math.sign(cross):(p.direction||1)):1;
+ // Behind a frequency converter the field turns at the frequency that arrives.
+ const settle=d.dc?0:-Math.expm1(-2*dt*c.frequency),fieldTurn=(p.fieldTurn||0)+settle*(turning-(p.fieldTurn||0)),fieldSpeed=Math.abs(fieldTurn),follows=threePhase&&c.followFrequency>0&&fieldSpeed>0;
+ const direction=threePhase?(changing&&fieldTurn?Math.sign(fieldTurn):(p.direction||1)):1;
+ const ws=2*(follows?Math.max(fieldSpeed,2*Math.PI*.5):2*Math.PI*c.frequency)/c.poles;
  const slip=clamp(1-direction*oldOmega/ws,1e-4,1),rotor=c.rotorResistance/slip,resistance=c.statorResistance+rotor;
  const pairs=threePhase?[[0,1],[1,2],[2,0]]:[[0,1]],factor=threePhase?3:1,previous=p.currents||[];
  const currents=pairs.map(([a,b],i)=>d.branch(a,b,1/(factor*(resistance+(d.dc?0:c.inductance/dt))),d.dc?0:-factor*c.inductance/dt*(previous[i]||0)));
@@ -56,8 +64,8 @@ function induction(d,threePhase){
  const angle=d.dc?(p.rotationAngle||0):((p.rotationAngle||0)+nextOmega*dt)%(2*Math.PI);
  const voltageSquared=threePhase?((phase[0]-phase[1])**2+(phase[1]-phase[2])**2+(phase[2]-phase[0])**2)/3:alpha*alpha;
  const rmsSquared=d.dc?voltageSquared:(p.rmsSquared||0)+alphaAverage*(voltageSquared-(p.rmsSquared||0));
- d.next={currents,omega:nextOmega,rotationAngle:angle,rotorPower:meanPower,rmsSquared,alpha,beta,direction,...(Number.isFinite(lastCross)?{lastCross}:{})};
- d.meta={rpm:nextOmega*60/(2*Math.PI),synchronousRpm:120*c.frequency/c.poles,slip:clamp(1-direction*nextOmega/ws,0,1),torque,rotationAngle:angle,phaseSequence:threePhase?(alternating?(direction>0?'U → V → W':'U → W → V'):'Sin campo giratorio'):'Auxiliar ideal · sentido positivo',rmsVoltage:Math.sqrt(Math.max(0,rmsSquared)),alternating,mechanicalPower:torque*nextOmega,dissipatedPower:currents.reduce((sum,i)=>sum+factor*(c.statorResistance+c.rotorResistance)*i*i,0)+c.friction*nextOmega**2,educationalEquivalent:true,...(d.dc?{warnings:['El motor AC necesita análisis transitorio y alimentación alterna para calcular giro.']}: {})};
+ d.next={currents,omega:nextOmega,rotationAngle:angle,rotorPower:meanPower,rmsSquared,alpha,beta,...(threePhase?{fluxA,fluxB,fieldTurn}:{}),direction,...(Number.isFinite(lastCross)?{lastCross}:{})};
+ d.meta={rpm:nextOmega*60/(2*Math.PI),synchronousRpm:ws*60/(2*Math.PI),slip:clamp(1-direction*nextOmega/ws,0,1),torque,rotationAngle:angle,phaseSequence:threePhase?(alternating?(direction>0?'U → V → W':'U → W → V'):'Sin campo giratorio'):'Auxiliar ideal · sentido positivo',rmsVoltage:Math.sqrt(Math.max(0,rmsSquared)),alternating,mechanicalPower:torque*nextOmega,dissipatedPower:currents.reduce((sum,i)=>sum+factor*(c.statorResistance+c.rotorResistance)*i*i,0)+c.friction*nextOmega**2,educationalEquivalent:true,...(d.dc?{warnings:['El motor AC necesita análisis transitorio y alimentación alterna para calcular giro.']}: {})};
 }
 
 export function buildIndustrial(component,context){
@@ -89,17 +97,17 @@ export function buildIndustrial(component,context){
  case 'limitswitch':{const pressed=c.value===1;d.resistor(0,1,pressed?1e10:c.contactResistance);d.resistor(0,2,pressed?c.contactResistance:1e10);d.meta={pressed,closed:pressed,dissipatedPower:d.diff(0,pressed?2:1)**2/c.contactResistance};break;}
  case 'hc00':case 'hc86':{
   const rail=Math.max(0,d.diff(2,3)),powered=rail>0,a=d.diff(0,3)>rail/2,b=d.diff(1,3)>rail/2,on=c.type==='hc00'?!(a&&b):a!==b;
-  for(const p of [0,1,2])d.input(p,3);if(powered)d.current(2,3,c.quiescentCurrent);poweredOutput(d,4,3,2,on);d.voltage={p:4,n:3};d.currentPin=2;d.meta={powered,active:powered&&on,inputs:[a,b],implicitSupply:false};break;
+  for(const p of [0,1,2])d.input(p,3);d.consume(2,3,c.quiescentCurrent,powered);poweredOutput(d,4,3,2,on);d.voltage={p:4,n:3};d.currentPin=2;d.meta={powered,active:powered&&on,inputs:[a,b],implicitSupply:false};break;
  }
  case 'cd4051':{
   const rail=d.diff(13,14),valid=rail>0&&d.at(15)<=d.at(14),selected=[9,10,11].reduce((sum,p,i)=>sum+(d.diff(p,14)>rail/2?1<<i:0),0),enabled=valid&&d.diff(12,14)<=rail/2;
-  for(const p of [9,10,11,12,13,15])d.input(p,14);if(valid)d.current(13,14,c.quiescentCurrent);
+  for(const p of [9,10,11,12,13,15])d.input(p,14);d.consume(13,14,c.quiescentCurrent,valid);
   for(let i=0;i<8;i++)d.resistor(i,8,enabled&&i===selected?c.onResistance:1e10);
   const overrange=d.v.slice(0,9).some(v=>v<d.at(15)-1e-6||v>d.at(13)+1e-6);d.voltage={p:8,n:14};d.currentPin=8;d.meta={powered:valid,selected,enabled,overrange,implicitSupply:false};break;
  }
  case 'hallswitch':{
   const powered=d.diff(0,1)>0;let active=prior.active===true;if(!powered)active=false;else if(c.magneticField>=c.value)active=true;else if(c.magneticField<=c.releaseField)active=false;
-  d.input(0,1);if(powered)d.current(0,1,c.quiescentCurrent);d.resistor(2,1,active?c.onResistance:1e10);d.next={active};d.voltage={p:2,n:1};d.currentPin=0;d.meta={powered,active,magneticField:c.magneticField,openCollector:true};break;
+  d.input(0,1);d.consume(0,1,c.quiescentCurrent,powered);d.resistor(2,1,active?c.onResistance:1e10);d.next={active};d.voltage={p:2,n:1};d.currentPin=0;d.meta={powered,active,magneticField:c.magneticField,openCollector:true};break;
  }
  }
  return d.describe();

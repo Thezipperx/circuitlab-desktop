@@ -151,7 +151,7 @@ export function buildArray(component,context){
   const s=switches[c.type],rail=d.diff(s.supply,s.ground),powered=rail>.5,level=i=>d.diff(i,s.ground)>rail*(c.threshold??.5),open=!powered||s.inhibit!==null&&level(s.inhibit)===((c.inhibitLevel??1)===1),picked=[];
   for(const i of [...new Set(s.channels.flatMap(([,,select])=>select)),...(s.inhibit===null?[]:[s.inhibit]),s.supply])d.input(i,s.ground);
   if(s.low!==s.ground)d.input(s.low,s.ground);
-  if(powered)d.current(s.supply,s.ground,c.quiescentCurrent);
+  d.consume(s.supply,s.ground,c.quiescentCurrent,powered);
   let overrange=false;
   for(const [common,inputs,select]of s.channels){
    const n=select.reduce((sum,i,k)=>sum+(level(i)!==!!c.swapped?2**k:0),0);picked.push(n);

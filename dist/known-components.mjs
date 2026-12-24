@@ -40,7 +40,7 @@ export function buildKnown(component,context){
  const sd=(a,b)=>sg(a)-sg(b),hi=(a,b,rail)=>rail>0&&sd(a,b)>rail/2,hold=!!context.holdSequential;
  const input=(ps,g)=>ps.forEach(p=>d.input(p,g));
  const digital=(p,g,s,bit,enabled=true)=>{const rail=Math.max(0,d.diff(s,g));if(!enabled||rail<=0)d.input(p,g);else controlled(d,p,g,s,bit?rail:0,s,bit?1:0);};
- const consume=(s,g,powered)=>{d.input(s,g);if(powered)d.current(s,g,c.quiescentCurrent||0);};
+ const consume=(s,g,powered)=>{d.input(s,g);d.consume(s,g,c.quiescentCurrent||0,powered);};
  const edge=(key,level,powered)=>{d.next[key]=hold?d.prior[key]:level;return !hold&&!d.dc&&powered&&d.prior.powered!==false&&d.prior[key]===false&&level;};
  switch(c.type){
  case 'cd4017':{

@@ -80,7 +80,7 @@ export function buildSupply(component,context){
   }else levels=list.map(i=>d.diff(i,g)>rail/2);
   const on=powered&&gate.rule(...levels);
   for(const i of [...list,s])d.input(i,g);
-  if(powered)d.current(s,g,c.quiescentCurrent);
+  d.consume(s,g,c.quiescentCurrent,powered);
   poweredOutput(d,y,g,s,on);
   d.voltage={p:y,n:g};d.currentPin=s;d.meta={powered,active:on,inputs:levels,implicitSupply:false};
   return d.describe();
@@ -91,7 +91,7 @@ export function buildSupply(component,context){
   d.input(plus,vn,1e12);d.input(minus,vn,1e12);d.input(vp,vn);
   d.voltage={p:out,n:-1};d.currentPin=out;
   if(!powered){d.input(out,vn);d.next={};d.meta={powered,saturated:false};break;}
-  d.current(vp,vn,c.quiescentCurrent);
+  d.consume(vp,vn,c.quiescentCurrent);
   // Output before the limits, measured from mid supply: gain·vd + offset.
   const {high,low}=swing(c,supply),vd=d.diff(plus,minus);
   let gain=c.value,offset=0;
@@ -112,7 +112,7 @@ export function buildSupply(component,context){
  }
  case 'cd4066':{
   const [a,control,s,g,b]=[0,1,2,3,4],rail=d.diff(s,g),powered=rail>0,on=powered&&(d.diff(control,g)>rail/2)!==!!c.activeLow;
-  d.input(control,g);d.input(s,g);d.input(a,g,1e10);d.input(b,g,1e10);if(powered)d.current(s,g,c.quiescentCurrent);
+  d.input(control,g);d.input(s,g);d.input(a,g,1e10);d.input(b,g,1e10);d.consume(s,g,c.quiescentCurrent,powered);
   d.resistor(a,b,on?c.onResistance:1e10);
   const overrange=powered&&[a,b].some(i=>d.at(i)<d.at(g)-1e-6||d.at(i)>d.at(s)+1e-6);
   d.voltage={p:a,n:b};d.currentPin=a;d.meta={powered,active:on,overrange,implicitSupply:false};break;
@@ -129,7 +129,7 @@ export function buildSupply(component,context){
   if(target<=0)d.input(out,ground);
   else if(regulated){const back=d.diff(out,ground)>-target?input:ground;d.coupled(out,back,out,ground,g);d.current(out,back,g*target);}
   else d.branch(out,input,d.diff(out,input)>c.dropout?g:1e-9,d.diff(out,input)>c.dropout?c.dropout:0);
-  d.input(input,ground);if(supply>0)d.current(ground,input,c.quiescentCurrent);
+  d.input(input,ground);d.consume(ground,input,c.quiescentCurrent);
   d.voltage={p:out,n:ground};d.currentPin=out;d.meta={regulated,outputVoltage:d.diff(out,ground),inputVoltage:-supply,referenceVoltage:-c.value};break;
  }
  case 'ferrite':{

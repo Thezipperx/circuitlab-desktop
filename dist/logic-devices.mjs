@@ -201,7 +201,7 @@ export function buildLogic(component,context){
  }
  for(let k=0;k<n;k++)d.input(k,g);
  d.input(s,g);
- if(powered)d.current(s,g,c.quiescentCurrent);
+ d.consume(s,g,c.quiescentCurrent,powered);
  // The step that ends the discharge still belongs to it.
  if(r.timing&&(discharging||prior.discharging))d.resistor(r.timing.pin,g,50);
  const out=powered?r.rule(live,state,r.readsOutputs?r.outputs.map((_,k)=>d.diff(first+k,g)>rail/2):null):z(r.outputs.length);

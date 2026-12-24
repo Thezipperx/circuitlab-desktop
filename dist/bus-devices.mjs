@@ -345,7 +345,7 @@ export function buildBus(component,context){
  }
  d.next=s;
  busPins[c.type].forEach((_,i)=>{if(i!==g)d.input(i,g,1e9);});
- if(powered){d.current(vs,g,c.quiescentCurrent);p.drive(d,c,s,i=>d.diff(i,g)>rail/2);}
+ d.consume(vs,g,c.quiescentCurrent,powered);if(powered){p.drive(d,c,s,i=>d.diff(i,g)>rail/2);}
  d.voltage={p:vs,n:g};d.currentPin=vs;d.meta={powered,...(p.meta?.(s,c,d.time||0)||{})};
  return d.describe();
 }

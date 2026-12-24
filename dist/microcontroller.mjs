@@ -65,7 +65,7 @@ export function buildMicrocontroller(c,context){
  // A program error releases GPIO, but retains a visible diagnostic and circuit
  // measurements. It never executes arbitrary host code or silently advances.
  const runtimeError=runtime?.error?`Línea ${runtime.error.line}: ${runtime.error.message}`:null;
- d.current(s,g,powered?(c.quiescentCurrent??b.consumption):0);
+ d.consume(s,g,c.quiescentCurrent??b.consumption,powered);
  d.next={powered,reset,bootTime,runtime,programRevision:c.programRevision||0};d.voltage={p:s,n:g};d.currentPin=s;
  d.meta={powered,reset,board:b.name,running:!!active&&!runtime?.halted,uptime:runtime?.time||0,serialOutput:runtime?.serialOutput||'',runtimeError,pins:runtime?.pins||{},budgetExhausted:runtime?.budgetExhausted||false,led:!!(active&&runtime.pins?.[b.ledPin]&&gpioLevel(runtime.pins[b.ledPin],Math.max(0,context.time-bootTime))),warnings:[...new Set(warnings)],dcFirmwareStopped:!!context.dc};
  return d.describe();

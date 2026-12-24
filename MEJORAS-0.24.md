@@ -45,3 +45,22 @@ Unas 1.040 unidades de símbolos más reciben modelo. Se suman llaves analógica
 - **Reguladores de red:** la familia TOPSwitch está simplificada: no usa los terminales de límite y frecuencia.
 - **MCP23017, ADS1115 y LM75:** sin interrupciones ni comparador programable.
 - **Sin modelo:** BME280 y otros sensores con calibración propia, MCP23008, potenciómetros digitales, conversores de otras familias, memorias dinámicas y NAND, controladores PFC y resonantes, comunicaciones (USB, CAN, Ethernet), radiofrecuencia, FPGA y procesadores.
+
+## Correcciones posteriores a la 0.24.0
+
+Los cinco circuitos grandes de `ejemplos/` reunieron piezas que hasta ahora se probaban por separado, y mostraron estos defectos:
+
+- **TL494:** los amplificadores tienen un ancho de banda (800 kHz, editable) y sueltan COMP de a poco. Antes, dentro de un lazo integrador, el cálculo saltaba entre dos tramos y no convergía.
+- **Regulador de red (TinySwitch):** el drenador tiene 50 pF, el límite de corriente ignora el flanco de encendido y la carga de BP no cambia de ley dentro de un paso.
+- **Motor:** una parte del circuito que queda aislada detrás de diodos cortados recibe 1 pF por nudo, solo en los pasos que no convergen sin eso. También se acepta el error de redondeo propio de una tensión alta junto a una ganancia alta.
+- **Ejemplo del TL494:** usa 120 kΩ y 1 nF en la realimentación.
+- **Transistores bipolares:** al entrar en saturación, un paso podía aceptarse antes de tiempo e informar corrientes imposibles, que además marcaban el transistor como dañado.
+- **555 con paso adaptativo:** el paso ahora termina justo en el cruce de los umbrales. Con muestras separadas, la frecuencia salía hasta un 20 % baja.
+- **Circuitos con buses o memorias:** el paso también se adapta a los capacitores e inductores. Antes quedaba fijo, y un temporizador o un filtro al lado de una memoria se calculaba mal sin aviso.
+- **Motor trifásico:** acepta la salida pulsada de un variador, no cambia de sentido por ruido al desconectarlo y puede seguir la frecuencia que le llega.
+- **Polos y lados sin usar:** un contactor, relé o aislador con terminales libres ya no corta la simulación con «nodo sin referencia».
+- **Arranque desde cero:** el consumo en reposo de reguladores y chips se apaga de forma continua cerca de 0 V. Antes podía trabar el arranque, y un chip sin masa no simulaba.
+- **Conmutación de puentes:** cuando un paso no se asienta, el motor decide primero qué diodos conducen. En el variador bajó el cálculo de 7.736 a 1.674 iteraciones en el mismo tramo.
+- **Velocidad:** la eliminación saltea los ceros de la matriz y los sketches dormidos no se copian en cada paso.
+- **Mensaje de no convergencia:** ahora indica en qué instante ocurrió y cerca de qué piezas.
+- **Ruido de redondeo:** se acepta un resultado que ya no mejora y varía menos de 20 µV.

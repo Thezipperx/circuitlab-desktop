@@ -60,7 +60,7 @@ function regulator(c,d){
  const [vin,en,ground,sw,fb]=[0,1,2,3,4],{prior,dc}=d,boost=c.type==='boostreg',accepted=d.acceptedV||d.v,at=i=>(accepted[i]||0)-(accepted[ground]||0),supply=d.diff(vin,ground),f=c.frequency,period=1/f;
  d.input(vin,ground);d.input(fb,ground);d.input(en,ground,1e9);d.input(sw,ground,1e8);
  const live=dc?supply>1.5&&d.diff(en,ground)>.6:at(vin)>1.5&&at(en)>.6;
- if(live)d.current(vin,ground,c.quiescentCurrent);
+ d.consume(vin,ground,c.quiescentCurrent,live);
  d.voltage={p:sw,n:ground};d.currentPin=sw;
  if(dc){
   // Averaged over a cycle: the switch node is an amplifier of the error, fed by VIN.
@@ -128,7 +128,7 @@ export function buildPower(component,context){
   const [vp,cp,cn,ground,out]=[0,1,2,3,4],supply=d.diff(vp,ground),powered=supply>1.2,g=1/c.switchResistance;
   d.input(vp,ground);d.input(cp,ground);d.input(cn,ground);d.input(out,ground);
   if(powered){
-   d.current(vp,ground,c.quiescentCurrent);
+   d.consume(vp,ground,c.quiescentCurrent);
    if(dc){const total=1/(4*c.switchResistance);d.coupled(out,ground,out,ground,total);d.coupled(out,ground,vp,ground,total);d.coupled(vp,ground,out,ground,total);d.coupled(vp,ground,vp,ground,total);}
    else{const phase=d.time*c.value-cycleAt(d.time,c.value),charging=phase<.5-1e-9;if(charging){d.branch(vp,cp,g);d.branch(cn,ground,g);}else{d.branch(cp,ground,g);d.branch(cn,out,g);}}
   }
@@ -142,7 +142,7 @@ export function buildPower(component,context){
   d.input(rg1,vn,1e12);d.input(rg2,vn,1e12);
   d.voltage={p:out,n:-1};d.currentPin=out;
   if(!powered){d.input(out,vn);d.meta={powered};break;}
-  d.coupled(rg1,vn,rg1,minus,buffer);d.coupled(rg2,vn,rg2,plus,buffer);d.current(vp,vn,c.quiescentCurrent);
+  d.coupled(rg1,vn,rg1,minus,buffer);d.coupled(rg2,vn,rg2,plus,buffer);d.consume(vp,vn,c.quiescentCurrent);
   const r=railOutput(d,{plus:vp,minus:vn,out,terms:[...middle,[plus,minus,c.value],[plus,rg2,buffer*c.gainResistor/2],[rg1,minus,buffer*c.gainResistor/2]],high:c.highHeadroom,low:c.lowHeadroom,resistance:c.outputResistance});
   d.meta={powered,saturated:r.saturated,dissipatedPower:r.loss+d.diff(vp,vn)*c.quiescentCurrent};break;
  }
@@ -151,7 +151,7 @@ export function buildPower(component,context){
   d.input(plus,ground,50000);d.input(minus,ground,50000);d.input(vs,ground);
   d.voltage={p:out,n:ground};d.currentPin=out;
   if(!powered){d.input(out,ground);d.input(g1,ground);d.input(g8,ground);d.meta={powered};break;}
-  d.coupled(g8,ground,g8,plus,inner);d.resistor(g8,g1,1350);d.coupled(g1,ground,g1,minus,1);d.current(vs,ground,c.quiescentCurrent);
+  d.coupled(g8,ground,g8,plus,inner);d.resistor(g8,g1,1350);d.coupled(g1,ground,g1,minus,1);d.consume(vs,ground,c.quiescentCurrent);
   const r=railOutput(d,{plus:vs,minus:ground,out,terms:[[vs,-1,.5],[ground,-1,.5],[plus,g8,c.value*1500*inner]],high:c.highHeadroom,low:c.lowHeadroom,resistance:c.outputResistance});
   d.meta={powered,saturated:r.saturated,dissipatedPower:r.loss+d.diff(vs,ground)*c.quiescentCurrent};
  }

@@ -22,6 +22,7 @@ export class LinearSolver {
   this.snapshot=new Float64Array(size*size);
   this.permutation=new Int32Array(size);
   this.work=new Float64Array(size);
+  this.columns=new Int32Array(size);
   this.valid=false;
   this.factorizations=0;
   this.reuses=0;
@@ -38,7 +39,7 @@ export class LinearSolver {
   return true;
  }
  factor(A){
-  const {size,lu,snapshot,permutation}=this;
+  const {size,lu,snapshot,permutation,columns}=this;
   this.valid=false;
   for(let i=0,at=0;i<size;i++){
    const row=A[i];
@@ -54,12 +55,14 @@ export class LinearSolver {
     const held=permutation[k];permutation[k]=permutation[pivot];permutation[pivot]=held;
    }
    const diagonal=lu[k*size+k];
+   // Most of a circuit matrix is zero: only the columns that the pivot row fills change.
+   let filled=0;for(let j=k+1,at=k*size+k+1;j<size;j++,at++)if(lu[at]!==0)columns[filled++]=j;
    for(let i=k+1;i<size;i++){
     const at=i*size+k;
     if(lu[at]===0)continue;
     const factor=lu[at]/diagonal;
     lu[at]=factor;
-    for(let j=k+1;j<size;j++)lu[i*size+j]-=factor*lu[k*size+j];
+    const row=i*size,top=k*size;for(let m=0;m<filled;m++){const j=columns[m];lu[row+j]-=factor*lu[top+j];}
    }
   }
   this.valid=true;
