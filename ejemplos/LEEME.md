@@ -1,11 +1,11 @@
 # Circuitos de ejemplo grandes
 
-Cinco proyectos para exigir el simulador. Se abren con Archivo → Abrir y se calculan con el botón Simular. Necesitan la versión 0.25.0 o una posterior: las anteriores acortan la captura o no llegan al final.
+Cinco proyectos para exigir el simulador. Se abren con Archivo → Abrir y se calculan con el botón Simular. Necesitan la versión 0.27.0 o una posterior: las anteriores acortan la captura, no llegan al final o miden mal la corriente del variador.
 
 | Archivo | Qué exige | Componentes | Captura | Tiempo de cálculo |
 |---|---|---|---|---|
 | `fuente-conmutada-240w` | Conmutación rápida y lazos de control | 134 | 5 ms | 40 s |
-| `variador-trifasico` | Potencia y electromecánica | 125 | 250 ms | 50 s |
+| `variador-trifasico` | Potencia y electromecánica | 125 | 250 ms | 2 min |
 | `computadora-8-bits` | Lógica digital y memorias | 62 | 50 ms | 40 s |
 | `estacion-de-medicion` | Firmware, buses y sensores | 98 | 25 ms | 35 s |
 | `amplificador-de-audio` | Analógica lineal y válvulas | 131 | 60 ms | 5 s |

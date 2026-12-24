@@ -51,9 +51,7 @@ export function buildAnalog(component,context){
   if(high){const g=1/c.outputResistance;d.branch(2,0,g);d.coupled(2,0,4,0,-g);if(d.diff(2,0)<supply){d.branch(4,0,g);d.coupled(4,0,2,0,-g);}}
   else d.resistor(2,0,c.outputResistance);
   d.resistor(5,0,high?1e10:.5);d.consume(4,0,.005,powered);
-  // How long the timing capacitor needs to reach the threshold that it is heading for.
-  const goal=high?control-d.diff(6,0):control/2-d.diff(1,0),speed=dc||!Number.isFinite(prior.threshold)?0:(high?d.diff(6,0)-prior.threshold:d.diff(1,0)-prior.trigger)/d.dt;
-  d.next={high,trigger:d.diff(1,0),threshold:d.diff(6,0),control,supply,resetVoltage,wait:powered&&goal*speed>0?goal/speed:null,turning:powered&&!dc&&(high?goal<0:goal>0)};d.voltage={p:2,n:0};d.currentPin=2;d.meta={active:high,powered,reset,lowerThreshold:control/2,upperThreshold:control,discharging:!high};break;
+  d.next={high,trigger:d.diff(1,0),threshold:d.diff(6,0),control,supply,resetVoltage};d.voltage={p:2,n:0};d.currentPin=2;d.meta={active:high,powered,reset,lowerThreshold:control/2,upperThreshold:control,discharging:!high};break;
  }
  }
  return d.describe();
