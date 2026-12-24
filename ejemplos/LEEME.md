@@ -1,6 +1,6 @@
 # Circuitos de ejemplo grandes
 
-Cinco proyectos para exigir el simulador. Se abren con Archivo → Abrir y se calculan con el botón Simular. Necesitan el motor posterior a la 0.24.0: con la versión 0.24.0 publicada no se simulan bien.
+Cinco proyectos para exigir el simulador. Se abren con Archivo → Abrir y se calculan con el botón Simular. Necesitan la versión 0.24.1 o una posterior: con la 0.24.0 no se simulan bien.
 
 | Archivo | Qué exige | Componentes | Captura | Tiempo de cálculo |
 |---|---|---|---|---|
@@ -16,7 +16,7 @@ Usá la captura única que ya viene elegida: el modo en vivo no alcanza el tiemp
 
 # Fuente conmutada de 240 W
 
-`fuente-conmutada-240w.circuitlab` se abre con Archivo → Abrir. Tiene 134 componentes en nueve hojas y necesita el motor posterior a la 0.24.0: con la versión 0.24.0 publicada el cálculo no converge.
+`fuente-conmutada-240w.circuitlab` se abre con Archivo → Abrir. Tiene 134 componentes en nueve hojas y necesita la versión 0.24.1 o una posterior: con la 0.24.0 el cálculo no converge.
 
 | Hoja | Etapa |
 |---|---|

@@ -46,7 +46,7 @@ Unas 1.040 unidades de símbolos más reciben modelo. Se suman llaves analógica
 - **MCP23017, ADS1115 y LM75:** sin interrupciones ni comparador programable.
 - **Sin modelo:** BME280 y otros sensores con calibración propia, MCP23008, potenciómetros digitales, conversores de otras familias, memorias dinámicas y NAND, controladores PFC y resonantes, comunicaciones (USB, CAN, Ethernet), radiofrecuencia, FPGA y procesadores.
 
-## Correcciones posteriores a la 0.24.0
+## Versión 0.24.1
 
 Los cinco circuitos grandes de `ejemplos/` reunieron piezas que hasta ahora se probaban por separado, y mostraron estos defectos:
 
