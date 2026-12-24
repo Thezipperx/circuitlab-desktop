@@ -34,6 +34,10 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'circuitlab', privileges: { stan
 // list of commands and quits, --hidden keeps the window out of sight while it works.
 const switchValue = name => app.commandLine.hasSwitch(name) ? app.commandLine.getSwitchValue(name) : null;
 const automationScript = smokePath ? null : switchValue('automation-script') || null;
+// Windows slows down a window that another one covers, and a long calculation then takes several times
+// longer. Being covered no longer counts as being hidden; minimizing still pauses the live mode.
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
 const automationServer = !smokePath && (app.commandLine.hasSwitch('automation') || app.commandLine.hasSwitch('automation-port'));
 const startHidden = !smokePath && app.commandLine.hasSwitch('hidden');
 
