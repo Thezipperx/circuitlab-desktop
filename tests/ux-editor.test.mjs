@@ -69,7 +69,7 @@ function editor(extra={}){
   ratingsOf,ratingLabels,snapPoint,magneticPosition,relocateWires,duplicate,control,controlFraction,controlValue,componentBounds,symbol,modelStatus,modelSummary,modelDefinitions,
   structuredClone,crypto,performance:{now:()=>1000},Math,Number,JSON,esc:escapeHTML,
   undoStack:[],redoStack:[],revision:0,result:null,liveMode:false,liveState:null,liveTrace:null,pointer:null,magnet:null,
-  pending:null,queuedSimulation:null,worker:{},liveLag:false,scheduleLive(){},
+  pending:null,queuedSimulation:null,worker:{},runProgress:{update(){},hide(){}},liveLag:false,scheduleLive(){},
   tool:'select',placing:null,placementRotation:0,pastePending:false,copiedComponent:null,repeatPlacement:false,previewPoint:null,
   wireStart:null,wirePoints:[],wirePointLengths:[],measurementStart:null,netAnchor:null,lastComponentPress:null,lastLabelPress:null,labelsEditing:false,
   recent:[],propertyTab:'main',view:{x:0,y:0,w:1000,h:620},instrument:{positions:{time:[.25,.75],level:[.35,.65]}},
