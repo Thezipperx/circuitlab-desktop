@@ -1,4 +1,4 @@
-import {Device} from './device-core.mjs';
+import {Device,complete} from './device-core.mjs';
 const pin=(x,y,name)=>({x,y,name});
 const chip=(left,right)=>[...left.map((n,i)=>pin(-60,(i-(left.length-1)/2)*20,n)),...right.map((n,i)=>pin(60,(i-(right.length-1)/2)*20,n))];
 export const knownPins={
@@ -36,7 +36,7 @@ function controlled(d,out,ground,supply,target,gainPin=null,gain=0,resistance=d.
 const byte=value=>Number.isInteger(value)?value&255:0;
 export function buildKnown(component,context){
  if(!Object.hasOwn(knownDefinitions,component.type))return null;
- const c={...defaults(component.type),...component},d=new Device(c,context),sample=context.sampleV||context.v,sg=i=>i<0?0:sample[i]||0;
+ const c=complete(component,defaults),d=new Device(c,context),sample=context.sampleV||context.v,sg=i=>i<0?0:sample[i]||0;
  const sd=(a,b)=>sg(a)-sg(b),hi=(a,b,rail)=>rail>0&&sd(a,b)>rail/2,hold=!!context.holdSequential;
  const input=(ps,g)=>ps.forEach(p=>d.input(p,g));
  const digital=(p,g,s,bit,enabled=true)=>{const rail=Math.max(0,d.diff(s,g));if(!enabled||rail<=0)d.input(p,g);else controlled(d,p,g,s,bit?rail:0,s,bit?1:0);};

@@ -13,4 +13,11 @@ import {buildPower} from './power-devices.mjs';
 import {buildCoupled} from './coupled-devices.mjs';
 import {buildController} from './converter-control.mjs';
 import {buildBus} from './bus-devices.mjs';
-export const buildExtended=(c,context)=>buildElectromechanical(c,context)||buildAnalog(c,context)||buildDigital(c,context)||buildKnown(c,context)||buildMicrocontroller(c,context)||buildLedStrip(c,context)||buildControlled(c,context)||buildPro(c,context)||buildSupply(c,context)||buildLogic(c,context)||buildArray(c,context)||buildPower(c,context)||buildCoupled(c,context)||buildController(c,context)||buildBus(c,context);
+const families=[buildElectromechanical,buildAnalog,buildDigital,buildKnown,buildMicrocontroller,buildLedStrip,buildControlled,buildPro,buildSupply,buildLogic,buildArray,buildPower,buildCoupled,buildController,buildBus];
+// Each type belongs to one family: look for it once.
+const familyOf=new Map();
+export function buildExtended(c,context){
+ const known=familyOf.get(c.type);if(known)return known(c,context);
+ for(const build of families){const model=build(c,context);if(model){familyOf.set(c.type,build);return model;}}
+ return null;
+}

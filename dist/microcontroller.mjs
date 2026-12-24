@@ -1,8 +1,9 @@
-import {Device} from './device-core.mjs';
+import {Device,remember} from './device-core.mjs';
 import {compileSketch,advanceSketch} from './sketch-runtime.mjs';
 import {boardSpecs,boardPins,defaultSketches} from './mcu-board.mjs';
 const compiledCache=new Map();
-function program(c){const source=c.firmware??defaultSketches[c.type],key=c.type+':'+source+':'+JSON.stringify(c.libraries||[]);if(compiledCache.has(key))return compiledCache.get(key);const p=compileSketch(source,c.type,{libraries:c.libraries||[]});compiledCache.set(key,p);if(compiledCache.size>32)compiledCache.delete(compiledCache.keys().next().value);return p;}
+const program=c=>remember(c,'program',()=>compiled(c));
+function compiled(c){const source=c.firmware??defaultSketches[c.type],key=c.type+':'+source+':'+JSON.stringify(c.libraries||[]);if(compiledCache.has(key))return compiledCache.get(key);const p=compileSketch(source,c.type,{libraries:c.libraries||[]});compiledCache.set(key,p);if(compiledCache.size>32)compiledCache.delete(compiledCache.keys().next().value);return p;}
 function periodicLevel(time,frequency,duty){const cycles=time*frequency,whole=Math.round(cycles),tolerance=4*Number.EPSILON*Math.max(1,Math.abs(cycles)),phase=Math.abs(cycles-whole)<=tolerance?0:cycles-Math.floor(cycles);return phase<duty-tolerance?1:0;}
 export function gpioLevel(pin,time){if(pin.dac!==null&&pin.dac!==undefined)return pin.dac;if(pin.tone){const t=pin.tone;if(t.until!==null&&t.until!==undefined&&time>=t.until)return 0;return periodicLevel(time-(t.started||0),t.frequency,.5);}if(pin.pwm){const {duty,frequency}=pin.pwm;return duty<=0?0:duty>=1?1:periodicLevel(time,frequency,duty);}return pin.digital?1:0;}
 // Preserve GPIO transitions at explicit waits and hardware PWM/tone edges.

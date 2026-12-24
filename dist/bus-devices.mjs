@@ -1,7 +1,7 @@
 // Converters, memories, sensors and port expanders that talk over SPI, I2C, 1-Wire or their
 // own pulse trains. Every bit travels as a voltage on the pins: the parts sample the lines
 // that the circuit gives them and answer by driving their own terminals.
-import {Device} from './device-core.mjs';
+import {Device,complete} from './device-core.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false,options=null)=>({label,value,unit,min,max,integer,...(options?{options}:{})});
 const pin=(x,y,name)=>({x,y,name});
@@ -326,7 +326,7 @@ export function nextBusEvent(c,prior,from){
 const solved=new WeakMap();
 export function buildBus(component,context){
  const p=parts[component.type];if(!p)return null;
- const c={...defaults(component.type),...component},d=new Device(c,context),[vs,g]=p.rails,{prior}=d,rail=d.diff(vs,g),powered=rail>1.7;
+ const c=complete(component,defaults),d=new Device(c,context),[vs,g]=p.rails,{prior}=d,rail=d.diff(vs,g),powered=rail>1.7;
  let s=prior;
  if(!d.dc&&!d.holdSequential){
   // The levels of one instant give one new state, however many times the solver asks.
