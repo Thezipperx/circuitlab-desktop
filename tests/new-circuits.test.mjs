@@ -75,3 +75,9 @@ test('the five new circuits of ejemplos/ open and start',async()=>{
   for(const channel of [s.channelA,s.channelB])assert.ok(p.components.some(q=>q.ref===channel||q.id===channel),name+' '+channel);
  }
 });
+test('a chain of clocked parts settles at once, not one sample per stage',()=>{
+ const stages=8,p=circuit(c('clock','CK',5,['CK','GND'],{frequency:1000}),...Array.from({length:stages},(_,k)=>c('hc73','U'+k,5,['VCC',k?'Q'+(k-1):'CK','VCC','VCC','VCC','GND','Q'+k,''])));
+ const r=transient(p,.26,2080),value=s=>Array.from({length:stages},(_,k)=>s.readings['U'+k].pinVoltages?.[6]>2.5?2**k:0).reduce((a,b)=>a+b,0);
+ // The clock falls at the middle of each cycle; the count is right in every sample but the one on the edge.
+ for(const s of r.series){const cycles=s.time*1000+.5,near=Math.abs(cycles-Math.round(cycles));if(near>.05)assert.equal(value(s),Math.floor(cycles)%256,String(s.time));}
+});

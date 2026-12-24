@@ -17,7 +17,7 @@ import {logicChips,logicSequential,seedLogic} from './logic-devices.mjs';
 import {switchingTypes,switchingFrequency,switchingEdges} from './power-devices.mjs';
 import {controllerTiming,controllerSwitching,edgeOscillators} from './converter-control.mjs';
 import {copyData} from './values.mjs';
-import {crossingMargins,delayedTypes,hastyTypes,triggered} from './crossings.mjs';
+import {crossingMargins,changedOutput,delayedTypes,hastyTypes,triggered} from './crossings.mjs';
 import {busTypes,nextBusEvent} from './bus-devices.mjs';
 const referenceTypes=['dc','battery','ac','pulse','clock','logic','funcgen'];
 // Horizontal and vertical wire segments, found by the row or column they lie on.
@@ -210,11 +210,15 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  // Too many cycles to follow each one: then only the oscillators are worth it.
  const few=carriers.reduce((n,c)=>n+duration*(c.frequency||100),0)<=20000;
  const watched=adaptive?parts.map(part=>({part,margins:crossingMargins(part.c)})).filter(w=>w.margins&&(few||w.part.c.type==='555')).map(w=>({...w,always:triggered(w.part.c),tries:[],jumps:[],found:[],skip:[],last:[],from:null,before:null})):[];
- const locating=watched.length>0||adaptive&&cs.some(c=>hastyTypes.has(c.type));
+ // A clocked part sees what the others had one step before. A short step after each change makes a chain
+ // of them settle at once, as nanoseconds are here, instead of one sample per stage.
+ const clocked=cs.filter(c=>sampledTypes.has(c.type)&&!boardSpecs[c.type]&&!busTypes.includes(c.type)&&!wsReceivers.has(c.type)&&c.type!=='wscontroller'),chained=adaptive&&clocked.length>1,CHAIN=256;
+ const locating=watched.length>0||chained||adaptive&&cs.some(c=>hastyTypes.has(c.type));
+ let hurried=0;
  let soon=false,crossingWidth=0,landing=null,opened=resume,opening=null,crossed=false,delayed=false;
  const TRIES=20,JUMPS=3;
  const marginsAt=w=>{if(w.from!==previous){w.from=previous;w.last.length=0;w.before=w.margins(pinsAt(w.part.ns,previous),devices[w.part.c.id]||{});}return w.before;};
- const newSpan=(from,target)=>{for(const w of watched){w.tries.length=0;w.skip.length=0;}crossingWidth=Math.max((target-from)/1000,64*Number.EPSILON*Math.abs(target));if(!(landing>from))landing=null;if(!opened){opened=true;landing=opening=from+crossingWidth/2;}};
+ const newSpan=(from,target)=>{hurried=0;for(const w of watched){w.tries.length=0;w.skip.length=0;}crossingWidth=Math.max((target-from)/1000,64*Number.EPSILON*Math.abs(target));if(!(landing>from))landing=null;if(!opened){opened=true;landing=opening=from+crossingWidth/2;}};
  // Null if the step can be accepted; otherwise the instant where it has to end.
  const shortened=(x,time,sampleSolution)=>{
   // Parts that switch on the frozen solution are judged on it: once they switch, feedback may take the
@@ -305,10 +309,11 @@ const e=bjtEvaluate(vbe,vbc,model);
  if(!converged){if(runaway)throw runaway;const near=restless<0?[]:cs.filter(c=>top.cp[c.id].includes(restless)),out=Error('El circuito no converge. Revisá realimentaciones y modelos no lineales; reducí el paso temporal.'+(near.length?' Ocurrió '+(dc?'':'en t = '+format(time,'s')+', ')+'cerca de '+near.slice(0,4).map(c=>c.ref).join(', ')+'.':''));out.components=near.map(c=>c.id);throw out;}if(holdSequential){sampleSolution=x.slice();holdSequential=false;}}
  if(watched.length&&!dc){const end=shortened(x,time,sampleSolution);if(end!==null&&end<time){restartIntegration=restarted;return {end};}}
  const readings=Object.create(null),pendingDevices=Object.create(null);for(const part of parts)readings[part.c.id]=read(part,x,time,dc,holdSequential,sampleSolution,pendingDevices);for(const j of parasitics){const r=readings[j.c.id],ns=top.cp[j.c.id],v=get(x,ns[j.a])-get(x,ns[j.b]);if(dc){history[j.id]=v;delete integrator[j.id];continue;}const k=coefficients(j.id,history[j.id]||0),i=j.value*(k.alpha*v+k.beta);accept(j.id,v,k);if(!r?.terminalCurrents)continue;r.terminalCurrents[j.a]+=i;r.terminalCurrents[j.b]-=i;if(j.a===0)r.current+=i;}
+ const moved=chained&&clocked.some(c=>changedOutput(devices[c.id],pendingDevices[c.id]));
  Object.assign(devices,pendingDevices);previous=x;
  // A device that switches a capacitor abruptly asks for a fresh start: a second-order formula
  // would carry the old slope past the discontinuity.
- restartIntegration=Object.values(pendingDevices).some(next=>next?.restart===true);soon=locating&&Object.values(pendingDevices).some(next=>next?.soon===true);lastSourceTime=time;return {time,nodes:expand(x),readings};};
+ restartIntegration=Object.values(pendingDevices).some(next=>next?.restart===true);soon=locating&&(moved&&++hurried<=CHAIN||Object.values(pendingDevices).some(next=>next?.soon===true));lastSourceTime=time;return {time,nodes:expand(x),readings};};
 
  // Preserve every electrical protocol edge while retaining only the requested
  // output rows. Every accepted interval advances storage and thermal state by
