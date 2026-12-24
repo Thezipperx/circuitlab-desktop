@@ -8973,8 +8973,8 @@
   "faults": true,
   "automaticReference": true,
   "mathExpression": "A*B",
-  "channelA": "U25",
-  "channelB": "U6",
+  "channelA": "C4",
+  "channelB": "V2",
   "channelC": "",
   "channelD": "",
   "cursors": {

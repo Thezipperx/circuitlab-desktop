@@ -158,7 +158,7 @@ Con 0,1 V de entrada a 1 kHz entrega 13 V de pico sobre 8 Ω, unos 10 W, con 1,1
 
 El lazo multiplica 1 kHz por 47 y, a los 40 ms, por 62. La tensión de control se asienta en 2,425 V y en 3,20 V. El frecuencímetro mide en cientos de hertz: muestra 471 y después 619, con el ±1 propio de contar pulsos.
 
-**Para probar:** los contactos de **S1** cambian las unidades del primer número. En el osciloscopio, **U25** es la senoide: antes del filtro tiene 9 % de distorsión y después, 0,1 %.
+**Para probar:** los contactos de **S1** cambian las unidades del primer número. El osciloscopio muestra la tensión del filtro (**C4**) al engancharse. Para ver la senoide elegí **U25** con 100 µs por división: antes del filtro tiene 9 % de distorsión y después, 0,1 %.
 
 ---
 
