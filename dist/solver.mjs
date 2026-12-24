@@ -136,7 +136,7 @@ export class LinearSolver {
     for(let m=0;m<filled;m++){const j=columns[m];lu[row+j]-=factor*lu[top+j];}
     // The row gains the entries of the pivot row that it did not have.
     for(let v=k>>5;v<words;v++){
-     let fresh=rowBits[topBits+v]&~rowBits[own+v];if(fresh===0)continue;rowBits[own+v]|=fresh;
+     let fresh=rowBits[topBits+v]&~rowBits[own+v];if(v===k>>5)fresh&=-1<<(k&31);if(fresh===0)continue;rowBits[own+v]|=fresh;
      for(;fresh!==0;fresh&=fresh-1)columnBits[((v<<5)+lowest(fresh))*words+w]|=low;
     }
    }
