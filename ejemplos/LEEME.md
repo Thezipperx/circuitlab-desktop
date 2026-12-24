@@ -4,11 +4,11 @@ Cinco proyectos para exigir el simulador. Se abren con Archivo → Abrir y se ca
 
 | Archivo | Qué exige | Componentes | Captura | Tiempo de cálculo |
 |---|---|---|---|---|
-| `fuente-conmutada-240w` | Conmutación rápida y lazos de control | 134 | 5 ms | 2 min |
-| `variador-trifasico` | Potencia y electromecánica | 125 | 250 ms | 1 min 45 s |
-| `computadora-8-bits` | Lógica digital y memorias | 62 | 50 ms | 1 min 15 s |
-| `estacion-de-medicion` | Firmware, buses y sensores | 98 | 25 ms | 2 min 20 s |
-| `amplificador-de-audio` | Analógica lineal y válvulas | 131 | 60 ms | 10 s |
+| `fuente-conmutada-240w` | Conmutación rápida y lazos de control | 134 | 5 ms | 40 s |
+| `variador-trifasico` | Potencia y electromecánica | 125 | 250 ms | 50 s |
+| `computadora-8-bits` | Lógica digital y memorias | 62 | 50 ms | 40 s |
+| `estacion-de-medicion` | Firmware, buses y sensores | 98 | 25 ms | 35 s |
+| `amplificador-de-audio` | Analógica lineal y válvulas | 131 | 60 ms | 5 s |
 
 Mientras calcula, una barra muestra el avance y permite cancelar. Usá la captura única que ya viene elegida: el modo en vivo no alcanza el tiempo real con estos circuitos. Los componentes son modelos genéricos, así que sirven para estudiar, no para construir.
 
@@ -32,7 +32,7 @@ Mientras calcula, una barra muestra el avance y permite cancelar. Usá la captur
 
 ## Qué mirar
 
-La captura guardada es de 5 ms y tarda entre uno y dos minutos en calcularse. La carga pasa de 10 A a 20 A a los 3,5 ms.
+La captura guardada es de 5 ms y tarda alrededor de un minuto en calcularse. La carga pasa de 10 A a 20 A a los 3,5 ms.
 
 - **R22** es la salida de 12 V (canal A), la corriente de **L2** es la de salida (canal B) y **C4** es el bus de 380 V.
 - **WM1** y **WM2** miden la potencia de entrada y de salida.
@@ -119,7 +119,7 @@ Las instrucciones con operando ocupan dos bytes. Para escribir otro programa, ca
 El monitor serie de **U11** muestra, por trama: número, errores, temperatura, presión (en centésimas de bar), vibración (en mV), peso (en cuentas) y estado.
 
 - La PT100 de 138,5 Ω se lee como 99,7 °C, y el lazo de salida entrega 11,89 mA.
-- El peso da 0 en la captura guardada, porque un HX711 tarda 50 ms en dar su primer dato. Para verlo, poné 65 ms y 1300 muestras: el cálculo lleva unos 4 minutos.
+- El peso da 0 en la captura guardada, porque un HX711 tarda 50 ms en dar su primer dato. Para verlo, poné 65 ms y 1300 muestras: el cálculo lleva alrededor de un minuto.
 - **R4** es la PT100 y **RV1** el límite de alarma, de 0 a 200 °C.
 
 ---

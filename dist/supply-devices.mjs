@@ -1,6 +1,6 @@
 // Integrated circuits with their real supply terminals, and the complementary parts the
 // first families left out: P-channel JFET, negative regulator, ferrite bead, filament lamp.
-import {Device} from './device-core.mjs';
+import {Device,complete} from './device-core.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false)=>({label,value,unit,min,max,integer});
 const pin=(x,y,name)=>({x,y,name});
@@ -68,7 +68,7 @@ const AMBIENT=.107,RESISTANCE_EXPONENT=1.2,FILAMENT_KELVIN=2800;
 
 export function buildSupply(component,context){
  if(!Object.hasOwn(supplyDefinitions,component.type))return null;
- const c={...defaults(component.type),...component},d=new Device(c,{...context,dt:Math.max(1e-15,context.dt||1e-6)}),{prior,dc,dt}=d,gate=supplyGates[c.type];
+ const c=complete(component,defaults),d=new Device(c,{...context,dt:Math.max(1e-15,context.dt||1e-6)}),{prior,dc,dt}=d,gate=supplyGates[c.type];
  if(gate){
   const s=gate.inputs,g=s+1,y=s+2,rail=Math.max(0,d.diff(s,g)),powered=rail>0,list=[...Array(gate.inputs).keys()];
   let levels;

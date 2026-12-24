@@ -1,7 +1,7 @@
 // Logic families 74xx and CD4000 written as one table: each row says what a chip does with
 // its input levels and, for sequential ones, how its state moves. Every part has explicit
 // supply terminals. `pads` are the standard package pins: inputs, VCC, GND, outputs.
-import {Device} from './device-core.mjs';
+import {Device,complete} from './device-core.mjs';
 import {poweredOutput} from './supply-devices.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false)=>({label,value,unit,min,max,integer});
@@ -181,7 +181,7 @@ const defaults=type=>{let values=known.get(type);if(!values)known.set(type,value
 
 export function buildLogic(component,context){
  if(!Object.hasOwn(rows,component.type))return null;
- const r=rows[component.type],c={...defaults(component.type),...component},d=new Device(c,context),n=r.inputs.length,s=n,g=n+1,first=n+2,{prior,dc}=d;
+ const r=rows[component.type],c=complete(component,defaults),d=new Device(c,context),n=r.inputs.length,s=n,g=n+1,first=n+2,{prior,dc}=d;
  const rail=Math.max(0,d.diff(s,g)),powered=rail>.5,live=Array.from({length:n},(_,k)=>d.diff(k,g)>rail/2);
  let state=prior.state||0,discharging=prior.discharging||false;
  // State moves on the solution frozen before this instant, so that chained parts see the

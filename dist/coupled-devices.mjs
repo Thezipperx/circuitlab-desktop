@@ -1,6 +1,6 @@
 // Parts that cross an isolation barrier or turn current into movement or a trigger: digital
 // isolators, logic optocouplers, stepper motors and unijunction transistors.
-import {Device} from './device-core.mjs';
+import {Device,complete} from './device-core.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false,options=null)=>({label,value,unit,min,max,integer,...(options?{options}:{})});
 const pin=(x,y,name)=>({x,y,name});
@@ -39,7 +39,7 @@ const pushPull=(d,out,ground,supply,high,resistance)=>{const g=1/resistance;if(h
 
 export function buildCoupled(component,context){
  if(!Object.hasOwn(coupledDefinitions,component.type))return null;
- const c={...defaults(component.type),...component},d=new Device(c,{...context,dt:Math.max(1e-15,context.dt||1e-6)}),{prior,dc,dt}=d;
+ const c=complete(component,defaults),d=new Device(c,{...context,dt:Math.max(1e-15,context.dt||1e-6)}),{prior,dc,dt}=d;
  switch(c.type){
  case 'digiso':{
   const sides=[[0,1,2],[3,4,5]],live=sides.map(([s,g])=>d.diff(s,g)>1.5),channels=(c.elements||[['i',6,7,0],['i',8,9,1]]).filter(e=>e[0]==='i');

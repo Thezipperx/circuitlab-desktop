@@ -1,4 +1,4 @@
-import {Device} from './device-core.mjs';
+import {Device,complete} from './device-core.mjs';
 import {modelDefaults} from './model-definitions.mjs';
 
 const types=new Set(['dff','counter','mux','display','seven','adc','dac']);
@@ -121,7 +121,7 @@ function dac(d){
 const models={dff,counter,mux,display,seven,adc,dac};
 export function buildDigital(c,context){
  if(!types.has(c.type))return null;
- const device=new Device({...modelDefaults(c.type),...c},context);
+ const device=new Device(complete(c,modelDefaults),context);
  device.sampleV=context.sampleV;device.holdSequential=context.holdSequential===true;
  models[c.type](device);
  return device.describe();

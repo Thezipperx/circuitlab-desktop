@@ -1,4 +1,4 @@
-import {Device} from './device-core.mjs';
+import {Device,complete} from './device-core.mjs';
 import {poweredOutput} from './supply-devices.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false)=>({label,value,unit,min,max,integer});
@@ -70,7 +70,7 @@ function induction(d,threePhase){
 
 export function buildIndustrial(component,context){
  if(!Object.hasOwn(industrialDefinitions,component.type))return null;
- const c={...defaults(component.type),...component},d=new Device(c,{...context,dt:Math.max(1e-15,context.dt||1e-6)}),{prior,dc}=d,dt=d.dt;
+ const c=complete(component,defaults),d=new Device(c,{...context,dt:Math.max(1e-15,context.dt||1e-6)}),{prior,dc}=d,dt=d.dt;
  switch(c.type){
  case 'motorac':case 'motor3ac':induction(d,c.type==='motor3ac');break;
  case 'contactor':{

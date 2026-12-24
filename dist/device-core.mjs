@@ -2,10 +2,19 @@
 // implicit mathematical reference. Descriptors are pure during Newton iterations;
 // `next` is accepted once per solved time step and serialized in state.devices.
 import {diodeEvaluate,diodeParameters,diodeFamilies} from './semiconductors.mjs';
+// The parameters of a part do not change during a simulation, and every iteration asks for them. The
+// engine works on its own copies, marked here, and those keep what was worked out from them.
+const settled=new WeakMap();
+export const settle=component=>{const own={...component};settled.set(own,new Map());return own;};
+export function remember(component,key,make){
+ const kept=settled.get(component);if(!kept)return make();
+ let value=kept.get(key);if(value===undefined)kept.set(key,value=make());return value;
+}
+export const complete=(component,defaults)=>remember(component,'complete',()=>({...defaults(component.type),...component}));
 const diodeCache=new Map();
 const physicalDiode=(forwardVoltage,seriesResistance,temperature)=>{const key=forwardVoltage+'|'+seriesResistance+'|'+temperature;let model=diodeCache.get(key);if(!model){model=diodeParameters({forwardVoltage,seriesResistance,temperature,...diodeFamilies.generic});if(diodeCache.size>256)diodeCache.clear();diodeCache.set(key,model);}return model;};
 export class Device {
- constructor(c,{v,prior={},dt,time,dc,holdSequential=false,sampleV=null,acceptedV=null,physical=false,temperature=27}){Object.assign(this,{c,v,prior,dt,time,dc,holdSequential,sampleV,acceptedV,physical,temperature});this.branches=[];this.currents=[];this.couplings=[];this.next={...prior};this.meta={};this.voltage={p:0,n:1};this.currentPin=0;}
+ constructor(c,{v,prior={},dt,time,dc,holdSequential=false,sampleV=null,acceptedV=null,physical=false,temperature=27}){this.c=c;this.v=v;this.prior=prior;this.dt=dt;this.time=time;this.dc=dc;this.holdSequential=holdSequential;this.sampleV=sampleV;this.acceptedV=acceptedV;this.physical=physical;this.temperature=temperature;this.branches=[];this.currents=[];this.couplings=[];this.next={...prior};this.meta={};this.voltage={p:0,n:1};this.currentPin=0;}
  at(i){return i<0?0:this.v[i]||0;}
  diff(p,n){return this.at(p)-this.at(n);}
  branch(p,n,g,emf=0){this.branches.push({p,n,g,emf});return g*(this.diff(p,n)-emf);}

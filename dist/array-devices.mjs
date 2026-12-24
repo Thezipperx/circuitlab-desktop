@@ -1,6 +1,6 @@
 // Parts that hold several elements in one body, transistors with their resistors inside,
 // vacuum tubes, and relays with several poles, memory or no moving parts.
-import {Device} from './device-core.mjs';
+import {Device,complete} from './device-core.mjs';
 import {bjtEvaluate,thermalVoltage,saturationAt} from './semiconductors.mjs';
 import {sourceWaveform} from './sources.mjs';
 
@@ -145,7 +145,7 @@ const switches={
 
 export function buildArray(component,context){
  if(!Object.hasOwn(arrayDefinitions,component.type))return null;
- const c={...defaults(component.type),...component},d=new Device(c,{...context,dt:Math.max(1e-15,context.dt||1e-6)}),{prior,dc,dt}=d;
+ const c=complete(component,defaults),d=new Device(c,{...context,dt:Math.max(1e-15,context.dt||1e-6)}),{prior,dc,dt}=d;
  if(elementTypes.includes(c.type)){buildElements(c,d);return d.describe();}
  if(switches[c.type]){
   const s=switches[c.type],rail=d.diff(s.supply,s.ground),powered=rail>.5,level=i=>d.diff(i,s.ground)>rail*(c.threshold??.5),open=!powered||s.inhibit!==null&&level(s.inhibit)===((c.inhibitLevel??1)===1),picked=[];
