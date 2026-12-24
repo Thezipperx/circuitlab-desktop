@@ -15,7 +15,7 @@ import {proSequential} from './pro-devices.mjs';
 import {supplySampled,opampDamping} from './supply-devices.mjs';
 import {logicChips,logicSequential,seedLogic} from './logic-devices.mjs';
 import {switchingTypes,switchingFrequency,switchingEdges} from './power-devices.mjs';
-import {controllerTiming,controllerSwitching} from './converter-control.mjs';
+import {controllerTiming,controllerSwitching,edgeOscillators} from './converter-control.mjs';
 import {copyData} from './values.mjs';
 import {crossingMargins,delayedTypes} from './crossings.mjs';
 import {busTypes,nextBusEvent} from './bus-devices.mjs';
@@ -373,7 +373,7 @@ if(next>=mcuSettlement-tolerance)mcuSettlement=Infinity;if(Math.abs(next-mcuEven
   // Between its peaks a carrier crosses a threshold at most once.
   if(watched.length&&few)for(const c of carriers)if(c.waveform!==3){const f=c.frequency||100,offset=(c.phase||0)/360,first=Math.floor(from*f+offset);for(const cycle of [first,first+1])for(const part of [.25,.75])consider((cycle+part-offset)/f);}for(const edge of pwlTimes)consider(edge);for(const c of switchers)for(const edge of switchingEdges(c,devices[c.id],from))consider(edge);return best<=to+guard?best-guard:Infinity;};
  // A switching converter needs several steps in each cycle, however far apart the samples are.
- const cycles=switchers.reduce((n,c)=>n+duration*switchingFrequency(c),0),longestStep=switchers.length?1/(Math.max(5,Math.min(16,400000/Math.max(1,cycles)))*Math.max(...switchers.map(switchingFrequency))):Infinity;
+ const cycles=switchers.reduce((n,c)=>n+duration*switchingFrequency(c),0),converters=switchers.filter(c=>!edgeOscillators.includes(c.type)),longestStep=converters.length?1/(Math.max(5,Math.min(16,400000/Math.max(1,cycles)))*Math.max(...converters.map(switchingFrequency))):Infinity;
  if(cycles>1e5)throw Error('La captura abarca '+Math.round(cycles)+' ciclos de conmutación: reducí la duración o la frecuencia del conversor.');
  const rollback=adaptive&&cs.every(c=>basicTypes.has(c.type));
  let subdivisions=resume&&initialState.subdivisions?initialState.subdivisions:adaptive||mode==='transient'&&cs.some(c=>switchingTypes.has(c.type))?16:1,lastAdvance=startTime,substeps=0;const substepBudget=250000;

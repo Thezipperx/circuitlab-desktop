@@ -179,6 +179,15 @@ export const logicCatalog=Object.values(rows).map(r=>({type:r.type,name:`${r.par
 const known=new Map();
 const defaults=type=>{let values=known.get(type);if(!values)known.set(type,values=Object.fromEntries(Object.entries(logicDefinitions[type].fields).map(([key,f])=>[key,f.value])));return values;};
 
+// Low enough to empty the capacitor against the smallest timing resistor in use, about 1.3 kΩ.
+const DISCHARGE=5;
+// An asynchronous clear or load leaves the same state whatever it was before. A clock edge at the very
+// instant of its release does not count: the real part needs a recovery time.
+const still=()=>false,forced=(r,levels)=>r.step(0,levels,still,still)===r.step(1,levels,still,still);
+function stepped(r,state,levels,before,rise,fall){
+ const next=r.step(state,levels,rise,fall);
+ return next!==state&&before.length&&forced(r,before)&&!forced(r,levels)?r.step(state,levels,still,still):next;
+}
 export function buildLogic(component,context){
  if(!Object.hasOwn(rows,component.type))return null;
  const r=rows[component.type],c=complete(component,defaults),d=new Device(c,context),n=r.inputs.length,s=n,g=n+1,first=n+2,{prior,dc}=d;
@@ -196,14 +205,14 @@ export function buildLogic(component,context){
    else if((!r.once||!state)&&r.trigger(levels,rise,fall)){state=1;discharging=true;}
    else if(discharging&&charge<span*.004)discharging=false;
    else if(state&&!discharging&&charge>span*r.timing.threshold)state=0;
-  }else state=r.step(state,levels,rise,fall);
+  }else state=stepped(r,state,levels,before,rise,fall);
   d.next={state,levels:span>.5?levels:[],...(r.timing?{discharging,restart:discharging||!!prior.discharging}:{})};
  }
  for(let k=0;k<n;k++)d.input(k,g);
  d.input(s,g);
  d.consume(s,g,c.quiescentCurrent,powered);
  // The step that ends the discharge still belongs to it.
- if(r.timing&&(discharging||prior.discharging))d.resistor(r.timing.pin,g,50);
+ if(r.timing&&(discharging||prior.discharging))d.resistor(r.timing.pin,g,DISCHARGE);
  const out=powered?r.rule(live,state,r.readsOutputs?r.outputs.map((_,k)=>d.diff(first+k,g)>rail/2):null):z(r.outputs.length);
  out.forEach((level,k)=>{
   if(level===null)d.input(first+k,g);

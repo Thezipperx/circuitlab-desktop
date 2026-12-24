@@ -38,6 +38,8 @@ const known=new Map();
 const defaults=type=>{let values=known.get(type);if(!values)known.set(type,values=Object.fromEntries(Object.entries(controllerDefinitions[type].fields).map(([key,f])=>[key,f.value])));return values;};
 
 // ---- Timing --------------------------------------------------------------------------------
+// Oscillators whose next edge is known: they do not need a number of steps in each cycle.
+export const edgeOscillators=['cd4046','cd4047'];
 export const controllerSwitching=['uc3842','tl494','sg3525','offline','cd4046','cd4047'];
 // `between(kind,a,b)` gives the value connected from terminal a to b, or from a to anywhere.
 export function controllerTiming(c,between){
