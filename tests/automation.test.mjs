@@ -163,3 +163,10 @@ test('el servidor MCP habla el protocolo y maneja CircuitLab por el canal de aut
   assert.equal(unknown.error.code,-32601);
  }finally{child.kill();close();}
 });
+test('los cables reales y las piezas recomendadas también se manejan con comandos',async()=>{
+ const {state,run}=editor('bridge-full'),before=state.undo,all=state.project.wires.length;
+ const made=await run('schematic.cable',{length:20,section:.5});assert.equal(made.wires,all);assert.equal(made.resistance,.7);assert.ok(state.project.wires.every(w=>w.cable.length===20));assert.equal(state.undo,before+1);
+ await run('schematic.cable',{wires:[1],ideal:true});assert.equal(state.project.wires[0].cable,undefined);assert.ok(state.project.wires[1].cable);
+ assert.match((await runCommand('schematic.cable',{wires:[999],length:1})).error,/No existe el cable 999/);assert.match((await runCommand('schematic.cable',{length:-1})).error,/1 mm a 10 km/);
+ const advice=await run('simulation.parts',{refs:['D1']});assert.match(advice.circuit[0],/puente/);assert.equal(advice.parts.length,1);assert.deepEqual(advice.parts[0].refs,['D1','D2','D3','D4']);assert.equal(advice.parts[0].options[0].part,'1N4148');assert.ok(advice.parts[0].needs.some(n=>/Tensión inversa/.test(n)));
+});

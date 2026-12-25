@@ -1,6 +1,6 @@
 // The schematic as an image of its own, to use outside of the application.
 const style=`.sym{stroke-width:2px}.sym>rect:not([fill]),.sym>circle:not([fill]){fill:#fff}.sym-tint{fill:#e4eefb}
-.wire{stroke:#2f6fc4;stroke-width:2;fill:none}.wire.overloaded{stroke:#e34839}.junction{fill:#2f6fc4}.component{color:#2b3036}
+.wire{stroke:#2f6fc4;stroke-width:2;fill:none}.wire.overloaded{stroke:#e34839}.wire.cable{stroke-width:5.2}.cable-core{fill:none;stroke:#fff;stroke-width:1.5}.cable-label{fill:#2f6fc4;font-weight:600}.junction{fill:#2f6fc4}.component{color:#2b3036}
 text{font-family:Arial,sans-serif;fill:#4d525a}.component-label rect{fill:#fff;fill-opacity:.9}.component-label text{font-size:11px}.ref{font-weight:bold;fill:#22262b}.measured{fill:#0c69e2}.fault-label{fill:#d33a2c}.component-label.quiet{display:none}
 .pin{fill:#fff;stroke:#80838a;stroke-width:1.2;r:3px}.pin.connected{display:none}.page-frame rect,.page-frame path{fill:none;stroke:#9aa0a8;stroke-width:1.2}.page-title text{fill:#6b7078;stroke:none}`;
 /** The markup of the image: only the drawing, cut to its area, with its own style inside. */

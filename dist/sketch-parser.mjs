@@ -360,7 +360,7 @@ export function parse(tokens,{classes={},library=false,reserved={},only=null}={}
   if(is('=')){take();if(!is(kind.v))fail(`Se esperaba ${kind.v}(…)`,at().line);take();}
   if(is('('))list=args();
   expect(';');objects[n.v]=kind.v;
-  const spec=classes[kind.v],item=(name,init,i=0)=>({type:spec.types?.[i]||'int',constant:!spec.state,name,dims:[],init,line:n.line}),zero=literal(0,n.line);
+  const spec=classes[kind.v],item=(name,init,i=0)=>({type:spec.types?.[i]||'int',constant:!spec.state,name,dims:[],init,line:n.line}),zero=literal(spec.missing??0,n.line);
   if(kind.v==='SPISettings')return {kind:'declare',decls:[item(n.v,{kind:'call',name:'SPISettings',args:list,line:n.line})],line:n.line};
   return {kind:'declare',decls:[item(n.v,list[0]||literal(spec.first??0,n.line)),...Array.from({length:spec.extra||0},(_,i)=>item(n.v+'__'+(i+1),list[i+1]||zero,i+1))],line:n.line};
  }

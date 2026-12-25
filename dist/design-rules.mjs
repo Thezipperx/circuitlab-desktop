@@ -1,6 +1,7 @@
 // Electrical rule check: mistakes a connectivity check cannot see. Each finding
 // names the components involved so the interface can locate them.
 import {topology,checkCircuit} from './engine.mjs';
+import {idealWires} from './cables.mjs';
 import {byType,pins} from './catalog.mjs';
 
 const idealSources=new Set(['dc','battery','ac','funcgen','pulse','clock','logic']);
@@ -27,7 +28,7 @@ export function designReview(project,{automaticReference=true,readings=null}={})
  const issues=checkCircuit(project).map(issue=>({...issue,components:componentFromMessage(issue.message,project)}));
  if(!project.components.length)return issues;
  let top;
- try{top=topology(project,{automaticReference});}catch{return issues;}
+ try{top=topology(idealWires(project),{automaticReference});}catch{return issues;}
  const cs=project.components,add=(level,message,...parts)=>issues.push({level,message,components:parts.map(c=>c.id)});
 
  for(const c of cs){

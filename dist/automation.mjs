@@ -3,6 +3,9 @@
 // does not exist says so in `gap`, so the list doubles as an inventory of what the
 // editor can and cannot do. Arguments and results are plain JSON.
 import {simulate,topology,checkCircuit,netlist} from './engine.mjs';
+import {idealWires,validateCable,cableModel} from './cables.mjs';
+import {adviseCircuit} from './part-advice.mjs';
+import {samplingPlan} from './sampling.mjs';
 import {availableOutputs,sweepTargets,stimulusSources,runAnalysis} from './analysis.mjs';
 import {validateProject,validateProperty} from './project.mjs';
 import {normalizeSimulation} from './settings.mjs';
@@ -51,11 +54,11 @@ define('project.importKicad',{summary:'Abre un esquema de KiCad ya leído. La ho
   const summary=await page().kicad.importBundle(bundle),p=current();
   return {project:p.name,components:p.components.length,pages:p.pages?.length||1,...summary};
  }});
-define('project.get',{summary:'Devuelve el circuito abierto en el formato JSON de CircuitLab.',ui:'Exportar → JSON',run:()=>JSON.parse(JSON.stringify(current()))});
+define('project.get',{summary:'Devuelve el circuito abierto en el formato JSON de CircuitLab.',ui:'Exportar → Archivo',run:()=>JSON.parse(JSON.stringify(current()))});
 define('project.load',{summary:'Abre un circuito en el formato JSON de CircuitLab, por ejemplo uno armado por un programa.',ui:'Archivo → Abrir',params:{project:'{version:1, id, name, components, wires}'},
  run:({project}={})=>{const p=validateProject(project);page().load(p);return {project:p.name,components:p.components.length,wires:p.wires.length};}});
-define('project.examples',{summary:'Lista los circuitos de ejemplo.',ui:'Ayuda → Circuitos de ejemplo',run:()=>examples.map(({id,name,description})=>({id,name,description}))});
-define('project.example',{summary:'Abre un circuito de ejemplo.',ui:'Ayuda → Circuitos de ejemplo',params:{id:'identificador de project.examples'},
+define('project.examples',{summary:'Lista los circuitos de ejemplo.',ui:'Ejemplos',run:()=>examples.map(({id,name,description})=>({id,name,description}))});
+define('project.example',{summary:'Abre un circuito de ejemplo.',ui:'Ejemplos',params:{id:'identificador de project.examples'},
  run:({id}={})=>{const p=loadExample(id);page().load(p);return {project:p.name,components:p.components.length};}});
 
 // ---- schematic ------------------------------------------------------------------------------
@@ -85,7 +88,7 @@ const editable=c=>c.type==='kicadpart'?[]:Object.entries({...defaults(c),...c}).
 define('schematic.netlist',{summary:'Redes del esquema con los terminales que une cada una.',ui:'Resaltar una red con un clic en su cable',params:{refs:'solo redes que tocan estas partes · opcional',limit:'cantidad máxima de redes · opcional'},
  run:({refs,limit=100000}={})=>{
   list(refs,'refs');
-  const p=current(),top=topology(p,{automaticReference:false}),nets=new Map();
+  const p=idealWires(current()),top=topology(p,{automaticReference:false}),nets=new Map();
   for(const c of p.components){
    if(c.type==='note'||c.type==='ground')continue;
    top.cp[c.id].forEach((node,i)=>{
@@ -98,10 +101,18 @@ define('schematic.netlist',{summary:'Redes del esquema con los terminales que un
   for(const n of all)n.name||=n.pins[0];
   return {total:all.length,nets:all.slice(0,num(limit,'limit',{min:1}))};
  }});
+define('schematic.cable',{summary:'Convierte cables del dibujo en cables reales, con su resistencia, o los vuelve ideales. Se puede deshacer.',ui:'Panel Propiedades de un cable',params:{wires:'números de cable, como los nombra la interfaz · por defecto todos',length:'metros',section:'mm²',kind:'0 suelto, 1 trenzado, 2 blindado · opcional',fast:'true agrega inductancia y capacidad · opcional',ideal:'true los vuelve ideales · opcional'},
+ run:({wires,length,section,kind,fast,ideal}={})=>{
+  if(wires!==undefined&&!Array.isArray(wires))fail('wires debe ser una lista de números.');
+  const p=current(),all=p.wires.map((_,i)=>i+1),chosen=wires?.map(Number)??all;for(const n of chosen)if(!all.includes(n))fail(`No existe el cable ${n}: hay ${all.length}.`);
+  const cable=ideal?null:validateCable({length,section,kind,fast});
+  page().edit(()=>{for(const n of chosen){const w=p.wires[n-1];if(cable)w.cable={...cable};else delete w.cable;}});
+  return {wires:chosen.length,...(cable?{cable,resistance:tidy(cableModel(cable).resistance),limit:tidy(cableModel(cable).limit)}:{})};
+ }});
 define('schematic.check',{summary:'Revisa el circuito: terminales sueltos, falta de GND y partes sin modelo.',ui:'Pestaña Problemas',run:()=>checkCircuit(current())});
 define('schematic.signals',{summary:'Señales que se pueden medir, fuentes que sirven de estímulo y parámetros que se pueden barrer.',ui:'Análisis → Señales',
  run:()=>{const p=current(),refOf=id=>p.components.find(c=>c.id===id)?.ref;return {signals:availableOutputs(p,engineOptions(p)).map(o=>o.label),sources:stimulusSources(p).map(c=>c.ref),targets:sweepTargets(p).map(t=>refOf(t.component)?`${refOf(t.component)}.${t.property}`:'temperatura')};}});
-define('schematic.spice',{summary:'Devuelve el circuito como netlist SPICE.',ui:'Exportar → SPICE',run:()=>({text:netlist(current())})});
+define('schematic.spice',{summary:'Devuelve el circuito como netlist SPICE.',ui:'Exportar → Netlist SPICE',run:()=>({text:netlist(current())})});
 
 // ---- simulation -----------------------------------------------------------------------------
 define('simulation.run',{summary:'Simula el circuito y devuelve las señales pedidas y la medición final de cada parte. Usa las opciones de cálculo del proyecto.',ui:'Simular (F5) y Osciloscopio',
@@ -114,6 +125,13 @@ define('simulation.run',{summary:'Simula el circuito y devuelve las señales ped
   const samples=thin(r.series,Math.round(points)),parts=p.components.filter(c=>!drawing.has(c.type)&&c.type!=='kicadpart'&&(!refs||refs.includes(c.ref)));
   return {mode,time:samples.map(s=>tidy(s.time)),signals:chosen.map(o=>{let min=Infinity,max=-Infinity;for(const s of r.series){const v=valueOf(o,s);if(v<min)min=v;if(v>max)max=v;}return {name:o.label,unit:o.unit,min:tidy(min),max:tidy(max),values:samples.map(s=>tidy(valueOf(o,s)))};}),
    parts:parts.map(c=>{const q=last.readings[c.id]||{};return {ref:c.ref,voltage:tidy(q.voltage??0),current:tidy(q.current??0),power:tidy(q.power??0)};}),damaged:failures(p,last.readings),warnings:r.warnings};
+ }});
+define('simulation.parts',{summary:'Recomienda piezas reales: simula el circuito, mide lo que soporta cada componente y dice qué tiene que tener el que se compre.',ui:'Pestaña Componentes reales → Analizar el circuito',
+ params:{refs:'partes que interesan · opcional, por defecto todas',duration:'segundos · opcional'},
+ run:({refs,duration}={})=>{
+  list(refs,'refs');const p=current(),saved=normalizeSimulation(p.simulation||{}),plan=samplingPlan(p,{mode:'transient',duration:num(duration??saved.duration,'duration',{min:1e-12,max:10}),steps:Math.min(2000,saved.steps)}),a=adviseCircuit(p,simulate(p,{...engineOptions(p),mode:'transient',duration:plan.duration,steps:plan.steps,faults:false,captureEvents:true,compactCapture:true}));
+  if(!a)fail('La captura no tuvo mediciones para analizar.');
+  return {circuit:a.blocks.map(b=>b.text),missing:a.tips.map(t=>t.text),parts:a.items.filter(i=>!refs||i.refs.some(r=>refs.includes(r))).map(i=>({refs:i.refs,does:i.role,measured:Object.fromEntries(i.seen),needs:i.needs.map(n=>n.text),options:i.parts.map(o=>o.part?{part:o.part,data:o.text}:{idea:o.text}),notes:i.notes,...(i.verdict?{current:i.verdict}:{})}))};
  }});
 define('simulation.analyze',{summary:'Corre un análisis: punto de operación, AC, barrido DC, ruido, Fourier, sensibilidad, barrido de parámetro, Monte Carlo o Thévenin.',ui:'Análisis (Ctrl+Shift+A)',
  params:{type:'op | ac | dc | noise | fourier | sensitivity | parameter | montecarlo | thevenin',source:'referencia de la fuente de estímulo (ac, noise)',start:'inicio',stop:'fin',points:'puntos',signals:'señales a medir',target:'parámetro a barrer, como R1.value (dc, parameter)',values:'lista de valores (parameter)',analysis:'análisis interno {type, …} (parameter, montecarlo)',fundamental:'Hz (fourier)',runs:'corridas (montecarlo)',positive:'red (thevenin)',negative:'red · opcional (thevenin)',exclude:'referencia de la carga a quitar · opcional (thevenin)'},

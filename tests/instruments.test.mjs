@@ -33,3 +33,6 @@ test('Curve rendering preserves every sample, monotone bounds and digital straig
  segments.forEach((s,i)=>{close(Number(s[5]),times[i+1],.0001);close(Number(s[6]),values[i+1],.0001);for(const at of [2,4])assert.ok(Number(s[at])>=values[i]&&Number(s[at])<=values[i+1]);});
  assert.equal(tracePath([0,1,2],[0,5,0],x=>x,x=>x,{linear:true}),'M0 0L1 5L2 0');assert.equal(tracePath([],[],x=>x,x=>x),'');
 });
+test('two samples of the same instant never break the trace',()=>{
+ for(const [times,values]of [[[0,1,1,2,3],[0,2,2,3,1]],[[0,0,1,2],[5,5,4,3]],[[0,1,2,2],[1,2,4,4]],[[0,1,1,2],[0,1,3,2]]]){const d=tracePath(times,values,t=>58+t*10,v=>100-v*10);assert.doesNotMatch(d,/NaN|Infinity/);assert.equal(d.match(/[MLC]/g).length,times.length);}
+});

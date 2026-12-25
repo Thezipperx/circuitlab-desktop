@@ -1,6 +1,7 @@
 import {resistance} from './controls.mjs';
 import {pins,format} from './catalog.mjs';
 import {symbolBounds,textWidth} from './symbol-layout.mjs';
+import {cableLabel} from './cables.mjs';
 const overlaps=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
 /** What a component covers before it is placed, turned or mirrored: its drawing and its terminals. */
 export function localBounds(c,scale=1){
@@ -25,11 +26,26 @@ function annotationLines(c,r){
  const shown=r&&Math.abs(r.voltage)<1e-9?0:r?.voltage;if(r&&c.type!=='pot'&&c.type!=='ground'&&format(shown,'V')!==lines[1])lines.push(format(shown,'V'));
  if(r?.effect?.failed)lines.push('DAÑADO');return lines;
 }
-function annotationPosition(c,b,width,height,gap,bodies,placed,wireBoxes,anywhere=true){
- const choices=[{x:b.x+b.w+gap,y:c.y-height/2},{x:c.x-width/2,y:b.y-gap-height},{x:c.x-width/2,y:b.y+b.h+gap},{x:b.x-gap-width,y:c.y-height/2}],obstacles=[...bodies,...placed];
- const blocked=q=>obstacles.some(o=>overlaps(q,o));
- const score=(q,distance,side)=>wireBoxes.filter(o=>overlaps(q,o)).length*50+distance+side;
+const apart=(a,b)=>Math.hypot(Math.max(b.x-a.x-a.w,a.x-b.x-b.w,0),Math.max(b.y-a.y-a.h,a.y-b.y-b.h,0));
+// Boxes filed by the area of the sheet they are in, so that each place is only compared with what is near it.
+class Boxes{
+ constructor(list=[]){this.cells=new Map();this.query=0;for(const box of list)this.add(box);}
+ around(q,visit){for(let i=Math.floor(q.x/AREA),e=Math.floor((q.x+q.w)/AREA);i<=e;i++)for(let j=Math.floor(q.y/AREA),f=Math.floor((q.y+q.h)/AREA);j<=f;j++)if(visit(i*100003+j))return true;return false;}
+ add(box){const entry={box,seen:0};this.around(box,key=>{const list=this.cells.get(key);if(list)list.push(entry);else this.cells.set(key,[entry]);});}
+ /** Whether some box that shares an area with q passes the test; each one is asked once. */
+ some(q,test){const id=++this.query;return this.around(q,key=>{const list=this.cells.get(key);if(list)for(const e of list)if(e.seen!==id){e.seen=id;if(test(e.box))return true;}return false;});}
+ hits(q){const out=[];this.some(q,o=>{if(overlaps(q,o))out.push(o);return false;});return out;}
+}
+const AREA=160;
+function annotationPosition(c,b,width,height,gap,{taken,wires,named},anywhere=true){
+ const choices=[{x:b.x+b.w+gap,y:c.y-height/2},{x:c.x-width/2,y:b.y-gap-height},{x:c.x-width/2,y:b.y+b.h+gap},{x:b.x-gap-width,y:c.y-height/2}];
+ const blocked=q=>taken.some(q,o=>overlaps(q,o));
+ // Closer to another part than to its own, a label seems to belong to that one.
+ const foreign=q=>{const own=apart(q,b)-1e-6;return own>0&&named.some({x:q.x-own,y:q.y-own,w:q.w+2*own,h:q.h+2*own},o=>o!==b&&apart(q,o)<own);};
+ const crossed=q=>{let n=0;wires.some(q,o=>{if(overlaps(q,o))n++;return false;});return n;};
  let best=null;
+ // The cheapest reasons come first: what already costs more than the best place is not looked at any further.
+ const consider=(q,cost)=>{if(best&&cost>=best.score||blocked(q))return;cost+=crossed(q)*50;if(best&&cost>=best.score)return;if(foreign(q))cost+=70;if(!best||cost<best.score){q.score=cost;best=q;}};
  // Bodies and annotations are exclusions, not soft penalties. A high cable
  // count must never make a label over a chip cheaper than a clear position.
  // Next to the part first, sliding along each side; then a step away, and another.
@@ -37,36 +53,39 @@ function annotationPosition(c,b,width,height,gap,bodies,placed,wireBoxes,anywher
   const q={...choices[side],w:width,h:height},level=side===0||side===3,far=away===0?0:away===1?-gap*.55:(away-1)*28;
   if(level)q.x+=side===0?far:-far;else q.y+=side===1?-far:far;
   if(level)q.y+=slide*(height/2+3);else q.x+=slide*(width/2+3);
-  if(blocked(q))continue;q.score=score(q,(away===1?5:away*20)+Math.abs(slide)*8,side);if(!best||q.score<best.score)best=q;
+  consider(q,(away===1?5:away*20)+Math.abs(slide)*8+side);
  }
  if(best||!anywhere)return best;
  // Dense layouts can occupy all twenty nearby positions. Follow each ray,
  // jumping past every intersecting obstacle. Each step moves monotonically
- // beyond at least one box, so the search terminates after at most N+1 jumps.
+ // beyond at least one box, so the search ends.
  for(let side=0;side<choices.length;side++){
   const q={...choices[side],w:width,h:height};
-  for(let jumps=0;jumps<=obstacles.length;jumps++){
-   const hits=obstacles.filter(o=>overlaps(q,o));if(!hits.length)break;
+  for(let jumps=0;jumps<=5000;jumps++){
+   const hits=taken.hits(q);if(!hits.length)break;
    if(side===0)q.x=Math.max(...hits.map(o=>o.x+o.w))+gap;
    else if(side===3)q.x=Math.min(...hits.map(o=>o.x))-gap-width;
    else if(side===1)q.y=Math.min(...hits.map(o=>o.y))-gap-height;
    else q.y=Math.max(...hits.map(o=>o.y+o.h))+gap;
   }
-  if(blocked(q))continue;
-  q.score=score(q,Math.abs(q.x-choices[side].x)+Math.abs(q.y-choices[side].y),side);
-  if(!best||q.score<best.score)best=q;
+  consider(q,Math.abs(q.x-choices[side].x)+Math.abs(q.y-choices[side].y)+side);
  }
  return best;
 }
+// The places of the last drawings. While a simulation runs only the figures change, and the labels stay still.
+const kept=new Map();
 export function labelLayout(project,readings={},scale=1){
- const map=Object.create(null),records=project.components.map(c=>{const r=Object.hasOwn(readings,c.id)?readings[c.id]:undefined,lines=annotationLines(c,r);return {c,lines,b:componentBounds(c,scale),width:lines.length?Math.max(...lines.map(textWidth))*scale+12*scale:0,height:lines.length?(lines.length*15+6)*scale:0};}),bodies=records.map(r=>r.b);
+ const records=project.components.map(c=>{const r=Object.hasOwn(readings,c.id)?readings[c.id]:undefined,lines=annotationLines(c,r);return {c,lines,width:lines.length?(Math.ceil((Math.max(...lines.map(textWidth))+4)/12)*12+8)*scale:0,height:lines.length?(lines.length*15+6)*scale:0};});
+ const signature=JSON.stringify([scale,records.map(({c,width,height})=>[c.id,c.type,c.x,c.y,c.rotation,c.mirror,c.net,c.text,c.fontSize,c.ledCount,c.size,c.labelOffset,width,height,c.art?1:0]),project.wires.map(w=>[w.points,w.cable])]),known=kept.get(signature),map=Object.create(null);
+ if(known){for(const {c,lines}of records)map[c.id]={...known[c.id],lines};kept.delete(signature);kept.set(signature,known);return map;}
+ for(const r of records)r.b=componentBounds(r.c,scale);
  const manual=r=>({x:r.c.x+r.c.labelOffset.x,y:r.c.y+r.c.labelOffset.y,w:r.width,h:r.height});
- const placed=records.filter(r=>r.c.labelOffset).map(manual),wireBoxes=project.wires.flatMap(w=>w.points.slice(1).map((p,i)=>{const a=w.points[i];return {x:Math.min(p.x,a.x)-2,y:Math.min(p.y,a.y)-2,w:Math.abs(p.x-a.x)+4,h:Math.abs(p.y-a.y)+4};}));
+ const taken=new Boxes([...records.map(r=>r.b),...records.filter(r=>r.c.labelOffset).map(manual),...project.wires.filter(w=>w.cable).map(w=>cableLabel(w,scale))]),wires=new Boxes(project.wires.flatMap(w=>w.points.slice(1).map((p,i)=>{const a=w.points[i];return {x:Math.min(p.x,a.x)-2,y:Math.min(p.y,a.y)-2,w:Math.abs(p.x-a.x)+4,h:Math.abs(p.y-a.y)+4};}))),named=new Boxes(records.filter(r=>r.lines.length&&!['ground','netlabel','note'].includes(r.c.type)).map(r=>r.b)),sheet={taken,wires,named};
  for(const {c,lines,b,width,height} of records){
   if(!lines.length){map[c.id]={x:c.x,y:c.y,w:0,h:0,lines,scale};continue;}
   // Where there is no room next to the part, a smaller label there says more than a large one far away.
   let best=c.labelOffset?manual({c,width,height}):null,size=scale;
-  const place=(factor,anywhere)=>annotationPosition(c,b,width*factor,height*factor,10*scale*factor,bodies,placed,wireBoxes,anywhere);
+  const place=(factor,anywhere)=>annotationPosition(c,b,width*factor,height*factor,10*scale*factor,sheet,anywhere);
   if(!best){
    let smallest=1;
    for(const [factor,cost]of [[1,0],[.82,14],[.68,30]]){
@@ -77,7 +96,8 @@ export function labelLayout(project,readings={},scale=1){
    }
    if(!best){best=place(smallest,true);size=scale*smallest;}
   }
-  map[c.id]={...best,lines,scale:size};if(!c.labelOffset)placed.push(best);
+  map[c.id]={...best,lines,scale:size};if(!c.labelOffset)taken.add(best);
  }
- return map;
+ kept.set(signature,map);if(kept.size>6)kept.delete(kept.keys().next().value);
+ return {...map};
 }

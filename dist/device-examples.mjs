@@ -30,6 +30,7 @@ const table={
  ssr:()=>E('Relé de estado sólido · carga alterna','Un reloj de 5 V enciende el LED con 330 Ω y la salida deja pasar una senoidal de 24 V hacia 1 kΩ.','A 0 LINE OUT',[lit(5,5,'CK'),R(330,'CK','A'),['ac',24,['LINE','0'],{frequency:50}],R(1000,'OUT','0')],run(.4)),
  optotriac:()=>E('Optotriac · disparo de carga alterna','Al encender el LED el triac conduce en ambos sentidos. Al apagarlo termina el semiciclo antes de cortarse.','A 0 LINE OUT',[lit(5,10,'CK'),R(330,'CK','A'),['ac',50,['LINE','0'],{frequency:50}],R(1000,'OUT','0')],run(.2)),
  transformer2:()=>E('Transformador con punto medio · rectificador','El secundario doble con punto medio y dos diodos rectifica onda completa. La carga ve un solo diodo en serie.','LINE 0 S1 0 0 S2',[['ac',120,['LINE','0'],{frequency:50}],['diode',.7,['S1','OUT']],['diode',.7,['S2','OUT']],R(1000,'OUT','0')],run(.06)),
+ emi:()=>E('Ruido externo · zumbido de la red','Dos divisores dan la misma tensión. El de 1 MΩ recoge el zumbido de un cable de red cercano; el de 1 kΩ casi no lo nota. Acercá la fuente de ruido o cambiá su origen en Propiedades.','-',[R(1e6,'ALTA','0'),R(1e6,'VCC','ALTA'),C(2e-11,'ALTA','0'),V(5,'VCC'),R(1000,'VCC','BAJA'),R(1000,'BAJA','0')],run(.06,{channelB:'last'})),
  isource:()=>E('Fuente de corriente senoidal','Una corriente de 1 mA pico sobre 1 kΩ da 1 V pico. Cambiá la forma de onda en Avanzadas.','0 OUT',[R(1000,'OUT','0')],run(.004)),
  cd4052:()=>E('CD4052 · dos señales por cuatro canales','A alterna a 5 Hz entre los canales 0 y 1 de X. El canal 0 trae una senoidal y el 1 una tensión fija.','X0 X1 0 0 Y0 0 0 0 A 0 0 VCC 0 0 X Y',[V(5,'VCC'),['ac',1,['X0','0'],{frequency:50,offset:2.5}],V(1,'X1'),V(4,'Y0'),lit(5,5,'A'),R(10000,'X','0'),R(10000,'Y','0')],run(.4)),
  cd4053:()=>E('CD4053 · tres llaves inversoras','A, B y C eligen una de dos tensiones para cada salida.','L H L H L H A B C 0 VCC 0 0 X Y Z',[V(5,'VCC'),V(1,'L'),V(4,'H'),lit(5,10,'A'),lit(5,5,'B'),lit(5,2.5,'C'),R(10000,'X','0'),R(10000,'Y','0'),R(10000,'Z','0')],run(.4)),
@@ -76,13 +77,14 @@ export function deviceExample(type){
  const pending=recipe.parts.filter(q=>!boards.includes(q));let first=null,load=null;
  // The part goes in the middle; boards and other tall parts, to its right.
  const spread=(device,nets,center)=>{
- const terminals=pins(device),sides=[-1,1].map(side=>terminals.map((q,i)=>i).filter(i=>(q=>side<0?q.x<center:q.x>=center)(terminals[i])));
+ // A module much wider than a chip keeps its wires outside.
+ const terminals=pins(device),width=Math.max(...terminals.map(q=>Math.abs(q.x-center))),reach=width>120?width:60,sides=[-1,1].map(side=>terminals.map((q,i)=>i).filter(i=>(q=>side<0?q.x<center:q.x>=center)(terminals[i])));
  sides.forEach((whole,s)=>{const bank=whole.filter(i=>nets[i]),middle=bank.length?Math.round(bank.reduce((sum,i)=>sum+terminals[i].y,0)/bank.length/10)*10+10:0;let hanging=false;const left=s===0,sign=left?-1:1,taken=new Set(whole.map(i=>terminals[i].y));let last=-Infinity;
   bank.forEach((index,k)=>{
    const net=nets[index],q=terminals[index],alone=net!=='0'&&!pending.some(([,,n])=>n.length===2&&n[0]===net&&n[1]==='0');
    // A label needs room under the ground of the row above.
    let y=Math.max(last+(hanging&&(alone||uses.get(net)>2)?110:70),middle+Math.round((k-(bank.length-1)/2)*7)*10);while(taken.has(y))y+=10;last=y;hanging=net==='0';
-   const track=center+sign*(110+k*10),end={x:center+sign*(130+bank.length*10),y};
+   const track=center+sign*(reach+50+k*10),end={x:center+sign*(reach+70+bank.length*10),y};
    wire(end,{x:track,y},{x:track,y:q.y},q);
    const at=pending.findIndex(([,,nets])=>nets.length===2&&nets[0]===net&&nets[1]==='0'&&net!=='0');
    if(at<0){mark(net,end);return;}

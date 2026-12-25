@@ -123,10 +123,10 @@ El código de salida es 0 si todos los pasos salieron bien.
 | Comando | Qué hace | Control de la interfaz | Parámetros |
 |---|---|---|---|
 | `project.importKicad` | Abre un esquema de KiCad ya leído. La hoja principal va primero. | Archivo → Abrir esquema de KiCad | `bundle`: {name, sheets:[{name,text}]} |
-| `project.get` | Devuelve el circuito abierto en el formato JSON de CircuitLab. | Exportar → JSON | — |
+| `project.get` | Devuelve el circuito abierto en el formato JSON de CircuitLab. | Exportar → Archivo | — |
 | `project.load` | Abre un circuito en el formato JSON de CircuitLab, por ejemplo uno armado por un programa. | Archivo → Abrir | `project`: {version:1, id, name, components, wires} |
-| `project.examples` | Lista los circuitos de ejemplo. | Ayuda → Circuitos de ejemplo | — |
-| `project.example` | Abre un circuito de ejemplo. | Ayuda → Circuitos de ejemplo | `id`: identificador de project.examples |
+| `project.examples` | Lista los circuitos de ejemplo. | Ejemplos | — |
+| `project.example` | Abre un circuito de ejemplo. | Ejemplos | `id`: identificador de project.examples |
 
 ### Esquema
 
@@ -136,15 +136,17 @@ El código de salida es 0 si todos los pasos salieron bien.
 | `schematic.properties` | Propiedades de una parte que se pueden cambiar con schematic.set. | Panel Propiedades | `ref`: referencia |
 | `schematic.set` | Cambia valores de una parte. Se puede deshacer. | Panel Propiedades | `ref`: referencia<br>`values`: {propiedad: valor}, por ejemplo {"value":"4k7"} |
 | `schematic.netlist` | Redes del esquema con los terminales que une cada una. | Resaltar una red con un clic en su cable | `refs`: solo redes que tocan estas partes · opcional<br>`limit`: cantidad máxima de redes · opcional |
+| `schematic.cable` | Convierte cables del dibujo en cables reales, con su resistencia, o los vuelve ideales. Se puede deshacer. | Panel Propiedades de un cable | `wires`: números de cable, como los nombra la interfaz · por defecto todos<br>`length`: metros<br>`section`: mm²<br>`kind`: 0 suelto, 1 trenzado, 2 blindado · opcional<br>`fast`: true agrega inductancia y capacidad · opcional<br>`ideal`: true los vuelve ideales · opcional |
 | `schematic.check` | Revisa el circuito: terminales sueltos, falta de GND y partes sin modelo. | Pestaña Problemas | — |
 | `schematic.signals` | Señales que se pueden medir, fuentes que sirven de estímulo y parámetros que se pueden barrer. | Análisis → Señales | — |
-| `schematic.spice` | Devuelve el circuito como netlist SPICE. | Exportar → SPICE | — |
+| `schematic.spice` | Devuelve el circuito como netlist SPICE. | Exportar → Netlist SPICE | — |
 
 ### Simulación
 
 | Comando | Qué hace | Control de la interfaz | Parámetros |
 |---|---|---|---|
 | `simulation.run` | Simula el circuito y devuelve las señales pedidas y la medición final de cada parte. Usa las opciones de cálculo del proyecto. | Simular (F5) y Osciloscopio | `mode`: transient \| dc · por defecto transient<br>`duration`: segundos<br>`steps`: cantidad de muestras, 2 a 4000<br>`signals`: lista de señales, como V(SALIDA) o I(R1) · opcional<br>`refs`: partes a medir · opcional, por defecto todas<br>`points`: muestras a devolver por señal · por defecto 100 |
+| `simulation.parts` | Recomienda piezas reales: simula el circuito, mide lo que soporta cada componente y dice qué tiene que tener el que se compre. | Pestaña Componentes reales → Analizar el circuito | `refs`: partes que interesan · opcional, por defecto todas<br>`duration`: segundos · opcional |
 | `simulation.analyze` | Corre un análisis: punto de operación, AC, barrido DC, ruido, Fourier, sensibilidad, barrido de parámetro, Monte Carlo o Thévenin. | Análisis (Ctrl+Shift+A) | `type`: op \| ac \| dc \| noise \| fourier \| sensitivity \| parameter \| montecarlo \| thevenin<br>`source`: referencia de la fuente de estímulo (ac, noise)<br>`start`: inicio<br>`stop`: fin<br>`points`: puntos<br>`signals`: señales a medir<br>`target`: parámetro a barrer, como R1.value (dc, parameter)<br>`values`: lista de valores (parameter)<br>`analysis`: análisis interno {type, …} (parameter, montecarlo)<br>`fundamental`: Hz (fourier)<br>`runs`: corridas (montecarlo)<br>`positive`: red (thevenin)<br>`negative`: red · opcional (thevenin)<br>`exclude`: referencia de la carga a quitar · opcional (thevenin) |
 
 <!-- comandos:fin -->

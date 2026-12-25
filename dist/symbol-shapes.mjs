@@ -2,13 +2,16 @@
 // same places, since the wires of the saved circuits end there; lines never come closer than some pixels to
 // each other, and what is behind goes first.
 import {format} from './catalog.mjs';
+import {lcdShape} from './character-lcd.mjs';
 
 // ---- Pieces -------------------------------------------------------------------------------------------
+// What stays level however the part is turned: a sign, a letter in the middle, the shape of a wave.
+const level=' class="sign"';
 const n=v=>+v.toFixed(2);
 export const line=(d,more='')=>`<path d="${d}"${more}/>`;
-export const text=(label,x=0,y=4,size=11,more='')=>`<text x="${x}" y="${y}" text-anchor="middle" stroke="none" fill="currentColor" font-size="${size}" style="font:${size}px Arial,sans-serif"${more}>${label}</text>`;
-// What stays level however the part is turned: a sign, a letter in the middle, the shape of a wave.
-const level=' class="sign"',letter=(label,y,size)=>text(label,0,y,size,level),wave=d=>line(d,level);
+// One or two letters stay level when the part is turned; a longer name turns with it.
+export const text=(label,x=0,y=4,size=11,more=/^.{1,2}$/u.test(label)?level:'')=>`<text x="${x}" y="${y}" text-anchor="middle" stroke="none" fill="currentColor" font-size="${size}" style="font:${size}px Arial,sans-serif"${more}>${label}</text>`;
+const letter=(label,y,size)=>text(label,0,y,size,level),wave=d=>line(d,level);
 const thick=d=>line(d,' stroke-width="3.2" stroke-linecap="butt"'),dashed=d=>line(d,' stroke-dasharray="4 3"');
 const box=(x,y,w,h,rx=2)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"/>`,circle=(r=24,x=0,y=0)=>`<circle cx="${x}" cy="${y}" r="${r}"/>`;
 const dot=(x,y,r=2.2)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="currentColor" stroke="none"/>`,contact=(x,y)=>circle(2.7,x,y),tint=d=>`<path class="sym-tint" d="${d}"/>`;
@@ -22,7 +25,7 @@ const arrow=(x0,y0,x,y,size=6)=>line(`M${x0} ${y0}L${n(x-(x-x0)*.25)} ${n(y-(y-y
 const lightIn=(x,y)=>arrow(x-12,y-18,x,y)+arrow(x+4,y-18,x+16,y),lightOut=(x,y)=>arrow(x,y,x+11,y-14)+arrow(x+11,y,x+22,y-14);
 
 // ---- Families -----------------------------------------------------------------------------------------
-const resistive=box(-25,-9,50,18,1),slanted=label=>leads(25)+resistive+line('M-27 17H-18L18 -17')+text(label,28,-12,10);
+const resistive=box(-25,-9,50,18,1),slanted=label=>leads(25)+resistive+line('M-27 17H-18L18 -17')+text(label,28,-12,10,level);
 const source=inner=>circle()+leads(24)+inner;
 const rightDiode=tint('M-15 -15L13 0L-15 15Z')+line('M-50 0H-15M13 0H50');
 // A source or a switch that another part of the circuit commands. The box goes behind.
@@ -153,7 +156,8 @@ export const shapes={
  regulator:c=>threeLegs(standard(c.value,'78')),regulatorneg:c=>threeLegs(standard(c.value,'79')),
  voltmeter:source(letter('V',5.5,15)),ammeter:source(letter('A',5.5,15)),ohmmeter:source(letter('Ω',5.5,15)),
  wattmeter:circle()+line('M-50 -20H-13.3M-50 20H-13.3M50 -20H13.3M50 20H13.3')+letter('W',5.5,15)+text('I',-38,4,10)+text('V',38,4,10),
- probe:line('M0 -30V-8')+circle(8),
+ probe:line('M0 -30V-8')+circle(8),lcd1602:lcdShape,lcdi2c:lcdShape,
+ emi:line('M0 50V-6')+dot(0,-6,3.4)+[11,20,29].map(r=>{const k=n(r*Math.SQRT1_2),a=n(-6-k),b=n(-6+k);return line(`M${k} ${a}A${r} ${r} 0 0 1 ${k} ${b}M${-k} ${a}A${r} ${r} 0 0 0 ${-k} ${b}`);}).join(''),
  logic:c=>line('M-50 0H-23M23 0H50')+box(-23,-17,46,34,3)+letter(c.value?'1':'0',5,14),
 };
 for(const type of Object.keys(gateKinds)){

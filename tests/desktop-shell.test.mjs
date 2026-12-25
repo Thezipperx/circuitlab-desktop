@@ -42,3 +42,9 @@ test('native project writes replace the chosen file without partial content or t
     assert.equal(await readProjectFile(target), '{"version":1,"name":"Última revisión"}');
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+test('the page may write to the clipboard, and nothing else that needs a permission', async () => {
+  const main = await readFile(new URL('../desktop/main.cjs', import.meta.url), 'utf8');
+  assert.match(main, /mayCopy = \(web, permission\) => permission === 'clipboard-sanitized-write' && isAppURL\(/);
+  assert.match(main, /setPermissionRequestHandler\(\(web, permission, callback\) => callback\(mayCopy\(web, permission\)\)\)/);
+  assert.match(main, /setPermissionCheckHandler\(\(web, permission\) => mayCopy\(web, permission\)\)/);
+});

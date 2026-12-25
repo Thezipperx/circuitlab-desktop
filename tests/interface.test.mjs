@@ -35,3 +35,10 @@ test('the tabs of the sheets show the open one and fade towards those that are l
  view.select(2);assert.equal(selected,1);assert.equal(tabs.shown,'2');assert.equal(buttons.find(b=>b.dataset.pageTab==='2').attributes['aria-selected'],'true');
  tabs.scrollLeft=600;view.fade();assert.equal(style.get('--fade-start'),'22px');assert.equal(style.get('--fade-end'),'0px');
 });
+test('los textos secundarios y las lecturas se leen en los dos temas',()=>{
+ const css=fs.readFileSync(new URL('../dist/shell.css',import.meta.url),'utf8'),block=start=>{const i=css.indexOf(start);assert.ok(i>=0,start);return css.slice(i,css.indexOf('}',i));};
+ const color=(text,name)=>{const m=new RegExp(`--ui-${name}:(#[0-9a-f]{6})`).exec(text);assert.ok(m,name);return m[1];};
+ const light=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0),contrast=(a,b)=>{const [x,y]=[light(a),light(b)].sort((p,q)=>q-p);return (x+.05)/(y+.05);};
+ for(const theme of [block(':root{'),block(':root[data-theme=dark]{')])for(const text of ['ink','sub','muted','accent'])for(const ground of ['surface','panel'])assert.ok(contrast(color(theme,text),color(theme,ground))>=4.5,`${text} sobre ${ground}: ${contrast(color(theme,text),color(theme,ground)).toFixed(2)}`);
+ assert.match(css,/\.reading strong\{color:var\(--ui-ink\)\}/);
+});

@@ -2,7 +2,7 @@ import {topology} from './engine.mjs';
 import {pins,pinKey as key} from './catalog.mjs';
 const on=(p,a,b)=>(a.x===b.x&&p.x===a.x&&p.y>=Math.min(a.y,b.y)&&p.y<=Math.max(a.y,b.y))||(a.y===b.y&&p.y===a.y&&p.x>=Math.min(a.x,b.x)&&p.x<=Math.max(a.x,b.x));
 const views=new WeakMap();
-const geometrySignature=project=>JSON.stringify([project.components.map(c=>[c.id,c.type,c.x,c.y,c.rotation||0,c.ref,c.net||'',c.netPins]),project.wires.map(w=>[w.id,w.points.map(p=>[p.x,p.y])])]);
+const geometrySignature=project=>JSON.stringify([project.components.map(c=>[c.id,c.type,c.x,c.y,c.rotation||0,c.ref,c.net||'',c.netPins]),project.wires.map(w=>[w.id,!!w.cable,w.points.map(p=>[p.x,p.y])])]);
 function displayTopology(project){
  if(project.components.length)return topology(project);
  // The editor may contain only wires. An isolated, temporary reference lets the
@@ -18,11 +18,11 @@ export function netView(project){
  const wireNodes=new Map(project.wires.map(w=>[w.id,top.index(w.points[0])])),terminals=new Map(),candidates=new Map(),pinsAt=new Map(),horizontal=new Map(),vertical=new Map();
  const append=(map,k,value)=>{if(!map.has(k))map.set(k,[]);map.get(k).push(value);};
  for(const c of project.components)pins(c).forEach((p,i)=>{const entry={componentId:c.id,terminal:i,point:p,node:top.cp[c.id][i],drawn:!!c.art,label:!!c.art&&!c.art.tap};terminals.set(`${c.id}:${i}`,entry);if(p.key!==undefined){entry.connected=!!p.net;return;}candidates.set(key(p),p);append(pinsAt,key(p),entry);});
- for(const w of project.wires){for(const p of w.points)candidates.set(key(p),p);for(let i=1;i<w.points.length;i++){const a=w.points[i-1],b=w.points[i],segment={a,b,node:wireNodes.get(w.id)};if(a.y===b.y)append(horizontal,a.y,segment);else if(a.x===b.x)append(vertical,a.x,segment);}}
+ for(const w of project.wires){for(const p of w.points)candidates.set(key(p),p);for(let i=1;i<w.points.length;i++){const a=w.points[i-1],b=w.points[i],segment={a,b,node:wireNodes.get(w.id),real:!!w.cable};if(a.y===b.y)append(horizontal,a.y,segment);else if(a.x===b.x)append(vertical,a.x,segment);}}
  const junctions=[];for(const p of candidates.values()){const incident=[...(horizontal.get(p.y)||[]),...(vertical.get(p.x)||[])].filter(({a,b})=>on(p,a,b)),localPins=pinsAt.get(key(p))||[],directions=new Set();for(const {a,b}of incident)for(const q of [a,b]){if(q.x<p.x)directions.add('L');if(q.x>p.x)directions.add('R');if(q.y<p.y)directions.add('U');if(q.y>p.y)directions.add('D');}
   for(const entry of localPins)entry.connected=localPins.length>1||incident.length>0;
   // Connected pins already draw the contact; corners and pure interior crossings have no dot.
-  const solid=localPins.filter(e=>!e.label),branches=directions.size+(solid.length?1:0);if((!solid.length||solid.every(e=>e.drawn))&&branches>=3&&incident.every(s=>s.node===incident[0].node))junctions.push({...p});
+  const solid=localPins.filter(e=>!e.label),branches=directions.size+(solid.length?1:0);if((!solid.length||solid.every(e=>e.drawn))&&branches>=3&&incident.every(s=>s.real||s.node===incident.find(q=>!q.real)?.node))junctions.push({...p});
  }
  const view={top,wireNodes,terminals,junctions};views.set(project,{signature,view});return view;
 }

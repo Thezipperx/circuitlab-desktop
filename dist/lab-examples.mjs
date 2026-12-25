@@ -39,7 +39,39 @@ function labels(){
  p.simulation={mode:'dc',duration:.02,steps:400,speed:'auto',channelA:v.ref,channelB:led.ref};return p;
 }
 
+// ---- Real cables and what comes from outside -----------------------------------------------------------
+// Two lamps at the end of the same 15 m, each with its own section of copper.
+function cableDrop(){
+ const {p,add,wire,ground,pin}=sheet(this.name,this.description),loads=[];
+ [[300,.75],[560,4]].forEach(([y,section])=>{
+  const v=add('dc',240,y,90,{value:12,ratings:{maxCurrent:20}}),lamp=add('bulb',760,y,90,{value:12,nominalPower:55,ratings:{maxPower:80}});loads.push(lamp);
+  for(const i of [0,1]){wire(pin(v,i),pin(lamp,i));p.wires.at(-1).cable={length:15,section,kind:0,fast:0};}
+  ground(pin(v,1));
+ });
+ p.simulation=transient(.4,400,...loads,{quantityA:'power',quantityB:'power'});return p;
+}
+// The same weak signal through 20 m of each kind of cable, with a mains cable nearby.
+function cableNoise(){
+ const {p,add,wire,ground,pin}=sheet(this.name,this.description),loads=[];
+ [0,1,2].forEach(kind=>{
+  const y=300+kind*220,v=add('funcgen',240,y,90,{value:.2,frequency:10}),r=add('resistor',370,y-50,0,{value:1000}),load=add('resistor',880,y,90,{value:1e6});loads.push(load);
+  wire(pin(v,0),pin(r,0));wire(pin(r,1),pin(load,0));p.wires.at(-1).cable={length:20,section:.22,kind,fast:0};ground(pin(v,1));ground(pin(load,1));
+ });
+ add('emi',640,120,0);p.simulation=transient(.1,2000,loads[0],loads[2],{channelC:loads[1].ref});return p;
+}
+// A resistance alone does not explain this one: the front of a pulse meets the inductance of the cable.
+function cableEdge(){
+ const {p,add,wire,ground,pin}=sheet(this.name,this.description),loads=[];
+ [[300,25],[540,470]].forEach(([y,series])=>{
+  const v=add('pulse',240,y,90,{value:5,frequency:1e6}),r=add('resistor',370,y-50,0,{value:series}),input=add('capacitor',800,y,90,{value:1.5e-11}),leak=add('resistor',920,y,90,{value:1e6});loads.push(input);
+  wire(pin(v,0),pin(r,0));wire(pin(r,1),pin(input,0));p.wires.at(-1).cable={length:3,section:.14,kind:0,fast:1};wire(pin(input,0),pin(leak,0));wire(pin(input,1),pin(leak,1));ground(pin(v,1));ground(pin(input,1));
+ });
+ p.simulation=transient(2e-6,2000,...loads,{timestep:'adaptive'});return p;
+}
 const lab=[
+ {id:'lab-cable-drop',name:'Cables reales · caída en una línea de 12 V',category:'Cables y ruido',description:'Dos lámparas de 55 W a 15 m de la batería, una con cable de 0.75 mm² y otra con 4 mm². Seleccioná un cable para ver su caída y sus pérdidas.',build:cableDrop},
+ {id:'lab-cable-noise',name:'Cables reales · ruido en 20 m de cable',category:'Cables y ruido',description:'La misma señal débil llega por un hilo suelto, un par trenzado y un cable blindado, al lado de una instalación de 220 V.',build:cableNoise},
+ {id:'lab-cable-edge',name:'Cables reales · rebotes en un flanco rápido',category:'Cables y ruido',description:'Tres metros de cable hacen oscilar un pulso de 1 MHz al llegar a una entrada CMOS. Con 470 Ω en serie la oscilación casi desaparece.',build:cableEdge},
  {id:'lab-buck',name:'Convertidor buck 24 V a 12 V',description:'Fuente conmutada a 50 kHz con interruptor controlado. Paso adaptativo recomendado.',build:buck},
  {id:'lab-boost',name:'Convertidor boost 12 V a 24 V',description:'Elevador conmutado a 50 kHz. Observá la corriente del inductor.',build:boost},
  {id:'lab-rc-bode',name:'Bode · filtro RC paso bajo',description:'Abrí Análisis → Respuesta en frecuencia: corte en 159 Hz, −20 dB por década y −45° en el corte.',build(){
@@ -206,4 +238,4 @@ export const controlExamples=[
  {type:'hc138',build:()=>chipSheet('hc138','74HC138 · decodificador','Tres relojes recorren las direcciones: una sola salida baja por vez.',{0:{frequency:8},1:{frequency:4},2:{frequency:2},3:5},1)},
  {type:'hc283',build:()=>chipSheet('hc283','74HC283 · sumador de 4 bits','A = 5 y B = 3 con acarreo alterno.',{0:5,1:0,2:5,3:0,4:5,5:5,6:0,7:0,8:{frequency:4}},1)},
 ];
-export const labExamples=lab.map(e=>({id:e.id,name:e.name,description:e.description,category:'Análisis',available:true,build:()=>e.build()}));
+export const labExamples=lab.map(e=>({id:e.id,name:e.name,description:e.description,category:e.category||'Análisis',available:true,build:()=>e.build()}));

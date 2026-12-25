@@ -7,9 +7,9 @@
  /* Superficies y texto */
  --ui-surface:#ffffff;--ui-panel:#f5f6f8;--ui-field:#eceef1;--ui-canvas:#fbfbfc;--ui-grid:#e4e6ea;
  --ui-border:#dcdfe4;--ui-border-strong:#c5c9d0;
- --ui-ink:#1b1e23;--ui-sub:#4a505a;--ui-muted:#6c737e;
+ --ui-ink:#1b1e23;--ui-sub:#4a505a;--ui-muted:#636a75;
  /* Acento */
- --ui-accent:#1f6bd1;--ui-accent-hi:#3a82e6;--ui-accent-soft:#e3edfb;--ui-on-accent:#ffffff;
+ --ui-accent:#1a62c4;--ui-accent-hi:#3a82e6;--ui-accent-soft:#e3edfb;--ui-on-accent:#ffffff;
  --ui-ring:0 0 0 3px rgba(31,107,209,.22);
  --ui-sh1:0 1px 2px rgba(20,22,26,.08);--ui-sh2:0 8px 28px rgba(20,22,26,.16);
  /* Nombres anteriores de los mismos colores */
@@ -144,7 +144,7 @@ html:root body .examples-filters input{width:100%;height:36px;padding:0 12px;bor
 .example-tabs button{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid var(--ui-border);border-radius:13px;background:transparent;color:var(--ui-sub);font-size:12px}
 .example-tabs button:hover{border-color:var(--ui-accent);color:var(--ui-accent);background:transparent}
 .example-tabs button[aria-pressed=true]{background:var(--ui-accent);border-color:transparent;color:var(--ui-on-accent)}
-.example-tabs i{all:unset;font-size:10.5px;opacity:.7}
+.example-tabs i{all:unset;font-size:10.5px;opacity:.85}
 .example-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
 .example-grid .empty{grid-column:1/-1}
 html:root body .example-card{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:0 0 12px;overflow:hidden;border:1px solid var(--ui-border);border-radius:10px;background:var(--ui-surface);color:var(--ui-ink);text-align:left;font:12px/1.4 var(--font);transition:border-color .12s,box-shadow .12s;content-visibility:auto;contain-intrinsic-size:auto 250px}
@@ -199,3 +199,12 @@ html:root body .advice-tip{display:block;width:calc(100% - 28px);margin:10px 14p
 .advice-card p{margin:0;color:var(--ui-sub)}.advice-card.warning{border-color:#e2483c}
 html:root body .advice-more{justify-self:start;padding:0;background:none;color:var(--ui-accent);font-size:11.5px}html:root body .advice-more:hover{text-decoration:underline}
 .scope-window .dock-tabs button{white-space:nowrap}
+
+/* Datos de un cable real en Propiedades */
+.cable-check{display:flex;gap:8px;align-items:flex-start;margin:10px 0;font-size:12px;color:var(--ui-ink)}.cable-check input{margin-top:2px}.cable-check small{display:block;color:var(--ui-muted);font-size:11px}
+.cable-facts{margin:8px 0}.cable-all{display:flex;gap:6px;margin:8px 0 12px}html:root body .cable-all button{flex:1;margin:0;padding:6px 8px;font-size:11.5px}
+
+/* ───────── Lecturas y textos secundarios ───────── */
+html:root body :is(.reading,.muted,.tiny-icon,.inspector>.panel-heading>span){color:var(--ui-muted)}
+html:root body .reading strong{color:var(--ui-ink)}
+html:root body .inspector .muted{font-size:11px;line-height:1.5}

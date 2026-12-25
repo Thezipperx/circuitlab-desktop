@@ -5,7 +5,7 @@ export const waveformNames=['Senoidal','Cuadrada','Triangular','Diente de sierra
 
 // Deterministic white noise: the same time always gives the same value, which
 // keeps Newton iterations and resumed captures reproducible.
-function noiseAt(index){let h=Math.imul(index|0,0x9E3779B1);h^=h>>>16;h=Math.imul(h,0x85EBCA6B);h^=h>>>13;h=Math.imul(h,0xC2B2AE35);h^=h>>>16;return (h>>>0)/2147483648-1;}
+export function noiseAt(index){let h=Math.imul(index|0,0x9E3779B1);h^=h>>>16;h=Math.imul(h,0x85EBCA6B);h^=h>>>13;h=Math.imul(h,0xC2B2AE35);h^=h>>>16;return (h>>>0)/2147483648-1;}
 
 // `value` is the peak amplitude around `offset`. Phase is in degrees.
 export function sourceWaveform(c,time,dc=false){

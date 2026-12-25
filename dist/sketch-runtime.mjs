@@ -225,6 +225,7 @@ function softApi(name,args,a,s,env,board,{voltage,output,pin}){
   case 'atoi':return give(toInteger(text(0)),'long');case 'atof':return give(toDecimal(text(0)),'double');
   case 'strtol':{const v=parseInt(text(0),a[2]||10);return give(Number.isFinite(v)?v:0,'long');}
   case '__format':return scalar(written(text(0),args.slice(1)),'string');
+  case '__printed':return scalar(printed(args,a),'string');
   case 'sprintf':{const t=store(0,written(text(1),args.slice(2)));return give(t.length);}
   case 'snprintf':{const t=store(0,written(text(2),args.slice(3)),a[1]);return give(t.length);}
   case 'itoa':return scalar(store(1,inBase(a[0],a[2])),'cstring');case 'dtostrf':return scalar(store(3,fixedWidth(a[0],a[1],a[2])),'cstring');
@@ -339,10 +340,11 @@ function serialCall(method,port,args,a,s,env,board){
 // Constants never change: the copies share them. What a pin holds is always replaced whole, except for the
 // list of bytes of a serial line.
 function copyState(prior){
- const {globals,pins,...rest}=prior,s=copyData(rest);s.globals={};s.pins={};
- for(const k in globals)s.globals[k]=globals[k].constant?globals[k]:copyData(globals[k]);
- for(const k in pins)s.pins[k]=pins[k].uart?copyData(pins[k]):{...pins[k]};
- return s;
+ // Separating the two maps with a rest pattern leaves objects that are slow to walk: this runs once per step.
+ const s={},globals={},pins={};for(const k in prior)s[k]=k==='globals'||k==='pins'?null:copyData(prior[k]);
+ for(const k in prior.globals){const g=prior.globals[k];globals[k]=g.constant?g:copyData(g);}
+ for(const k in prior.pins){const p=prior.pins[k];pins[k]=p.uart?copyData(p):{...p};}
+ s.globals=globals;s.pins=pins;return s;
 }
 const lettersOf=type=>/^(char|byte|u?int8_t)$/.test(type);
 // The elements of a new array, from the values between its braces or the text between its quotes.

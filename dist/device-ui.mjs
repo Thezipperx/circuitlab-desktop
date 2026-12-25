@@ -2,6 +2,7 @@ import {format} from './catalog.mjs';
 import {stripLights} from './led-strip-layout.mjs';
 import {boardSpecs} from './mcu-board.mjs';
 import {busTypes} from './bus-devices.mjs';
+import {lcdPicture} from './character-lcd.mjs';
 export function deviceDetails(c,reading){const m=reading?.meta;if(!m||reading?.effect?.failed||!Object.keys(m).length)return [];const values=[];const add=(name,value,unit='')=>values.push([name,typeof value==='number'?format(value,unit):value]);if(Number.isFinite(m.meanPower)){add('Potencia instantánea',m.instantPower,'W');add('Potencia media',m.meanPower,'W');add('Energía',m.energy,'J');}if(Number.isFinite(m.charge))add('Carga',(m.charge*100).toFixed(1)+' %');if(Number.isFinite(m.photocurrent))add('Fotocorriente',m.photocurrent,'A');if(m.state===0||m.state===1)add('Estado Q',String(m.state));if(Number.isFinite(m.sum))add('Suma',String(m.sum));if(Number.isFinite(m.dissipatedPower))add('Pérdidas',m.dissipatedPower,'W');
  if(m.powered===false)add('Estado','Sin alimentación');if(m.referenceValid===false)add('Referencia','VREF inválida · conversión deshabilitada');if(c.type==='relay')add('Contacto',m.closed?'COM → NO':'COM → NC');
  if(c.type==='contactor'){add('Bobina',m.coilCurrent,'A');add('Polos de potencia',m.closed?'3 NO cerrados':'3 NO abiertos');add('Auxiliar 13–14',m.auxNO?'Cerrado':'Abierto');add('Auxiliar 21–22',m.auxNC?'Cerrado':'Abierto');}
@@ -25,6 +26,7 @@ export function deviceDetails(c,reading){const m=reading?.meta;if(!m||reading?.e
  if(['stepper','stepper6'].includes(c.type)){add('Ángulo',m.angle.toFixed(1)+'°');add('Pasos',m.steps.toFixed(1));add('Velocidad',m.rpm,'rpm');}
  if(Number.isFinite(m.switchingFrequency))add('Frecuencia',m.switchingFrequency,'Hz');
  if(m.clock)add('Hora del reloj',m.clock);
+ if(m.lines){m.lines.forEach((text,i)=>add('Fila '+(i+1),text.trimEnd()||'—'));if(m.contrast<.3)add('Contraste','Muy bajo: llevá V0 hacia masa');}
  if(m.written!==undefined)add('Bytes grabados',String(m.written));
  if(m.distance!==undefined)add('Distancia',m.distance+' cm');
  if(busTypes.includes(c.type)&&m.code!==undefined)add('Código',String(m.code));
@@ -51,6 +53,7 @@ export function deviceDetails(c,reading){const m=reading?.meta;if(!m||reading?.e
 }
 // Visual feedback follows accepted electrical readings, never changes the solver.
 export function deviceVisual(c,reading){const m=reading?.meta;if(!m||reading?.effect?.failed||c.art)return '';const group=s=>`<g class="device-state" fill="none" stroke="currentColor" stroke-width="2" pointer-events="none">${s}</g>`;
+ if(m.screen)return lcdPicture(c,m,reading.time);
  if(['rgbstrip','ws2812','ws2811'].includes(c.type))return stripLights(c,reading);
  if(c.type==='rgbled')return group(['#ff4b3e','#36c95f','#3b82ff'].map((color,i)=>`<circle cx="0" cy="${i*30-30}" r="9" fill="${color}" stroke="none" opacity="${Math.max(0,m.brightness?.[i]||0)*.9}"/>`).join(''));
  if(['display','segdisplay'].includes(c.type)&&m.segments){const paths=['M-6 -14H6','M8 -12V-2','M8 2V12','M-6 14H6','M-8 2V12','M-8 -12V-2','M-6 0H6'];return group(paths.map((p,i)=>`<path d="${p}" stroke="${m.segments?.[i]?'#ff6657':'currentColor'}" opacity="${m.segments?.[i]?Math.max(.35,m.brightness?.[i]||0):.12}" stroke-width="3"/>`).join('')+`<circle cx="13" cy="15" r="1.8" fill="${m.segments?.[7]?'#ff6657':'currentColor'}" opacity="${m.segments?.[7]?1:.12}"/>`);}
