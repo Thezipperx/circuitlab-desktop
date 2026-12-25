@@ -59,3 +59,7 @@ test('a short pulse does not mark a resistor as overloaded; a steady excess does
 test('the automatic scale gives its room to a signal that is mostly on one side',()=>{
  assert.deepEqual(channelRange([-5,49]),{min:-20,max:60,voltsPerDiv:20});assert.deepEqual(channelRange([-49,5]),{min:-60,max:20,voltsPerDiv:20});assert.deepEqual(channelRange([-4,5]),{min:-10,max:10,voltsPerDiv:5});
 });
+test('the resistor of an inrush is chosen for the energy that it takes at the start',()=>{
+ const p={version:1,id:'p',name:'p',wires:[],components:[c('ground','GND',0,['0']),c('dc','V1',310,['A','0']),c('resistor','R1',47,['A','B']),c('electrolytic','C1',1e-4,['B','0'])]},item=adviseCircuit(p,simulate(p,{mode:'transient',duration:.1,steps:400,timestep:'adaptive',semiconductors:'physical',faults:false})).items.find(i=>i.type==='resistor');
+ assert.match(item.notes[0],/4\.8 J/);assert.ok(item.parts[0].ratings.maxPower>=.5*1e-4*310**2);
+});

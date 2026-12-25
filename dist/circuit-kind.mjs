@@ -85,7 +85,9 @@ function converters(project,graph,m,out,used){
    else if(coils.length&&catcher.length){
     const d=catcher[0],[a,k]=graph.of(d);
     // The switch joins the coil to the return: it lifts the voltage. It joins it to the input: it lowers it.
-    name=a===sw&&k!==other?'Convertidor elevador (boost)':k===sw&&a!==other?'Convertidor reductor (buck)':null;if(name)parts.push(coils[0],d);
+    // A diode that goes back to where the coil is fed only lets its current die out.
+    const fed=graph.of(coils[0]).find(n=>n!==sw),freewheel=a===sw&&(fed===k||[...reach(graph,fed,new Set(['resistor','ammeter']),4)].includes(k));
+    name=freewheel?null:a===sw&&k!==other?'Convertidor elevador (boost)':k===sw&&a!==other?'Convertidor reductor (buck)':null;if(name)parts.push(coils[0],d);
    }
    if(name){out.push({kind:'converter',name,parts,frequency:frequency(q)});parts.forEach(c=>used.add(c.id));break;}
   }

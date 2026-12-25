@@ -143,8 +143,10 @@ export const rules={
  },
  // ---- Passive ----
  resistor(c,m){
-  const p=Math.max(0,m.power.mean),v=m.across.peak,rating=up(watts,Math.max(.01,p*2)),limit=rating<=.25?250:rating<=.5?350:500,notes=[];
+  // `hottest` are the joules of the worst second: a resistor that limits an inrush works there, not later.
+  const p=Math.max(0,m.power.mean),v=m.across.peak,start=m.hottest>2*Math.max(p,.1),rating=up(watts,Math.max(.01,p*2,m.hottest*1.5)),limit=rating<=.25?250:rating<=.5?350:500,notes=[];
   if(v>limit){const n=Math.ceil(v/limit);notes.push(`Soporta ${q(v,'V')}: usá ${n} iguales en serie de ${q(c.value/n,'Ω')}, porque una de ${q(rating,'W')} admite ${limit} V.`);}
+  if(start)notes.push(`Al arrancar absorbe ${q(m.hottest,'J')} de golpe: tiene que ser de alambre o para pulsos.`);
   if(p>2)notes.push('Trabaja muy caliente: montala separada de la placa y de los electrolíticos.');
   return {role:'',group:rating<=.25&&!notes.length?'Resistencias comunes':null,seen:[['Potencia media',q(p,'W')],['Tensión',q(v,'V')]],needs:[need('Potencia','≥',rating,'W')],notes,parts:[idea(`${q(rating,'W')} · ${rating<=.5?'película de metal, 1 %':rating<=3?'óxido de metal':'de alambre'}`,{maxPower:rating})]};
  },

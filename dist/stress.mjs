@@ -44,14 +44,16 @@ export function measureStress(project,result){
   // switch takes while it is closed, with little voltage, tells its conduction from its transitions.
   const spent=k=>{const r=rows[k].readings[c.id];return r?.energy??r?.effect?.energy;},E=spent(n-1)-spent(from),total=close(power,span),reach=.12*Math.max(...closed.map(x=>x[0]),0);
   if(Number.isFinite(E)&&end>times[from])total.mean=E/(end-times[from]);const conduction=span?closed.reduce((sum,[v,e])=>v<=reach?sum+e:sum,0)/span:0;
-  out.set(c.id,{across:close(across,span),power:total,conduction,control:close(control,span),pins:v.map(q=>close(q,span)),currents:i.map(q=>close(q,span)),current:close(i[one],span),surge:Math.max(0,early.max),steadyPeak:early2,slope,voltageRhythm:lasting(times,wave,from),currentRhythm:lasting(times,flow,from),wave,flow,times,from});
+  // The hottest second: what it took at the start counts too, and fades as the part cools down.
+  let warmth=0,hottest=0,past=null;for(let k=0;k<n;k++){const e=spent(k);if(!Number.isFinite(e))continue;if(past){warmth=warmth*Math.exp(past.t-times[k])+Math.max(0,e-past.e);hottest=Math.max(hottest,warmth);}else hottest=warmth=Math.max(0,e);past={t:times[k],e};}
+  out.set(c.id,{across:close(across,span),power:total,conduction,hottest,control:close(control,span),pins:v.map(q=>close(q,span)),currents:i.map(q=>close(q,span)),current:close(i[one],span),surge:Math.max(0,early.max),steadyPeak:early2,slope,voltageRhythm:lasting(times,wave,from),currentRhythm:lasting(times,flow,from),wave,flow,times,from});
  }
  return out;
 }
 // The worst of several parts that will be bought as one: the diodes of a bridge, the switches of an inverter.
 const larger=(a,b)=>Math.abs(b)>Math.abs(a)?b:a,both=(a,b)=>({max:Math.max(a.max,b.max),min:Math.min(a.min,b.min),high:Math.max(a.high,b.high),low:Math.min(a.low,b.low),peak:Math.max(a.peak,b.peak),mean:larger(a.mean,b.mean),rms:Math.max(a.rms,b.rms)}),quicker=(a,b)=>(b.frequency||0)>(a.frequency||0)?b:a;
 export function worstOf(list){
- return list.reduce((a,b)=>({...(b.current.peak>a.current.peak?b:a),across:both(a.across,b.across),power:both(a.power,b.power),conduction:Math.max(a.conduction,b.conduction),control:both(a.control,b.control),current:both(a.current,b.current),pins:a.pins.map((p,i)=>both(p,b.pins[i])),currents:a.currents.map((p,i)=>both(p,b.currents[i])),surge:Math.max(a.surge,b.surge),steadyPeak:Math.max(a.steadyPeak,b.steadyPeak),slope:Math.max(a.slope,b.slope),voltageRhythm:quicker(a.voltageRhythm,b.voltageRhythm),currentRhythm:quicker(a.currentRhythm,b.currentRhythm)}));
+ return list.reduce((a,b)=>({...(b.current.peak>a.current.peak?b:a),across:both(a.across,b.across),power:both(a.power,b.power),conduction:Math.max(a.conduction,b.conduction),hottest:Math.max(a.hottest,b.hottest),control:both(a.control,b.control),current:both(a.current,b.current),pins:a.pins.map((p,i)=>both(p,b.pins[i])),currents:a.currents.map((p,i)=>both(p,b.currents[i])),surge:Math.max(a.surge,b.surge),steadyPeak:Math.max(a.steadyPeak,b.steadyPeak),slope:Math.max(a.slope,b.slope),voltageRhythm:quicker(a.voltageRhythm,b.voltageRhythm),currentRhythm:quicker(a.currentRhythm,b.currentRhythm)}));
 }
 /** The share of the time in which a condition on the samples holds, from the second half on. */
 export function shareOf(m,test){
