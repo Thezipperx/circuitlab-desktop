@@ -58,8 +58,8 @@ export const proDefinitions={
  diac:{summary:'Conmuta en ambos sentidos al superar la tensión de ruptura y se apaga cuando la corriente cae bajo la de mantenimiento.',fields:{holdingCurrent:field('Corriente de mantenimiento',.002,'A'),onVoltage:field('Tensión en conducción',5,'V',0),onResistance:field('Resistencia en conducción',5,'Ω')}},
  photodiode:{summary:'Juntura con fotocorriente proporcional a la iluminación. En inversa actúa como fuente de corriente. Valor: sensibilidad en A/lx.',fields:{}},
  phototransistor:{summary:'Corriente de colector proporcional a la iluminación, con saturación. Valor: sensibilidad en A/lx.',fields:{}},
- igbt:{summary:'Entrada MOS y salida bipolar: umbral de puerta, caída VCE(sat) y corriente limitada por transconductancia.',fields:{transconductance:field('Transconductancia',10,'A/V'),saturationVoltage:field('VCE(sat)',1.8,'V',0),onResistance:field('Resistencia en conducción',.05,'Ω')}},
- darlington:{summary:'Dos etapas en cascada: β total alto, VBE de 1,3 V y VCE(sat) de 0,9 V.',fields:{}},
+ igbt:{summary:'Entrada MOS y salida bipolar: umbral de puerta, caída VCE(sat) y corriente limitada por transconductancia. Al cortar, parte de la corriente sigue un momento con la tensión ya alta: esa cola es lo que limita su frecuencia.',fields:{transconductance:field('Transconductancia',10,'A/V'),saturationVoltage:field('VCE(sat)',1.8,'V',0),onResistance:field('Resistencia en conducción',.05,'Ω'),tailTime:field('Duración de la cola al cortar',0,'s',0),tailShare:field('Parte de la corriente en la cola',.25,'',0,1)}},
+ darlington:{summary:'Dos etapas en cascada: β total alto, VBE de 1,3 V y VCE(sat) de 0,9 V. Con tiempo de almacenamiento, tarda en cortar.',fields:{storageTime:field('Tiempo de almacenamiento',0,'s',0)}},
  tl431:{summary:'Regulador shunt programable: conduce lo necesario para mantener REF en 2,495 V respecto del ánodo.',fields:{transconductance:field('Transconductancia',20,'A/V')}},
  lm393:{summary:'Comparador de colector abierto con histéresis opcional. Requiere resistencia de pull-up; la salida baja satura en 0,2 V.',fields:{hysteresis:field('Histéresis',0,'V',0),outputResistance:field('Resistencia de saturación',20,'Ω')}},
  inamp:{summary:'Salida = REF + G·(IN+ − IN−), limitada por la excursión. Entradas de alta impedancia.',fields:{}},
@@ -137,14 +137,20 @@ export function buildPro(component,context){
    const vge=d.diff(1,2),vce=d.diff(0,2),over=vge-c.value,on=over>0&&vce>c.saturationVoltage;
    // A gate-controlled conductance keeps Newton in one region at a time.
    d.input(1,2);d.branch(0,2,1e-9);
-   if(on)d.branch(0,2,Math.min(1/c.onResistance,c.transconductance*over/2),c.saturationVoltage);
+   const channel=on?d.branch(0,2,Math.min(1/c.onResistance,c.transconductance*over/2),c.saturationVoltage):0;
+   // The carriers of its bipolar half do not leave with the gate: a share of the current goes on, fading.
+   if(c.tailTime>0){
+    const left=dc?0:(prior.tail||0)*Math.exp(-d.dt/c.tailTime),extra=Math.max(0,left-channel);
+    if(extra>0){if(vce>1)d.current(0,2,extra);else if(vce>0)d.branch(0,2,extra);}
+    d.next.tail=Math.max(left,channel*c.tailShare);
+   }
    d.voltage={p:0,n:2};d.meta={active:on};break;
   }
   case 'darlington':{
-   const ib=d.diode(1,2,1.3,1000),base=d.junction(1,2,1.3,1000),target=c.value*Math.max(0,base.current),vce=d.diff(0,2);
+   const ib=d.diode(1,2,1.3,1000),base=d.junction(1,2,1.3,1000),{share,rest}=d.lag(c.storageTime,'drive'),target=c.value*Math.max(0,base.current)*share+rest,vce=d.diff(0,2);if(c.storageTime>0)d.next.drive=target;
    d.branch(0,2,1e-9);
    if(target>Math.max(0,vce-.9)*2)d.branch(0,2,2,.9);
-   else if(target>0){const gain=c.value*base.conductance;d.coupled(0,2,1,2,gain);d.current(0,2,target-gain*base.value);}
+   else if(target>0){const gain=c.value*base.conductance*share;d.coupled(0,2,1,2,gain);d.current(0,2,target-gain*base.value);}
    d.voltage={p:0,n:2};d.meta={baseCurrent:ib,saturated:target>Math.max(0,vce-.9)*2};break;
   }
   case 'tl431':{

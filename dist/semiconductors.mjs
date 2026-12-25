@@ -48,9 +48,34 @@ export function diodeParameters({forwardVoltage,referenceCurrent=.01,ideality=1.
  const base=saturationCurrent>0?saturationCurrent:reference/Math.expm1(junction/(ideality*thermalVoltage(27)));
  return {saturation:saturationAt(base,temperature,ideality),nvt,rs};
 }
-export function diodeEvaluate(voltage,{saturation,nvt,rs}){
+function junctionLaw(voltage,{saturation,nvt},rs){
  const scale=nvt/rs,argument=Math.log(saturation/scale)+(voltage+saturation*rs)/nvt,w=wrightOmega(argument);
- return {current:scale*w-saturation+GMIN*voltage,conductance:w/(rs*(1+w))+GMIN};
+ return {current:scale*w-saturation,conductance:w/(rs*(1+w))};
+}
+export function diodeEvaluate(voltage,model){
+ const {current,conductance}=junctionLaw(voltage,model,model.rs);
+ return {current:current+GMIN*voltage,conductance:conductance+GMIN};
+}
+
+// A junction that conducts keeps a charge, `transit` times its current, and does not block until it is
+// gone: that is what makes a rectifier slow. With dQ/dt = transit·(alpha·i + beta) the same closed form
+// gives the current of the junction, and the terminals carry both.
+export function chargedDiode(voltage,model,transit,{alpha,beta}){
+ // Next to an edge the step is tiny and both terms are huge: the leakage stays out of the product.
+ const grow=1+alpha*transit,held=beta*transit,{current,conductance}=junctionLaw(voltage-model.rs*held,model,model.rs*grow);
+ return {current:current*grow+held+GMIN*voltage,conductance:conductance*grow+GMIN,junction:current};
+}
+
+// The core of a coil stores a flux in proportion to the current up to a point; past it, the coil is worth a
+// tenth. Both work on the current that the same flux would ask without saturation.
+const KNEE=.05,LEFT=.1,START=1.05;
+export function saturatedCurrent(flux,limit){
+ const u=(Math.abs(flux)/limit-START)/KNEE,soft=u>40?u:Math.log1p(Math.exp(u)),more=1/LEFT-1;
+ return {current:Math.sign(flux)*(Math.abs(flux)+limit*more*KNEE*soft),slope:1+more/(1+Math.exp(-u))};
+}
+export function fluxOf(current,limit){
+ let flux=Math.min(Math.abs(current),limit*START);for(let i=0;i<50;i++){const e=saturatedCurrent(flux,limit),step=(e.current-Math.abs(current))/e.slope;flux-=step;if(Math.abs(step)<1e-14*limit)break;}
+ return Math.sign(current)*flux;
 }
 
 // SPICE junction voltage limiting. It keeps the exponential of a transistor
@@ -82,7 +107,7 @@ export function bjtEvaluate(vbe,vbc,{saturation=1e-14,betaForward=100,betaRevers
  const collector=transport*factor-reverse/betaReverse+GMIN*vce;
  const baseCurrent=forward/betaForward+reverse/betaReverse;
  return {
-  collector,base:baseCurrent,
+  collector,base:baseCurrent,forward,reverse,gForward:gf,gReverse:gr,
   dCollectorVbe:gf*factor+transport*slope+GMIN,
   dCollectorVbc:-gr*factor-transport*slope-gr/betaReverse-GMIN,
   dBaseVbe:gf/betaForward,

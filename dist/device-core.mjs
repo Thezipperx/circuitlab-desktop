@@ -1,7 +1,7 @@
 // Extended educational devices use pin-indexed Norton branches. Pin -1 is the
 // implicit mathematical reference. Descriptors are pure during Newton iterations;
 // `next` is accepted once per solved time step and serialized in state.devices.
-import {diodeEvaluate,diodeParameters,diodeFamilies} from './semiconductors.mjs';
+import {diodeEvaluate,chargedDiode,diodeParameters,diodeFamilies} from './semiconductors.mjs';
 // The parameters of a part do not change during a simulation, and every iteration asks for them. The
 // engine works on its own copies, marked here, and those keep what was worked out from them.
 const settled=new WeakMap();
@@ -24,12 +24,15 @@ export class Device {
  consume(p,n,current,powered=true){if(!(current>0))return 0;if(this.diff(p,n)<.01)return this.resistor(p,n,.01/current);return powered?this.current(p,n,current):0;}
  current(p,n,current){this.currents.push({p,n,current});return current;}
  coupled(p,n,cp,cn,g){this.couplings.push({p,n,cp,cn,g});return g*this.diff(cp,cn);}
- diode(p,n,threshold=.7,resistance=.5){const value=this.diff(p,n);if(this.physical){const e=diodeEvaluate(value,physicalDiode(threshold,resistance,this.temperature));return this.branch(p,n,e.conductance,value-e.current/e.conductance);}return this.branch(p,n,value>threshold?1/resistance:1e-10,value>threshold?threshold:0);}
+ // With a transit time the diode keeps its charge under `key` from one step to the next.
+ diode(p,n,threshold=.7,resistance=.5,transit=0,key='charge'){const value=this.diff(p,n);if(this.physical){const law=physicalDiode(threshold,resistance,this.temperature),e=transit>0&&!this.dc?chargedDiode(value,law,transit,{alpha:1/this.dt,beta:-(this.prior[key]||0)/this.dt}):diodeEvaluate(value,law);if(transit>0)this.next[key]=e.junction??e.current;return this.branch(p,n,e.conductance,value-e.current/e.conductance);}return this.branch(p,n,value>threshold?1/resistance:1e-10,value>threshold?threshold:0);}
  // Current of a junction and its slope at the present voltage, for what amplifies that current.
  junction(p,n,threshold,resistance){
   const value=this.diff(p,n);if(this.physical){const {current,conductance}=diodeEvaluate(value,physicalDiode(threshold,resistance,this.temperature));return {value,current,conductance};}
   return value>threshold?{value,current:(value-threshold)/resistance,conductance:1/resistance}:{value,current:0,conductance:0};
  }
+ /** What follows `target` with a delay of first order: how much of the present value counts in this step, and what is left of the past one. */
+ lag(time,key){const share=this.dc||!(time>0)?1:-Math.expm1(-this.dt/time);return {share,rest:(this.prior[key]||0)*(1-share)};}
  input(pin,ground=-1,resistance=1e9){return this.resistor(pin,ground,resistance);}
  output(pin,ground,value,supply=null,resistance=50){const i=this.branch(pin,ground,1/resistance,value);if(supply!==null)this.current(supply,ground,Math.max(0,-i));return i;}
  describe(){return {branches:this.branches,currents:this.currents,couplings:this.couplings,next:this.next,meta:this.meta,voltage:this.voltage,currentPin:this.currentPin};}

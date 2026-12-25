@@ -1,7 +1,8 @@
 // One rule for each kind of component: from what it stood in a capture to what it needs and what to buy.
 // The margins are the usual ones of a workshop, not those of a certified design.
 import {format} from './catalog.mjs';
-import {realParts,zenerName} from './part-data.mjs';
+import {realParts,zenerName,electrolyticESR} from './part-data.mjs';
+import {fluxOf} from './semiconductors.mjs';
 import {freewheels,antiparallel,bootstrap,outputPin} from './circuit-kind.mjs';
 
 // ---- Numbers -------------------------------------------------------------------------------------------
@@ -30,7 +31,9 @@ const describe={
  diode:p=>`${p.vr} V · ${q(p.io,'A')}${p.trr<1e-6?' · '+q(p.trr,'s'):''}`,schottky:p=>`Schottky · ${p.vr} V · ${q(p.io,'A')} · caída ${q(p.vf,'V')}`,bridge:p=>`${p.vr} V · ${q(p.io,'A')}`,
  bjt:p=>`${p.vce} V · ${q(p.ic,'A')} · ${q(p.p,'W')}`,mos:p=>`${p.vds} V · ${q(p.id,'A')} · ${q(p.rds,'Ω')}`,igbt:p=>`${p.vce} V · ${q(p.ic,'A')} · hasta ${q(p.fmax,'Hz')}`,thyristor:p=>`${p.vdrm} V · ${q(p.it,'A')} · puerta ${q(p.igt,'A')}`,
 };
-const offer=(p,text)=>({part:p.part,text:text+(p.note?' · '+p.note:'')}),idea=(text,ratings)=>({part:null,text,...(ratings?{ratings}:{})});
+const offer=(p,text)=>({part:p.part,text:text+(p.note?' · '+p.note:'')}),idea=(text,ratings,fields)=>({part:null,text,...(ratings?{ratings}:{}),...(fields?{fields}:{})});
+// What a switch loses in its transitions, when it is what heats it.
+const turning=(m,f)=>{const total=Math.max(0,m.power.mean),lost=total-Math.max(0,m.conduction);return f>1e3&&lost>.2&&lost>.4*total?[`De los ${q(total,'W')} que disipa, ${q(lost,'W')} se pierden al abrir y cerrar, no al conducir.`]:[];};
 // A thermal estimate with the usual packages: what the case can shed alone, and the heat sink beyond that.
 function heat(watts){
  if(watts<.4)return [];if(watts<1.2)return [`Disipa ${q(watts,'W')}: usá un encapsulado TO-220 o similar, tibio sin disipador.`];
@@ -58,8 +61,9 @@ export const rules={
  },
  schottky:(...a)=>rules.diode(...a),
  bridge(c,m,x){
-  const dc=m.pins[1].max-Math.min(m.pins[3].min,m.pins[3].max),io=Math.abs(m.currents[1].mean),vr=dc*(x.mains?1.5:1.3),surge=Math.max(m.surge,m.currents[1].peak),notes=[],needs=[need('Tensión inversa','≥',up(volts,vr),'V'),need('Corriente media','≥',up(amps,io*1.5),'A')];
+  const dc=m.pins[1].max-Math.min(m.pins[3].min,m.pins[3].max),io=Math.abs(m.currents[1].mean),vr=dc*(x.mains?1.5:1.3),surge=Math.max(m.surge,m.currents[1].peak),f=m.voltageRhythm.frequency||0,trr=f>2000?Math.max(2e-8,Math.min(2e-7,.01/f)):null,notes=[],needs=[need('Tensión inversa','≥',up(volts,vr),'V'),need('Corriente media','≥',up(amps,io*1.5),'A')];
   if(surge>10*io&&surge>10){needs.push(need('Pico de arranque','≥',surge,'A'));if(surge>30)notes.push(`Al encender pasan ${q(surge,'A')}: agregá una NTC en serie con la entrada.`);}
+  if(trr){needs.push(need('Recuperación','≤',down(trr),'s'));return {role:`Rectifica las dos mitades de la onda a ${q(f,'Hz')}`,seen:[['Tensión de salida',q(dc,'V')],['Corriente media',q(io,'A')],['Pico',q(surge,'A')]],needs,notes:['Los puentes comunes son para la red: a esta frecuencia hacen falta cuatro diodos rápidos.',...notes],parts:pick(realParts.diode,p=>p.vr>=vr&&p.io>=Math.max(1,io*.75)&&p.trr<=trr*1.05,p=>[p.vr/vr,p.io/(io||.1)]).map(p=>idea(`Cuatro ${p.part} · ${describe.diode(p)}`))};}
   return {role:'Rectifica las dos mitades de la onda',seen:[['Tensión de salida',q(dc,'V')],['Corriente media',q(io,'A')],['Pico',q(surge,'A')]],needs,notes,parts:pick(realParts.bridge,p=>p.vr>=vr&&p.io>=io*1.5&&(surge>400||p.surge>=surge),p=>[p.vr/vr,p.io/(io*1.5||.1)]).map(p=>offer(p,describe.bridge(p)))};
  },
  zener(c,m){
@@ -84,14 +88,16 @@ export const rules={
  // ---- Transistors ----
  npn(c,m,x){
   const vce=m.across.peak,ic=m.current.peak,p=Math.max(0,m.power.mean),f=m.voltageRhythm.frequency||0,mode=x.modes(c),ib=m.currents[1].peak,open=closed(m,vce),notes=opened(open);
-  const vneed=Math.max(vce,open)*1.3,ineed=Math.max(.01,ic*1.5),pneed=Math.max(.05,p*2),fneed=mode==='linear'?f*300:mode==='switch'?f*30:0,list=c.type==='darlington'?realParts.darlington:c.type==='pnp'?realParts.pnp:realParts.npn;
+  const vneed=Math.max(vce,open)*1.3,ineed=Math.max(.01,ic*1.5),pneed=Math.max(.05,p*2),fneed=mode==='linear'?f*300:0,off=mode==='switch'&&f>5e3?.1/f:Infinity,list=c.type==='darlington'?realParts.darlington:c.type==='pnp'?realParts.pnp:realParts.npn;
   const needs=[need('VCE','≥',up(volts,vneed),'V'),need('Corriente de colector','≥',up(amps,ineed),'A'),need('Potencia','≥',up(watts,pneed),'W')];
   if(ib>1e-9&&ic>1e-4&&mode==='switch')needs.push(need('Ganancia hFE','≥',Math.max(1,ic/ib),''));
   if(fneed>1e6)needs.push(need('Frecuencia de transición','≥',down(fneed),'Hz'));
+  // Storage and fall can take a tenth of the cycle at most.
+  if(off<Infinity)needs.push(need('Tiempo de corte','≤',off,'s'));
   if(mode==='off')notes.push(idle);
   if(mode==='switch'&&f>2e4)notes.push(`A ${q(f,'Hz')} un transistor bipolar tarda en cortar y se calienta: un MOSFET trabaja mejor.`);
   if(mode==='switch'&&ic>.5&&c.type!=='darlington')notes.push('Con esta corriente la ganancia real baja a 20 o 50: revisá que la base reciba lo suficiente, o usá un MOSFET o un Darlington.');
-  return {role:mode==='linear'?'Amplifica (zona lineal)':mode==='switch'?`Llave${f?' a '+q(f,'Hz'):''}`:'Cortado',seen:[['VCE máxima',q(vce,'V')],['Corriente',q(ic,'A')],['Potencia media',q(p,'W')]],needs,notes:[...notes,...heat(p)],parts:pick(list,t=>t.vce>=vneed&&t.ic>=ineed&&t.p>=pneed&&t.ft>=fneed,t=>[t.vce/vneed,t.ic/ineed,t.p/pneed]).map(t=>offer(t,describe.bjt(t)))};
+  return {role:mode==='linear'?'Amplifica (zona lineal)':mode==='switch'?`Llave${f?' a '+q(f,'Hz'):''}`:'Cortado',seen:[['VCE máxima',q(vce,'V')],['Corriente',q(ic,'A')],['Potencia media',q(p,'W')]],needs,notes:[...notes,...(mode==='switch'?turning(m,f):[]),...heat(p)],parts:pick(list,t=>t.vce>=vneed&&t.ic>=ineed&&t.p>=pneed&&t.ft>=fneed&&t.off<=off*1.02,t=>[t.vce/vneed,t.ic/ineed,t.p/pneed]).map(t=>offer(t,describe.bjt(t)))};
  },
  pnp:(...a)=>rules.npn(...a),darlington:(...a)=>rules.npn(...a),
  npnbias(c,m){const p=c.type==='pnpbias';return {role:'Llave con resistencias incluidas',seen:[['VCE máxima',q(m.across.peak,'V')],['Corriente',q(m.current.peak,'A')]],needs:[need('VCE','≥',up(volts,m.across.peak*1.3),'V'),need('Corriente de colector','≥',up(amps,m.current.peak*1.5),'A')],notes:m.current.peak>.1?['Los transistores con resistencias llegan a 100 mA: usá uno común con las resistencias afuera.']:[],parts:m.current.peak<=.1?[idea(`${p?'DTA':'DTC'}114 (${clean(c)} / ${format(c.baseEmitterResistance??c.value,'Ω')})`)]:[]};},
@@ -104,7 +110,7 @@ export const rules={
   if(mode==='off')notes.push(idle);if(logic&&drive<4)notes.push('Con menos de 4 V en la puerta pocos MOSFET conducen bien: buscá uno con Rds(on) garantizada a 2.5 V.');
   if(fast)notes.push('A esta frecuencia, manejá la puerta con un driver y una resistencia de 5 a 22 Ω.');if(v>650&&fast)notes.push('Por encima de 650 V convienen los de carburo de silicio.');
   const on=t=>logic?t.low:t.rds,test=t=>t.vds>=vneed&&t.id>=ineed&&(!logic||t.low!==undefined)&&(!rds||on(t)<=rds*1.02)&&(!charge||t.qg<=charge)&&t.p>=loss*(mode==='linear'?2:1);
-  return {role:synchronous?`Rectificador sincrónico a ${q(f,'Hz')}`:mode==='linear'?'Trabaja en zona lineal':mode==='switch'?`Llave${f?' a '+q(f,'Hz'):''}`:'Cortado',seen:[['VDS máxima',q(v,'V')],['Corriente eficaz',q(rms,'A')],['Pico',q(peak,'A')],['En la puerta',q(drive,'V')]],needs,notes:[...notes,...heat(loss)],parts:pick(p?realParts.pmos:realParts.nmos,test,t=>[t.vds/vneed,t.id/ineed,fast?(t.qg/1e-8)**.5:1]).map(t=>offer(t,describe.mos({...t,rds:on(t)})))};
+  return {role:synchronous?`Rectificador sincrónico a ${q(f,'Hz')}`:mode==='linear'?'Trabaja en zona lineal':mode==='switch'?`Llave${f?' a '+q(f,'Hz'):''}`:'Cortado',seen:[['VDS máxima',q(v,'V')],['Corriente eficaz',q(rms,'A')],['Pico',q(peak,'A')],['En la puerta',q(drive,'V')]],needs,notes:[...notes,...(mode==='switch'?turning(m,f):[]),...heat(loss)],parts:pick(p?realParts.pmos:realParts.nmos,test,t=>[t.vds/vneed,t.id/ineed,fast?(t.qg/1e-8)**.5:1]).map(t=>offer(t,describe.mos({...t,rds:on(t)})))};
  },
  pmos:(...a)=>rules.nmos(...a),
  nmosdep(c,m){return {role:'Conduce sin tensión en la puerta',seen:[['VDS máxima',q(m.across.peak,'V')],['Corriente',q(m.current.peak,'A')]],needs:[need('VDS','≥',up(volts,m.across.peak*1.3),'V'),need('Corriente de drenador','≥',up(amps,m.current.peak*1.5),'A'),say('De empobrecimiento (depletion)')],notes:heat(Math.max(0,m.power.mean)),parts:m.current.peak<.02&&m.across.peak<380?[idea('LND150 · 500 V · 30 mA')]:m.current.peak<.1&&m.across.peak<300?[idea('DN2540 · 400 V · 120 mA')]:[]};},
@@ -115,7 +121,7 @@ export const rules={
  pjfet:(...a)=>rules.jfet(...a),
  igbt(c,m,x){
   const v=m.across.peak*(x.mains?1.4:1.3),i=m.current.peak*1.5,f=m.voltageRhythm.frequency||0;
-  return {role:x.modes(c)==='off'?'Cortado':`Llave${f?' a '+q(f,'Hz'):''}`,seen:[['VCE máxima',q(m.across.peak,'V')],['Corriente',q(m.current.peak,'A')],['Potencia media',q(Math.max(0,m.power.mean),'W')]],needs:[need('VCE','≥',up(volts,v),'V'),need('Corriente de colector','≥',up(amps,i),'A'),...(f?[say(`Conmutación apta para ${q(f,'Hz')}`)]:[])],notes:[...(f>4e4?['Arriba de 40 kHz suele convenir un MOSFET de superjuntura.']:[]),...heat(Math.max(0,m.power.mean))],parts:pick(realParts.igbt,t=>t.vce>=v&&t.ic>=i&&t.fmax>=f*.98,t=>[t.vce/v,t.ic/i]).map(t=>offer(t,describe.igbt(t)))};
+  return {role:x.modes(c)==='off'?'Cortado':`Llave${f?' a '+q(f,'Hz'):''}`,seen:[['VCE máxima',q(m.across.peak,'V')],['Corriente',q(m.current.peak,'A')],['Potencia media',q(Math.max(0,m.power.mean),'W')]],needs:[need('VCE','≥',up(volts,v),'V'),need('Corriente de colector','≥',up(amps,i),'A'),...(f?[need('Frecuencia de conmutación','≥',f,'Hz')]:[])],notes:[...turning(m,f),...(f>4e4?['Arriba de 40 kHz suele convenir un MOSFET de superjuntura.']:[]),...heat(Math.max(0,m.power.mean))],parts:pick(realParts.igbt,t=>t.vce>=v&&t.ic>=i&&t.fmax>=f*.98,t=>[t.vce/v,t.ic/i]).map(t=>offer(t,describe.igbt(t)))};
  },
  triac(c,m){
   const v=m.across.peak*1.5,i=Math.max(.05,m.current.rms*1.5),gate=m.currents[2]?.peak||0,list=c.type==='scr'?realParts.scr:realParts.triac,parts=pick(list,t=>t.vdrm>=v&&t.it>=i&&(!gate||t.igt<=gate*1.05),t=>[t.vdrm/v,t.it/i]);
@@ -128,7 +134,7 @@ export const rules={
  },
  optocoupler(c,m){
   const f=m.currentRhythm.frequency||0,v=Math.max(0,m.pins[2].max-m.pins[3].min);
-  return {role:'Pasa la señal entre circuitos aislados',seen:[['Corriente del LED',q(m.currents[0].peak,'A')],...(f?[['Frecuencia',q(f,'Hz')]]:[])],needs:[need('VCE','≥',up(volts,v*1.3),'V'),need('CTR','≥',c.value,'%'),...(f>1e4?[say(`Rápido: responde a ${q(f,'Hz')}`)]:[])],notes:f>5e4?['Los de fototransistor no llegan a esta velocidad: usá uno con salida lógica.']:[],parts:realParts.optocoupler.filter(t=>t.speed>=f&&(t.vce>=v||t.note)).slice(0,2).map(t=>offer(t,`hasta ${q(t.speed,'Hz')}`))};
+  return {role:'Pasa la señal entre circuitos aislados',seen:[['Corriente del LED',q(m.currents[0].peak,'A')],...(f?[['Frecuencia',q(f,'Hz')]]:[])],needs:[need('VCE','≥',up(volts,v*1.3),'V'),need('CTR','≥',c.value,'%'),...(f>1e3?[need('Frecuencia que pasa','≥',f,'Hz')]:[])],notes:f>5e4?['Los de fototransistor no llegan a esta velocidad: usá uno con salida lógica.']:[],parts:realParts.optocoupler.filter(t=>t.speed>=f&&(t.vce>=v||t.note)).slice(0,2).map(t=>offer(t,`hasta ${q(t.speed,'Hz')}`))};
  },
  // An ideal switch is a transistor to be chosen.
  vswitch(c,m){
@@ -137,28 +143,37 @@ export const rules={
  },
  // ---- Passive ----
  resistor(c,m){
-  const p=Math.max(0,m.power.mean),v=m.across.peak,rating=up(watts,Math.max(.01,p*2)),limit=rating<=.25?250:rating<=.5?350:500,notes=[];
+  // `hottest` are the joules of the worst second: a resistor that limits an inrush works there, not later.
+  const p=Math.max(0,m.power.mean),v=m.across.peak,start=m.hottest>2*Math.max(p,.1),rating=up(watts,Math.max(.01,p*2,m.hottest*1.5)),limit=rating<=.25?250:rating<=.5?350:500,notes=[];
   if(v>limit){const n=Math.ceil(v/limit);notes.push(`Soporta ${q(v,'V')}: usá ${n} iguales en serie de ${q(c.value/n,'Ω')}, porque una de ${q(rating,'W')} admite ${limit} V.`);}
+  if(start)notes.push(`Al arrancar absorbe ${q(m.hottest,'J')} de golpe: tiene que ser de alambre o para pulsos.`);
   if(p>2)notes.push('Trabaja muy caliente: montala separada de la placa y de los electrolíticos.');
   return {role:'',group:rating<=.25&&!notes.length?'Resistencias comunes':null,seen:[['Potencia media',q(p,'W')],['Tensión',q(v,'V')]],needs:[need('Potencia','≥',rating,'W')],notes,parts:[idea(`${q(rating,'W')} · ${rating<=.5?'película de metal, 1 %':rating<=3?'óxido de metal':'de alambre'}`,{maxPower:rating})]};
  },
  pot(c,m){const p=Math.max(0,m.power.mean),rating=up(watts,Math.max(.1,p*2));return {role:'Ajuste',seen:[['Potencia',q(p,'W')]],needs:[need('Potencia','≥',rating,'W')],notes:[],parts:[idea(p<.1?'Preset o potenciómetro común':'Potenciómetro de alambre',{maxPower:rating})]};},
  capacitor(c,m,x){
-  const v=m.across.peak,swing=m.across.high-m.across.low,ripple=m.current.rms,f=m.currentRhythm.frequency||m.voltageRhythm.frequency||0,electro=c.type==='electrolytic',mains=x.acrossMains(c),reversed=!electro&&m.across.max<.3&&m.across.min<-.5,oneWay=m.across.min>-.3&&m.across.max>.5||reversed,polar=electro||c.value>=4.7e-6&&oneWay,notes=[];let rating,kind;
+  const v=m.across.peak,swing=m.across.high-m.across.low,ripple=m.current.rms,f=m.currentRhythm.frequency||m.voltageRhythm.frequency||0,electro=c.type==='electrolytic',mains=x.acrossMains(c),reversed=!electro&&m.across.max<.3&&m.across.min<-.5,oneWay=m.across.min>-.3&&m.across.max>.5||reversed,polar=electro||c.value>=4.7e-6&&oneWay,notes=[];let rating,kind,esr=null,fields=null,trouble=null;
   if(mains){rating=275;kind='polipropileno clase X2 de 275 V de alterna';notes.push('Va entre los hilos de la red: tiene que ser de seguridad, clase X2.');}
   else if(polar){
    const hot=f>1e4;rating=steps(electrolytics,v*1.25);kind=!electro&&c.value<=2.2e-5&&v<=25?'cerámico X7R o electrolítico':'electrolítico de aluminio, 105 °C';if(hot)kind+=', de baja ESR';
-   if(hot&&ripple>.05)notes.push(`ESR ≤ ${q(Math.max(.002,down(.01*Math.max(v,1)/Math.max(m.steadyPeak,.05))),'Ω')} para que el rizado quede cerca del 1 %.`);if(reversed)notes.push('Si es electrolítico, el positivo va en el terminal 2.');if(!rating)notes.push('Tanta tensión se reparte entre dos o más electrolíticos en serie, cada uno con su resistencia en paralelo.');
+   const aluminium=/^electrolítico/.test(kind);if(aluminium)fields={esr:electrolyticESR(c.value,hot)};
+   if(hot&&ripple>.05){
+    // The ripple of a converter is the one of its series resistance: a hundredth of the voltage.
+    esr=Math.max(.002,down(.01*Math.max(v,1)/Math.max(m.steadyPeak,.05)));const typical=electrolyticESR(c.value,true),many=Math.ceil(typical/esr/1.25);
+    if(aluminium&&many>1&&many<=6)notes.push(`Uno de baja ESR de este valor anda por ${q(typical,'Ω')}: poné ${many} en paralelo o uno cerámico al lado.`);
+    if(c.esr>esr*1.5&&swing>.02*Math.max(v,1))trouble=`Con ${q(c.esr,'Ω')} de ESR queda un rizado de ${q(swing,'V')}: hace falta uno de baja ESR.`;
+   }if(reversed)notes.push('Si es electrolítico, el positivo va en el terminal 2.');if(!rating)notes.push('Tanta tensión se reparte entre dos o más electrolíticos en serie, cada uno con su resistencia en paralelo.');
   }else{rating=steps(ceramics,v*2);kind=c.value<=2e-9?'cerámico C0G':c.value>=4.7e-7&&!oneWay?'de película (no polarizado)':rating>=250?'de película de polipropileno':'cerámico X7R';}
   if(electro&&m.across.min<-.5)notes.push(`Recibe ${q(-m.across.min,'V')} al revés: un electrolítico se daña. Invertilo o usá uno no polarizado.`);
-  const needs=[rating?need('Tensión','≥',rating,'V'):need('Tensión total','≥',v*1.25,'V'),say(`Tipo: ${kind}`)];if(ripple>.05)needs.push(need('Corriente de rizado','≥',ripple,'A'));
+  const needs=[rating?need('Tensión','≥',rating,'V'):need('Tensión total','≥',v*1.25,'V'),say(`Tipo: ${kind}`)];if(ripple>.05)needs.push(need('Corriente de rizado','≥',ripple,'A'));if(esr)needs.push(need('ESR','≤',esr,'Ω'));
   const common=!notes.length&&rating&&rating<=50&&ripple<.05,ratings=rating?{maxVoltage:mains?400:rating}:null;
-  return {role:mains?'Filtro de red':'',group:common?`Capacitores ${kind.startsWith('de película')?'de película':polar?'electrolíticos':'cerámicos'} de ${rating} V`:null,seen:[['Tensión máxima',q(v,'V')],['Ondulación',q(swing,'V')],['Corriente eficaz',q(ripple,'A')]],needs,notes,parts:[common?idea(kind[0].toUpperCase()+kind.slice(1),ratings):idea([format(c.value,'F'),rating&&!mains?`${rating} V`:'',kind].filter(Boolean).join(' · '),ratings)]};
+  return {role:mains?'Filtro de red':'',group:common?`Capacitores ${kind.startsWith('de película')?'de película':polar?'electrolíticos':'cerámicos'} de ${rating} V`:null,seen:[['Tensión máxima',q(v,'V')],['Ondulación',q(swing,'V')],['Corriente eficaz',q(ripple,'A')]],needs,notes,trouble,parts:[common?idea(kind[0].toUpperCase()+kind.slice(1),ratings,fields):idea([format(c.value,'F'),rating&&!mains?`${rating} V`:'',kind].filter(Boolean).join(' · '),ratings,fields)]};
  },
  electrolytic:(...a)=>rules.capacitor(...a),
  inductor(c,m){
-  const peak=m.current.peak,rms=m.current.rms,f=m.voltageRhythm.frequency||0,sat=peak*1.3,core=f>1e4?'núcleo de ferrita o de polvo':f>400?'núcleo de polvo de hierro':'núcleo laminado o de aire',dcr=.02*Math.max(m.across.peak,.1)/Math.max(rms,1e-3),energy=.5*c.value*sat*sat,rating=up(amps,sat);
-  return {role:f>2000?`Guarda energía a ${q(f,'Hz')}`:'',seen:[['Pico',q(peak,'A')],['Corriente eficaz',q(rms,'A')]],needs:[need('Corriente de saturación','≥',rating,'A'),need('Corriente eficaz','≥',up(amps,rms*1.2),'A'),need('Resistencia','≤',down(dcr),'Ω')],notes:energy>.01?['Guarda mucha energía: probablemente haya que bobinarlo a medida, con entrehierro.']:[],parts:[idea(`${format(c.value,'H')} · ${core}`,{maxCurrent:rating})]};
+  // A coil that saturates draws much more than the one it should be: what counts is the current of its flux.
+  const saturated=c.coreSaturation>0&&m.current.peak>c.coreSaturation*1.05,peak=saturated?Math.abs(fluxOf(m.current.peak,c.coreSaturation)):m.current.peak,rms=m.current.rms,f=m.voltageRhythm.frequency||0,sat=peak*1.3,core=f>1e4?'núcleo de ferrita o de polvo':f>400?'núcleo de polvo de hierro':'núcleo laminado o de aire',dcr=.02*Math.max(m.across.peak,.1)/Math.max(rms,1e-3),energy=.5*c.value*sat*sat,rating=up(amps,sat);
+  return {role:f>2000?`Guarda energía a ${q(f,'Hz')}`:'',trouble:saturated?`Se satura: su núcleo llega a ${q(c.coreSaturation,'A')} y la corriente salta a ${q(m.current.peak,'A')}.`:null,seen:[['Pico',q(m.current.peak,'A')],['Corriente eficaz',q(rms,'A')]],needs:[need('Corriente de saturación','≥',rating,'A'),need('Corriente eficaz','≥',up(amps,rms*1.2),'A'),need('Resistencia','≤',down(dcr),'Ω')],notes:energy>.01?['Guarda mucha energía: probablemente haya que bobinarlo a medida, con entrehierro.']:[],parts:[idea(`${format(c.value,'H')} · ${core}`,{maxCurrent:rating},{coreSaturation:rating})]};
  },
  ferrite(c,m){return {role:'Frena la alta frecuencia',seen:[['Corriente eficaz',q(m.current.rms,'A')]],needs:[need('Corriente','≥',up(amps,m.current.rms*1.5),'A'),say(`Impedancia de ${format(c.value,'Ω')} a 100 MHz`)],notes:[],parts:[idea('Cuenta de ferrita, tamaño 0805 o 1206')]};},
  transformer(c,m,x){
@@ -206,9 +221,9 @@ export const rules={
  vcvs(c){return {role:`Amplificador ideal de ganancia ${format(c.value,'')}`,seen:[],needs:[need('Ganancia','=',c.value,'')],notes:[],parts:[idea(c.value<0?'Operacional en montaje inversor (R2 / R1)':'Operacional en montaje no inversor (1 + R2 / R1)')]};},
  // ---- Amplifiers ----
  opamp(c,m,x){
-  const supplied=c.type==='opampsupply',pin=outputPin(c),out=m.pins[pin],swing=out.high-out.low,rhythm=x.output(m),f=rhythm.frequency||0,slew=x.slope(m),gain=x.gains.get(c.id)||1,top=supplied?m.pins[2].mean:c.rail||12,bottom=supplied?m.pins[3].mean:-(c.rail||12),supply=top-bottom,gbw=Math.max(1e4,f*gain*10),sneed=slew*1.5,current=m.currents[pin].peak,near=supplied&&out.high>top-1.2&&swing>.1,ground=supplied&&out.low<bottom+1.2;
-  const needs=[need('Ganancia × ancho de banda','≥',gbw,'Hz'),say(`Velocidad de respuesta ≥ ${speed(Math.max(1e4,sneed))}`),say(Math.abs(top+bottom)<.05*supply?`Alimentación de ±${q(top,'V')}`:`Alimentación de ${q(supply,'V')}`)];if(near)needs.push(say('Salida de riel a riel'));
-  return {role:x.names.get(c.id)||'',seen:[['Salida',q(swing,'V')+' pico a pico'],...(f?[['Frecuencia',q(f,'Hz')]]:[]),['Ganancia',times(gain)]],needs,notes:current>.02?[`Entrega ${q(current,'A')}: la mayoría no pasa de 20 mA; agregá un transistor a la salida.`]:[],parts:pick(realParts.opamp,p=>p.gbw>=gbw&&p.slew>=sneed&&p.low<=supply*1.02&&p.high>=supply*.98&&(!near||/riel/.test(p.note))&&(!ground||/riel|masa/.test(p.note)),p=>[(p.gbw/gbw)**.3,(p.slew/Math.max(1e5,sneed))**.3]).map(p=>offer(p,`${q(p.gbw,'Hz')} · ${speed(p.slew)}`))};
+  const supplied=c.type==='opampsupply',pin=outputPin(c),out=m.pins[pin],rhythm=x.output(m),swing=Math.max(out.high-out.low,rhythm.swing||0),f=rhythm.frequency||0,slew=x.slope(m),gain=x.gains.get(c.id)||1,top=supplied?m.pins[2].mean:c.rail||12,bottom=supplied?m.pins[3].mean:-(c.rail||12),supply=top-bottom,gbw=Math.max(1e4,f*gain*10),sneed=slew*1.5,current=m.currents[pin].peak,near=supplied&&out.high>top-1.2&&swing>.1,ground=supplied&&out.low<bottom+1.2;
+  const needs=[need('Ganancia × ancho de banda','≥',gbw,'Hz'),{...need('Velocidad de respuesta','≥',Math.max(1e4,sneed),'V/s'),text:`Velocidad de respuesta ≥ ${speed(Math.max(1e4,sneed))}`},say(Math.abs(top+bottom)<.05*supply?`Alimentación de ±${q(top,'V')}`:`Alimentación de ${q(supply,'V')}`)];if(near)needs.push(say('Salida de riel a riel'));
+  return {role:x.names.get(c.id)||'',seen:[['Salida',q(out.high-out.low,'V')+' pico a pico'],...(f?[['Frecuencia',q(f,'Hz')]]:[]),['Ganancia',times(gain)]],needs,notes:[...(rhythm.short>.15?[`La salida se aparta un ${Math.round(Math.min(1,rhythm.short)*100)} % de la que pide el circuito${f?`: a ${q(f,'Hz')} no llega a seguir la señal`:''}.`]:[]),...(current>.02?[`Entrega ${q(current,'A')}: la mayoría no pasa de 20 mA; agregá un transistor a la salida.`]:[])],parts:pick(realParts.opamp,p=>p.gbw>=gbw&&p.slew>=sneed&&p.low<=supply*1.02&&p.high>=supply*.98&&(!near||/riel/.test(p.note))&&(!ground||/riel|masa/.test(p.note)),p=>[(p.gbw/gbw)**.3,(p.slew/Math.max(1e5,sneed))**.3]).map(p=>offer(p,`${q(p.gbw,'Hz')} · ${speed(p.slew)}`))};
  },
  opampsupply:(...a)=>rules.opamp(...a),
  comparator(c,m,x){const f=x.output(m).frequency||0,limit=f?.05/f:1e-5;return {role:x.names.get(c.id)||'Compara dos tensiones',seen:f?[['Frecuencia',q(f,'Hz')]]:[],needs:[need('Retardo','≤',down(Math.min(limit,1e-5)),'s')],notes:x.names.get(c.id)==='Comparador'?['Si las entradas son lentas o tienen ruido, agregale histéresis con una resistencia de la salida a la entrada +.']:[],parts:realParts.comparator.filter(p=>p.delay<=limit*1.3||p.part==='TLV3501').slice(0,2).map(p=>offer(p,q(p.delay,'s')))};},
