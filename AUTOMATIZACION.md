@@ -37,6 +37,8 @@ El servidor también entiende estas variables de entorno:
 | `CIRCUITLAB_PROFILE=carpeta` | Usa otro perfil, para que trabaje aparte de tu ventana |
 | `CIRCUITLAB_APP=programa` | Qué programa abrir, si el servidor corre con Node |
 
+En Linux, muchos asistentes no le dicen al servidor en qué pantalla estás. La busca en el programa que lo arrancó. Si igual contesta que no hay una sesión gráfica, agregá `DISPLAY` o `WAYLAND_DISPLAY` a sus variables, con el valor que muestra `echo $DISPLAY` en una terminal.
+
 ### Qué ve la persona
 
 Mientras hay un asistente, la barra de estado lo dice y muestra qué está haciendo. Con un clic ahí se le corta el acceso; en ese caso, el asistente recibe un mensaje que lo explica y no abre otra ventana. Todo lo que cambia en el circuito se puede deshacer con Ctrl+Z, y el circuito que estaba abierto queda en Proyectos. Un archivo que ya existe no se reemplaza si no lo pide expresamente.

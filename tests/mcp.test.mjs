@@ -4,9 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {desktop,assistant,folder} from './assistant-fixture.mjs';
-const require=createRequire(import.meta.url),{createProtocol,MODERN,LEGACY}=require('../desktop/mcp-protocol.cjs'),{serverFor,clientsFor,keepHelper}=require('../desktop/assistant.cjs');
+const require=createRequire(import.meta.url),{createProtocol,MODERN,LEGACY}=require('../desktop/mcp-protocol.cjs'),{serverFor,clientsFor,keepHelper}=require('../desktop/assistant.cjs'),{withSession,appImageOf,windowEnv}=require('../desktop/mcp-session.cjs');
 const M='io.modelcontextprotocol/';
 
 test('un asistente anterior empieza con initialize y recibe su versión',async()=>{
@@ -108,10 +109,35 @@ test('la respuesta que nadie espera no se cuenta dos veces',async()=>{
  waits[0]({content:[]});await first;assert.deepEqual(sent.at(-1),{jsonrpc:'2.0',id:1,result:{content:[]}});assert.equal(protocol.busy,0);
  const second=protocol.receive('{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"a"}}'),count=sent.length;protocol.close();await second;assert.equal(sent.length,count);
 });
+test('el servidor encuentra la pantalla aunque el asistente no se la pase',()=>{
+ // What the official SDKs and Codex give to a server on Linux: nothing about the screen.
+ const given={HOME:'/home/ana',PATH:'/usr/bin',SHELL:'/bin/bash',LANG:'C',TERM:''},above={40:30,30:20,20:10,10:1};
+ const read=pid=>{if(pid===40)throw Error('EACCES');return {30:{HOME:'/home/ana',CLAVE:'secreta'},20:{DISPLAY:':1',WAYLAND_DISPLAY:'wayland-0',XDG_RUNTIME_DIR:'/run/user/1000',XAUTHORITY:'/run/x',LANG:'es_AR.UTF-8',CLAVE:'secreta',PATH:'/otro',HOME:'/otra'},10:{DISPLAY:':9'}}[pid];},look={platform:'linux',pid:40,read,above:pid=>above[pid]};
+ // The nearest one with a screen is asked, only for the session, and what the assistant did say is kept.
+ assert.deepEqual(withSession(given,look),{HOME:'/home/ana',PATH:'/usr/bin',SHELL:'/bin/bash',LANG:'C',DISPLAY:':1',WAYLAND_DISPLAY:'wayland-0',XDG_RUNTIME_DIR:'/run/user/1000',XAUTHORITY:'/run/x'});
+ for(const told of [{DISPLAY:':5'},{WAYLAND_DISPLAY:'wayland-3'}])assert.equal(withSession(told,look),told);
+ // Over ssh nobody has a screen; neither does it matter outside Linux, nor is anybody asked for ever.
+ assert.equal(withSession(given,{...look,read:()=>({HOME:'/home/ana'})}),given);assert.equal(withSession(given,{...look,platform:'win32',read:()=>assert.fail('no tenía que preguntar')}),given);
+ let asked=0;assert.equal(withSession(given,{...look,read:()=>{asked++;return {};},above:pid=>pid}),given);assert.ok(asked<=32);assert.equal(withSession(given,{...look,above:()=>{throw Error('ya no está');}}),given);
+});
+test('con procesos de verdad, la pantalla sale de quien arrancó al asistente',{skip:process.platform!=='linux'},()=>{
+ // terminal (with a screen) → assistant (that hands over little) → server
+ const server="console.log(JSON.stringify(require('./desktop/mcp-session.cjs').withSession(process.env)))",assistant_=`const {execFileSync}=require('child_process');process.stdout.write(execFileSync(process.execPath,['-e',${JSON.stringify(server)}],{env:{HOME:'/x',PATH:process.env.PATH}}));`;
+ const seen=JSON.parse(execFileSync(process.execPath,['-e',`const {execFileSync}=require('child_process');process.stdout.write(execFileSync(process.execPath,['-e',${JSON.stringify(assistant_)}],{env:{PATH:process.env.PATH}}));`],{encoding:'utf8',env:{PATH:process.env.PATH,DISPLAY:':77',XDG_SESSION_TYPE:'x11',CLAVE:'secreta'}}));
+ assert.deepEqual([seen.DISPLAY,seen.XDG_SESSION_TYPE,seen.HOME,seen.CLAVE],[':77','x11','/x',undefined]);
+});
+test('lo que un AppImage deja en el entorno no llega a la ventana ni se toma por propio',()=>{
+ const mine={APPIMAGE:'/home/ana/CircuitLab.AppImage',APPDIR:'/tmp/.mount_Circui1'};assert.equal(appImageOf(mine,'/tmp/.mount_Circui1/circuitlab-studio'),mine.APPIMAGE);
+ for(const [env,file] of [[{APPIMAGE:'/home/ana/Cursor.AppImage',APPDIR:'/tmp/.mount_Cursor'},'/opt/CircuitLab Studio/circuitlab-studio'],[{APPIMAGE:'/home/ana/Cursor.AppImage',APPDIR:'/tmp/.mount_Cir'},'/tmp/.mount_Circui1/circuitlab-studio'],[{APPIMAGE:'/x.AppImage'},'/tmp/a'],[{},'/tmp/a']])assert.equal(appImageOf(env,file),null);
+ const env={HOME:'/home/ana',DISPLAY:':0',APPIMAGE:'/home/ana/Cursor.AppImage',APPDIR:'/tmp/.mount_Cursor/',ARGV0:'Cursor',OWD:'/home/ana',ELECTRON_RUN_AS_NODE:'1',PORTABLE_EXECUTABLE_FILE:'D:\\otro.exe',PATH:'/tmp/.mount_Cursor:/tmp/.mount_Cursor/usr/sbin:/usr/bin:/tmp/.mount_Cursor2',LD_LIBRARY_PATH:'/tmp/.mount_Cursor/usr/lib',XDG_DATA_DIRS:'/tmp/.mount_Cursor/usr/share/:/usr/share/'};
+ assert.deepEqual(windowEnv(env),{HOME:'/home/ana',DISPLAY:':0',PATH:'/usr/bin:/tmp/.mount_Cursor2',XDG_DATA_DIRS:'/usr/share/'});assert.equal(env.ELECTRON_RUN_AS_NODE,'1');assert.deepEqual(windowEnv({PATH:'C:\\a;C:\\b',ELECTRON_RUN_AS_NODE:'1'}),{PATH:'C:\\a;C:\\b'});
+});
 test('la configuración apunta a algo que sigue estando cuando el programa se cierra',async()=>{
  const win=serverFor({platform:'win32',execPath:'C:\\Program Files\\CircuitLab Studio\\CircuitLab Studio.exe',script:'C:\\x\\mcp.cjs'});assert.deepEqual([win.args,win.env],[['C:\\x\\mcp.cjs'],{ELECTRON_RUN_AS_NODE:'1'}]);
  // Neither an AppImage nor the portable have an inside once they are closed.
- assert.deepEqual(serverFor({platform:'linux',execPath:'/tmp/.mount_x/circuitlab-studio',script:'/tmp/.mount_x/mcp.cjs',env:{APPIMAGE:'/home/ana/CircuitLab.AppImage'}}),{command:'/home/ana/CircuitLab.AppImage',args:['--mcp'],env:{}});
+ assert.deepEqual(serverFor({platform:'linux',execPath:'/tmp/.mount_x/circuitlab-studio',script:'/tmp/.mount_x/mcp.cjs',env:{APPIMAGE:'/home/ana/CircuitLab.AppImage',APPDIR:'/tmp/.mount_x'}}),{command:'/home/ana/CircuitLab.AppImage',args:['--mcp'],env:{}});
+ // Opened from a terminal of Cursor, which is an AppImage as well: its variables are not ours.
+ assert.equal(serverFor({platform:'linux',execPath:'/opt/CircuitLab Studio/circuitlab-studio',script:'x',installed:'/usr/bin/circuitlab-studio',env:{APPIMAGE:'/home/ana/Cursor.AppImage',APPDIR:'/tmp/.mount_Cursor1'}}).command,'/usr/bin/circuitlab-studio');
  assert.deepEqual(serverFor({platform:'linux',execPath:'/opt/CircuitLab Studio/circuitlab-studio',script:'x',installed:'/usr/bin/circuitlab-studio'}),{command:'/usr/bin/circuitlab-studio',args:['--mcp'],env:{}});
  const portable={platform:'win32',execPath:'C:\\Temp\\x\\CircuitLab Studio.exe',script:'C:\\Temp\\x\\mcp.cjs',env:{PORTABLE_EXECUTABLE_FILE:'D:\\CircuitLab.exe'}};assert.deepEqual(serverFor(portable),{needs:'node'});
  assert.deepEqual(serverFor({...portable,node:true,helper:'C:\\perfil\\mcp.cjs'}),{command:'node',args:['C:\\perfil\\mcp.cjs'],env:{CIRCUITLAB_APP:'D:\\CircuitLab.exe'}});

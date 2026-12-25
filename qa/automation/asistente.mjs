@@ -2,7 +2,10 @@
 // from words, simulates it, measures, analyses, looks, changes, undoes, saves, exports, programs a board and stops a
 // long calculation. The pictures that it gets stay in the output folder, to be looked at.
 //
-//   node qa/automation/asistente.mjs --salida=carpeta [--perfil=carpeta] [--visible] [--env=CLAVE=valor] -- <servidor MCP> [argumentos]
+//   node qa/automation/asistente.mjs --salida=carpeta [--perfil=carpeta] [--visible] [--recortado] [--env=CLAVE=valor] -- <servidor MCP> [argumentos]
+//
+// With --recortado the server gets only the variables that the official SDKs pass on, as most assistants do: on Linux it
+// has to find out by itself which screen to use.
 //
 //   … -- circuitlab-studio --mcp
 //   … --env=ELECTRON_RUN_AS_NODE=1 -- "release/win-unpacked/CircuitLab Studio.exe" release/win-unpacked/resources/app.asar.unpacked/desktop/mcp.cjs
@@ -16,7 +19,8 @@ if(!server.length){console.error('Falta el servidor MCP después de --');process
 fs.mkdirSync(out,{recursive:true});
 
 // ---- the assistant ------------------------------------------------------------------------------------------
-const env={...process.env,CIRCUITLAB_PROFILE:profile,...(visible?{}:{CIRCUITLAB_HIDDEN:'1'})};for(const pair of given.filter(a=>a.startsWith('--env='))){const [,key,value]=/^--env=([^=]+)=(.*)$/.exec(pair);env[key]=value;}
+const SDK=process.platform==='win32'?['APPDATA','COMSPEC','HOMEDRIVE','HOMEPATH','LOCALAPPDATA','PATH','PATHEXT','PROCESSOR_ARCHITECTURE','PROGRAMDATA','PROGRAMFILES','PROGRAMFILES(X86)','PROGRAMW6432','SYSTEMDRIVE','SYSTEMROOT','TEMP','USERNAME','USERPROFILE','WINDIR']:['HOME','LOGNAME','PATH','SHELL','TERM','USER'];
+const env={...(given.includes('--recortado')?Object.fromEntries(SDK.filter(key=>process.env[key]!==undefined).map(key=>[key,process.env[key]])):process.env),CIRCUITLAB_PROFILE:profile,...(visible?{}:{CIRCUITLAB_HIDDEN:'1'})};for(const pair of given.filter(a=>a.startsWith('--env='))){const [,key,value]=/^--env=([^=]+)=(.*)$/.exec(pair);env[key]=value;}
 const child=spawn(server[0],server.slice(1),{stdio:['pipe','pipe','pipe'],env}),waiting=new Map(),notes=[],log=[];let buffer='',id=0,blank=0;
 child.on('error',error=>{console.error('No arranca: '+error.message);process.exit(1);});
 child.stderr.on('data',d=>log.push(String(d)));

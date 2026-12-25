@@ -13,8 +13,9 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { createProtocol } = require('./mcp-protocol.cjs');
+const { withSession, appImageOf, windowEnv } = require('./mcp-session.cjs');
 
-const { env } = process;
+const env = withSession(process.env);
 const configRoot = env.APPDATA || (process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support') : env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'));
 const profile = env.CIRCUITLAB_PROFILE ? path.resolve(env.CIRCUITLAB_PROFILE) : path.join(configRoot, 'CircuitLab Desktop');
 const hidden = /^(1|true|si|sí|yes)$/i.test(env.CIRCUITLAB_HIDDEN || '');
@@ -58,13 +59,12 @@ async function connection() {
   return launching;
 }
 async function launch() {
-  if (process.platform === 'linux' && !env.DISPLAY && !env.WAYLAND_DISPLAY) throw Error('No hay una sesión gráfica donde abrir CircuitLab Studio. En un servidor, corré el asistente con xvfb-run.');
+  if (process.platform === 'linux' && !env.DISPLAY && !env.WAYLAND_DISPLAY) throw Error('No hay una sesión gráfica donde abrir CircuitLab Studio. En un servidor, corré el asistente con xvfb-run; en un escritorio, agregá DISPLAY o WAYLAND_DISPLAY a las variables de este servidor en la configuración del asistente.');
   // Without ELECTRON_RUN_AS_NODE the same executable is CircuitLab Studio with its window. If one is
-  // already open, the new start hands it the --automation switch and leaves. An AppImage and the
-  // portable run from a folder that goes away with them, so what is opened is the file itself.
-  const own = env.APPIMAGE || env.PORTABLE_EXECUTABLE_FILE || process.execPath, clean = { ...env }; delete clean.ELECTRON_RUN_AS_NODE;
+  // already open, the new start hands it the --automation switch and leaves. An AppImage runs from a
+  // folder that goes away with it, so what is opened is the file itself.
   const dev = /^electron(\.exe)?$/i.test(path.basename(process.execPath)), node = /^node(\.exe)?$/i.test(path.basename(process.execPath));
-  const program = env.CIRCUITLAB_APP || (node ? null : own);
+  const program = env.CIRCUITLAB_APP || (node ? null : appImageOf(env) || process.execPath);
   if (!program) throw Error('Este servidor corre con Node, que no puede abrir la ventana: abrí CircuitLab Studio con --automation, o indicá el programa en CIRCUITLAB_APP.');
   const args = [...(dev && !env.CIRCUITLAB_APP ? [path.join(__dirname, '..')] : []), '--automation', ...(env.CIRCUITLAB_PROFILE ? ['--user-data-dir=' + profile] : []), ...(hidden ? ['--hidden'] : []),
     // Wayland never draws a window that is out of sight, so there would be no pictures of it. X11 does.
@@ -72,7 +72,7 @@ async function launch() {
   const stale = endpoint();
   log('abriendo CircuitLab Studio con la automatización activa');
   let failure = null;
-  const child = spawn(program, args, { detached: true, stdio: 'ignore', env: clean, windowsHide: false });
+  const child = spawn(program, args, { detached: true, stdio: 'ignore', env: windowEnv(env), windowsHide: false });
   child.on('error', error => { failure = error.message; });
   // Leaving at once with a zero means that a window was already open and took the request.
   child.on('exit', code => { if (code) failure ??= 'se cerró al abrirse, con el código ' + code; });
