@@ -1,5 +1,11 @@
 # CircuitLab Studio 0.34
 
+## 0.34.2 · La ventana y los archivos en Linux
+
+- **Con Wayland, que es lo normal en Ubuntu,** la ventana a veces no aparecía al abrir el programa. Ahora aparece siempre.
+- **Guardar encima de otro archivo:** en los escritorios sin portal de archivos, como XFCE en Debian, se reemplazaba sin preguntar. Ahora siempre se pregunta.
+- **Diálogos de abrir y guardar:** en esos mismos escritorios, Enter y el doble clic no servían para elegir un archivo. El `.deb` instala el portal si falta, y funcionan.
+
 ## 0.34.1 · Asistentes y archivos en Linux
 
 - **Codex y otros asistentes en Linux:** arrancan el servidor MCP sin decirle cuál es la pantalla, y contestaba que no había una sesión gráfica. Ahora la encuentra solo.
@@ -41,15 +47,15 @@ CircuitLab Studio ahora también es para Linux de 64 bits, en dos formatos:
 
 | Archivo | Para |
 |---|---|
-| `CircuitLab-Studio-0.34.1-Linux-amd64.deb` | Ubuntu, Debian y derivadas. Se instala con `sudo apt install ./archivo.deb` |
-| `CircuitLab-Studio-0.34.1-Linux-x86_64.AppImage` | Cualquier distribución, sin instalar. Dale permiso de ejecución y abrilo |
+| `CircuitLab-Studio-0.34.2-Linux-amd64.deb` | Ubuntu, Debian y derivadas. Se instala con `sudo apt install ./archivo.deb` |
+| `CircuitLab-Studio-0.34.2-Linux-x86_64.AppImage` | Cualquier distribución, sin instalar. Dale permiso de ejecución y abrilo |
 
 - Con el `.deb`, un archivo `.circuitlab` se abre con doble clic. Un esquema de KiCad se abre con «Abrir con» o desde el menú Archivo.
 - Lo que se guarda sin escribir la extensión la recibe, y se pregunta antes de reemplazar otro archivo.
 - Salir es Ctrl+Q.
 - Un asistente se conecta igual que en Windows, desde el mismo menú.
 
-Los dos paquetes se probaron en Ubuntu 24.04 y 26.04 y en Debian 13, y el AppImage también en Fedora 45. En cada sistema se abrió, simuló, guardó y se hizo una sesión completa como asistente. En Ubuntu y Debian se probó además con Wayland.
+Los dos paquetes se probaron en Ubuntu 24.04 y 26.04 y en Debian 13, y el AppImage también en Fedora 45. En cada sistema se abrió, simuló, guardó y se hizo una sesión completa como asistente. En Ubuntu y Debian se probó además con Wayland; en Ubuntu, también con el compositor de GNOME, que es el de su escritorio.
 
 ## Correcciones
 
@@ -67,3 +73,4 @@ Los dos paquetes se probaron en Ubuntu 24.04 y 26.04 y en Debian 13, y el AppIma
 - La versión portátil de Windows no puede atender a un asistente por sí sola: hace falta la instalada, o tener Node.js 18 o posterior.
 - Los cables reales, con largo y sección, no se pueden pedir con palabras al armar un circuito: se agregan después con `schematic.cable`.
 - Los paquetes de Linux son para procesadores x86 de 64 bits.
+- Con el AppImage en un escritorio sin portal de archivos, Enter y el doble clic no sirven en los diálogos de abrir y guardar, por una [falla de Electron](https://github.com/electron/electron/issues/54670). Usá el botón, o instalá `xdg-desktop-portal-gtk`. GNOME, KDE y Cinnamon ya traen uno.
