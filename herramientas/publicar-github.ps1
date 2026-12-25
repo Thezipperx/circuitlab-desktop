@@ -22,13 +22,13 @@ git push origin --tags
 Confirm-Step 'enviar las etiquetas'
 
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-$files = @("release/CircuitLab-$version-Instalador-x64.exe", "release/CircuitLab-$version-Portable-x64.exe", "release/SHA256SUMS-$version.txt")
+$files = @("release/CircuitLab-Studio-$version-Instalador-x64.exe", "release/CircuitLab-Studio-$version-Portable-x64.exe", "release/SHA256SUMS-$version.txt")
 foreach ($f in $files) { if (-not (Test-Path $f)) { throw "Falta $f" } }
 $published = @(gh release list --limit 100 --json tagName --jq '.[].tagName')
 if ($published -contains "v$version") { Write-Output "La version $version ya estaba publicada." }
 else {
   $notes = 'MEJORAS-' + ($version -replace '\.\d+$', '') + '.md'
-  gh release create "v$version" $files --title "CircuitLab $version" --notes-file $notes --verify-tag
+  gh release create "v$version" $files --title "CircuitLab Studio $version" --notes-file $notes --verify-tag
   Confirm-Step 'publicar los ejecutables'
 }
 gh repo view --json url --jq .url

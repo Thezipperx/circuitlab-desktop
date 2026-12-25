@@ -1,9 +1,9 @@
 {
   "name": "circuitlab-desktop",
   "private": true,
-  "version": "0.31.0",
+  "version": "0.31.1",
   "description": "CircuitLab Studio: diseño y simulación de circuitos",
-  "author": "CircuitLab",
+  "author": "CircuitLab Studio",
   "main": "desktop/main.cjs",
   "type": "module",
   "scripts": {
@@ -19,9 +19,9 @@
     "electron-builder": "26.15.3"
   },
   "build": {
-    "appId": "ar.circuitlab.desktop",
-    "productName": "CircuitLab",
-    "copyright": "CircuitLab",
+    "appId": "ar.circuitlab.studio",
+    "productName": "CircuitLab Studio",
+    "copyright": "CircuitLab Studio",
     "asar": true,
     "compression": "maximum",
     "directories": {
@@ -46,21 +46,22 @@
       "icon": "build/icon.ico"
     },
     "nsis": {
-      "artifactName": "CircuitLab-${version}-Instalador-${arch}.${ext}",
+      "artifactName": "CircuitLab-Studio-${version}-Instalador-${arch}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "perMachine": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "CircuitLab",
+      "shortcutName": "CircuitLab Studio",
       "installerLanguages": [
         "es_ES",
         "en_US"
       ],
-      "language": "3082"
+      "language": "3082",
+      "guid": "5ea54032-c484-5804-9541-d504d61c4fce"
     },
     "portable": {
-      "artifactName": "CircuitLab-${version}-Portable-${arch}.${ext}"
+      "artifactName": "CircuitLab-Studio-${version}-Portable-${arch}.${ext}"
     },
     "asarUnpack": [
       "desktop/mcp.cjs"

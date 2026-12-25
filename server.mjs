@@ -16,4 +16,4 @@ http.createServer((req,res)=>{
   if(err){res.writeHead(404);return res.end('Not found');}
   res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream','Cache-Control':'no-cache'});res.end(data);
  });
-}).listen(port,host,()=>console.log('CircuitLab: http://'+host+':'+port));
+}).listen(port,host,()=>console.log('CircuitLab Studio: http://'+host+':'+port));

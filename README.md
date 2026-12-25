@@ -1,4 +1,4 @@
-# CircuitLab Studio 0.31.0
+# CircuitLab Studio 0.31.1
 
 Aplicación de escritorio para Windows de 64 bits para dibujar y simular circuitos analógicos, digitales y de potencia, que también abre esquemas de KiCad: 322 componentes con partes comerciales, recomendación de piezas reales según lo que mide cada circuito, con su velocidad y sus fallas, cables con largo y sección, ruido externo, osciloscopio de cuatro canales, análisis AC, ruido, Fourier, barridos, Monte Carlo y peor caso, 365 ejemplos, programación de Arduino, ESP32, ESP8266, Raspberry Pi Pico y STM32 con interrupciones, puerto serie, SPI, I2C y 1-Wire, pantallas LCD, tiras WS2811/WS2812 y electromecánica. Novedades y límites: [MEJORAS-0.31.md](MEJORAS-0.31.md).
 
@@ -8,8 +8,8 @@ En **Ejemplos → Circuitos grandes** hay dieciséis proyectos completos, con su
 
 ## Abrir la aplicación
 
-- **Instalador:** `release/CircuitLab-0.31.0-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
-- **Sin instalación:** `release/CircuitLab-0.31.0-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
+- **Instalador:** `release/CircuitLab-Studio-0.31.1-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
+- **Sin instalación:** `release/CircuitLab-Studio-0.31.1-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
 
 Ambas variantes incluyen todo lo necesario: no requieren Node.js, terminal, navegador ni un servidor en ejecución. Diseñar y simular funciona sin conexión. Consultar índices de placas o importar una biblioteca desde una URL sí requiere Internet. 
 
@@ -19,17 +19,17 @@ Los ejecutables son compilaciones locales sin certificado de firma digital. La v
 
 **Archivo → Abrir esquema de KiCad** abre un `.kicad_sch` de KiCad 6 a 10 con todas sus hojas, asigna un modelo de simulación a las partes que reconoce y avisa cuáles quedan abiertas. El archivo de KiCad no se modifica.
 
-Desde la versión 0.22 CircuitLab ya no diseña placas. Un proyecto guardado con una versión anterior conserva su placa dentro del archivo, aunque no se muestre. El detalle y los límites están en [MEJORAS-0.22.md](MEJORAS-0.22.md).
+Desde la versión 0.22 CircuitLab Studio ya no diseña placas. Un proyecto guardado con una versión anterior conserva su placa dentro del archivo, aunque no se muestre. El detalle y los límites están en [MEJORAS-0.22.md](MEJORAS-0.22.md).
 
 ## Asistentes de IA y automatización
 
-CircuitLab se puede manejar con comandos desde Claude u otro asistente (MCP), desde un guion o desde otro programa. Cada comando hace lo mismo que un control de la interfaz. **Ayuda → Conectar un asistente (MCP)…** da la configuración. La referencia completa está en [AUTOMATIZACION.md](AUTOMATIZACION.md).
+CircuitLab Studio se puede manejar con comandos desde Claude u otro asistente (MCP), desde un guion o desde otro programa. Cada comando hace lo mismo que un control de la interfaz. **Ayuda → Conectar un asistente (MCP)…** da la configuración. La referencia completa está en [AUTOMATIZACION.md](AUTOMATIZACION.md).
 
 ## Archivos y proyectos anteriores
 
 **Archivo → Abrir** (`Ctrl+O`) admite proyectos `.circuitlab` y los `.json` exportados por la versión web. **Guardar** (`Ctrl+S`) crea un archivo o actualiza el que abriste; **Guardar como** (`Ctrl+Shift+S`) crea otra copia. Las exportaciones conservan JSON, SVG, SPICE, CSV y sketches `.ino`.
 
-Las copias automáticas y la colección **Proyectos** pertenecen a esta aplicación. Para trasladar un circuito del navegador, exportalo allí como JSON y abrilo en CircuitLab Desktop. No se importan automáticamente los datos privados del navegador.
+Las copias automáticas y la colección **Proyectos** pertenecen a esta aplicación. Para trasladar un circuito del navegador, exportalo allí como JSON y abrilo en CircuitLab Studio. No se importan automáticamente los datos privados del navegador.
 
 El guardado escribe primero un archivo temporal y sustituye el destino al terminar. Cancelar o fallar al guardar no cierra el circuito. Al cambiar de circuito se conserva una copia en **Proyectos**. Al cerrar con cambios, la aplicación permite guardar, descartarlos o cancelar.
 

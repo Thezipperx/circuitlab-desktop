@@ -113,7 +113,7 @@ function titleBlock(p,margin,index,total){
  const R=p.w-margin-2*MM,B=p.h-margin-2*MM,L=R-110*MM,T=B-32*MM,y=mm=>B-mm*MM,size=12;
  const lines=`M${round(L)} ${round(T)}H${round(R)}M${round(L)} ${round(T)}V${round(B)}M${round(L)} ${round(y(16.4))}H${round(R)}M${round(L)} ${round(y(10.4))}H${round(R)}M${round(L)} ${round(y(6.4))}H${round(R)}M${round(L)} ${round(y(3.2))}H${round(R)}M${round(L+20*MM)} ${round(y(6.4))}V${round(y(3.2))}M${round(R-22*MM)} ${round(y(6.4))}V${round(B)}`;
  const pad=2*MM;
- let text=frameText(L+pad,y(.8),'CircuitLab',size)+frameText(R-20*MM,y(.8),`Id: ${index+1}/${total}`,size)+frameText(L+pad,y(4),`Tamaño: ${p.paper||'—'}`,size)+frameText(L+21*MM,y(4),`Fecha: ${p.date}`,size)+frameText(R-20*MM,y(4),`Rev: ${p.rev}`,size,'start','700')+frameText(L+pad,y(7.4),`Título: ${p.title}`,17,'start','700')+frameText(L+pad,y(11.4),`Archivo: ${p.file}`,size)+frameText(L+pad,y(13.8),`Hoja: ${p.path||'/'}`,size);
+ let text=frameText(L+pad,y(.8),'CircuitLab Studio',size)+frameText(R-20*MM,y(.8),`Id: ${index+1}/${total}`,size)+frameText(L+pad,y(4),`Tamaño: ${p.paper||'—'}`,size)+frameText(L+21*MM,y(4),`Fecha: ${p.date}`,size)+frameText(R-20*MM,y(4),`Rev: ${p.rev}`,size,'start','700')+frameText(L+pad,y(7.4),`Título: ${p.title}`,17,'start','700')+frameText(L+pad,y(11.4),`Archivo: ${p.file}`,size)+frameText(L+pad,y(13.8),`Hoja: ${p.path||'/'}`,size);
  if(p.company)text+=frameText(L+pad,y(17.4),p.company,size,'start','700');
  p.comments.forEach((c,i)=>{if(c)text+=frameText(L+pad,y(20.4+i*3),c,size);});
  return {lines,text};
