@@ -23,25 +23,29 @@ export function measureStress(project,result){
  const times=rows.map(r=>r.time),n=rows.length,start=times[0],end=times[n-1],half=start+(end-start)/2,from=times.findIndex(t=>t>=half);
  for(const c of project.components){
   const sample=rows[n-1].readings[c.id];if(!sample?.pinVoltages?.length)continue;
-  const pins=sample.pinVoltages.length,[one,other]=ends[c.type]||(pins===3?[0,2]:[0,1]),v=Array.from({length:pins},line),i=Array.from({length:pins},line),early=line(),across=line(),control=line(),power=line(),wave=new Float64Array(n),flow=new Float64Array(n);let span=0,slope=0,early2=0;
+  const pins=sample.pinVoltages.length,[one,other]=ends[c.type]||(pins===3?[0,2]:[0,1]),v=Array.from({length:pins},line),i=Array.from({length:pins},line),early=line(),across=line(),control=line(),power=line(),closed=[],wave=new Float64Array(n),flow=new Float64Array(n);let span=0,slope=0,early2=0;
   for(let k=0;k<n;k++){
    const r=rows[k].readings[c.id];if(!r?.pinVoltages)continue;
    const u=r.pinVoltages,q=r.terminalCurrents||[],steady=k>=from,w=steady?((times[Math.min(n-1,k+1)]??end)-times[Math.max(from,k-1)])/2:0;
    const d=(u[one]||0)-(u[other]||0),e=q[one]||0;wave[k]=d;flow[k]=e;
    let p=0;for(let t=0;t<pins;t++){const a=u[t]||0,b=q[t]||0;add(v[t],a,w);add(i[t],b,w);p+=a*b;}
    add(across,d,w);if(pins>2)add(control,(u[1]||0)-(u[2]||0),w); // gate to source, base to emitter
-   add(power,p,w);span+=w;
+   add(power,p,w);span+=w;if(w>0)closed.push([Math.abs(d),p*w]);
    if(!steady)add(early,Math.abs(e),0);else if(Math.abs(e)>early2)early2=Math.abs(e);
    if(k&&times[k]>times[k-1]){const s=Math.abs(d-wave[k-1])/(times[k]-times[k-1]);if(s>slope)slope=s;}
   }
-  out.set(c.id,{across:close(across,span),power:close(power,span),control:close(control,span),pins:v.map(q=>close(q,span)),currents:i.map(q=>close(q,span)),current:close(i[one],span),surge:Math.max(0,early.max),steadyPeak:early2,slope,voltageRhythm:rhythm(times,wave,from),currentRhythm:rhythm(times,flow,from),wave,flow,times,from});
+  // The mean power comes from every step of the calculation: an edge may be over between two samples. What a
+  // switch takes while it is closed, with little voltage, tells its conduction from its transitions.
+  const spent=k=>{const r=rows[k].readings[c.id];return r?.energy??r?.effect?.energy;},E=spent(n-1)-spent(from),total=close(power,span),reach=.12*Math.max(...closed.map(x=>x[0]),0);
+  if(Number.isFinite(E)&&end>times[from])total.mean=E/(end-times[from]);const conduction=span?closed.reduce((sum,[v,e])=>v<=reach?sum+e:sum,0)/span:0;
+  out.set(c.id,{across:close(across,span),power:total,conduction,control:close(control,span),pins:v.map(q=>close(q,span)),currents:i.map(q=>close(q,span)),current:close(i[one],span),surge:Math.max(0,early.max),steadyPeak:early2,slope,voltageRhythm:rhythm(times,wave,from),currentRhythm:rhythm(times,flow,from),wave,flow,times,from});
  }
  return out;
 }
 // The worst of several parts that will be bought as one: the diodes of a bridge, the switches of an inverter.
 const larger=(a,b)=>Math.abs(b)>Math.abs(a)?b:a,both=(a,b)=>({max:Math.max(a.max,b.max),min:Math.min(a.min,b.min),high:Math.max(a.high,b.high),low:Math.min(a.low,b.low),peak:Math.max(a.peak,b.peak),mean:larger(a.mean,b.mean),rms:Math.max(a.rms,b.rms)}),quicker=(a,b)=>(b.frequency||0)>(a.frequency||0)?b:a;
 export function worstOf(list){
- return list.reduce((a,b)=>({...(b.current.peak>a.current.peak?b:a),across:both(a.across,b.across),power:both(a.power,b.power),control:both(a.control,b.control),current:both(a.current,b.current),pins:a.pins.map((p,i)=>both(p,b.pins[i])),currents:a.currents.map((p,i)=>both(p,b.currents[i])),surge:Math.max(a.surge,b.surge),steadyPeak:Math.max(a.steadyPeak,b.steadyPeak),slope:Math.max(a.slope,b.slope),voltageRhythm:quicker(a.voltageRhythm,b.voltageRhythm),currentRhythm:quicker(a.currentRhythm,b.currentRhythm)}));
+ return list.reduce((a,b)=>({...(b.current.peak>a.current.peak?b:a),across:both(a.across,b.across),power:both(a.power,b.power),conduction:Math.max(a.conduction,b.conduction),control:both(a.control,b.control),current:both(a.current,b.current),pins:a.pins.map((p,i)=>both(p,b.pins[i])),currents:a.currents.map((p,i)=>both(p,b.currents[i])),surge:Math.max(a.surge,b.surge),steadyPeak:Math.max(a.steadyPeak,b.steadyPeak),slope:Math.max(a.slope,b.slope),voltageRhythm:quicker(a.voltageRhythm,b.voltageRhythm),currentRhythm:quicker(a.currentRhythm,b.currentRhythm)}));
 }
 /** The share of the time in which a condition on the samples holds, from the second half on. */
 export function shareOf(m,test){

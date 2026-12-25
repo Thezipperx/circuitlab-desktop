@@ -66,9 +66,12 @@ export function componentStress(c,r,limit=ratingsOf(c)){
  if(c.type==='electrolytic'&&r.voltage<-.5)check(-r.voltage/.5,'Polaridad invertida');
  return {stress,reason:stress>1?reason:''};
 }
-export function advanceThermal(c,r,prior={},dt=0,enabled=true,limit=ratingsOf(c)){
+// `energy` adds up what the part took in every internal step, also between two samples; `jump` marks a step
+// that starts at an edge, where the power before it says nothing.
+export function advanceThermal(c,r,prior={},dt=0,enabled=true,limit=ratingsOf(c),jump=false){
  const load=componentStress(c,r,limit);
  const heat=enabled?load.stress+(Math.max(0,prior.heat||0)-load.stress)*Math.exp(-dt/(limit.thermalTime||1)):0;
  const failed=enabled&&(prior.failed===true||heat>=1.02);
- return {heat,failed,stress:load.stress,reason:failed?(prior.reason||load.reason||'Daño térmico'):load.reason,temperature:25+heat*((limit.maxTemperature||150)-25),glow:failed?0:c.type==='led'?Math.min(1,Math.max(0,r.current)/.01):c.type==='lamp'?Math.min(1,Math.max(0,r.power)/(limit.maxPower||1)):c.type==='bulb'?r.meta?.brightness||0:0};
+ const power=Number.isFinite(r.power)?r.power:0;
+ return {heat,failed,energy:(prior.energy||0)+(jump||prior.power===undefined?power:(prior.power+power)/2)*dt,power,stress:load.stress,reason:failed?(prior.reason||load.reason||'Daño térmico'):load.reason,temperature:25+heat*((limit.maxTemperature||150)-25),glow:failed?0:c.type==='led'?Math.min(1,Math.max(0,r.current)/.01):c.type==='lamp'?Math.min(1,Math.max(0,r.power)/(limit.maxPower||1)):c.type==='bulb'?r.meta?.brightness||0:0};
 }

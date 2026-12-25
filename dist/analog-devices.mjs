@@ -23,15 +23,16 @@ export function buildAnalog(component,context){
   d.next={on:latched,mainCurrent};d.meta={active:on,latched,gateCurrent:gate,mainCurrent};break;
  }
  case 'bridge':{
-  for(const [p,n]of [[0,1],[2,1],[3,0],[3,2]])d.diode(p,n,c.value,c.onResistance);
+  [[0,1],[2,1],[3,0],[3,2]].forEach(([p,n],i)=>d.diode(p,n,c.value,c.onResistance,c.transitTime,'charge'+i));
   d.voltage={p:1,n:3};d.meta={outputVoltage:d.diff(1,3),inputVoltage:d.diff(0,2)};break;
  }
  case 'optocoupler':{
-  const ledCurrent=d.diode(0,1,c.forwardVoltage,c.seriesResistance),conducting=d.physical?ledCurrent>1e-6:d.diff(0,1)>c.forwardVoltage,ratio=c.value/100,target=conducting?Math.max(0,ledCurrent)*ratio:0,vce=d.diff(2,3),limited=target>Math.max(0,vce)*2;
+  const ledCurrent=d.diode(0,1,c.forwardVoltage,c.seriesResistance),conducting=d.physical?ledCurrent>1e-6:d.diff(0,1)>c.forwardVoltage,ratio=c.value/100,{share,rest}=d.lag(c.responseTime,'light'),target=(conducting?Math.max(0,ledCurrent)*ratio:0)*share+rest,vce=d.diff(2,3),limited=target>Math.max(0,vce)*2;
+  if(c.responseTime>0)d.next.light=target;
   d.branch(2,3,1e-10);
   if(limited)d.branch(2,3,2);
-  else if(target>0&&d.physical)d.current(2,3,target);
-  else if(target>0){const gain=ratio/c.seriesResistance;d.coupled(2,3,0,1,gain);d.current(2,3,-gain*c.forwardVoltage);}
+  else if(target>0&&(d.physical||!conducting))d.current(2,3,target);
+  else if(target>0){const gain=ratio/c.seriesResistance*share;d.coupled(2,3,0,1,gain);d.current(2,3,rest-gain*c.forwardVoltage);}
   d.voltage={p:2,n:3};d.currentPin=2;d.meta={active:conducting,ledCurrent,collectorCurrent:Math.min(target,Math.max(0,vce)*2),saturated:limited};break;
  }
  case 'regulator':{

@@ -9,7 +9,7 @@ import {withCables} from './cables.mjs';
 import {LinearSolver,solveComplex} from './solver.mjs';
 import {resistance} from './controls.mjs';
 import {format,byType} from './catalog.mjs';
-import {thermalVoltage} from './semiconductors.mjs';
+import {saturatedCurrent,fluxOf,thermalVoltage} from './semiconductors.mjs';
 
 const BOLTZMANN=1.380649e-23,CHARGE=1.602176634e-19;
 
@@ -101,15 +101,17 @@ function reactivePatches(project,top,size,readings={},temperature=27){
  const patches=[],approximated=[],vt=thermalVoltage(temperature);
  for(const c of withCables(project).components){
   const ns=top.cp[c.id];
-  if(c.junctionCapacitance>0&&['diode','schottky','led','zener'].includes(c.type))patches.push((re,im,w)=>stampAdmittance(re,im,size,ns[0],ns[1],0,w*c.junctionCapacitance));
+  if((c.junctionCapacitance>0||c.transitTime>0)&&['diode','schottky','led','zener'].includes(c.type)){
+   const forward=Math.max(0,readings[c.id]?.current||0),stored=(c.transitTime||0)*forward/((c.ideality||1.8)*vt),total=(c.junctionCapacitance||0)+stored;patches.push((re,im,w)=>stampAdmittance(re,im,size,ns[0],ns[1],0,w*total));
+  }
   if(['npn','pnp'].includes(c.type)&&(c.cje>0||c.cjc>0||c.transitTime>0)){
    // Base charge adds tF·gm to the emitter junction at the bias point.
    const collector=Math.abs(readings[c.id]?.terminalCurrents?.[0]||0),cbe=(c.cje||0)+(c.transitTime||0)*collector/vt;
    patches.push((re,im,w)=>{stampAdmittance(re,im,size,ns[1],ns[2],0,w*cbe);stampAdmittance(re,im,size,ns[1],ns[0],0,w*(c.cjc||0));});
   }
   if(['nmos','pmos'].includes(c.type)&&(c.cgs>0||c.cgd>0))patches.push((re,im,w)=>{stampAdmittance(re,im,size,ns[1],ns[2],0,w*(c.cgs||0));stampAdmittance(re,im,size,ns[1],ns[0],0,w*(c.cgd||0));});
-  if(['capacitor','electrolytic'].includes(c.type))patches.push((re,im,w)=>stampAdmittance(re,im,size,ns[0],ns[1],0,w*c.value));
-  else if(c.type==='inductor')patches.push((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-1e6,0);stampAdmittance(re,im,size,ns[0],ns[1],0,-1/(w*c.value));});
+  if(['capacitor','electrolytic'].includes(c.type))patches.push(c.esr>0?(re,im,w)=>{const [yr,yi]=reciprocal(c.esr,-1/(w*c.value));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);}:(re,im,w)=>stampAdmittance(re,im,size,ns[0],ns[1],0,w*c.value));
+  else if(c.type==='inductor'){const slope=c.coreSaturation>0?saturatedCurrent(fluxOf(readings[c.id]?.current||0,c.coreSaturation),c.coreSaturation).slope:1;patches.push((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-1e6,0);stampAdmittance(re,im,size,ns[0],ns[1],0,-slope/(w*c.value));});}
   else if(c.type==='ferrite')patches.push((re,im,w)=>{const dc=c.dcResistance??.1,x=w*c.value/(TWO_PI*(c.cornerFrequency??3e7)),norm=c.value**2+x*x,[yr,yi]=reciprocal(dc+c.value*x*x/norm,c.value**2*x/norm);stampAdmittance(re,im,size,ns[0],ns[1],yr-1/dc,yi);});
   else if(c.type==='speaker')patches.push((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-1/c.value,0);const [yr,yi]=reciprocal(c.value,w*(c.inductance??.0002));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});
   else if(c.type==='relay')patches.push((re,im,w)=>{const r=c.windingResistance??400;stampAdmittance(re,im,size,ns[0],ns[1],-1/r,0);const [yr,yi]=reciprocal(r,w*(c.inductance??.5));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});

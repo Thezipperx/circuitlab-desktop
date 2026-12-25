@@ -11,15 +11,17 @@ const diodes=table('part vr io surge trr vf note',[
 const schottky=table('part vr io surge vf',[
  ['BAT54',30,.2,.6,.4],['BAT46',100,.15,.75,.45],['1N5817',20,1,25,.45],['1N5819',40,1,25,.6],['SB160',60,1,30,.7],['SB1100',100,1,30,.79],['1N5822',40,3,80,.525],['SB360',60,3,80,.74],['SB3100',100,3,80,.79],['SB560',60,5,150,.67],['SB5100',100,5,150,.8],['MBR1045',45,10,150,.57],['MBR10100',100,10,150,.8],['MBR20100CT',100,20,150,.8],['MBR20200CT',200,20,150,.9],['MBR3045',45,30,200,.6],
 ]);
-const bridges=table('part vr io surge',[['DB107',1000,1,30],['W10M',1000,1.5,40],['KBP310',1000,3,80],['GBU806',600,8,200],['KBU1010',1000,10,300],['KBPC2510',1000,25,300],['KBPC5010',1000,50,400]]);
-// ---- Transistors: voltage (V), current and power that they stand (A, W), transition frequency (Hz)
-const npn=table('part vce ic p ft note',[
- ['BC547B',45,.1,.5,3e8],['2N3904',40,.2,.625,3e8],['BC546B',65,.1,.5,3e8],['2N2222A',40,.6,.5,3e8],['BC337-40',45,.8,.625,1e8],['2N5551',160,.6,.625,1e8],['MPSA42',300,.5,.625,5e7],['BD139',80,1.5,12.5,1.9e8],['TIP31C',100,3,40,3e6],['TIP41C',100,6,65,3e6],['2N3055',60,15,115,2.5e6],['MJ15003',140,20,250,2e6],['2SC5200',230,15,150,3e7],['MJE13005',400,4,75,4e6,'conmutación de red'],['MJE13007',400,8,80,4e6,'conmutación de red'],
+const bridges=table('part vr io surge',[['DB107',1000,1,30],['W10M',1000,1.5,40],['KBP310',1000,3,80],['GBU806',600,8,200],['KBU1010',1000,10,300],['KBPC2510',1000,25,300],['KBPC5010',1000,50,400]]).map(b=>({...b,trr:2e-6}));
+// ---- Transistors: voltage (V), current and power that they stand (A, W), transition frequency (Hz) and how
+// long they take to turn off (s): storage plus fall with a tenth of the collector current at the base, one way
+// and the other. Where the sheet does not give it, it is the usual one of the family.
+const npn=table('part vce ic p ft off note',[
+ ['BC547B',45,.1,.5,3e8,5e-7],['2N3904',40,.2,.625,3e8,2.5e-7],['BC546B',65,.1,.5,3e8,5e-7],['2N2222A',40,.6,.5,3e8,2.85e-7],['BC337-40',45,.8,.625,1e8,5e-7],['2N5551',160,.6,.625,1e8,1e-6],['MPSA42',300,.5,.625,5e7,1.5e-6],['BD139',80,1.5,12.5,1.9e8,6e-7],['D44H11',80,10,50,5e7,6.4e-7,'conmutación rápida'],['TIP31C',100,3,40,3e6,2e-6],['TIP41C',100,6,65,3e6,1e-6],['2N3055',60,15,115,2.5e6,9e-6],['MJ15003',140,20,250,2e6,5e-6],['2SC5200',230,15,150,3e7,3e-6],['MJE13005',400,4,75,4e6,2.1e-6,'conmutación de red'],['MJE13007',400,8,80,4e6,2e-6,'conmutación de red'],
 ]);
-const pnp=table('part vce ic p ft',[
- ['BC557B',45,.1,.5,1.5e8],['2N3906',40,.2,.625,2.5e8],['BC556B',65,.1,.5,1.5e8],['2N2907A',60,.6,.4,2e8],['BC327-40',45,.8,.625,1e8],['2N5401',150,.6,.625,1e8],['MPSA92',300,.5,.625,5e7],['BD140',80,1.5,12.5,1.6e8],['TIP32C',100,3,40,3e6],['TIP42C',100,6,65,3e6],['MJ2955',60,15,115,2.5e6],['MJ15004',140,20,250,2e6],['2SA1943',230,15,150,3e7],
+const pnp=table('part vce ic p ft off',[
+ ['BC557B',45,.1,.5,1.5e8,5e-7],['2N3906',40,.2,.625,2.5e8,3e-7],['BC556B',65,.1,.5,1.5e8,5e-7],['2N2907A',60,.6,.4,2e8,1.1e-7],['BC327-40',45,.8,.625,1e8,5e-7],['2N5401',150,.6,.625,1e8,1e-6],['MPSA92',300,.5,.625,5e7,1.5e-6],['BD140',80,1.5,12.5,1.6e8,6e-7],['D45H11',80,10,50,4e7,6.4e-7],['TIP32C',100,3,40,3e6,1e-6],['TIP42C',100,6,65,3e6,7e-7],['MJ2955',60,15,115,2.5e6,6e-6],['MJ15004',140,20,250,2e6,4e-6],['2SA1943',230,15,150,3e7,2e-6],
 ]);
-const darlington=table('part vce ic p ft',[['BC517',30,1,.625,2e8],['TIP120',60,5,65,4e6],['TIP122',100,5,65,4e6],['MJ11016',120,30,200,4e6]]);
+const darlington=table('part vce ic p ft off',[['BC517',30,1,.625,2e8,1.5e-6],['TIP120',60,5,65,4e6,8.5e-6],['TIP122',100,5,65,4e6,8.5e-6],['MJ11016',120,30,200,4e6,5.5e-6]]);
 // rds in ohms with `drive` volts at the gate; low, with 4.5 V; qg in coulombs; p on a heat sink
 const nmos=table('part vds id rds drive low qg p',[
  ['2N7000',60,.2,5,10,5.3,8e-10,.4],['BS170',60,.5,5,10,undefined,8e-10,.83],['AO3400A',30,5.7,.0265,10,.032,7e-9,1.4],['IRLB8743',30,78,.0032,10,.0042,3.6e-8,140],['IRLB3034',40,195,.0017,10,.002,1.08e-7,375],
@@ -53,3 +55,30 @@ export const zenerName=(volts,watts)=>{
 /** The data of a part by its name, whatever its kind. */
 const byName=new Map(Object.entries(realParts).flatMap(([kind,list])=>list.map(p=>[p.part,{...p,kind}])));
 export const realPart=name=>byName.get(name)||null;
+
+// ---- What the speed of a part is worth in its model ------------------------------------------------------
+const round=v=>v>0?Number(v.toPrecision(3)):0;
+/** The charge that a bipolar transistor keeps, from its transition frequency and the time it takes to turn off. */
+export function storageOf({ft,off},beta=100){
+ // Turning off with a tenth of the current: first the excess goes, then the current falls.
+ const forward=1/(2*Math.PI*ft),fall=beta*forward*Math.log((.9+beta/10)/(.1+beta/10)),stored=Math.max(0,off-fall)/Math.log(2/(1+10/beta));
+ return {transitTime:round(forward),reverseTransitTime:round(stored*(1+2/beta)-2*forward)};
+}
+/** Series resistance of an aluminium electrolytic at 100 kHz: the common ones and those of low ESR. */
+export const electrolyticESR=(farads,low=false)=>round(Math.min(10,Math.max(.005,(low?1.3e-5:8e-5)/farads)));
+/** The parameters that make the model of a component as slow as its part. */
+export function speedOf(kind,data,component={}){
+ if(kind==='npn'||kind==='pnp')return data.off?storageOf(data,Math.max(20,component.value||100)):{};
+ if(kind==='darlington')return {storageTime:round((data.off||0)/3.7)}; // down to a tenth, from four times the current it needed
+ // Recovered from half an ampere with one; a signal diode, from ten milliamperes with sixty. Silicon carbide has no charge to recover.
+ if(kind==='diode')return {transitTime:/carburo/.test(data.note||'')?0:round(data.trr/(data.io<=.3?.2:Math.log(1.5)))};
+ if(kind==='schottky')return {transitTime:0};
+ if(kind==='bridge')return {transitTime:4.9e-6};
+ // Four tenths of the gate charge move the drain; the rest, the gate itself.
+ if(kind==='nmos'||kind==='pmos')return {cgs:round(.58*data.qg/data.drive),cgd:round(.42*data.qg/(.8*data.vds))};
+ // At its highest frequency an IGBT loses in each turn off what its current and voltage are worth for 2/1000 of the cycle.
+ if(kind==='igbt')return {tailTime:round(8e-3/data.fmax),tailShare:.25};
+ if(kind==='optocoupler')return {responseTime:round(1/(2*Math.PI*data.speed))};
+ if(kind==='comparator')return {delay:data.delay};
+ return {};
+}
