@@ -19,7 +19,7 @@ test('un circuito que llega no cambia: ni tramos recortados ni otra ventana',()=
  assert.equal(liveWindow({span:.02,rate:.005,speed:.005}),.02);assert.equal(liveWindow({span:.02,rate:null,speed:.005}),.02);
 });
 test('la ventana se llena en segundos y no salta con cada variación',()=>{
- for(const [span,rate]of [[.25,.004],[.003,1e-4],[.05,.002],[.005,3e-4]]){const w=liveWindow({span,rate,speed:span/4});assert.ok(w<=span);assert.ok(w/rate<=20,`${w} a ${rate}`);assert.equal(liveWindow({span,rate:rate*1.3,speed:span/4,shown:w}),w);assert.equal(liveWindow({span,rate:rate*.7,speed:span/4,shown:w}),w);}
+ for(const [span,rate]of [[.25,.004],[.003,1e-4],[.05,.002],[.005,3e-4]]){const w=liveWindow({span,rate,speed:span/4});assert.ok(w<=span);assert.ok(w/rate<=20,`${w} a ${rate}`);assert.equal(liveWindow({span,rate:rate*1.3,speed:span/4,shown:w}),w);assert.equal(liveWindow({span,rate:rate*.85,speed:span/4,shown:w}),w);}
 });
 test('la ventana corta muestra el final y guarda el resto',()=>{
  const p=loadExample('rc');let trace=null,state=null;for(let k=0;k<5;k++){const r=simulate(p,{...options,duration:.004,steps:40,initialState:state});state=r.state;trace=appendTrace(trace,r,.02);}

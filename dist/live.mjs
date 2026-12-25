@@ -41,7 +41,7 @@ export function liveWindow({span,rate,speed,shown=null}){
  if(rate===null)return shown??span;
  if(!(rate<.8*speed))return span;
  const ideal=rate*FILL;if(!(ideal>0))return shown??span;
- if(shown&&shown<span&&shown>.6*ideal&&shown<3*ideal)return shown;
+ if(shown&&shown<span&&shown>.6*ideal&&shown<2.5*ideal)return shown;
  const wanted=10*niceDivision(ideal/10);return wanted<.8*span?wanted:span;
 }
 /** The end of a trace, in a shorter window. The rest is kept for when there is room for it. */

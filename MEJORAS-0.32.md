@@ -6,7 +6,7 @@ Los dieciséis circuitos grandes ahora abren en vivo. Antes, al ponerlos en vivo
 
 - La pantalla se actualiza unas seis o siete veces por segundo, sea cual sea el circuito. La ventana no se traba.
 - Cada circuito avanza al ritmo que da el equipo, y la barra de estado lo dice: «En vivo · t 27 ms · 5 ms por segundo».
-- La base de tiempo automática se elige para que la gráfica se llene en unos segundos. Con los s/div puestos a mano se respeta lo elegido.
+- La base de tiempo automática se elige para que la gráfica se llene en menos de 20 segundos. Con los s/div puestos a mano se respeta lo elegido.
 - Al terminar una captura única, pasar a en vivo continúa desde ahí.
 - Si un tramo no converge, se repite con pasos más finos en lugar de detener todo.
 
