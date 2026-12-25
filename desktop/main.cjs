@@ -8,6 +8,7 @@ const { APP_URL, PROJECT_LIMIT, MIME_TYPES, CONTENT_SECURITY_POLICY, isAppURL,
   isAllowedExternalURL, insideDirectory, assetPath, safeFilename, exportOptions, readProjectFile, atomicWrite } = require('./security.cjs');
 const { createAutomation } = require('./automation.cjs');
 const { serverFor, clientsFor, keepHelper } = require('./assistant.cjs');
+const { revealWhenReady } = require('./reveal.cjs');
 
 // --mcp: an assistant talks to CircuitLab Studio over stdin and stdout. The window process cannot
 // read a pipe on Windows, so the same executable starts again as plain Node with the same
@@ -63,6 +64,7 @@ let boundsTimer;
 let readyResolve;
 const rendererReady = new Promise(resolve => { readyResolve = resolve; });
 const smokeErrors = [];
+let shownBy = null;
 const projectValidation = import(pathToFileURL(path.join(distRoot, 'project.mjs')).href);
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -370,8 +372,15 @@ async function start() {
   mainWindow.on('show', () => automation?.shown());
   mainWindow.on('closed', () => { clearTimeout(boundsTimer); mainWindow = null; });
   // The self-test works out of sight, except on Wayland, which never draws a window that is not shown.
-  mainWindow.once('ready-to-show', () => { if (smokePath ? process.env.WAYLAND_DISPLAY : !startHidden) { if (bounds.maximized) mainWindow.maximize(); mainWindow.show(); } });
+  const loaded = revealWhenReady(mainWindow, announced => {
+    shownBy = announced ? 'aviso' : 'espera';
+    if (!(smokePath ? process.env.WAYLAND_DISPLAY : !startHidden)) return;
+    if (!announced) console.error('La ventana se muestra sin el aviso de Electron.');
+    if (bounds.maximized) mainWindow.maximize();
+    mainWindow.show();
+  }, process.platform === 'linux' ? 500 : 5000);
   await mainWindow.loadURL(APP_URL);
+  loaded();
   if (smokePath) void runSmoke();
   else if (pendingKicad || pendingProject) rendererReady.then(() => mainWindow?.webContents.send('circuitlab:command', pendingKicad ? 'open-kicad' : 'open')).catch(() => {});
   if (automationScript || automationServer) void startAutomation();
@@ -506,8 +515,8 @@ async function runSmoke() {
     screenshots.dark1440 = smokePath.replace(/\.json$/i, '') + '-dark.png';
     await shoot(screenshots.dark1440);
     const ok = result.nodeUnavailable && /Corte superior/.test(result.analysis) && result.signals[1] === result.signals[0] + '|CR1corriente' && result.signals[2] === result.signals[0] && result.selectAll > 0 && result.components > 0 && result.simulation.samples > 1 && result.visibleSimulation === 'SIMULADO' && result.scopePaths > 0 && result.nativeFileRoundTrip && compactLayout.library && compactLayout.properties && smokeErrors.length === 0;
-    await finishSmoke({ ok, ...result, screenshot: screenshotPath, screenshots, compactLayout, darkStyles, errors: smokeErrors });
-  } catch (error) { await finishSmoke({ ok: false, error: error.message, stack: error.stack, errors: smokeErrors }); }
+    await finishSmoke({ ok, ...result, shownBy, screenshot: screenshotPath, screenshots, compactLayout, darkStyles, errors: smokeErrors });
+  } catch (error) { await finishSmoke({ ok: false, error: error.message, stack: error.stack, shownBy, errors: smokeErrors }); }
 }
 
 async function finishSmoke(result) {
