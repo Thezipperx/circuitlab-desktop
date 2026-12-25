@@ -59,9 +59,10 @@ export function diodeEvaluate(voltage,model){
 
 // The same law for many parts at once, and that of a junction that keeps a charge: `transit` times its current.
 // It does not block until the charge is gone, which is what makes a rectifier slow. With dQ/dt = transit·(alpha·i +
-// beta) the same closed form gives the current of the junction, and the terminals carry both. What does not change from one voltage to the next is worked out
-// beforehand and kept in a stretch of `laws` that starts at `at`; the answer goes to `out`: current,
-// conductance and, with charge, the current of the junction.
+// beta) the same closed form gives the current of the junction, and the terminals carry both.
+//
+// What does not change from one voltage to the next is worked out beforehand and kept in a stretch of `laws` that
+// starts at `at`; the answer goes to `out`: current, conductance and, with charge, the current of the junction.
 export const LAW=12;
 export function setLaw(laws,at,{saturation,nvt,rs}){
  const scale=nvt/rs;laws[at]=scale;laws[at+1]=Math.log(saturation/scale);laws[at+2]=saturation*rs;laws[at+3]=nvt;laws[at+4]=rs;laws[at+5]=saturation;

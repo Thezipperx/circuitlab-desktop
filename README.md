@@ -1,6 +1,6 @@
-# CircuitLab Studio 0.32.0
+# CircuitLab Studio 0.33.0
 
-Aplicación de escritorio para Windows de 64 bits para dibujar y simular circuitos analógicos, digitales y de potencia, que también abre esquemas de KiCad: 322 componentes con partes comerciales, recomendación de piezas reales según lo que mide cada circuito, con su velocidad y sus fallas, cables con largo y sección, ruido externo, osciloscopio de cuatro canales, análisis AC, ruido, Fourier, barridos, Monte Carlo y peor caso, 365 ejemplos, programación de Arduino, ESP32, ESP8266, Raspberry Pi Pico y STM32 con interrupciones, puerto serie, SPI, I2C y 1-Wire, pantallas LCD, tiras WS2811/WS2812 y electromecánica. Novedades y límites: [MEJORAS-0.32.md](MEJORAS-0.32.md).
+Aplicación de escritorio para Windows de 64 bits para dibujar y simular circuitos analógicos, digitales y de potencia, que también abre esquemas de KiCad: 322 componentes con partes comerciales, recomendación de piezas reales según lo que mide cada circuito, con su velocidad y sus fallas, cables con largo y sección, ruido externo, osciloscopio de cuatro canales, análisis AC, ruido, Fourier, barridos, Monte Carlo y peor caso, 365 ejemplos, programación de Arduino, ESP32, ESP8266, Raspberry Pi Pico y STM32 con interrupciones, puerto serie, SPI, I2C y 1-Wire, pantallas LCD, tiras WS2811/WS2812 y electromecánica. Novedades y límites: [MEJORAS-0.33.md](MEJORAS-0.33.md).
 
 ## Circuitos grandes de ejemplo
 
@@ -8,8 +8,8 @@ En **Ejemplos → Circuitos grandes** hay dieciséis proyectos completos, con su
 
 ## Abrir la aplicación
 
-- **Instalador:** `release/CircuitLab-Studio-0.32.0-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
-- **Sin instalación:** `release/CircuitLab-Studio-0.32.0-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
+- **Instalador:** `release/CircuitLab-Studio-0.33.0-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
+- **Sin instalación:** `release/CircuitLab-Studio-0.33.0-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
 
 Ambas variantes incluyen todo lo necesario: no requieren Node.js, terminal, navegador ni un servidor en ejecución. Diseñar y simular funciona sin conexión. Consultar índices de placas o importar una biblioteca desde una URL sí requiere Internet. 
 
@@ -43,7 +43,9 @@ El guardado escribe primero un archivo temporal y sustituye el destino al termin
 - Simulación en vivo pausada al minimizar; retoma el tiempo simulado al volver.
 - Preferencias y tamaño de ventana persistentes; no abre ningún puerto de red local.
 
-En las mediciones de esta PC, el motor fue **1,17–1,87× más rápido** y el anexado de historial de 96 000 muestras **7,44× más rápido**. Son mejoras de esas operaciones, no una medida de toda la aplicación. Detalles y metodología: [qa/RENDIMIENTO.md](qa/RENDIMIENTO.md).
+En la 0.33 el motor calcula los circuitos grandes **4,7× más rápido** en promedio que en la 0.32, con resultados idénticos: [MEJORAS-0.33.md](MEJORAS-0.33.md).
+
+En las mediciones de la primera edición de escritorio, el motor fue **1,17–1,87× más rápido** y el anexado de historial de 96 000 muestras **7,44× más rápido**. Son mejoras de esas operaciones, no una medida de toda la aplicación. Detalles y metodología: [qa/RENDIMIENTO.md](qa/RENDIMIENTO.md).
 
 ## Validación
 
