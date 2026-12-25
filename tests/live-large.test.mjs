@@ -2,7 +2,7 @@
 // of the computer, and samples that travel packed.
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 import {simulate} from '../dist/engine.mjs';import {loadExample} from '../dist/examples.mjs';import {largeExamples} from '../dist/large-examples.mjs';
-import {liveBatch,LivePace,liveWindow,appendTrace,viewTrace} from '../dist/live.mjs';import {packSeries,unpackResult,nodeAt,readingAt} from '../dist/packed-series.mjs';
+import {liveBatch,LivePace,liveWindow,appendTrace,viewTrace} from '../dist/live.mjs';import {packSeries,buffersOf,unpackResult,nodeAt,readingAt} from '../dist/packed-series.mjs';
 import {scopeTraces} from '../dist/scope.mjs';
 const open=name=>JSON.parse(fs.readFileSync(new URL('../dist/circuitos/'+name+'.circuitlab',import.meta.url),'utf8'));
 const options={mode:'transient',timestep:'adaptive',semiconductors:'physical',captureEvents:true,compactCapture:true};
@@ -27,12 +27,16 @@ test('la ventana corta muestra el final y guarda el resto',()=>{
 });
 test('empaquetar no cambia ningún valor, y ocupa mucho menos en un circuito digital',()=>{
  for(const [p,duration,steps]of [[loadExample('bridge-filtered'),.02,200],[loadExample('lab-ce-amp'),.002,100],[open('multiplicador-serie'),1e-4,40]]){
-  const plain=simulate(p,{...options,duration,steps}),{packed,transfer}=packSeries(plain.series);assert.ok(transfer.every(b=>b instanceof ArrayBuffer));const back=unpackResult({...plain,series:structuredClone(packed)});assert.equal(back.series.length,plain.series.length);
-  plain.series.forEach((a,i)=>{const b=back.series[i];assert.equal(b.time,a.time);assert.equal(!!b.event,!!a.event);assert.equal(!!b.synthetic,!!a.synthetic);a.nodes.forEach((v,n)=>{if(nodeAt(b,n)!==v)assert.fail('nodo '+n);});for(const id in a.readings){const x=a.readings[id],y=readingAt(b,id);for(const k of ['voltage','current','power','node'])if(x[k]!==y[k])assert.fail(id+' '+k);for(const k of ['pinVoltages','terminalCurrents'])if(x[k])assert.deepEqual(y[k],x[k]);}});
+  // The rows as objects packed afterwards, and those that the engine writes as numbers from the beginning.
+  const plain=simulate(p,{...options,duration,steps}),direct=simulate(p,{...options,duration,steps,packed:true});assert.deepEqual(direct.readings,plain.readings);assert.deepEqual(direct.state,plain.state);assert.deepEqual(direct.warnings,plain.warnings);
+  for(const packed of [packSeries(plain),direct.series]){
+  assert.ok(buffersOf(packed).every(b=>b instanceof ArrayBuffer));const back=unpackResult({...plain,series:structuredClone(packed)});assert.equal(back.series.length,plain.series.length);
+  plain.series.forEach((a,i)=>{const b=back.series[i];assert.equal(b.time,a.time);assert.equal(!!b.event,!!a.event);assert.equal(!!b.synthetic,!!a.synthetic);a.nodes.forEach((v,n)=>{if(nodeAt(b,n)!==v)assert.fail('nodo '+n);});for(const id in a.readings){const x=a.readings[id],y=readingAt(b,id);for(const k of ['voltage','current','power','node','referenceCurrent'])if(x[k]!==y[k])assert.fail(id+' '+k);if((x.energy??x.effect?.energy)!==y.energy)if(i<plain.series.length-1)assert.fail(id+' energía');for(const k of ['pinVoltages','terminalCurrents'])if(x[k])y[k].forEach((v,j)=>{if(v!==x[k][j])assert.fail(id+' '+k+' '+j);});else if(a.synthetic)assert.equal(y[k],undefined);}});
   const channel=[{name:'A',id:p.components.find(c=>c.type==='resistor').id,quantity:'current'}];assert.deepEqual(scopeTraces(back.series,channel,'none',{project:p,result:back}).traces[0].values,scopeTraces(plain.series,channel,'none',{project:p,result:plain}).traces[0].values);
   assert.equal(readingAt(back.series[1],'nadie'),undefined);assert.ok(back.historyPointLimit>=2000);
+  }
  }
  // After the start, when everything settles.
- const p=open('multiplicador-serie'),first=simulate(p,{...options,duration:5.2e-5,steps:20}),r=simulate(p,{...options,duration:5.2e-5,steps:20,initialState:first.state}),{packed}=packSeries(r.series);assert.ok(packed.data.length<.2*packed.offsets.length*packed.rows,'las columnas quietas son un solo número');
+ const p=open('multiplicador-serie'),first=simulate(p,{...options,duration:5.2e-5,steps:20}),r=simulate(p,{...options,duration:5.2e-5,steps:20,initialState:first.state,packed:true}),packed=r.series;assert.ok(packed.data.length<.2*packed.offsets.length*packed.rows,'las columnas quietas son un solo número');
 });
 test('todos los circuitos grandes abren en vivo',()=>{for(const e of largeExamples)assert.equal(open(e.id).simulation.playback,'live',e.id);});

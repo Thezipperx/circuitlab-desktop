@@ -19,6 +19,7 @@ import {controllerTiming,controllerSwitching,edgeOscillators} from './converter-
 import {crossingMargins,changedOutput,delayedTypes,hastyTypes,triggered} from './crossings.mjs';
 import {busTypes,nextBusEvent} from './bus-devices.mjs';
 import {withCables,cableEffects} from './cables.mjs';
+import {Recorder,EVENT,EDGE,SYNTHETIC} from './packed-series.mjs';
 import {disturbance,disturbanceEdge,disturbanceStep,followed,reachOf} from './interference.mjs';
 const referenceTypes=['dc','battery','ac','pulse','clock','logic','funcgen'];
 // Horizontal and vertical wire segments, found by the row or column they lie on.
@@ -161,16 +162,16 @@ export function simulatedCount(components){let grounds=0;return components.filte
 // stay out of the equations and have no reading.
 function activeNodes(components,whole){
  const plain=x=>{const out=new Array(whole.nodes.length);for(let i=0;i<out.length;i++)out[i]=x[i];return out;};
- if(!components.some(c=>c.type==='kicadpart'))return {top:whole,expand:plain};
+ if(!components.some(c=>c.type==='kicadpart'))return {top:whole,expand:plain,active:null};
  const used=new Set(components.flatMap(c=>['kicadpart','netlabel','note','ground'].includes(c.type)?[]:whole.cp[c.id]));used.delete(-1);
- if(used.size===whole.nodes.length)return {top:whole,expand:plain};
+ if(used.size===whole.nodes.length)return {top:whole,expand:plain,active:null};
  const kept=[...used].sort((a,b)=>a-b),position=new Map(kept.map((node,i)=>[node,i]));
- return {top:{...whole,nodes:kept.map(n=>whole.nodes[n]),cp:Object.fromEntries(Object.entries(whole.cp).map(([id,list])=>[id,list.map(n=>position.get(n)??-1)]))},expand:x=>{const all=Array(whole.nodes.length).fill(null);kept.forEach((node,i)=>{all[node]=x[i];});return all;}};
+ return {active:kept,top:{...whole,nodes:kept.map(n=>whole.nodes[n]),cp:Object.fromEntries(Object.entries(whole.cp).map(([id,list])=>[id,list.map(n=>position.get(n)??-1)]))},expand:x=>{const all=Array(whole.nodes.length).fill(null);kept.forEach((node,i)=>{all[node]=x[i];});return all;}};
 }
-export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=null,faults=true,automaticReference=true,captureEvents=false,compactCapture=false,resolutionWarning=null,integration='gear2',semiconductors='ideal',initialConditions='zero',temperature=27,initialGuess=null,linearize=false,timestep='fixed',onProgress=null}={}){
+export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=null,faults=true,automaticReference=true,captureEvents=false,compactCapture=false,resolutionWarning=null,integration='gear2',semiconductors='ideal',initialConditions='zero',temperature=27,initialGuess=null,linearize=false,timestep='fixed',packed=false,onProgress=null}={}){
  if(!['fixed','adaptive'].includes(timestep))throw Error('Paso temporal desconocido');if(!Number.isFinite(temperature)||temperature<-55||temperature>175)throw Error('Usá una temperatura entre −55 y 175 °C.');if(!['gear2','trapezoidal','euler'].includes(integration))throw Error('Método de integración desconocido');if(!['ideal','physical'].includes(semiconductors))throw Error('Nivel de semiconductores desconocido');if(!['zero','op'].includes(initialConditions))throw Error('Condición inicial desconocida');if(!['dc','transient'].includes(mode))throw Error('Análisis desconocido');if(!Number.isFinite(duration)||duration<=0||duration>10)throw Error('La duración debe estar entre 0 y 10 segundos.');if(!Number.isInteger(steps)||steps<2||steps>maximumCaptureSteps)throw Error('Usá entre 2 y 64 000 muestras de captura.');if(simulatedCount(project.components)>400)throw Error('El motor admite hasta 400 componentes por circuito.');if(project.components.some(c=>typeof c.type!=='string'||!Object.hasOwn(byType,c.type)))throw Error('Componente desconocido');
  const unsupported=project.components.filter(c=>byType[c.type]?.model==='symbol'&&c.type!=='kicadpart');if(unsupported.length)throw Error(`Sin modelo de simulación: ${unsupported.map(c=>c.ref+' ('+c.name+')').join(', ')}. Podés usarlos en esquemas, pero retiralos para simular.`);
- const circuit=withCables(project),whole=topology(circuit,{automaticReference}),{top,expand}=activeNodes(circuit.components,whole),cs=withTiming(circuit.components,top).map(settle),N=top.nodes.length,vs=cs.filter(c=>voltageTypes.includes(c.type)),size=N+vs.length;
+ const circuit=withCables(project),whole=topology(circuit,{automaticReference}),{top,expand,active}=activeNodes(circuit.components,whole),cs=withTiming(circuit.components,top).map(settle),N=top.nodes.length,vs=cs.filter(c=>voltageTypes.includes(c.type)),size=N+vs.length;
  const limits=cs.map(ratingsOf),physical=semiconductors==='physical',adaptive=timestep==='adaptive'&&mode==='transient',floatingNodes=new Set(),warnings=[],series=[];if(resolutionWarning)warnings.push(resolutionWarning);
  // The terminals of a board that share their net with another part: a serial port drives only those.
  const users=new Map();if(cs.some(c=>boardSpecs[c.type]))for(const c of cs)if(c.type!=='netlabel')for(const n of new Set(top.cp[c.id]))users.set(n,(users.get(n)||0)+1);
@@ -330,14 +331,18 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
   restartIntegration=fresh;soon=locating&&(moved&&++hurried<=CHAIN||hurry);lastSourceTime=time;return null;
  };
  // The last accepted step as a row of the capture: complete, or only what a trace needs.
- const fullRow=()=>{const readings=Object.create(null);for(const part of parts)readings[part.c.id]=flat.reading(part);return {time:lastSourceTime,nodes:expand(previous),readings};};
+ const fullReadings=()=>{const readings=Object.create(null);for(const part of parts)readings[part.c.id]=flat.reading(part);return readings;};
+ const fullRow=()=>({time:lastSourceTime,nodes:expand(previous),readings:fullReadings()});
  const compactRow=()=>{const readings={};for(const part of parts)readings[part.c.id]=flat.compact(part);return {time:lastSourceTime,nodes:expand(previous),readings};};
+ // Whoever asks for a packed trace gets its rows as columns of numbers, without an object for each reading.
+ const recorder=packed&&mode==='transient'&&!project.wires.some(w=>w.cable)?new Recorder(cs.map(c=>c.id),whole.cp,whole.nodes.length,active,new Set(cs.filter(c=>c.type==='emi').map(c=>c.id))):null;
+ const record=flags=>{if(recorder)recorder.add(lastSourceTime,flags,previous,flat.volts,flat.amps,flat.watts,flat.back,wear.energy,flat.flows);else series.push({...compactRow(),event:true,...(flags&EDGE?{edge:true}:{})});};
  // Preserve every electrical protocol edge while retaining only the requested
  // output rows. Every accepted interval advances storage and thermal state by
  // its physical duration, never by a repeated visible-sample duration.
  const eventCaptureLimit=compactCapture?Math.min(32000,Math.max(1000,Math.floor(300000/Math.max(1,cs.length,N))-steps)):32000;
  let capturedEvents=0,captureLimited=false;
- const captureEvent=()=>{if(!captureEvents)return;if(capturedEvents>=eventCaptureLimit){captureLimited=true;return;}capturedEvents++;series.push({...compactRow(),event:true});};
+ const captureEvent=()=>{if(!captureEvents)return;if(capturedEvents>=eventCaptureLimit){captureLimited=true;return;}capturedEvents++;record(EVENT);};
  // A spark or an edge from outside lasts less than a sample: the steps that follow it are kept too.
  const struck=noises.filter(c=>disturbanceEdge(c,0,duration)<Infinity);
  const strike=(from,to,last)=>{const shortest=struck.reduce((best,c)=>Math.min(best,disturbanceEdge(c,from,duration)-from),Infinity);if(to-from<2e-6&&shortest<2e-6)keepEdge(last);};
@@ -356,7 +361,8 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  };
  const keepEdge=last=>{
   if(!captureEvents||edges>edgeLimit||last)return;
-  if(++edges<=edgeLimit){series.push({...compactRow(),event:true,edge:true});return;}
+  if(++edges<=edgeLimit){record(EVENT|EDGE);return;}
+  if(recorder){recorder.drop(EDGE);return;}
   let kept=0;for(const old of series)if(!old.edge)series[kept++]=old;series.length=kept;
  };
  // A bus or a sketch sets the pace of its own edges, not that of a timer or a filter beside it:
@@ -431,11 +437,12 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
   lastAdvance=target;
  };
  if(protocolMode&&protocolReactive)warnings.push('Datos WS: señal con elementos reactivos; resolución interna de hasta 50 ns durante los datos.');
- if(mode==='dc'){run(0,true);series.push(fullRow());}
+ const sampled=complete=>{if(recorder)recorder.add(lastSourceTime,0,previous,flat.volts,flat.amps,flat.watts,flat.back,wear.energy,flat.flows);else series.push(complete?fullRow():compactRow());};
+ if(mode==='dc'){run(0,true);sampled(true);}
  else{
-  if(!resume&&initialConditions==='op'){run(startTime,true);series.push(fullRow());restartIntegration=true;}
-  else series.push({time:startTime,...(!resume?{synthetic:true}:{}),nodes:expand(previous),readings:resume?initialState.readings:Object.fromEntries(cs.map(c=>[c.id,{voltage:0,current:0,power:0,node:0}]))});
-  for(let i=1;i<=steps;i++){if(protocolMode)runProtocolTo(sampleTime(i));else advance(sampleTime(i));series.push(compactCapture&&i<steps?compactRow():fullRow());onProgress?.(i/steps,i*duration/steps,duration);}
+  if(!resume&&initialConditions==='op'){run(startTime,true);sampled(true);restartIntegration=true;}
+  else{const readings=resume?initialState.readings:Object.fromEntries(cs.map(c=>[c.id,{voltage:0,current:0,power:0,node:0}]));if(recorder)recorder.addReadings(startTime,resume?0:SYNTHETIC,previous,readings);else series.push({time:startTime,...(!resume?{synthetic:true}:{}),nodes:expand(previous),readings});}
+  for(let i=1;i<=steps;i++){if(protocolMode)runProtocolTo(sampleTime(i));else advance(sampleTime(i));sampled(!compactCapture||i===steps);onProgress?.(i/steps,i*duration/steps,duration);}
  }
  if(captureLimited)warnings.push('Captura de eventos limitada a '+eventCaptureLimit+' flancos: reducí la base de tiempo para inspeccionar todos los pulsos.');
  const loose=[...floatingNodes].filter(n=>!unusedSide(n));if(loose.length)warnings.push('Nodo flotante (sin camino de continua a la referencia): '+loose.map(n=>terminalNames(n).join(', ')).join(' · ')+'. Se fijó con una conductancia de 1 pS.');
@@ -444,13 +451,13 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  if(!physical&&cs.some(c=>['npn','pnp','nmos','pmos'].includes(c.type)))warnings.push('Transistores en nivel ideal: las protecciones usan límites genéricos editables.');
  for(const c of outside)if(!noises.includes(c))warnings.push(`${c.ref}: ${format(c.frequency,'Hz')} es demasiado rápido para una captura de ${format(duration,'s')}, así que ese ruido no se calculó. Reducí la duración.`);
  if(noises.length&&!entry.nodes.length&&!entry.cables.size)warnings.push(noises.map(c=>c.ref).join(', ')+': el ruido no llega a ningún nodo.');
- const {readings}=series.at(-1),cables=cableEffects(project,series,series.filter(r=>!r.synthetic));for(const [id,e]of cables)if(e.rms>e.limit)warnings.push(`Cable ${project.wires.findIndex(w=>w.id===id)+1}: ${format(Number(e.rms.toPrecision(3)),'A')} eficaces superan los ${format(Number(e.limit.toPrecision(2)),'A')} que admite su sección.`);
+ const readings=recorder?fullReadings():series.at(-1).readings,cables=cableEffects(project,series,series.filter(r=>!r.synthetic));for(const [id,e]of cables)if(e.rms>e.limit)warnings.push(`Cable ${project.wires.findIndex(w=>w.id===id)+1}: ${format(Number(e.rms.toPrecision(3)),'A')} eficaces superan los ${format(Number(e.limit.toPrecision(2)),'A')} que admite su sección.`);
  // Ampacity is checked only for wires with a declared limit.
  const wireReadings=wireCurrents(project,readings),wireEffects=Object.fromEntries(project.wires.map(w=>cables.has(w.id)?[w.id,{...cables.get(w.id),cable:true,overloaded:cables.get(w.id).rms>cables.get(w.id).limit}]:[w.id,{current:wireReadings[w.id],limit:w.maxCurrent||null,overloaded:!!w.maxCurrent&&wireReadings[w.id]!==null&&wireReadings[w.id]>w.maxCurrent}]));
  // What another capture needs to go on from here.
  charges.save(history,integrator);for(const part of parts){const {id}=part.c;if(part.state!==undefined)devices[id]=part.state;damage[id]=readings[id].effect;}
  const solution=Array.from(previous.subarray(0,size));
- return {series,readings,wireEffects,topology:whole,warnings,mode,duration,steps,startTime,integration,semiconductors,solverStats:{factorizations:linear.factorizations,reuses:linear.reuses,substeps},...(floatingNodes.size?{floatingNodes:[...floatingNodes]}:{}),...(linearize?{linearization:{matrix:linear.matrix().map(row=>Array.from(row)),size,nodes:N,cp:top.cp,solution:solution.slice(),sources:vs.map(c=>c.id),physical,temperature,shunt:gshunt}}:{}),...(compactCapture?{historyPointLimit:Math.max(2000,Math.min(96000,Math.floor(450000/Math.max(1,cs.length,N))))}:{}),...(resolutionWarning?{resolutionWarning}:{}),...(protocolMode?{protocol:{internalSteps:protocolSteps,capturedEvents,captureLimited,limit:protocolLimit,reactiveStep:protocolReactive?50e-9:null}}:{}),
+ return {series:recorder?recorder.finish():series,readings,wireEffects,topology:whole,warnings,mode,duration,steps,startTime,integration,semiconductors,solverStats:{factorizations:linear.factorizations,reuses:linear.reuses,substeps},...(floatingNodes.size?{floatingNodes:[...floatingNodes]}:{}),...(linearize?{linearization:{matrix:linear.matrix().map(row=>Array.from(row)),size,nodes:N,cp:top.cp,solution:solution.slice(),sources:vs.map(c=>c.id),physical,temperature,shunt:gshunt}}:{}),...(compactCapture?{historyPointLimit:Math.max(2000,Math.min(96000,Math.floor(450000/Math.max(1,cs.length,N))))}:{}),...(resolutionWarning?{resolutionWarning}:{}),...(protocolMode?{protocol:{internalSteps:protocolSteps,capturedEvents,captureLimited,limit:protocolLimit,reactiveStep:protocolReactive?50e-9:null}}:{}),
   state:{key:stateKey,time:mode==='dc'?0:sampleTime(steps),...(mode==='transient'?{timeGrid:{origin:grid.origin,dt:outputDt,ticks:grid.ticks+steps},...(switchers.length?{subdivisions}:{})}:{}),history:{...history},integrator:{...integrator},devices,damage,solution,readings}};
 }
 export function checkCircuit(p){
