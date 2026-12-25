@@ -8,7 +8,6 @@ import {numericSettings,settingValue,validateSettingInput} from './setting-input
 import {FieldEdits} from './field-edits.mjs';
 import {libraryItems,modelStatus,modelSummary} from './library-ui.mjs';
 import {netView,netMembers,anchorLabel,choiceSignal,signalChoice,signalLabel,signalMembers} from './net-ui.mjs';
-
 import {readSavedProjects} from './saved-projects.mjs';
 import {ScopeWindow} from './scope-window.mjs';
 import {InstrumentView} from './instrument.mjs';

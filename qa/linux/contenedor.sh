@@ -6,7 +6,7 @@ if [ "${DENTRO:-}" != 1 ]; then
   sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0 || true
   chmod +x release/*.AppImage
   node=$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")
-  exec docker run --rm --privileged --shm-size=2g -e DENTRO=1 -v "$PWD:/w" -v "$node:/node:ro" -w /w "$1" bash qa/linux/contenedor.sh
+  exec docker run --rm --init --privileged --shm-size=2g -e DENTRO=1 -v "$PWD:/w" -v "$node:/node:ro" -w /w "$1" bash qa/linux/contenedor.sh
 fi
 export PATH="/node/bin:$PATH"
 if command -v apt-get >/dev/null; then

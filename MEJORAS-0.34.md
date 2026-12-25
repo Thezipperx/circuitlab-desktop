@@ -7,6 +7,7 @@ Hasta la 0.33, Claude u otro asistente podía leer y simular un circuito, pero n
 - **Arma circuitos con palabras.** Dice qué partes hay y a qué red va cada terminal; el dibujo se hace solo, con las fuentes paradas, las señales de izquierda a derecha y etiquetas en las alimentaciones.
 - **Los cambia sin rehacerlos.** Agrega, une, suelta, mueve y quita partes. Lo que ya estaba dibujado no se mueve.
 - **Simula en la ventana.** Las señales quedan en el osciloscopio y vos ves el avance. Recibe medidas —mínimo, máximo, media, eficaz, frecuencia, ciclo útil— y qué partes se dañaron o están exigidas de más.
+- **Busca por número de pieza.** «LM2596» o «2N3904» encuentran su componente, con sus terminales y límites.
 - **Mira de cerca.** Pide una imagen del esquema a un tamaño legible, de unas partes o de un panel.
 - **Usa archivos.** Abre proyectos, esquemas de KiCad y netlists SPICE; guarda y exporta en PNG, SVG, PDF, CSV y SPICE. No reemplaza un archivo tuyo si no se lo pedís.
 - **Programa las placas** y lee su puerto serie.
@@ -37,7 +38,12 @@ CircuitLab Studio ahora también es para Linux de 64 bits, en dos formatos:
 | `CircuitLab-Studio-0.34.0-Linux-amd64.deb` | Ubuntu, Debian y derivadas. Se instala con doble clic o con `sudo apt install ./archivo.deb` |
 | `CircuitLab-Studio-0.34.0-Linux-x86_64.AppImage` | Cualquier distribución, sin instalar. Dale permiso de ejecución y abrilo |
 
-@@LINUX@@
+- Con el `.deb`, un archivo `.circuitlab` se abre con doble clic, y un esquema de KiCad con «Abrir con».
+- Lo que se guarda sin escribir la extensión la recibe, y se pregunta antes de reemplazar otro archivo.
+- Salir es Ctrl+Q.
+- Un asistente se conecta igual que en Windows, desde el mismo menú.
+
+Los dos paquetes se probaron en Ubuntu 24.04 y 26.04 y en Debian 13, y el AppImage también en Fedora 45. En cada sistema se abrió, simuló, guardó y se hizo una sesión completa como asistente. En Ubuntu y Debian se probó además con Wayland.
 
 ## Correcciones
 
