@@ -28116,8 +28116,8 @@
   "faults": true,
   "automaticReference": true,
   "mathExpression": "A*B",
-  "channelA": "U68",
-  "channelB": "CK1",
+  "channelA": "U69",
+  "channelB": "U64",
   "channelC": "",
   "channelD": "",
   "cursors": {
