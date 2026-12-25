@@ -217,7 +217,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  let hurried=0;
  let soon=false,crossingWidth=0,landing=null,opened=resume,opening=null,crossed=false,delayed=false;
  const TRIES=20,JUMPS=3;
- const marginsAt=w=>{if(w.from!==previous){w.from=previous;w.last.length=0;w.before=w.margins(pinsAt(w.part.ns,previous),devices[w.part.c.id]||{});}return w.before;};
+ const marginsAt=(w,from)=>{if(w.from!==previous){const old=w.before,elapsed=from-w.since;w.from=previous;w.since=from;w.last.length=0;w.before=w.margins(pinsAt(w.part.ns,previous),devices[w.part.c.id]||{});w.slope=old&&elapsed>0?w.before.map((m,i)=>(m-old[i])/elapsed):[];}return w.before;};
  const newSpan=(from,target)=>{hurried=0;for(const w of watched){w.tries.length=0;w.skip.length=0;}crossingWidth=Math.max((target-from)/1000,64*Number.EPSILON*Math.abs(target));if(!(landing>from))landing=null;if(!opened){opened=true;landing=opening=from+crossingWidth/2;}};
  // Null if the step can be accepted; otherwise the instant where it has to end.
  const shortened=(x,time,sampleSolution)=>{
@@ -226,12 +226,13 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
   let best=Infinity,found=null;crossed=delayed=false;
   for(const w of watched){
    if(faults&&damage[w.part.c.id]?.failed)continue;
-   const before=marginsAt(w),after=w.margins(pinsAt(w.part.ns,w.part.sampled&&sampleSolution||x),devices[w.part.c.id]||{});
+   const before=marginsAt(w,time-dt),after=w.margins(pinsAt(w.part.ns,w.part.sampled&&sampleSolution||x),devices[w.part.c.id]||{});
    for(let i=0;i<before.length;i++){
     const a=before[i],b=after[i],longer=w.last[i]; // the attempt from this same start that went too far
     if(longer&&a*b>0){
      // It did not get any closer: the input jumps later on, and what moves it has its own instant.
-     if(!w.skip[i]&&Math.abs(b-a)<.1*Math.abs(longer.b-a)*dt/longer.dt){w.skip[i]=true;w.jumps[i]=(w.jumps[i]||0)+1;}
+     // A ramp covers its share of the way even if crossing makes the input jump, as in an oscillator.
+     if(!w.skip[i]&&Math.abs(b-a)<.1*Math.abs(a)*dt/longer.dt){w.skip[i]=true;w.jumps[i]=(w.jumps[i]||0)+1;}
      continue;
     }
     if(!(a*b<=0)||a===0||w.skip[i])continue;
@@ -239,13 +240,14 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
     if(dt<=crossingWidth){
      // Only what was looked for counts: the edges between chips have tiny steps of their own.
      if(longer||time===landing){crossed=true;if(delayedTypes.has(w.part.c.type))delayed=true;}
-     if(still)w.jumps[i]=(w.jumps[i]||0)+1;else if(longer){w.found[i]=true;w.jumps[i]=0;}continue;
+     if(still&&Math.abs(a)>.1*Math.abs(b))w.jumps[i]=(w.jumps[i]||0)+1;else if(longer){w.found[i]=true;w.jumps[i]=0;}continue;
     }
     // An input that only ever jumps, as those between chips, is not worth more attempts.
     if(!w.always&&!w.found[i]&&w.jumps[i]>=JUMPS&&(w.jumps[i]=w.jumps[i]+1)%64)continue;
     if((w.tries[i]||0)>=TRIES)continue;
     w.last[i]={b,dt};
-    const part=Math.min(Math.abs(a)/(Math.abs(a)+Math.abs(b)),still?.125:1);if(part<best){best=part;found={w,i};}
+    // The slope of the last step tells where the crossing is when what follows it pushes the input away.
+    const ramp=-a/(w.slope?.[i]*dt),secant=Math.abs(a)/(Math.abs(a)+Math.abs(b)),part=ramp>secant&&ramp<1&&!still?ramp:Math.min(secant,still?.125:1);if(part<best){best=part;found={w,i};}
    }
   }
   if(!found)return null;
@@ -397,7 +399,7 @@ if(next>=mcuSettlement-tolerance)mcuSettlement=Infinity;if(Math.abs(next-mcuEven
    }substeps++;
    const refine=stepError>1&&subdivisions<256&&substeps<substepBudget&&!hit;
    if(refine&&saved){Object.assign(history,saved.history);for(const id in integrator)delete integrator[id];Object.assign(integrator,saved.integrator);Object.assign(damage,saved.damage);previous=saved.previous;restartIntegration=saved.restart;lastSourceTime=saved.source;subdivisions*=2;continue;}
-   if(refine)subdivisions*=2;else if(stepError<.15&&subdivisions>1)subdivisions/=2;
+   if(refine)subdivisions*=2;else if(stepError<.15&&subdivisions>1&&next-time>.99*span/subdivisions)subdivisions/=2;
    if(hit)subdivisions=Math.max(subdivisions,8);
    if(locating){if(crossed)subdivisions=Math.max(subdivisions,8);settleEdge(row,next,target-next<=tiny,reset);}
    time=next;
