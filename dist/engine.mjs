@@ -3,7 +3,7 @@ import {maximumCaptureSteps} from './sampling.mjs';
 import {resistance} from './controls.mjs';
 import {byType,pins,pinKey,gateTypes,format} from './catalog.mjs';
 import {ratingsOf} from './ratings.mjs';
-import {wireCurrents} from './wire-current.mjs';
+import {wireCurrents,wireGraph} from './wire-current.mjs';
 import {settle} from './device-core.mjs';
 import {FlatCircuit,voltageTypes,basicTypes} from './flat-circuit.mjs';
 import {boardSpecs} from './mcu-board.mjs';
@@ -168,16 +168,26 @@ function activeNodes(components,whole){
  const kept=[...used].sort((a,b)=>a-b),position=new Map(kept.map((node,i)=>[node,i]));
  return {active:kept,top:{...whole,nodes:kept.map(n=>whole.nodes[n]),cp:Object.fromEntries(Object.entries(whole.cp).map(([id,list])=>[id,list.map(n=>position.get(n)??-1)]))},expand:x=>{const all=Array(whole.nodes.length).fill(null);kept.forEach((node,i)=>{all[node]=x[i];});return all;}};
 }
-export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=null,faults=true,automaticReference=true,captureEvents=false,compactCapture=false,resolutionWarning=null,integration='gear2',semiconductors='ideal',initialConditions='zero',temperature=27,initialGuess=null,linearize=false,timestep='fixed',packed=false,onProgress=null}={}){
- if(!['fixed','adaptive'].includes(timestep))throw Error('Paso temporal desconocido');if(!Number.isFinite(temperature)||temperature<-55||temperature>175)throw Error('Usá una temperatura entre −55 y 175 °C.');if(!['gear2','trapezoidal','euler'].includes(integration))throw Error('Método de integración desconocido');if(!['ideal','physical'].includes(semiconductors))throw Error('Nivel de semiconductores desconocido');if(!['zero','op'].includes(initialConditions))throw Error('Condición inicial desconocida');if(!['dc','transient'].includes(mode))throw Error('Análisis desconocido');if(!Number.isFinite(duration)||duration<=0||duration>10)throw Error('La duración debe estar entre 0 y 10 segundos.');if(!Number.isInteger(steps)||steps<2||steps>maximumCaptureSteps)throw Error('Usá entre 2 y 64 000 muestras de captura.');if(simulatedCount(project.components)>400)throw Error('El motor admite hasta 400 componentes por circuito.');if(project.components.some(c=>typeof c.type!=='string'||!Object.hasOwn(byType,c.type)))throw Error('Componente desconocido');
+// What only depends on the drawing. Whoever asks several times for a project that it never changes, as the
+// calculation of a live picture does, says so with `kept`, and then it is worked out once.
+const setups=new WeakMap();
+function setupOf(project,automaticReference,kept){
+ const known=kept?setups.get(project):null;if(known?.automaticReference===automaticReference)return known;
+ if(simulatedCount(project.components)>400)throw Error('El motor admite hasta 400 componentes por circuito.');if(project.components.some(c=>typeof c.type!=='string'||!Object.hasOwn(byType,c.type)))throw Error('Componente desconocido');
  const unsupported=project.components.filter(c=>byType[c.type]?.model==='symbol'&&c.type!=='kicadpart');if(unsupported.length)throw Error(`Sin modelo de simulación: ${unsupported.map(c=>c.ref+' ('+c.name+')').join(', ')}. Podés usarlos en esquemas, pero retiralos para simular.`);
- const circuit=withCables(project),whole=topology(circuit,{automaticReference}),{top,expand,active}=activeNodes(circuit.components,whole),cs=withTiming(circuit.components,top).map(settle),N=top.nodes.length,vs=cs.filter(c=>voltageTypes.includes(c.type)),size=N+vs.length;
- const limits=cs.map(ratingsOf),physical=semiconductors==='physical',adaptive=timestep==='adaptive'&&mode==='transient',floatingNodes=new Set(),warnings=[],series=[];if(resolutionWarning)warnings.push(resolutionWarning);
+ const circuit=withCables(project),whole=topology(circuit,{automaticReference}),{top,expand,active}=activeNodes(circuit.components,whole),cs=withTiming(circuit.components,top).map(settle),vs=cs.filter(c=>voltageTypes.includes(c.type)),size=top.nodes.length+vs.length;
+ const setup={automaticReference,whole,top,expand,active,cs,vs,size,limits:cs.map(ratingsOf),stateKey:JSON.stringify({cp:top.cp,types:cs.map(c=>c.type),size}),wires:kept?wireGraph(project):undefined,moments:kept?new Map():null};
+ if(kept)setups.set(project,setup);return setup;
+}
+export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=null,faults=true,automaticReference=true,captureEvents=false,compactCapture=false,resolutionWarning=null,integration='gear2',semiconductors='ideal',initialConditions='zero',temperature=27,initialGuess=null,linearize=false,timestep='fixed',packed=false,kept=false,onProgress=null}={}){
+ if(!['fixed','adaptive'].includes(timestep))throw Error('Paso temporal desconocido');if(!Number.isFinite(temperature)||temperature<-55||temperature>175)throw Error('Usá una temperatura entre −55 y 175 °C.');if(!['gear2','trapezoidal','euler'].includes(integration))throw Error('Método de integración desconocido');if(!['ideal','physical'].includes(semiconductors))throw Error('Nivel de semiconductores desconocido');if(!['zero','op'].includes(initialConditions))throw Error('Condición inicial desconocida');if(!['dc','transient'].includes(mode))throw Error('Análisis desconocido');if(!Number.isFinite(duration)||duration<=0||duration>10)throw Error('La duración debe estar entre 0 y 10 segundos.');if(!Number.isInteger(steps)||steps<2||steps>maximumCaptureSteps)throw Error('Usá entre 2 y 64 000 muestras de captura.');
+ const {whole,top,expand,active,cs,vs,size,limits,stateKey,wires,moments}=setupOf(project,automaticReference,kept),N=top.nodes.length;
+ const physical=semiconductors==='physical',adaptive=timestep==='adaptive'&&mode==='transient',floatingNodes=new Set(),warnings=[],series=[];if(resolutionWarning)warnings.push(resolutionWarning);
  // The terminals of a board that share their net with another part: a serial port drives only those.
  const users=new Map();if(cs.some(c=>boardSpecs[c.type]))for(const c of cs)if(c.type!=='netlabel')for(const n of new Set(top.cp[c.id]))users.set(n,(users.get(n)||0)+1);
  const attachedTerminals=c=>boardSpecs[c.type]?top.cp[c.id].map(n=>n<0||users.get(n)>1):null;
  // Where it starts: from rest, or from where another capture of the same circuit ended.
- const stateKey=JSON.stringify({cp:top.cp,types:cs.map(c=>c.type),size}),resume=mode==='transient'&&initialState?.key===stateKey,startTime=resume?initialState.time:0,saved=name=>Object.assign(Object.create(null),resume?structuredClone(initialState[name]||{}):{}),history=saved('history'),integrator=saved('integrator'),devices=saved('devices'),damage=saved('damage');
+ const resume=mode==='transient'&&initialState?.key===stateKey,startTime=resume?initialState.time:0,saved=name=>Object.assign(Object.create(null),resume?kept?initialState[name]:structuredClone(initialState[name]||{}):{}),history=saved('history'),integrator=saved('integrator'),devices=saved('devices'),damage=saved('damage');
  if(!resume)for(const c of cs)if(Number.isFinite(c.ic)&&c.ic!==0&&['capacitor','electrolytic','inductor'].includes(c.type))history[c.id]=c.type==='inductor'&&c.coreSaturation>0?fluxOf(c.ic,c.coreSaturation):c.ic;
  const outputDt=duration/steps;if(!(outputDt>0))throw Error('Paso temporal fuera de rango.');
  if(mode==='transient'&&!resume)initialClockLevels(cs,top,devices,startTime);
@@ -187,7 +197,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  const agendaMCU=boards.length>0&&(captureEvents||busy.length>0||hasBus||boards.some(c=>usesBus(c,attachedTerminals(c)))),protocolMode=mode==='transient'&&(busy.length>0||agendaMCU||hasBus),protocolReactive=hasController&&cs.some(c=>['capacitor','electrolytic','inductor','relay','transformer','motor','crystal','speaker','motorac','motor3ac','contactor','solenoid','actuator'].includes(c.type)),protocolInputs=hasController||agendaMCU?protocolInputsWithAgenda(cs,top):new Set();
  // What every iteration asks about each part, worked out once.
  const parts=cs.map((c,i)=>({c,ns:top.cp[c.id],attached:attachedTerminals(c),esr:c.esr>0&&['capacitor','electrolytic'].includes(c.type)?c.esr:0,core:c.type==='inductor'&&c.coreSaturation>0?c.coreSaturation:0,transit:physical&&c.transitTime>0?c.transitTime:0,stores:physical&&['npn','pnp'].includes(c.type)&&(c.transitTime>0||c.reverseTransitTime>0),delay:physical&&c.type==='comparator'&&c.delay>0?c.delay:0,extended:!basicTypes.has(c.type),physical:physical&&!calibratedTypes.has(c.type),events:isStrip(c)?protocolInputs.has(c.id):hasController,meter:c.type==='ohmmeter',sampled:sampledTypes.has(c.type),resistance:resistance(c),onResistance:limits[i].onResistance||.5,moving:0,emf:0}));
- const linear=new LinearSolver(size),flat=new FlatCircuit({parts,nodes:N,sources:vs,linear,physical,temperature,vt:thermalVoltage(temperature),integration,adaptive,faults,limits,followsEdges:agendaMCU,energized:(...at)=>meterEnergized(...at),warnings}),{charges,wear}=flat;
+ const linear=new LinearSolver(size),flat=new FlatCircuit({parts,nodes:N,sources:vs,linear,physical,temperature,vt:thermalVoltage(temperature),integration,adaptive,faults,limits,followsEdges:agendaMCU,energized:(...at)=>meterEnergized(...at),warnings,moments}),{charges,wear}=flat;
  parts.forEach((part,i)=>{const {id}=part.c;if(id in devices)part.state=devices[id];if(id in damage)wear.load(i,damage[id]);});charges.load(history,integrator);flat.watchFailures();
  const previous=flat.previous;if(resume)previous.set(initialState.solution);else if(Array.isArray(initialGuess)&&initialGuess.length===size)previous.set(initialGuess);
  const broken=part=>faults&&wear.failed[part.index]!==0,stateOf=part=>part.state||{},partsOf=choose=>parts.filter(part=>choose(part.c)),at=node=>node<0?0:previous[node];
@@ -453,7 +463,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  if(noises.length&&!entry.nodes.length&&!entry.cables.size)warnings.push(noises.map(c=>c.ref).join(', ')+': el ruido no llega a ningún nodo.');
  const readings=recorder?fullReadings():series.at(-1).readings,cables=cableEffects(project,series,series.filter(r=>!r.synthetic));for(const [id,e]of cables)if(e.rms>e.limit)warnings.push(`Cable ${project.wires.findIndex(w=>w.id===id)+1}: ${format(Number(e.rms.toPrecision(3)),'A')} eficaces superan los ${format(Number(e.limit.toPrecision(2)),'A')} que admite su sección.`);
  // Ampacity is checked only for wires with a declared limit.
- const wireReadings=wireCurrents(project,readings),wireEffects=Object.fromEntries(project.wires.map(w=>cables.has(w.id)?[w.id,{...cables.get(w.id),cable:true,overloaded:cables.get(w.id).rms>cables.get(w.id).limit}]:[w.id,{current:wireReadings[w.id],limit:w.maxCurrent||null,overloaded:!!w.maxCurrent&&wireReadings[w.id]!==null&&wireReadings[w.id]>w.maxCurrent}]));
+ const wireReadings=wireCurrents(project,readings,wires),wireEffects=Object.fromEntries(project.wires.map(w=>cables.has(w.id)?[w.id,{...cables.get(w.id),cable:true,overloaded:cables.get(w.id).rms>cables.get(w.id).limit}]:[w.id,{current:wireReadings[w.id],limit:w.maxCurrent||null,overloaded:!!w.maxCurrent&&wireReadings[w.id]!==null&&wireReadings[w.id]>w.maxCurrent}]));
  // What another capture needs to go on from here.
  charges.save(history,integrator);for(const part of parts){const {id}=part.c;if(part.state!==undefined)devices[id]=part.state;damage[id]=readings[id].effect;}
  const solution=Array.from(previous.subarray(0,size));

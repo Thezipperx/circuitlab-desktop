@@ -40,14 +40,14 @@ const pinsAt=(ix,x,v=new Array(ix.length))=>{for(let i=0;i<ix.length;i++)v[i]=x[
 
 export class FlatCircuit{
  /** `parts` brings, for each component, what the engine knows about it; `outside` says what comes from the outside. */
- constructor({parts,nodes,sources,linear,physical,temperature,vt,integration,adaptive,faults,limits,followsEdges,energized,warnings}){
+ constructor({parts,nodes,sources,linear,physical,temperature,vt,integration,adaptive,faults,limits,followsEdges,energized,warnings,moments=null}){
   const n=parts.length,ground=linear.size,list=pick=>Int32Array.from(parts,pick);
   Object.assign(this,{parts,nodes,sources,linear,ground,physical,temperature,vt,adaptive,faults,followsEdges,energized,warnings});
   this.b=new Float64Array(ground+1);this.previous=new Float64Array(ground+1);
   this.rooms=[0,1,2].map(()=>new Float64Array(ground+1));this.held=new Float64Array(ground+1);
   this.time=this.dt=0;this.dc=true;this.hold=false;this.sample=null;this.era=0;this.restarted=true;
   this.scale=1;this.stray=0;this.shunt=0;this.trial=null;
-  parts.forEach((part,i)=>{part.index=i;part.ix=part.ns.map(node=>node<0?ground:node);part.state=undefined;part.next=undefined;part.model=null;if(part.extended){part.era=-1;part.accepted=part.ix.map(()=>0);part.revision=0;part.moments=[0,1].map(()=>new Moment(part,temperature,followsEdges));for(const m of part.moments)m.device.ground=ground;part.build=null;}});
+  parts.forEach((part,i)=>{part.index=i;part.ix=part.ns.map(node=>node<0?ground:node);part.state=undefined;part.next=undefined;part.model=null;if(part.extended){part.era=-1;part.accepted=part.ix.map(()=>0);part.revision=0;part.moments=moments?.get(i)||[0,1].map(()=>new Moment(part.ix));moments?.set(i,part.moments);for(const m of part.moments)m.start(part,temperature,followsEdges,ground);part.build=null;}});
   const pin=k=>list(p=>p.ix[k]??ground);this.first=pin(0);this.second=pin(1);this.third=pin(2);
   this.reads=Uint8Array.from(parts,p=>p.extended?CHIP:readAs.get(p.c.type)??IDLE);
   // What each part keeps from one step to the next.

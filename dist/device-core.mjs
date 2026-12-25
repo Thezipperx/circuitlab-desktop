@@ -22,13 +22,18 @@ const FROZEN=1,ACCEPTED=2,LESS=4,SHARE=8,POSITIVE=16;
  * looked at besides its terminals and its state: the clock, the phase of the step, the frozen voltages or
  * the accepted ones. Without them, an answer is good for as long as its terminals stay the same. */
 export class Moment{
- constructor(part,temperature,followsEdges){
-  const list=()=>new Array(part.ix.length).fill(0);
-  this.v=list();this.frozen=list();this.sample=null;this.accepted=null;this.prior=NOTHING;this.dc=true;this.physical=part.physical;this.temperature=temperature;this.protocolEvents=part.events;this.followsEdges=followsEdges;this.attached=part.attached;this.poweredCircuit=false;
+ constructor(nodes){
+  const list=()=>new Array(nodes.length).fill(0);
+  this.v=list();this.frozen=list();this.sample=null;this.accepted=null;this.prior=NOTHING;this.dc=true;this.physical=false;this.temperature=27;this.protocolEvents=false;this.followsEdges=false;this.attached=null;this.poweredCircuit=false;
   this.clock=this.span=0;this.held=false;this.floor=false;this.brief=false;
   this.timed=this.phased=this.sampled=this.looked=false;
   this.good=false;this.state=undefined;this.revision=0; // of the accepted voltages
-  this.device=new Device(part.ix);
+  this.device=new Device(nodes);
+ }
+ /** For a part of a new calculation. */
+ start(part,temperature,followsEdges,ground){
+  this.physical=part.physical;this.temperature=temperature;this.protocolEvents=part.events;this.followsEdges=followsEdges;this.attached=part.attached;this.good=false;
+  this.device.ground=ground;this.device.placedWires=this.device.placedLinks=0;
  }
  get time(){this.timed=true;return this.clock;}
  get dt(){this.timed=true;return this.floor?Math.max(1e-15,this.span||1e-6):this.span;}
