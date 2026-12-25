@@ -11,6 +11,7 @@ import {coupledLabels} from './coupled-devices.mjs';
 import {controllerLabels} from './converter-control.mjs';
 import {busLabels} from './bus-devices.mjs';
 import {boardSpecs} from './mcu-board.mjs';
+import {shapeBounds} from './drawn-bounds.mjs';
 
 const chipNames={arduino:'UNO',esp32:'ESP32',dff:'D FF',counter:'CTR',mux:'MUX',display:'7 SEG','555':'NE555',seven:'BCD · 7 SEG',adc:'ADC',dac:'DAC'};
 const pinFont=9;
@@ -46,26 +47,9 @@ export function symbolBounds(c,scale=1){
  const strip=ledStripLayout(c);if(strip)return strip.bounds;
  const layout=chipLayout(c.type);
  if(layout){const {body,title}=layout,ps=extraPins[c.type];return {x:Math.min(body.x-2,...ps.map(p=>p.x-6)),y:Math.min(body.y-2,title.y-title.fontSize-3,...ps.map(p=>p.y-6)),w:Math.max(body.x+body.w+2,...ps.map(p=>p.x+6))-Math.min(body.x-2,...ps.map(p=>p.x-6)),h:Math.max(body.y+body.h+2,...ps.map(p=>p.y+6))-Math.min(body.y-2,title.y-title.fontSize-3,...ps.map(p=>p.y-6))};}
- // Covers drawn strokes, terminal handles and inscriptions of non-chip symbols.
- // Rotation is applied later by componentBounds(), using all four corners.
- let box={x:-56,y:-37,w:112,h:74};
- if(c.type==='ground')box={x:-22,y:-36,w:44,h:52};
- else if(c.type==='probe')box={x:-10,y:-36,w:20,h:46};
- else if(c.type==='netlabel'){const flag=netFlag(c,scale);box={x:flag.x-3,y:flag.y-3,w:flag.w+6,h:39-flag.y};}
- else if(c.type==='note'){const rows=String(c.text||'').split(/\s*\|\s*/),size=c.fontSize||13,line=c.fontSize?size*1.2:17,width=Math.max(60,...rows.map(r=>r.length*size*.55));box={x:(c.align==='r'?-width:c.align==='c'?-width/2:0)-6,y:-size-3,w:width+12,h:rows.length*line+10};}
- else if(['npn','pnp','nmos','pmos','jfet','pjfet','bridge','igbt','darlington','tl431','npnbias','pnpbias','nmosdep','triode','pentode','tubediode','dpdt','transformer2'].includes(c.type))box={x:-56,y:-56,w:112,h:112};
- else if(c.type==='relay')box={x:-56,y:-66,w:112,h:103};
- else if(c.type==='contactor')box={x:-68,y:-100,w:136,h:207};
- else if(c.type==='motor3ac')box={x:-66,y:-40,w:132,h:80};
- else if(c.type==='limitswitch')box={x:-56,y:-42,w:112,h:84};
- else if(['regulator','regulatorneg','scr','triac'].includes(c.type))box={x:-56,y:-37,w:112,h:c.type.startsWith('regulator')?93:83};
- else if(c.type==='opampsupply')box={x:-66,y:-66,w:132,h:132};
- else if(c.type==='pot')box={x:-56,y:-37,w:112,h:83};
- else if(c.type==='ldr')box={x:-56,y:-44,w:112,h:81};
- else if(['opamp','comparator'].includes(c.type))box={x:-56,y:-42,w:112,h:84};
- else if(c.type==='threephase')box={x:-56,y:-42,w:112,h:79};
- else if(c.type==='rgbled')box={x:-56,y:-46,w:112,h:87};
- else if(c.type==='phototransistor')box={x:-56,y:-50,w:112,h:87};
- else if(['ujt','put','optoac'].includes(c.type))box={x:-66,y:-38,w:132,h:76};
- return box;
+ // The box is what is drawn. Rotation is applied later by componentBounds(), using all four corners.
+ if(c.type==='netlabel'){const flag=netFlag(c,scale);return {x:flag.x-3,y:flag.y-3,w:flag.w+6,h:39-flag.y};}
+ if(c.type==='note'){const rows=String(c.text||'').split(/\s*\|\s*/),size=c.fontSize||13,line=c.fontSize?size*1.2:17,width=Math.max(60,...rows.map(r=>r.length*size*.55));return {x:(c.align==='r'?-width:c.align==='c'?-width/2:0)-6,y:-size-3,w:width+12,h:rows.length*line+10};}
+ if(c.type==='pot')return {x:-52,y:-12,w:104,h:55};
+ return shapeBounds(c)||{x:-52,y:-27,w:104,h:54};
 }

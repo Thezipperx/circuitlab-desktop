@@ -160,3 +160,8 @@ html:root body .project-card{align-items:center;gap:14px}
 .project-card .example-picture{flex:none;width:120px;height:74px;padding:5px;border:1px solid var(--ui-border);border-radius:7px}
 .project-card>div{flex:1;min-width:0}
 .export-buttons{display:flex;gap:6px;flex:none}
+
+/* ───────── Detalles ───────── */
+/* Un cable que pasa por detrás de una etiqueta se sigue viendo. */
+html:root body .component-label rect{fill-opacity:.8}
+.dock-pane[data-pane=log]:empty::before{content:"Acá quedan anotados cada simulación y sus avisos.";display:block;padding:36px;text-align:center;color:var(--ui-muted)}
