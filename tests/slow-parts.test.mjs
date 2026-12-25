@@ -63,3 +63,8 @@ test('the resistor of an inrush is chosen for the energy that it takes at the st
  const p={version:1,id:'p',name:'p',wires:[],components:[c('ground','GND',0,['0']),c('dc','V1',310,['A','0']),c('resistor','R1',47,['A','B']),c('electrolytic','C1',1e-4,['B','0'])]},item=adviseCircuit(p,simulate(p,{mode:'transient',duration:.1,steps:400,timestep:'adaptive',semiconductors:'physical',faults:false})).items.find(i=>i.type==='resistor');
  assert.match(item.notes[0],/4\.[78] J/);assert.ok(item.parts[0].ratings.maxPower>=.5*1e-4*310**2);
 });
+test('the fuse that is suggested stands the start of its own circuit',()=>{
+ const parts=fuse=>({version:1,id:'p',name:'p',wires:[],components:[c('ground','GND',0,['0']),c('dc','V1',310,['A','0']),c('fuse','F1',.01,['A','F'],fuse?{ratings:{maxCurrent:fuse}}:{}),c('resistor','R1',47,['F','B'],strong),c('electrolytic','C1',1e-3,['B','0'],strong),c('resistor','R2',1000,['B','0'],strong)]}),go=(p,faults)=>simulate(p,{mode:'transient',duration:1,steps:2000,timestep:'adaptive',semiconductors:'physical',faults});
+ const chosen=adviseCircuit(parts(),go(parts(),false)).items.find(i=>i.type==='fuse').parts[0].ratings.maxCurrent;
+ assert.equal(go(parts(chosen),true).readings.F1.effect.failed,false,chosen+' A');assert.equal(go(parts(.5),true).readings.F1.effect.failed,true);
+});

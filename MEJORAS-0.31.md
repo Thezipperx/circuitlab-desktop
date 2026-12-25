@@ -54,12 +54,12 @@ El relé, el de dos polos y el biestable se dibujan como en un plano: bobina rec
 
 - La potencia media se suma en cada paso del cálculo, no solo en las muestras que se dibujan.
 - La marca roja de sobrecarga miraba el último instante y daba falsas alarmas en circuitos pulsados. Ahora usa el promedio térmico.
-- Una resistencia que limita la carga inicial se elige por la energía que absorbe al arrancar. En el variador trifásico, la sugerida se quemaba.
+- Una resistencia que limita la carga inicial se elige por la energía que absorbe al arrancar. Un fusible también tiene en cuenta el arranque. En el variador trifásico se quemaban los dos.
 - Un transistor que maneja una bobina con su diodo ya no se confunde con un convertidor elevador.
 
 ## Comprobación
 
-Las simulaciones de los ejemplos anteriores dan lo mismo que en la 0.30.0. Las piezas sugeridas se pusieron en todos los ejemplos y se volvió a simular: ninguna se daña.
+Las simulaciones de los ejemplos anteriores dan lo mismo que en la 0.30.0. Los dieciséis circuitos grandes llegan al final. Las piezas sugeridas se pusieron en todos los ejemplos y en cuatro de los grandes de potencia, y se volvió a simular: ninguna se daña.
 
 ## Límites
 

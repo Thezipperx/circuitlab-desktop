@@ -181,7 +181,10 @@ export const rules={
   return {role:`Transfiere energía a ${q(f,'Hz')}`,seen:[['Primario',`${q(m.across.rms,'V')} · ${q(m.current.rms,'A')}`]],needs:[need('Potencia','≥',Math.max(.5,va*1.3),'VA'),say(`Relación de vueltas ${format(c.value,'')} a 1`),say(f>1000?'Núcleo de ferrita, con entrehierro si guarda energía':'Núcleo de hierro laminado o toroidal'),...(x.mains?[say('Aislación de 3 kV entre bobinados')]:[])],notes:[],parts:[]};
  },
  transformer2:(...a)=>rules.transformer(...a),
- fuse(c,m){const i=m.current.rms*1.5,r=steps(fuses,Math.max(i,.05))??Math.ceil(i),slow=m.surge>4*Math.max(m.current.rms,.02);return {role:'Protección',seen:[['Corriente eficaz',q(m.current.rms,'A')],['Pico de arranque',q(m.surge,'A')]],needs:[need('Corriente nominal','=',r,'A'),say(slow?'Retardado (T), por el pico de arranque':'Rápido (F)')],notes:[],parts:[idea(`Fusible ${slow?'T':'F'} ${q(r,'A')} · 250 V`,{maxCurrent:r})]};},
+ fuse(c,m){
+  // It has to let the start go by: what melts it is the heat that the current leaves in its own response time.
+  const tau=c.ratings?.thermalTime??.05;let warm=0,worst=0;for(let k=1;k<m.times.length;k++){const heat=m.flow[k]**2;warm=heat+(warm-heat)*Math.exp((m.times[k-1]-m.times[k])/tau);worst=Math.max(worst,warm);}
+  const i=Math.max(m.current.rms*1.5,Math.sqrt(worst*1.3)),r=steps(fuses,Math.max(i,.05))??Math.ceil(i),slow=m.surge>4*Math.max(m.current.rms,.02);return {role:'Protección',seen:[['Corriente eficaz',q(m.current.rms,'A')],['Pico de arranque',q(m.surge,'A')]],needs:[need('Corriente nominal','=',r,'A'),say(slow?'Retardado (T), por el pico de arranque':'Rápido (F)')],notes:[],parts:[idea(`Fusible ${slow?'T':'F'} ${q(r,'A')} · 250 V`,{maxCurrent:r})]};},
  // ---- Contacts and loads ----
  switch(c,m){const v=up(volts,Math.max(m.across.peak,closed(m,m.across.peak))*1.2),i=up(amps,m.current.peak*1.5);return {role:'',group:v<=30&&i<=.5?'Llaves y pulsadores comunes':null,seen:[['Tensión abierta',q(m.across.peak,'V')],['Corriente',q(m.current.peak,'A')]],needs:[need('Contactos','≥',v,'V'),need('Corriente','≥',i,'A')],notes:v>60?['En continua los contactos cortan mucho menos que en alterna: mirá la columna DC de la hoja de datos.']:[],parts:[]};},
  button:(...a)=>rules.switch(...a),
