@@ -81,3 +81,11 @@ test('a chain of clocked parts settles at once, not one sample per stage',()=>{
  // The clock falls at the middle of each cycle; the count is right in every sample but the one on the edge.
  for(const s of r.series){const cycles=s.time*1000+.5,near=Math.abs(cycles-Math.round(cycles));if(near>.05)assert.equal(value(s),Math.floor(cycles)%256,String(s.time));}
 });
+test('a junction with a large series resistance still blocks: JFET current sources match the square law',()=>{
+ // I = IDSS(1 − I·R/VP)² with IDSS = 5 mA, VP = 2 V and R = 1 kΩ.
+ const expected=(6-Math.sqrt(11))/2.5/1000;
+ for(const semiconductors of ['ideal','physical']){
+  const r=transient(circuit(c('jfet','Q1',-2,['VCC','O1','S1']),c('resistor','R1',1000,['S1','O1']),c('resistor','R2',1000,['O1','GND']),c('pjfet','Q2',2,['O2','VCC','S2']),c('resistor','R3',1000,['VCC','S2']),c('resistor','R4',1000,['O2','GND'])),1e-3,20,{semiconductors});
+  for(const ref of ['R2','R4'])assert.ok(Math.abs(r.readings[ref].voltage-1000*expected)<.002,semiconductors+' '+ref+' '+r.readings[ref].voltage);
+ }
+});

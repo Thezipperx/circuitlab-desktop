@@ -40,9 +40,12 @@ function refineOmega(start,x){
 // voltage limiting and an overshooting Newton step cannot overflow.
 export function diodeParameters({forwardVoltage,referenceCurrent=.01,ideality=1.8,seriesResistance=.5,temperature=27,saturationCurrent=0}){
  const rs=Math.max(seriesResistance,1e-4),nvt=ideality*thermalVoltage(temperature);
- // Forward voltage is specified at the terminals, so subtract the ohmic drop.
- const junction=Math.max(.05,forwardVoltage-referenceCurrent*rs);
- const base=saturationCurrent>0?saturationCurrent:referenceCurrent/Math.expm1(junction/(ideality*thermalVoltage(27)));
+ // Forward voltage is specified at the terminals, so subtract the ohmic drop. Where the resistance would
+ // take a large part of it, as in the gate of a JFET, the voltage is that of a smaller current: otherwise
+ // nothing would be left for the junction, which would conduct both ways.
+ const share=referenceCurrent*rs/forwardVoltage,reference=share>.25?referenceCurrent*(.25/share)**2:referenceCurrent;
+ const junction=Math.max(.05,forwardVoltage-reference*rs);
+ const base=saturationCurrent>0?saturationCurrent:reference/Math.expm1(junction/(ideality*thermalVoltage(27)));
  return {saturation:saturationAt(base,temperature,ideality),nvt,rs};
 }
 export function diodeEvaluate(voltage,{saturation,nvt,rs}){
