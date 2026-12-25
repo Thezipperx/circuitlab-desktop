@@ -37,6 +37,7 @@ Se revisaron los símbolos de todos los componentes. Los signos + y − del oper
 - **Ejemplos** muestra un dibujo de cada circuito, con buscador y categorías. Ahí están también los dieciséis circuitos grandes.
 - **Exportar** guarda el plano como PNG, SVG o PDF, o lo copia para pegarlo en otro programa.
 - Pestañas de hojas, avisos, ventanas y propiedades más claras y cómodas.
+- **Análisis** sigue al circuito: la lista de señales se actualiza al editar, y al abrir otro proyecto no queda el gráfico del anterior.
 - En el tema oscuro, los valores de **Lecturas** eran casi invisibles. Ahora se leen bien, y los textos secundarios tienen más contraste en los dos temas.
 
 ## Velocidad

@@ -97,6 +97,8 @@ test('el panel analiza, aplica las piezas y avisa cuando el circuito cambió',()
  assert.match(html,/Analizar el circuito/);assert.equal(panel.card(p.components[1]),'');
  panel.run();assert.match(html,/Convertidor reductor/);assert.match(html,/1N5822/);assert.match(panel.card(p.components.find(c=>c.ref==='D1')),/Para armarlo/);
  panel.useAll();assert.equal(p.components.find(c=>c.ref==='D1').part,'1N5822');assert.match(html,/1N5822 en uso/);assert.equal(panel.stale,false);
- revision++;panel.render();assert.match(html,/cambió después de este análisis/);assert.equal(panel.card(p.components[1]),'');
- p={...p,id:'otro'};panel.shown();assert.match(html,/Analizar el circuito/);
+ revision++;panel.refresh();assert.match(html,/cambió después de este análisis/);assert.equal(panel.card(p.components[1]),'');
+ // Another circuit is opened with the tab in sight: nothing of the previous one may stay, nor arrive later.
+ p={...p,id:'otro'};panel.refresh();assert.match(html,/Analizar el circuito/);assert.doesNotMatch(html,/1N5822|Convertidor/);
+ const silent={postMessage(){},terminate(){this.ended=true;}};panel.createWorker=()=>silent;panel.run();assert.match(html,/Midiendo/);p={...p,id:'tercero'};panel.refresh();assert.equal(silent.ended,true);assert.match(html,/Analizar el circuito/);assert.equal(panel.worker,null);
 });
