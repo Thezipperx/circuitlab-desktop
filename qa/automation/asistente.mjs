@@ -56,7 +56,7 @@ await run('project.example',{id:'component-arduino'});check('un programa con un 
 check('programar la placa',await run('firmware.set',{ref:'U1',source:'void setup(){ Serial.begin(9600); pinMode(13,OUTPUT); }\nvoid loop(){ digitalWrite(13,!digitalRead(13)); Serial.println(millis()); delay(10); }'}));
 check('simularla',await call('circuitlab_simulate',{duration:'100m',signals:['V(U1.D13)']}),r=>near(r.value.signals[0].frequency,50,.05));check('leer el puerto serie',await run('firmware.serial',{ref:'U1'}),r=>/\d+\r?\n\d+/.test(r.value.output));
 check('abrir un circuito grande',await run('project.example',{id:'fuente-conmutada-240w'}),r=>r.value.parts===134);
-check('simularlo con avance',await call('circuitlab_simulate',{duration:'2m',signals:['V(BULK)','V(VOUT)'],wait:200},{progressToken:'p'}),r=>r.value.signals.length===2&&notes.some(n=>n.params?.progressToken==='p'));await look('ver una hoja','hoja',{area:'esquema',sheet:'4'},20000);
+check('simularlo con avance',await call('circuitlab_simulate',{duration:'5m',signals:['V(BULK)','V(VOUT)'],wait:200},{progressToken:'p'}),r=>r.value.signals.length===2&&notes.some(n=>n.params?.progressToken==='p'));await look('ver una hoja','hoja',{area:'esquema',sheet:'4'},20000);
 check('un cálculo largo contesta antes de terminar',await call('circuitlab_simulate',{duration:'5m',wait:1}),r=>r.value.running&&r.ms<6000);check('cortarlo',await run('simulation.cancel'),r=>r.value.cancelled);check('seguir trabajando',await run('schematic.parts',{limit:1}),r=>r.value.total===134);
 
 // ---- the farewell -------------------------------------------------------------------------------------------
