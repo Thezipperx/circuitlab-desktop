@@ -1,0 +1,48 @@
+# Arma los paquetes de Linux y los prueba en máquinas de GitHub. Corre a mano, en cada etiqueta de versión y en las
+# ramas de trabajo que terminan en "linux".
+name: Linux
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**linux']
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  armar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:linux
+      - uses: actions/upload-artifact@v7
+        with:
+          name: paquetes
+          path: |
+            release/*.AppImage
+            release/*.deb
+          retention-days: 7
+  probar:
+    needs: armar
+    strategy:
+      fail-fast: false
+      matrix: { sistema: [ubuntu-24.04, ubuntu-26.04] }
+    runs-on: ${{ matrix.sistema }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v8
+        with: { name: paquetes, path: release }
+      - run: bash qa/linux/probar.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: 'pruebas-${{ matrix.sistema }}', path: salida-linux, retention-days: 7 }

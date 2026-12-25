@@ -5,6 +5,7 @@
   "description": "CircuitLab Studio: diseño y simulación de circuitos",
   "author": "CircuitLab Studio",
   "main": "desktop/main.cjs",
+  "desktopName": "circuitlab-studio.desktop",
   "type": "module",
   "scripts": {
     "postinstall": "install-electron",
@@ -12,7 +13,8 @@
     "start:web": "node server.mjs",
     "test": "node --test tests/*.test.mjs",
     "pack": "electron-builder --win --x64 --dir --publish never",
-    "build": "electron-builder --win --x64 --publish never"
+    "build": "electron-builder --win --x64 --publish never",
+    "build:linux": "electron-builder --linux --x64 --publish never"
   },
   "devDependencies": {
     "electron": "44.5.1",
@@ -65,6 +67,30 @@
     },
     "asarUnpack": [
       "desktop/mcp.cjs"
-    ]
+    ],
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "executableName": "circuitlab-studio",
+      "artifactName": "CircuitLab-Studio-${version}-Linux-${arch}.${ext}",
+      "icon": "build/icons",
+      "category": "Education;Science;Electronics;Engineering",
+      "synopsis": "Diseño y simulación de circuitos",
+      "description": "Dibujá y simulá circuitos analógicos, digitales y de potencia, con osciloscopio, análisis, programación de placas y esquemas de KiCad.",
+      "maintainer": "CircuitLab Studio <Thezipperx@users.noreply.github.com>",
+      "syncDesktopName": true,
+      "desktop": {
+        "entry": {
+          "Name[es]": "CircuitLab Studio",
+          "Comment[es]": "Diseño y simulación de circuitos",
+          "Keywords": "circuito;circuit;SPICE;Arduino;KiCad;simulación;"
+        }
+      }
+    }
   }
 }
