@@ -89,11 +89,13 @@ define('schematic.parts',{summary:'Partes del esquema con su tipo, su valor y si
  }});
 define('schematic.properties',{summary:'Propiedades de una parte que se pueden cambiar con schematic.set.',ui:'Panel Propiedades',params:{ref:'referencia'},
  run:({ref}={})=>{const c=byRef(current(),ref);return {ref:c.ref,type:c.type,terminals:terminalNames(c),values:Object.fromEntries(editable(c).map(k=>[k,c[k]??defaults(c)[k]??0])),...(c.part?{part:c.part}:{}),...(c.ratings?{ratings:c.ratings}:{})};}});
+/** What a command changes in its place is tried on a copy first: it never leaves a circuit that could not be saved. */
+function edit(change){const trial=structuredClone(current());change(trial);validateProject(trial);page().edit(()=>change(current()));}
 define('schematic.set',{summary:'Cambia valores de una parte, su pieza comercial (part) o sus límites (ratings). Con parts, los de varias a la vez. Se puede deshacer.',ui:'Panel Propiedades',params:{ref:'referencia',values:'{propiedad: valor}, por ejemplo {"value":"4k7"} o {"part":"2N3904"}',parts:'{referencia: {propiedad: valor}, …} · en lugar de ref y values'},
  run:({ref,values,parts}={})=>{
   const project=current(),wanted=parts??{[ref]:values};if(!wanted||typeof wanted!=='object'||!Object.keys(wanted).length)fail('Hace falta ref y values, o parts.');
   const next=new Map();for(const [r,v]of Object.entries(wanted)){const c=byRef(project,r);if(!v||typeof v!=='object'||!Object.keys(v).length)fail('values debe traer al menos una propiedad.');try{next.set(c.id,setFields(c,v));}catch(error){fail(`${r} ${error.message}`);}}
-  page().edit(()=>{for(const [id,c]of next){const target=project.components.find(o=>o.id===id);for(const key of Object.keys(target))if(!(key in c))delete target[key];Object.assign(target,c);}});
+  edit(p=>{for(const [id,c]of next){const target=p.components.find(o=>o.id===id);for(const key of Object.keys(target))if(!(key in c))delete target[key];Object.assign(target,c);}});
   const said=(r,v)=>Object.fromEntries(Object.keys(v).map(k=>[k,k==='firmware'?'cargado':next.get(byRef(current(),r).id)[k]]));
   return parts?{changed:Object.fromEntries(Object.entries(parts).map(([r,v])=>[r,said(r,v)]))}:{ref,values:said(ref,values)};
  }});
@@ -125,7 +127,7 @@ define('schematic.cable',{summary:'Convierte cables del dibujo en cables reales,
   if(wires!==undefined&&!Array.isArray(wires))fail('wires debe ser una lista de números.');
   const p=current(),all=p.wires.map((_,i)=>i+1),chosen=wires?.map(Number)??all;for(const n of chosen)if(!all.includes(n))fail(`No existe el cable ${n}: hay ${all.length}.`);
   const cable=ideal?null:validateCable({length,section,kind,fast});
-  page().edit(()=>{for(const n of chosen){const w=p.wires[n-1];if(cable)w.cable={...cable};else delete w.cable;}});
+  edit(p=>{for(const n of chosen){const w=p.wires[n-1];if(cable)w.cable={...cable};else delete w.cable;}});
   return {wires:chosen.length,...(cable?{cable,resistance:tidy(cableModel(cable).resistance),limit:tidy(cableModel(cable).limit)}:{})};
  }});
 define('schematic.check',{summary:'Revisa el circuito: terminales sueltos, falta de GND y partes sin modelo.',ui:'Pestaña Problemas',run:()=>checkCircuit(current())});
@@ -141,7 +143,7 @@ define('edit.redo',{summary:'Rehace lo deshecho.',ui:'Edición → Rehacer (Ctrl
 const boardOf=ref=>{const c=byRef(current(),ref);return boardSpecs[c.type]?c:fail(`${ref} no lleva programa: solo las placas y los microcontroladores.`);};
 define('firmware.get',{summary:'Devuelve el programa de una placa y lo que recibe por el puerto serie.',ui:'Código',params:{ref:'referencia de la placa'},run:({ref}={})=>{const c=boardOf(ref);return {ref,board:c.type,source:c.firmware||'',...(c.serialInput?{serialInput:c.serialInput}:{}),...(c.libraries?.length?{libraries:c.libraries.map(l=>l.name)}:{})};}});
 define('firmware.set',{summary:'Comprueba un sketch de Arduino y lo carga en una placa. Si tiene un error, dice en qué línea y no cambia nada.',ui:'Código → Programar',params:{ref:'referencia de la placa',source:'el sketch',serialInput:'texto que recibirá por el puerto serie · opcional'},
- run:({ref,source,serialInput}={})=>{const c=boardOf(ref);if(source===undefined&&serialInput===undefined)fail('Falta source.');const next=setFields(c,{...(source!==undefined?{firmware:source}:{}),...(serialInput!==undefined?{serialInput}:{})});page().edit(()=>{Object.assign(current().components.find(o=>o.id===c.id),next);});return {ref,lines:next.firmware.split('\n').length,loaded:true};}});
+ run:({ref,source,serialInput}={})=>{const c=boardOf(ref);if(source===undefined&&serialInput===undefined)fail('Falta source.');const next=setFields(c,{...(source!==undefined?{firmware:source}:{}),...(serialInput!==undefined?{serialInput}:{})});edit(p=>{Object.assign(p.components.find(o=>o.id===c.id),next);});return {ref,lines:next.firmware.split('\n').length,loaded:true};}});
 define('firmware.serial',{summary:'Lo que la placa escribió por el puerto serie en la última simulación, y si su programa se detuvo por un error.',ui:'Código → Monitor serie',params:{ref:'referencia de la placa',last:'últimos caracteres · por defecto 2000'},
  run:({ref,last=2000}={})=>{const c=boardOf(ref),r=page().result?.()||fail('Primero simulá el circuito con simulation.run.'),meta=r.readings?.[c.id]?.meta||{},text=meta.serialOutput||'';return {ref,output:text.slice(-num(last,'last',{min:1,max:100000})),length:text.length,...(meta.runtimeError?{error:meta.runtimeError}:{})};}});
 

@@ -51,6 +51,10 @@ const startHidden = !smokePath && app.commandLine.hasSwitch('hidden');
 let mainWindow = null;
 let ready = false;
 let activePath = null;
+// The files that were chosen in this session, in a dialog or by a command. When the history goes back to the circuit of
+// one of them, the page asks for it to be the file of the window again; it cannot ask for any other.
+const knownFiles = new Set();
+const useFile = file => { activePath = file; if (file) knownFiles.add(file); };
 // A file given when starting: a KiCad schematic, or a circuit of ours. The desktops of Linux hand it over as an address.
 const fileIn = (list, pattern) => { const found = list.slice(1).find(value => pattern.test(value) && !value.startsWith('-')); if (!found) return null; try { return /^file:\/\//i.test(found) ? fileURLToPath(found) : found; } catch { return null; } };
 let pendingKicad = fileIn(process.argv, /\.kicad_(pro|sch)$/i);
@@ -75,7 +79,8 @@ else {
     if (argv.includes('--automation')) { if (!automation && !assistantRefused) void startAutomation({ announce: true }); return; }
     if (!mainWindow) return;
     const kicad = fileIn(argv, /\.kicad_(pro|sch)$/i), project = kicad ? null : fileIn(argv, /\.circuitlab$/i);
-    if (kicad) { pendingKicad = path.resolve(folder, kicad); command('open-kicad'); } else if (project) { pendingProject = path.resolve(folder, project); command('open'); }
+    if (kicad) pendingKicad = path.resolve(folder, kicad); else if (project) pendingProject = path.resolve(folder, project);
+    if (kicad || project) rendererReady.then(() => command(kicad ? 'open-kicad-given' : 'open-given')).catch(() => {});
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
@@ -176,6 +181,7 @@ function installIPC() {
     if (!value || typeof value !== 'object' || typeof value.name !== 'string' || value.name.length > 200 || typeof value.dirty !== 'boolean') throw Error('Estado de proyecto inválido.');
     documentState = { name: value.name.replace(/[\x00-\x1f]/g, ' ').trim() || 'Circuito sin título', dirty: value.dirty };
     if (value.resetPath === true) activePath = null;
+    else if (value.path !== undefined) activePath = knownFiles.has(value.path) ? value.path : null;
     updateTitle();
     if (closePending && value.closeReady === true) {
       closePending = false;
@@ -183,13 +189,15 @@ function installIPC() {
     }
     return true;
   });
-  handle('circuitlab:open-project', () => withDialog(async () => {
-    const given = pendingProject; pendingProject = null;
+  // What the system handed over is opened only when it is asked for: whoever says no to it keeps nothing pending.
+  handle('circuitlab:open-project', asked => withDialog(async () => {
+    const given = asked === true ? pendingProject : null; pendingProject = null;
+    if (asked === true && !given) return null;
     const result = given ? { canceled: false, filePaths: [path.resolve(given)] } : await dialog.showOpenDialog(mainWindow, { title: 'Abrir circuito', properties: ['openFile'], filters: [{ name: 'Proyectos de CircuitLab Studio', extensions: ['circuitlab', 'json'] }] });
     if (result.canceled || !result.filePaths[0]) return null;
     const filePath = result.filePaths[0];
     const content = await validateProjectContent(await readProjectFile(filePath));
-    activePath = filePath;
+    useFile(filePath);
     return { content, path: filePath, name: path.basename(filePath) };
   }));
   handle('circuitlab:save-project', value => withDialog(async () => {
@@ -204,7 +212,7 @@ function installIPC() {
       if (!target) return null;
     }
     await atomicWrite(target, content);
-    activePath = target;
+    useFile(target);
     return { path: target, name: path.basename(target) };
   }));
   handle('circuitlab:export-pdf', value => withDialog(async () => {
@@ -215,9 +223,10 @@ function installIPC() {
     await atomicWrite(target, content);
     return { path: target, name: path.basename(target) };
   }));
-  handle('circuitlab:open-kicad', () => withDialog(async () => {
-    const chosen = pendingKicad ? { canceled: false, filePaths: [path.resolve(pendingKicad)] } : await dialog.showOpenDialog(mainWindow, { title: 'Abrir esquema de KiCad', properties: ['openFile'], filters: [{ name: 'Esquema de KiCad', extensions: ['kicad_sch', 'kicad_pro'] }] });
-    pendingKicad = null;
+  handle('circuitlab:open-kicad', asked => withDialog(async () => {
+    const given = asked === true ? pendingKicad : null; pendingKicad = null;
+    if (asked === true && !given) return null;
+    const chosen = given ? { canceled: false, filePaths: [path.resolve(given)] } : await dialog.showOpenDialog(mainWindow, { title: 'Abrir esquema de KiCad', properties: ['openFile'], filters: [{ name: 'Esquema de KiCad', extensions: ['kicad_sch', 'kicad_pro'] }] });
     const { canceled, filePaths } = chosen;
     if (canceled || !filePaths[0]) return null;
     return readKicadBundle(filePaths[0]);
@@ -389,13 +398,13 @@ async function start() {
   await mainWindow.loadURL(APP_URL);
   loaded();
   if (smokePath) void runSmoke();
-  else if (pendingKicad || pendingProject) rendererReady.then(() => mainWindow?.webContents.send('circuitlab:command', pendingKicad ? 'open-kicad' : 'open')).catch(() => {});
+  else if (pendingKicad || pendingProject) rendererReady.then(() => mainWindow?.webContents.send('circuitlab:command', pendingKicad ? 'open-kicad-given' : 'open-given')).catch(() => {});
   if (automationScript || automationServer) void startAutomation();
 }
 
 async function startAutomation({ announce = false } = {}) {
   automation = createAutomation({ app, window: () => mainWindow, ready: rendererReady, readKicadBundle, readFile: readProjectFile, checkProject: validateProjectContent, atomicWrite, profileRoot,
-    currentFile: { get: () => activePath, set: file => { activePath = file; } }, quit: () => { allowClose = true; app.quit(); },
+    currentFile: { get: () => activePath, set: useFile }, quit: () => { allowClose = true; app.quit(); },
     onActivity: () => { assistantSeen = true; tellAssistant(); } });
   try {
     if (automationScript) {

@@ -10,6 +10,7 @@ import {partsFor,findPart,valueChanged,realInputs} from './parts.mjs';
 import {realParts,realPart} from './part-data.mjs';
 import {useAdvice} from './part-advice.mjs';
 import {boardSpecs} from './mcu-board.mjs';
+import {validateFirmwareData} from './firmware-data.mjs';
 import {compileSketch} from './sketch-compiler.mjs';
 import {libraryItems} from './library-ui.mjs';
 import {relocateWires,GRID} from './geometry.mjs';
@@ -82,6 +83,8 @@ export function setFields(c,fields){
   if(!boardSpecs[c.type])throw Error('no lleva programa: solo las placas y los microcontroladores.');
   if(libraries!==undefined)next.libraries=libraries;if(firmware!==undefined){compileSketch(String(firmware),c.type,{libraries:next.libraries||[]});next.firmware=String(firmware);next.serialInput='';next.programRevision=((c.programRevision||0)+1)%1e9;}
   if(serialInput!==undefined)next.serialInput=String(serialInput);
+  // A project with more than a board admits could not be saved nor opened again.
+  validateFirmwareData(next);
  }
  return next;
 }

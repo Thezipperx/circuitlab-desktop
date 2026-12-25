@@ -40,3 +40,9 @@ test('save as and exports use explicit dialog bridge operations',async()=>{
 test('failed write reports error and leaves document dirty',async()=>{
  const f=fixture({saveProject:async()=>{throw Error('disco lleno');}});f.project().name='Pendiente';f.session.changed();assert.equal(await f.session.save(),false);assert.equal(f.session.dirty,true);assert.match(f.notifications.at(-1),/disco lleno/);
 });
+test('a file that cannot be opened leaves the window with the file of the circuit it still shows',async()=>{
+ let content;const f=fixture({openProject:async()=>({name:'Otro.json',path:'otro',content})});content=JSON.stringify({...f.project(),name:'Otro'});await f.session.open();
+ f.session.load=()=>{throw Error('no se entiende');};f.api.openProject=async()=>({name:'Roto.json',path:'roto',content});assert.equal(await f.session.open(),false);
+ assert.equal(f.session.file.path,'otro');assert.equal(f.documents.at(-1).path,'otro');assert.match(f.notifications.at(-1),/No se pudo abrir: no se entiende/);
+ const g=fixture({openProject:async()=>({name:'Roto.json',path:'roto',content:'{'})});assert.equal(await g.session.open(),false);assert.equal(g.session.file,null);assert.equal(g.documents.at(-1).resetPath,true);
+});

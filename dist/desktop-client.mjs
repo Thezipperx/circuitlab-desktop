@@ -14,6 +14,8 @@ export class DesktopSession {
   this.backup();
   if(!this.opening){this.file=null;this.baseline='';this.dirty=true;this.update({resetPath:true});}
  }
+ /** The history went back to a circuit that had its own file, or none: Save has to write there again, or ask. */
+ resume(file,baseline){this.file=file;this.baseline=baseline;this.dirty=this.serialize()!==baseline;this.update(file?.path?{path:file.path}:{resetPath:true});}
  async save(saveAs=false){
   if(this.busy)return false;
   this.busy=true;
@@ -27,17 +29,21 @@ export class DesktopSession {
   }catch(error){this.notify('No se pudo guardar: '+error.message);return false;}
   finally{this.busy=false;}
  }
- async open(){
+ /** `given` opens the file that the system handed over, instead of asking for one. */
+ async open(given=false){
   if(this.busy||!await this.confirmReplace(this.dirty))return false;
   this.busy=true;
   try{
-   const file=await this.api.openProject();if(!file)return false;
+   const file=await this.api.openProject(given);if(!file)return false;
    const next=JSON.parse(file.content);
    this.opening=true;
    try{this.load(next);}finally{this.opening=false;}
    this.file=file;this.baseline=this.serialize();this.dirty=false;this.update();
    this.notify('Proyecto abierto: '+file.name);return true;
-  }catch(error){this.notify('No se pudo abrir: '+error.message);return false;}
+  }catch(error){
+   // The circuit on screen is still the one before: so is its file.
+   this.update(this.file?.path?{path:this.file.path}:{resetPath:true});this.notify('No se pudo abrir: '+error.message);return false;
+  }
   finally{this.busy=false;}
  }
  async export(content,suggestedName,type){
@@ -48,7 +54,7 @@ export class DesktopSession {
   try{
    if(command==='save'||command==='save-as')return await this.save(command==='save-as');
    if(command==='save-and-close'){const saved=await this.save();this.api.setDocument({name:this.project().name,dirty:!saved||this.dirty,closeReady:true});return saved;}
-   if(command==='open')return await this.open();
+   if(command==='open'||command==='open-given')return await this.open(command==='open-given');
    if(command==='new'&&!await this.confirmReplace(this.dirty))return;
    return await this.actions[command]?.();
   }catch(error){this.notify(error.message);}

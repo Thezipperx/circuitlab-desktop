@@ -1,16 +1,16 @@
 'use strict';
 
 const { contextBridge, ipcRenderer } = require('electron');
-const commands = new Set(['new', 'open', 'save', 'save-as', 'save-and-close', 'export', 'help', 'examples', 'simulate', 'scope', 'undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'analysis', 'palette', 'open-kicad', 'assistant']);
+const commands = new Set(['new', 'open', 'save', 'save-as', 'save-and-close', 'export', 'help', 'examples', 'simulate', 'scope', 'undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'analysis', 'palette', 'open-kicad', 'assistant', 'open-given', 'open-kicad-given']);
 
 // Only these narrow capabilities cross the isolated renderer boundary.
 contextBridge.exposeInMainWorld('circuitlabDesktop', Object.freeze({
   getInfo: () => ipcRenderer.invoke('circuitlab:get-info'),
-  openProject: () => ipcRenderer.invoke('circuitlab:open-project'),
+  openProject: (given) => ipcRenderer.invoke('circuitlab:open-project', given === true),
   saveProject: (value) => ipcRenderer.invoke('circuitlab:save-project', value),
   exportFile: (value) => ipcRenderer.invoke('circuitlab:export-file', value),
   exportPdf: (value) => ipcRenderer.invoke('circuitlab:export-pdf', value),
-  openKicad: () => ipcRenderer.invoke('circuitlab:open-kicad'),
+  openKicad: (given) => ipcRenderer.invoke('circuitlab:open-kicad', given === true),
   setDocument: (value) => ipcRenderer.invoke('circuitlab:set-document', value),
   signalReady: () => ipcRenderer.invoke('circuitlab:ready'),
   assistantSetup: () => ipcRenderer.invoke('circuitlab:assistant-setup'),
