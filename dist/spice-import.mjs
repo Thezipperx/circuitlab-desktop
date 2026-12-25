@@ -1,7 +1,7 @@
-// SPICE netlist import. A netlist has no geometry, so parts go on a grid and
-// their terminals connect through net labels, which keeps any topology readable.
-import {makeComponent,pins} from './catalog.mjs';
-import {applyPart} from './parts.mjs';
+// SPICE netlist import. A netlist has no geometry: the drawing is made here, as for a circuit made of words.
+import {makeComponent} from './catalog.mjs';
+import {drawParts} from './autodraw.mjs';
+import {terminalNames} from './terminals.mjs';
 
 const suffixes={t:1e12,g:1e9,meg:1e6,k:1e3,mil:2.54e-5,m:1e-3,u:1e-6,n:1e-9,p:1e-12,f:1e-15};
 export function spiceNumber(text){
@@ -48,41 +48,34 @@ function sourceSpec(parts){
 }
 
 export function importNetlist(text,name='Netlist importada'){
- const lines=logicalLines(text),models=parseModels(lines),project={version:1,id:crypto.randomUUID(),name,description:'Importado de una netlist SPICE.',components:[],wires:[]},skipped=[];
- let slot=0,labels=0;
- const place=()=>{const column=slot%5,row=Math.floor(slot/5);slot++;return {x:200+column*280,y:180+row*240};};
- const add=(type,at,extra={})=>{const c=makeComponent(type,at.x,at.y,project.components);Object.assign(c,extra);project.components.push(c);return c;};
- const safeNet=net=>String(net).replace(/[^\p{L}\p{N}_+\-.]/gu,'_').slice(0,24)||'N';
- const connect=(c,index,net,direction)=>{
-  const point=pins(c)[index];
-  if(net==='0'||/^gnd$/i.test(net)){add('ground',{x:point.x,y:point.y+30});return;}
-  const offsets={up:[0,-20],down:[0,20],left:[-20,0],right:[20,0]},[dx,dy]=offsets[direction],end={x:point.x+dx,y:point.y+dy};
-  const rotation={up:0,down:180,left:270,right:90}[direction],local={up:[0,-30],down:[0,30],left:[-30,0],right:[30,0]}[direction];
-  add('netlabel',{x:end.x+local[0],y:end.y+local[1]},{net:safeNet(net),rotation});
-  project.wires.push({id:crypto.randomUUID(),points:[{...point},end]});labels++;
- };
- const two=(type,nets,extra)=>{const c=add(type,place(),extra);connect(c,0,nets[0],'up');connect(c,1,nets[1],'up');return c;};
+ const lines=logicalLines(text),models=parseModels(lines),items=[],skipped=[],taken=[];
+ const safeNet=net=>net==='0'||/^gnd$/i.test(net)?'GND':String(net).replace(/[^\p{L}\p{N}_+\-.]/gu,'_').slice(0,24)||'N';
+ /** A part with the name that the netlist gives it, if it can have it. */
+ const add=(ref,type,nets,extra={})=>{const c=Object.assign(makeComponent(type,0,0,taken),extra);if(/^[A-Za-z][A-Za-z0-9_]{0,24}$/.test(ref)&&!taken.some(o=>o.ref===ref))c.ref=ref;taken.push(c);items.push({c,nets:nets.map(safeNet)});return c;};
  for(const line of lines){
   if(line.startsWith('.'))continue;
   const parts=tokens(line),ref=parts[0],kind=ref[0].toUpperCase();
   try{
    switch(kind){
-    case 'R':two('resistor',parts.slice(1,3),{value:spiceNumber(parts[3])});break;
-    case 'C':two('capacitor',parts.slice(1,3),{value:spiceNumber(parts[3])});break;
-    case 'L':two('inductor',parts.slice(1,3),{value:spiceNumber(parts[3])});break;
-    case 'V':{const spec=sourceSpec(parts.slice(3));two(spec.type,parts.slice(1,3),spec);break;}
-    case 'I':{const spec=sourceSpec(parts.slice(3));two('current',parts.slice(1,3),{value:spec.value});break;}
-    case 'D':{const model=models.get(parts[3]?.toLowerCase())?.params||{};two(model.bv?'zener':'diode',parts.slice(1,3),{...(model.bv?{value:model.bv}:{}),...(model.is?{saturationCurrent:model.is}:{}),...(model.n?{ideality:model.n}:{}),...(model.rs?{seriesResistance:model.rs}:{}),...(model.cjo?{junctionCapacitance:model.cjo}:{}),...(model.tt?{transitTime:model.tt}:{})});break;}
-    case 'Q':{const model=models.get(parts[4]?.toLowerCase()),p=model?.params||{},c=add(model?.kind==='PNP'?'pnp':'npn',place(),{...(p.bf?{value:p.bf}:{}),...(p.is?{saturationCurrent:p.is}:{}),...(p.vaf?{earlyVoltage:p.vaf}:{}),...(p.cje?{cje:p.cje}:{}),...(p.cjc?{cjc:p.cjc}:{}),...(p.tf?{transitTime:p.tf}:{}),...(p.tr?{reverseTransitTime:p.tr}:{})});connect(c,0,parts[1],'up');connect(c,1,parts[2],'left');connect(c,2,parts[3],'down');break;}
-    case 'M':{const model=models.get(parts[5]?.toLowerCase()),p=model?.params||{},pmos=model?.kind==='PMOS',c=add(pmos?'pmos':'nmos',place(),{...(p.vto!==undefined?{value:p.vto}:{}),...(p.kp?{transconductance:p.kp}:{}),...(p.lambda!==undefined?{lambda:p.lambda}:{}),...(p.cgso?{cgs:p.cgso}:{}),...(p.cgdo?{cgd:p.cgdo}:{})});connect(c,0,parts[1],'up');connect(c,1,parts[2],'left');connect(c,2,parts[3],'down');break;}
-    case 'E':case 'G':{const c=add(kind==='E'?'vcvs':'vccs',place(),{value:spiceNumber(parts[5])});connect(c,0,parts[3],'left');connect(c,1,parts[4],'left');connect(c,2,parts[1],'right');connect(c,3,parts[2],'right');break;}
+    case 'R':add(ref,'resistor',parts.slice(1,3),{value:spiceNumber(parts[3])});break;
+    case 'C':add(ref,'capacitor',parts.slice(1,3),{value:spiceNumber(parts[3])});break;
+    case 'L':add(ref,'inductor',parts.slice(1,3),{value:spiceNumber(parts[3])});break;
+    case 'V':{const spec=sourceSpec(parts.slice(3));add(ref,spec.type,parts.slice(1,3),spec);break;}
+    case 'I':{const spec=sourceSpec(parts.slice(3));add(ref,'current',parts.slice(1,3),{value:spec.value});break;}
+    case 'D':{const model=models.get(parts[3]?.toLowerCase())?.params||{};add(ref,model.bv?'zener':'diode',parts.slice(1,3),{...(model.bv?{value:model.bv}:{}),...(model.is?{saturationCurrent:model.is}:{}),...(model.n?{ideality:model.n}:{}),...(model.rs?{seriesResistance:model.rs}:{}),...(model.cjo?{junctionCapacitance:model.cjo}:{}),...(model.tt?{transitTime:model.tt}:{})});break;}
+    case 'Q':{const model=models.get(parts[4]?.toLowerCase()),p=model?.params||{};add(ref,model?.kind==='PNP'?'pnp':'npn',parts.slice(1,4),{...(p.bf?{value:p.bf}:{}),...(p.is?{saturationCurrent:p.is}:{}),...(p.vaf?{earlyVoltage:p.vaf}:{}),...(p.cje?{cje:p.cje}:{}),...(p.cjc?{cjc:p.cjc}:{}),...(p.tf?{transitTime:p.tf}:{}),...(p.tr?{reverseTransitTime:p.tr}:{})});break;}
+    case 'M':{const model=models.get(parts[5]?.toLowerCase()),p=model?.params||{},pmos=model?.kind==='PMOS';add(ref,pmos?'pmos':'nmos',parts.slice(1,4),{...(p.vto!==undefined?{value:p.vto}:{}),...(p.kp?{transconductance:p.kp}:{}),...(p.lambda!==undefined?{lambda:p.lambda}:{}),...(p.cgso?{cgs:p.cgso}:{}),...(p.cgdo?{cgd:p.cgdo}:{})});break;}
+    case 'E':case 'G':{add(ref,kind==='E'?'vcvs':'vccs',[parts[3],parts[4],parts[1],parts[2]],{value:spiceNumber(parts[5])});break;}
     default:skipped.push(ref);
    }
   }catch{skipped.push(ref);}
  }
- if(!project.components.length)throw Error('No se encontraron componentes compatibles en la netlist.');
- if(!project.components.some(c=>c.type==='ground'))add('ground',{x:100,y:100});
- project.simulation={mode:'dc',duration:.02,steps:400,speed:'auto'};
- return {project,skipped,labels};
+ if(!items.length)throw Error('No se encontraron componentes compatibles en la netlist.');
+ const drawn=drawParts(items,{terminalName:(c,i)=>terminalNames(c)[i]}),components=[...items.map(i=>i.c),...drawn.components];
+ if(!components.some(c=>c.type==='ground')){const c=makeComponent('ground',-100,100,components);components.push(c);}
+ // The time that the netlist asks for is the one that the circuit opens with.
+ let simulation={mode:'dc',duration:.02,steps:400,speed:'auto'};const tran=lines.find(l=>/^\.tran\s/i.test(l));
+ if(tran)try{const duration=spiceNumber(tokens(tran)[2]);if(duration>0&&duration<=10)simulation={...simulation,mode:'transient',duration};}catch{}
+ const project={version:1,id:crypto.randomUUID(),name,description:'Importado de una netlist SPICE.',components,wires:drawn.wires.map(({points})=>({id:crypto.randomUUID(),points})),simulation};
+ return {project,skipped,labels:drawn.components.filter(c=>c.type==='netlabel').length};
 }
-export {applyPart};

@@ -1,6 +1,6 @@
-# CircuitLab Studio 0.33.0
+# CircuitLab Studio 0.34.0
 
-Aplicación de escritorio para Windows de 64 bits para dibujar y simular circuitos analógicos, digitales y de potencia, que también abre esquemas de KiCad: 322 componentes con partes comerciales, recomendación de piezas reales según lo que mide cada circuito, con su velocidad y sus fallas, cables con largo y sección, ruido externo, osciloscopio de cuatro canales, análisis AC, ruido, Fourier, barridos, Monte Carlo y peor caso, 365 ejemplos, programación de Arduino, ESP32, ESP8266, Raspberry Pi Pico y STM32 con interrupciones, puerto serie, SPI, I2C y 1-Wire, pantallas LCD, tiras WS2811/WS2812 y electromecánica. Novedades y límites: [MEJORAS-0.33.md](MEJORAS-0.33.md).
+Aplicación de escritorio para Windows y Linux de 64 bits para dibujar y simular circuitos analógicos, digitales y de potencia, que también abre esquemas de KiCad: 322 componentes con partes comerciales, recomendación de piezas reales según lo que mide cada circuito, con su velocidad y sus fallas, cables con largo y sección, ruido externo, osciloscopio de cuatro canales, análisis AC, ruido, Fourier, barridos, Monte Carlo y peor caso, 365 ejemplos, programación de Arduino, ESP32, ESP8266, Raspberry Pi Pico y STM32 con interrupciones, puerto serie, SPI, I2C y 1-Wire, pantallas LCD, tiras WS2811/WS2812 y electromecánica. Un asistente como Claude o Codex puede armar, simular y medir circuitos en su ventana. Novedades y límites: [MEJORAS-0.34.md](MEJORAS-0.34.md).
 
 ## Circuitos grandes de ejemplo
 
@@ -8,12 +8,19 @@ En **Ejemplos → Circuitos grandes** hay dieciséis proyectos completos, con su
 
 ## Abrir la aplicación
 
-- **Instalador:** `release/CircuitLab-Studio-0.33.0-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
-- **Sin instalación:** `release/CircuitLab-Studio-0.33.0-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
+En Windows:
 
-Ambas variantes incluyen todo lo necesario: no requieren Node.js, terminal, navegador ni un servidor en ejecución. Diseñar y simular funciona sin conexión. Consultar índices de placas o importar una biblioteca desde una URL sí requiere Internet. 
+- **Instalador:** `release/CircuitLab-Studio-0.34.0-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
+- **Sin instalación:** `release/CircuitLab-Studio-0.34.0-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
 
-Los ejecutables son compilaciones locales sin certificado de firma digital. La variante portátil guarda las preferencias y copias locales en el perfil de Windows; no transporta esos datos dentro del EXE.
+En Linux:
+
+- **Ubuntu, Debian y derivadas:** `sudo apt install ./CircuitLab-Studio-0.34.0-Linux-amd64.deb`. Queda en el menú de aplicaciones y abre los archivos `.circuitlab`.
+- **Cualquier distribución:** `chmod +x CircuitLab-Studio-0.34.0-Linux-x86_64.AppImage` y abrirlo. No se instala.
+
+Todas las variantes incluyen todo lo necesario: no requieren Node.js, terminal, navegador ni un servidor en ejecución. Diseñar y simular funciona sin conexión. Consultar índices de placas o importar una biblioteca desde una URL sí requiere Internet. 
+
+Los ejecutables son compilaciones locales sin certificado de firma digital. Las variantes sin instalación guardan las preferencias y copias locales en el perfil del usuario; no transportan esos datos dentro del archivo.
 
 ## Esquemas de KiCad
 
@@ -23,7 +30,9 @@ Desde la versión 0.22 CircuitLab Studio ya no diseña placas. Un proyecto guard
 
 ## Asistentes de IA y automatización
 
-CircuitLab Studio se puede manejar con comandos desde Claude u otro asistente (MCP), desde un guion o desde otro programa. Cada comando hace lo mismo que un control de la interfaz. **Ayuda → Conectar un asistente (MCP)…** da la configuración. La referencia completa está en [AUTOMATIZACION.md](AUTOMATIZACION.md).
+Claude, Codex u otro asistente (MCP) puede armar un circuito a partir de sus partes y sus conexiones, cambiarlo, simularlo, medirlo, mirarlo, elegir piezas reales, programar las placas y guardar o exportar el resultado. Trabaja en la ventana que estás viendo: la barra de estado muestra qué hace, sus cambios se deshacen con Ctrl+Z y se le puede cortar el acceso. **Ayuda → Conectar un asistente (MCP)…** da la configuración para cada uno.
+
+Los mismos comandos sirven desde un guion o desde otro programa. La referencia completa está en [AUTOMATIZACION.md](AUTOMATIZACION.md).
 
 ## Archivos y proyectos anteriores
 
@@ -41,7 +50,7 @@ El guardado escribe primero un archivo temporal y sustituye el destino al termin
 - Historial del osciloscopio más eficiente, conservando muestras consecutivas y eventos.
 - Menos trabajo para la animación de corriente y las etiquetas de los canales.
 - Simulación en vivo pausada al minimizar; retoma el tiempo simulado al volver.
-- Preferencias y tamaño de ventana persistentes; no abre ningún puerto de red local.
+- Preferencias y tamaño de ventana persistentes; no abre ningún puerto de red local, salvo que conectes un asistente o enciendas la automatización.
 
 En la 0.33 el motor calcula los circuitos grandes **4,7× más rápido** en promedio que en la 0.32, con resultados idénticos: [MEJORAS-0.33.md](MEJORAS-0.33.md).
 
@@ -56,7 +65,7 @@ En las mediciones de la primera edición de escritorio, el motor fue **1,17–1,
 
 ## Desarrollo
 
-Usar Node.js 22.12 o posterior en Windows. Desde esta carpeta:
+Usar Node.js 22.12 o posterior. Desde esta carpeta:
 
 ```powershell
 npm install
@@ -65,6 +74,8 @@ npm test
 npm run build
 ```
 
-`npm run start:web` mantiene disponible la variante de navegador para desarrollo. `npm run pack` genera la carpeta ejecutable. El proceso de compilación no publica archivos a Internet.
+`npm run start:web` mantiene disponible la variante de navegador para desarrollo. `npm run pack` genera la carpeta ejecutable y `npm run build:linux`, en Linux, los paquetes de Linux. El proceso de compilación no publica archivos a Internet.
+
+Los paquetes de Linux se arman y se prueban en máquinas de GitHub con `.github/workflows/linux.yml`: autodiagnóstico, archivos y diálogos, y una sesión completa como asistente, en X y en Wayland.
 
 La aplicación usa un protocolo local para sus recursos, sin acceso de Node.js desde la interfaz, con aislamiento de contexto y sandbox. El puente sólo expone operaciones específicas y valida el origen y los datos. Referencias: [seguridad de Electron](https://www.electronjs.org/docs/latest/tutorial/security), [empaquetado NSIS](https://www.electron.build/docs/nsis/).

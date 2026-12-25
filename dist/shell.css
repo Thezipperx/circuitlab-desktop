@@ -291,3 +291,25 @@ html:root body .scope-main .scope-measures{display:block;max-height:98px;margin:
  .scope-chip small{display:none}.scope-foot{flex-wrap:wrap;padding-block:2px 4px}html:root body .scope-foot .scope-quick{flex:1 1 100%;flex-wrap:wrap;gap:2px 9px}html:root body .scope-foot .cursor-reading{flex:1 1 100%;min-height:15px;text-align:left}
  html:root body .scope-main .scope-window-toolbar :is(#scope-view,#quick-cursors,#quick-statistics,#scope-auto,summary){padding:0 5px;font-size:11px}
 }
+
+/* El asistente que trabaja en la ventana */
+#assistant-chip{display:inline-flex;align-items:center;gap:6px;height:18px;padding:0 8px;border:1px solid #6ba6ff;border-radius:9px;background:transparent;color:var(--ui-chrome-text);font:500 10.5px var(--font);cursor:pointer;white-space:nowrap}
+#assistant-chip[hidden]{display:none}
+#assistant-chip::before{content:'';width:6px;height:6px;border-radius:50%;background:#6ba6ff}
+#assistant-chip.busy::before{animation:assistant-work 1s ease-in-out infinite alternate}
+#assistant-chip:hover{background:#6ba6ff;color:#0b1a30}
+#assistant-chip:hover::before{background:#0b1a30}
+@keyframes assistant-work{from{opacity:.25}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){#assistant-chip.busy::before{animation:none}}
+html:root body dialog[data-kind=assistant]{width:min(780px,calc(100vw - 48px));max-width:none}
+.assistant-setup{display:flex;flex-direction:column;gap:12px}
+.assistant-setup p{margin:0;line-height:1.5}
+#assistant-state{display:flex;align-items:center;justify-content:space-between;gap:16px}
+#assistant-state button{flex:none}
+#assistant-clients{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.assistant-how{align-self:stretch;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.assistant-how button{flex:none}
+.assistant-tabs{display:flex;flex-wrap:wrap;gap:4px}
+.assistant-tabs button{height:28px;padding:0 12px;border:1px solid var(--ui-border);border-radius:7px;background:transparent;color:inherit;font:500 12px var(--font);cursor:pointer}
+.assistant-tabs button[aria-selected=true]{background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-on-accent,#fff)}
+#assistant-clients pre{align-self:stretch;margin:0;padding:12px;border:1px solid var(--ui-border);border-radius:8px;background:var(--ui-field);color:var(--ui-ink);font:12px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}

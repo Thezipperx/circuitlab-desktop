@@ -28,21 +28,23 @@ export class AdvicePanel{
   const id=this.project().id;if(this.owner!==id){this.finish();this.advice=this.failure=null;this.owner=id;this.render();}
   else if(this.advice&&this.drawnStale!==this.stale)this.render();
  }
- run(){
-  if(this.worker)return;let options;try{options=this.options();}catch(error){this.notify(error.message);return;}
+ /** With options of its own, for an assistant, it answers with the advice; the tab shows it the same way. */
+ run(asked=null){
+  if(this.worker){if(asked)throw Error('Ya se está analizando el circuito.');return;}let options;try{options=asked||this.options();}catch(error){this.notify(error.message);return;}
+  const answer=new Promise((resolve,reject)=>{this.answer={resolve,reject};});answer.catch(()=>{});
   const project=this.project(),id=++this.request,seen=this.revision(),estimate=new ProgressEstimate();this.owner=project.id;
   this.worker=this.createWorker();this.render();
   this.worker.onmessage=({data})=>{
    if(data.id!==id)return;
-   if(data.progress!==undefined){estimate.add(data.progress,performance.now());const bar=this.host.querySelector('progress'),text=this.host.querySelector('.advice-progress');if(bar)bar.value=data.progress;if(text)text.textContent=[Math.floor(data.progress*100)+' %',remainingText(estimate.remaining())].filter(Boolean).join(' · ');return;}
-   this.finish();
+   const {answer}=this;if(data.progress!==undefined){estimate.add(data.progress,performance.now());const bar=this.host.querySelector('progress'),text=this.host.querySelector('.advice-progress');if(bar)bar.value=data.progress;if(text)text.textContent=[Math.floor(data.progress*100)+' %',remainingText(estimate.remaining())].filter(Boolean).join(' · ');return;}
+   if(data.error)answer.reject(Error(data.error));else answer.resolve(data.advice);this.finish();
    if(data.error){this.failure=data.error;this.advice=null;}else{this.failure=data.advice?null:'La captura no tuvo mediciones para analizar.';this.advice=data.advice;this.seen=seen;}
    this.render();this.changed();
   };
-  this.worker.onerror=()=>{this.finish();this.failure='No se pudo analizar el circuito.';this.render();};
-  this.worker.postMessage({id,kind:'advice',project,options});
+  this.worker.onerror=()=>{this.answer.reject(Error('No se pudo analizar el circuito.'));this.finish();this.failure='No se pudo analizar el circuito.';this.render();};
+  this.worker.postMessage({id,kind:'advice',project,options});return answer;
  }
- finish(){this.worker?.terminate();this.worker=null;}
+ finish(){this.worker?.terminate();this.worker=null;this.answer?.reject(Error('Se cortó el análisis.'));}
  cancel(){this.finish();this.render();}
  // ---- What the suggestions do ----
  change(item,option){const wanted=item.parts[option],byId=new Map(this.project().components.map(c=>[c.id,c]));return item.ids.map(id=>byId.get(id)).filter(Boolean).map(c=>useAdvice(c,wanted));}

@@ -177,7 +177,9 @@ test('CSV de análisis usa formato largo con identidad de serie',()=>{
 
 test('Mediciones de pulso y distorsión armónica',()=>{
  const n=4000,t=Array.from({length:n},(_,i)=>i/n*.01),square=t.map(x=>(x*1000%1)<.25?1:0),p=pulseMetrics(t,square);
- near(p.duty,.25,.01);
+ near(p.duty,.25,5e-4);assert.deepEqual(p.sampled,{rise:false,fall:false});
+ // A square wave with few samples, in a capture that does not end with a period, has the same duty.
+ const few=Array.from({length:93},(_,i)=>i*5e-5),coarse=pulseMetrics(few,few.map((_,i)=>i%20<5?1:0));near(coarse.duty,.25,1e-9);assert.ok(coarse.rise<=5e-5);
  const ramp=t.map(x=>Math.min(1,x/.001)),r=pulseMetrics(t,ramp);near(r.rise,.0008,2e-5);
  const pure=t.map(x=>Math.sin(2*Math.PI*1000*x));assert.ok(harmonicDistortion(t,pure)<.002);
  const distorted=t.map(x=>Math.sin(2*Math.PI*1000*x)+.1*Math.sin(2*Math.PI*3000*x));near(harmonicDistortion(t,distorted),.1,.005);

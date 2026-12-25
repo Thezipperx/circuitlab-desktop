@@ -35,8 +35,10 @@ export function normalizeAnchor(anchor){if(!anchor||typeof anchor!=='object')thr
 export function normalizeSignal(signal){if(signal?.kind!=='voltage')throw Error('Señal inválida');return {kind:'voltage',positive:normalizeAnchor(signal.positive),negative:normalizeAnchor(signal.negative)};}
 export function signalChoice(signal){return 'signal:'+JSON.stringify(normalizeSignal(signal));}
 export function choiceSignal(choice){if(!choice.startsWith('signal:'))return null;return normalizeSignal(JSON.parse(choice.slice(7)));}
-export function anchorLabel(anchor,project){if(anchor.kind==='reference')return project.components.some(c=>c.type==='ground')?'GND':'REF';if(anchor.kind==='wire'){const n=project.wires.findIndex(w=>w.id===anchor.wireId);return n<0?'Cable eliminado':'Cable '+(n+1);}const c=project.components.find(c=>c.id===anchor.componentId);return c?`${c.ref}.${anchor.terminal+1}`:'Terminal eliminado';}
-export function signalLabel(signal,project){return `V(${anchorLabel(signal.positive,project)}, ${anchorLabel(signal.negative,project)})`;}
+export function anchorLabel(anchor,project){if(anchor.kind==='reference')return project.components.some(c=>c.type==='ground')?'GND':'REF';if(anchor.kind==='wire'){const n=project.wires.findIndex(w=>w.id===anchor.wireId);return n<0?'Cable eliminado':'Cable '+(n+1);}const c=project.components.find(c=>c.id===anchor.componentId);return c?c.type==='netlabel'?c.net||c.ref:`${c.ref}.${anchor.terminal+1}`:'Terminal eliminado';}
+// A net with a name says enough on its own; a terminal also says what its voltage is taken from.
+const namedNet=(anchor,project)=>anchor.kind==='terminal'&&project.components.some(c=>c.id===anchor.componentId&&c.type==='netlabel');
+export function signalLabel(signal,project){const positive=anchorLabel(signal.positive,project);return signal.negative.kind==='reference'&&namedNet(signal.positive,project)?`V(${positive})`:`V(${positive}, ${anchorLabel(signal.negative,project)})`;}
 function compatibleTopology(view,result){
  const expected=view.top,actual=result.topology;if(!actual||!Array.isArray(actual.nodes)||!actual.cp||actual.nodes.length!==expected.nodes.length)return false;
  const ids=Object.keys(expected.cp),covered=new Set();if(Object.keys(actual.cp).length!==ids.length)return false;

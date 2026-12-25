@@ -55,7 +55,7 @@ test('the capture holds both sides of each edge, also when the sawtooth resets o
  for(const [kind,parts]of Object.entries(comparators)){
   const p=circuit(ref(.37),saw(),...parts,...filter),r=run(p,.01,80,{captureEvents:true,compactCapture:true}),rows=r.series.slice(1),times=rows.map(s=>s.time),out=rows.map(s=>s.readings.RF.pinVoltages[0]);
   assert.ok(times.every((t,i)=>!i||t>times[i-1]));const m=pulseMetrics(times,out);assert.ok(m.rise<2e-7&&m.fall<2e-7,`${kind} ${m.rise} ${m.fall}`);
-  assert.ok(Math.abs(m.duty*(times.at(-1)-times[0])-20*.37*5e-4)<5e-6,`${kind} ${m.duty}`);assert.ok(Math.abs(statistics(times,out).frequency-2000)<1);
+  assert.ok(Math.abs(m.duty-.37)<2e-4,`${kind} ${m.duty}`);assert.ok(Math.abs(statistics(times,out).frequency-2000)<1);
   // What the scope draws does not change what is calculated.
   assert.deepEqual(rows.filter(s=>!s.event).map(s=>s.nodes),run(p,.01,80).series.slice(1).map(s=>s.nodes));
  }

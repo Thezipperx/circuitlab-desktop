@@ -1,3 +1,4 @@
+import {icon} from './icons.mjs';
 const storageKey='circuitlab-scope-window';
 const finite=(value,fallback)=>typeof value==='number'&&Number.isFinite(value)?value:fallback;
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
@@ -32,8 +33,8 @@ export class ScopeWindow{
   this.heading.tabIndex=0;this.heading.setAttribute('aria-label','Mover osciloscopio con flechas; doble clic para maximizar');this.heading.title='Arrastrar para mover · doble clic para maximizar';
   const tools=this.element.querySelector('.instrument-tabs');tools.classList.add('scope-window-toolbar');this.element.insertBefore(tools,this.heading.nextSibling);
   this.controls=document.createElement('div');this.controls.className='scope-window-controls';this.heading.append(this.controls);
-  this.buttons={};for(const [name,label,symbol]of [['dock','Acoplar osciloscopio','▤'],['minimize','Minimizar osciloscopio','−'],['maximize','Maximizar osciloscopio','□'],['close','Cerrar osciloscopio','×']]){
-   const button=document.createElement('button');button.type='button';button.id='scope-window-'+name;button.textContent=symbol;button.title=label;button.setAttribute('aria-label',label);button.setAttribute('aria-controls','scope-window');this.controls.append(button);this.buttons[name]=button;
+  this.buttons={};for(const [name,label,symbol]of [['dock','Acoplar osciloscopio','attach'],['minimize','Minimizar osciloscopio','minus'],['maximize','Maximizar osciloscopio','maximize'],['close','Cerrar osciloscopio','close']]){
+   const button=document.createElement('button');button.type='button';button.id='scope-window-'+name;button.innerHTML=icon(symbol);button.title=label;button.setAttribute('aria-label',label);button.setAttribute('aria-controls','scope-window');this.controls.append(button);this.buttons[name]=button;
   }
   this.grip=document.createElement('div');this.grip.className='scope-window-resize';this.grip.tabIndex=0;this.grip.setAttribute('role','button');this.grip.setAttribute('aria-label','Redimensionar osciloscopio con las flechas');this.grip.title='Arrastrar para redimensionar · flechas para ajustar';this.element.append(this.grip);
   let saved={};try{saved=JSON.parse(window.localStorage.getItem(key)||'{}');}catch{}
@@ -78,12 +79,12 @@ export class ScopeWindow{
   else{for(const property of ['left','top','width','height'])this.element.style.removeProperty(property);}
   this.toggle.setAttribute('aria-expanded',String(s.open&&!s.minimized));this.toggle.title=s.minimized?'Restaurar osciloscopio':'Minimizar osciloscopio';
   this.opener.setAttribute('aria-expanded',String(s.open&&!s.minimized));this.opener.setAttribute('aria-controls','scope-window');this.opener.setAttribute('aria-pressed',String(s.open&&!s.minimized));this.opener.title=s.open&&!s.minimized?'Minimizar osciloscopio':'Abrir osciloscopio';
-  this.setButton('dock',floating?'Acoplar osciloscopio':'Separar osciloscopio',floating?'▤':'⧉');this.setButton('minimize',s.minimized?'Restaurar osciloscopio':'Minimizar osciloscopio',s.minimized?'▴':floating?'−':'▾');this.setButton('maximize',s.maximized?'Restaurar tamaño del osciloscopio':'Maximizar osciloscopio',s.maximized?'❐':'□');
+  this.setButton('dock',floating?'Acoplar osciloscopio':'Separar osciloscopio',floating?'attach':'detach');this.setButton('minimize',s.minimized?'Restaurar osciloscopio':'Minimizar osciloscopio',s.minimized?'expand':floating?'minus':'collapse');this.setButton('maximize',s.maximized?'Restaurar tamaño del osciloscopio':'Maximizar osciloscopio',s.maximized?'restore':'maximize');
   this.buttons.maximize.setAttribute('aria-pressed',String(s.maximized));this.buttons.dock.setAttribute('aria-pressed',String(!floating));this.grip.hidden=!floating||s.minimized||s.maximized;
   if(save){try{this.window.localStorage.setItem(this.storageKey,JSON.stringify(s));}catch{}}
   if(s.open&&!s.minimized)this.onChange();
  }
- setButton(name,label,symbol){const button=this.buttons[name];button.title=label;button.setAttribute('aria-label',label);button.textContent=symbol;}
+ setButton(name,label,symbol){const button=this.buttons[name];button.title=label;button.setAttribute('aria-label',label);this.drawn??={};if(this.drawn[name]!==symbol){this.drawn[name]=symbol;button.innerHTML=icon(symbol);}}
  bindPointer(target,kind){
   let drag=null;
   target.addEventListener('pointerdown',event=>{

@@ -1,0 +1,40 @@
+'use strict';
+// What an assistant needs to know to start the MCP server of this copy of CircuitLab Studio. It depends on how the
+// program is installed: an AppImage and the portable run from a folder that is gone when they close, so there is
+// nothing inside of them that a configuration can point at.
+const path = require('node:path');
+
+/** {command, args, env} of the server, or {needs:'node'} when this copy cannot start it on its own. `helper` is the
+ * copy of the server that the portable leaves in the profile. */
+function serverFor({ platform, execPath, script, env = {}, packaged = true, installed = null, helper = null, node = false }) {
+  if (platform === 'win32' && env.PORTABLE_EXECUTABLE_FILE) return node && helper ? { command: 'node', args: [helper], env: { CIRCUITLAB_APP: env.PORTABLE_EXECUTABLE_FILE } } : { needs: 'node' };
+  if (env.APPIMAGE) return { command: env.APPIMAGE, args: ['--mcp'], env: {} };
+  if (platform === 'linux' && packaged) return { command: installed || execPath, args: ['--mcp'], env: {} };
+  // The executable runs the server as plain Node: nothing but the protocol reaches stdout.
+  return { command: execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: '1' } };
+}
+
+const quoted = (text, platform) => platform === 'win32' ? '"' + text + '"' : /^[\w@%+=:,./-]+$/.test(text) ? text : "'" + text.replaceAll("'", "'\\''") + "'";
+/** How each assistant is told: where it goes and what to copy. */
+function clientsFor({ command, args, env }, platform) {
+  const line = [command, ...args].map(text => quoted(text, platform)).join(' '), pairs = Object.entries(env), entry = { command, args, ...(pairs.length ? { env } : {}) }, json = value => JSON.stringify(value, null, 2);
+  const set = option => pairs.map(([key, value]) => ` ${option} ${quoted(key + '=' + value, platform)}`).join('');
+  return [
+    { id: 'claude-code', name: 'Claude Code', where: 'Corré esto en una terminal:', text: `claude mcp add circuitlab --scope user${set('-e')} -- ${line}` },
+    { id: 'claude', name: 'Claude (escritorio)', where: platform === 'linux' ? 'En Configuración → Desarrollador → Editar configuración:' : 'En Configuración → Desarrollador → Editar configuración, archivo claude_desktop_config.json:', text: json({ mcpServers: { circuitlab: entry } }) },
+    { id: 'codex', name: 'Codex', where: 'Corré esto en una terminal:', text: `codex mcp add circuitlab${set('--env')} -- ${line}` },
+    { id: 'vscode', name: 'VS Code', where: 'En el archivo .vscode/mcp.json de tu carpeta:', text: json({ servers: { circuitlab: { type: 'stdio', ...entry } } }) },
+    { id: 'otro', name: 'Otro', where: 'La mayoría de los asistentes toma esta configuración de servidores MCP:', text: json({ mcpServers: { circuitlab: entry } }) },
+  ];
+}
+
+/** Leaves in the profile a copy of the server that Node can run while the portable is closed. */
+async function keepHelper({ fs, folder, from, version }) {
+  const target = path.join(folder, 'asistente', 'desktop'), file = path.join(target, 'mcp.cjs');
+  await fs.mkdir(target, { recursive: true });
+  for (const name of ['mcp.cjs', 'mcp-protocol.cjs']) await fs.writeFile(path.join(target, name), await fs.readFile(path.join(from, name)));
+  await fs.writeFile(path.join(folder, 'asistente', 'package.json'), JSON.stringify({ name: 'circuitlab-asistente', version, private: true }, null, 2));
+  return file;
+}
+
+module.exports = { serverFor, clientsFor, keepHelper };

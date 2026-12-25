@@ -22,7 +22,7 @@ git push origin --tags
 Confirm-Step 'enviar las etiquetas'
 
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-$files = @("release/CircuitLab-Studio-$version-Instalador-x64.exe", "release/CircuitLab-Studio-$version-Portable-x64.exe", "release/SHA256SUMS-$version.txt")
+$files = @("release/CircuitLab-Studio-$version-Instalador-x64.exe", "release/CircuitLab-Studio-$version-Portable-x64.exe", "release/CircuitLab-Studio-$version-Linux-amd64.deb", "release/CircuitLab-Studio-$version-Linux-x86_64.AppImage", "release/SHA256SUMS-$version.txt")
 foreach ($f in $files) { if (-not (Test-Path $f)) { throw "Falta $f" } }
 $published = @(gh release list --limit 100 --json tagName --jq '.[].tagName')
 if ($published -contains "v$version") { Write-Output "La version $version ya estaba publicada." }

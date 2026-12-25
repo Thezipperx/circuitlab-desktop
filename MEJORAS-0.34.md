@@ -1,0 +1,63 @@
+# CircuitLab Studio 0.34.0
+
+## Un asistente puede trabajar en CircuitLab Studio
+
+Hasta la 0.33, Claude u otro asistente podía leer y simular un circuito, pero no armarlo. Ahora hace el trabajo completo, en la misma ventana que ves:
+
+- **Arma circuitos con palabras.** Dice qué partes hay y a qué red va cada terminal; el dibujo se hace solo, con las fuentes paradas, las señales de izquierda a derecha y etiquetas en las alimentaciones.
+- **Los cambia sin rehacerlos.** Agrega, une, suelta, mueve y quita partes. Lo que ya estaba dibujado no se mueve.
+- **Simula en la ventana.** Las señales quedan en el osciloscopio y vos ves el avance. Recibe medidas —mínimo, máximo, media, eficaz, frecuencia, ciclo útil— y qué partes se dañaron o están exigidas de más.
+- **Busca por número de pieza.** «LM2596» o «2N3904» encuentran su componente, con sus terminales y límites.
+- **Mira de cerca.** Pide una imagen del esquema a un tamaño legible, de unas partes o de un panel.
+- **Usa archivos.** Abre proyectos, esquemas de KiCad y netlists SPICE, y lee los grandes hoja por hoja; guarda y exporta en PNG, SVG, PDF, CSV y SPICE. No reemplaza un archivo tuyo si no se lo pedís.
+- **Programa las placas** y lee su puerto serie.
+
+### Conectarlo
+
+**Ayuda → Conectar un asistente (MCP)…** muestra qué copiar en Claude Code, Claude de escritorio, Codex, VS Code u otro, con la ruta de tu instalación. Si ya lo tenías configurado, sigue funcionando.
+
+### Vos tenés el control
+
+La barra de estado dice cuándo hay un asistente y en qué está. Con un clic ahí le cortás el acceso. Lo que cambia se deshace con Ctrl+Z.
+
+### Por dentro
+
+- Habla la revisión más nueva del protocolo MCP (2026-07-28) y todas las anteriores.
+- Un pedido se puede cancelar, y los largos cuentan el avance. Antes, cancelar no cortaba nada y la ventana quedaba trabada mientras calculaba.
+- Los nombres de parámetros equivocados se avisan; antes se ignoraban en silencio.
+- Una ventana oculta se cierra cuando el asistente se va. Antes quedaba abierta para siempre.
+
+Todos los comandos: [AUTOMATIZACION.md](AUTOMATIZACION.md).
+
+## Linux
+
+CircuitLab Studio ahora también es para Linux de 64 bits, en dos formatos:
+
+| Archivo | Para |
+|---|---|
+| `CircuitLab-Studio-0.34.0-Linux-amd64.deb` | Ubuntu, Debian y derivadas. Se instala con doble clic o con `sudo apt install ./archivo.deb` |
+| `CircuitLab-Studio-0.34.0-Linux-x86_64.AppImage` | Cualquier distribución, sin instalar. Dale permiso de ejecución y abrilo |
+
+- Con el `.deb`, un archivo `.circuitlab` se abre con doble clic, y un esquema de KiCad con «Abrir con».
+- Lo que se guarda sin escribir la extensión la recibe, y se pregunta antes de reemplazar otro archivo.
+- Salir es Ctrl+Q.
+- Un asistente se conecta igual que en Windows, desde el mismo menú.
+
+Los dos paquetes se probaron en Ubuntu 24.04 y 26.04 y en Debian 13, y el AppImage también en Fedora 45. En cada sistema se abrió, simuló, guardó y se hizo una sesión completa como asistente. En Ubuntu y Debian se probó además con Wayland.
+
+## Correcciones
+
+- **Ciclo útil:** se mide sobre períodos completos. Con pocas muestras daba de menos: una onda de 25 % aparecía como 19,7 %. Los tiempos de subida y bajada que la captura no alcanza a ver ahora se muestran como «< 6 µs».
+- **Imagen exportada:** después de simular, a la imagen le faltaban los cables que tenían tensión.
+- **Esquemas de KiCad:** en la imagen exportada, los símbolos salían negros o vacíos. En pantalla, los textos recuperan el tamaño del original, y Encuadrar respeta la hoja elegida.
+- **Netlists SPICE:** se abren como un esquema con sus cables y los nombres de la netlist, en lugar de una grilla de etiquetas.
+- **Osciloscopio:** una red con nombre se muestra como `V(OUT)`, no como `V(N1.1, GND)`.
+- **Circuitos grandes:** agregar o importar muchas etiquetas es mucho más rápido.
+- **Abrir con el programa:** se le puede pasar un archivo `.circuitlab`, además de los de KiCad.
+- **Rehacer** también con Ctrl+Shift+Z.
+
+## Límites
+
+- La versión portátil de Windows no puede atender a un asistente por sí sola: hace falta la instalada, o tener Node.js 18 o posterior.
+- Los cables reales, con largo y sección, no se pueden pedir con palabras al armar un circuito: se agregan después con `schematic.cable`.
+- Los paquetes de Linux son para procesadores x86 de 64 bits.

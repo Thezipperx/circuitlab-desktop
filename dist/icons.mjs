@@ -5,4 +5,9 @@ Object.assign(paths,{
  ground:'M12 3V12M5 12H19M8 16H16M10.5 20H13.5',netlabel:'M3 7H14L20 12L14 17H3Z',probe:'M4 20L10 14M9 9L15 15M12 6L18 12M12 6L15 3L21 9L18 12M9 9L7 11L13 17L15 15',note:'M5 5H19M12 5V20M9 20H15',
  zoomIn:'M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3ZM21 21L15 15M7 10H13M10 7V13',zoomOut:'M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3ZM21 21L15 15M7 10H13',
 });
+// Drawn here, since not every system has a letter for them.
+Object.assign(paths,{
+ detach:'M9 9H20V20H9ZM15 9V4H4V15H9',attach:'M4 4H20V20H4ZM4 14H20',expand:'M7 14L12 9L17 14',collapse:'M7 10L12 15L17 10',minus:'M6 12H18',maximize:'M5 5H19V19H5Z',restore:'M5 9H15V19H5ZM9 9V5H19V15H15',close:'M6 6L18 18M18 6L6 18',
+ alignLeft:'M4 3V21M8 7H20M8 16H15',alignCenter:'M12 3V21M5 7H19M8 16H16',alignRight:'M20 3V21M4 7H16M9 16H16',alignTop:'M3 4H21M7 8V20M16 8V15',alignMiddle:'M3 12H21M7 5V19M16 8V16',alignBottom:'M3 20H21M7 4V16M16 9V16',
+});
 export const icon=name=>`<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="${paths[name]||paths.select}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
