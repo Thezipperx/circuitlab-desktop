@@ -48,7 +48,11 @@ export function switchingEdges(c,prior,from){
 }
 // An output that follows a sum of voltages between two rails, taking its current from them.
 function railOutput(d,{plus,minus,out,terms,offset=0,high,low,resistance}){
- const g=1/resistance,wanted=offset+terms.reduce((s,[p,n,k])=>s+k*d.diff(p,n),0),top=d.at(plus)-high,bottom=d.at(minus)+low,flat=top<=bottom,side=flat?2:wanted>top?1:wanted<bottom?-1:0,target=flat?(d.at(plus)+d.at(minus))/2:Math.max(bottom,Math.min(top,wanted)),rail=d.at(out)<target?plus:minus;
+ const g=1/resistance;let side=0,target=0,up=false;
+ d.decide(()=>{
+  const wanted=offset+terms.reduce((s,[p,n,k])=>s+k*d.diff(p,n),0),top=d.at(plus)-high,bottom=d.at(minus)+low,flat=top<=bottom;side=flat?2:wanted>top?1:wanted<bottom?-1:0;target=flat?(d.at(plus)+d.at(minus))/2:Math.max(bottom,Math.min(top,wanted));up=d.at(out)<target;return side*2+(up?1:0);
+ });
+ const rail=up?plus:minus;
  d.coupled(out,rail,out,-1,g);
  if(side===2){d.coupled(out,rail,plus,-1,-g/2);d.coupled(out,rail,minus,-1,-g/2);}
  else if(side){d.coupled(out,rail,side>0?plus:minus,-1,-g);d.current(out,rail,g*(side>0?high:-low));}
@@ -94,7 +98,8 @@ function regulator(c,d){
  if(tripped)s.offAt=Math.min(s.offAt,time-1e-15);
  const on=live&&time<s.offAt-1e-6*period,g=1/c.switchResistance;let current=0;
  if(boost)current=d.branch(sw,ground,on?g:1e-9);
- else{current=d.branch(vin,sw,on?g:1e-9);if(!on&&live&&c.synchronous&&d.diff(sw,ground)<.02)d.branch(sw,ground,g);}
+ else{current=d.branch(vin,sw,on?g:1e-9);if(!on&&live&&c.synchronous&&d.under(sw,ground,.02))d.branch(sw,ground,g);}
+ if(d.brief){d.partial=true;return;}
  const dt=d.dt;
  d.next={cycle:s.cycle,offAt:s.offAt,start:s.start,drive:s.drive,duty:s.duty,on,current,sum:s.sum+d.diff(fb,ground)*dt,span:s.span+dt,onCurrent:s.onCurrent+(on?current*dt:0),onSpan:s.onSpan+(on?dt:0),peak:on?s.peak:Math.max(s.peak,d.diff(sw,ground)-.4)};
  d.meta={powered:live,active:on,dutyCycle:s.duty,switchCurrent:current,dissipatedPower:Math.max(0,current*current*c.switchResistance)+Math.max(0,supply)*c.quiescentCurrent};
@@ -102,9 +107,10 @@ function regulator(c,d){
 
 export function buildPower(component,context){
  if(!Object.hasOwn(powerDefinitions,component.type))return null;
- const c=complete(component,defaults),d=answer(c,floored(context)),{prior,dc,dt}=d;
+ const c=complete(component,defaults),d=answer(c,floored(context)),{prior,dc}=d,dt=['inampsupply','audioamp'].includes(c.type)?0:d.dt;
  switch(c.type){
- case 'buckreg':case 'boostreg':regulator(c,d);break;
+ // Between samples a switch is open or closed, whatever the voltages do.
+ case 'buckreg':case 'boostreg':regulator(c,d);return d.describe(dc?0:1);
  case 'dcdc':case 'acdc':{
   const mains=c.type==='acdc',v=d.diff(0,1),before=!dc&&d.acceptedV?d.acceptedV[0]-d.acceptedV[1]:v,old=prior.square??0,square=mains?dc?v*v:old+(before*before-old)*(1-Math.exp(-dt/.02)):before*Math.abs(before),level=Math.sqrt(Math.max(0,square)),on=level>=c.minimumInput*(prior.on?.85:1);
   d.input(0,1,1e7);d.input(3,1,1e10);d.input(2,3);
@@ -112,9 +118,9 @@ export function buildPower(component,context){
   let out=0,delivered=0;const outputs=d.v.length>4?[[2,3],[3,4]]:[[2,3]];
   if(outputs.length>1)d.input(3,4);
   if(on)for(const [p,n]of outputs){
-   const g=1/c.outputResistance,error=c.value-d.diff(p,n),leak=1e-6;let i=0;
-   if(error<0)d.branch(p,n,leak,c.value);
-   else if(error*g>c.maxCurrent)i=-d.current(p,n,-c.maxCurrent);
+   const g=1/c.outputResistance,leak=1e-6,way=d.decide(()=>{const error=c.value-d.diff(p,n);return error<0?0:error*g>c.maxCurrent?1:2;});let i=0;
+   if(way===0)d.branch(p,n,leak,c.value);
+   else if(way===1)i=-d.current(p,n,-c.maxCurrent);
    else i=-d.branch(p,n,g,c.value);
    if(p===2)out=i;delivered+=i*d.diff(p,n);
   }
@@ -122,38 +128,38 @@ export function buildPower(component,context){
   const power=on?Math.max(0,delivered)/c.efficiency:0,taken=dc?power:prior.power||0,idle=mains?0:c.quiescentCurrent;
   if(on){if(mains)d.resistor(0,1,Math.max(1,square/Math.max(taken,1e-3)));else d.current(0,1,(dc?taken/Math.max(v,c.minimumInput*.5):taken/Math.max(before,c.minimumInput*.5))+idle);}
   const smooth=dc?power:(prior.power||0)+(power-(prior.power||0))*(1-Math.exp(-dt/(mains?.01:2e-5)));
-  d.next={on,square,power:smooth};d.voltage={p:2,n:3};d.currentPin=2;d.meta={powered:on,regulated:on&&out<c.maxCurrent,outputVoltage:d.diff(2,3),outputCurrent:out,inputPower:taken,dissipatedPower:Math.max(0,taken*(1-c.efficiency))};break;
+  d.next={on,square,power:smooth};d.voltage={p:2,n:3};d.currentPin=2;d.meta={powered:on,regulated:on&&out<c.maxCurrent,outputVoltage:d.diff(2,3),outputCurrent:out,inputPower:taken,dissipatedPower:Math.max(0,taken*(1-c.efficiency))};return d.describe(dc?0:1);
  }
  case 'chargepump':{
-  const [vp,cp,cn,ground,out]=[0,1,2,3,4],supply=d.diff(vp,ground),powered=supply>1.2,g=1/c.switchResistance;
+  const [vp,cp,cn,ground,out]=[0,1,2,3,4],powered=d.over(vp,ground,1.2),g=1/c.switchResistance;
   d.input(vp,ground);d.input(cp,ground);d.input(cn,ground);d.input(out,ground);
   if(powered){
    d.consume(vp,ground,c.quiescentCurrent);
    if(dc){const total=1/(4*c.switchResistance);d.coupled(out,ground,out,ground,total);d.coupled(out,ground,vp,ground,total);d.coupled(vp,ground,out,ground,total);d.coupled(vp,ground,vp,ground,total);}
    else{const phase=d.time*c.value-cycleAt(d.time,c.value),charging=phase<.5-1e-9;if(charging){d.branch(vp,cp,g);d.branch(cn,ground,g);}else{d.branch(cp,ground,g);d.branch(cn,out,g);}}
   }
-  d.voltage={p:out,n:ground};d.currentPin=out;d.meta={powered,outputVoltage:d.diff(out,ground)};break;
+  d.voltage={p:out,n:ground};d.currentPin=out;d.show=()=>({powered,outputVoltage:d.diff(out,ground)});return d.describe(2);
  }
  case 'inampsupply':{
-  const [plus,minus,rg1,rg2,vp,vn,ref,out]=[0,1,2,3,4,5,6,7],powered=d.diff(vp,vn)>1.5,buffer=100;
+  const [plus,minus,rg1,rg2,vp,vn,ref,out]=[0,1,2,3,4,5,6,7],powered=d.over(vp,vn,1.5),buffer=100;
   const middle=d.v.length>8?[[ref,-1,.5],[8,-1,.5]]:[[ref,-1,1]];if(d.v.length>8)d.input(8,vn,1e11);
   for(const i of [plus,minus,ref])d.input(i,vn,1e11);d.input(vp,vn);
   // Each side of RG follows one input; the current through RG sets the extra gain.
   d.input(rg1,vn,1e12);d.input(rg2,vn,1e12);
   d.voltage={p:out,n:-1};d.currentPin=out;
-  if(!powered){d.input(out,vn);d.meta={powered};break;}
+  if(!powered){d.input(out,vn);d.meta={powered};return d.describe(2);}
   d.coupled(rg1,vn,rg1,minus,buffer);d.coupled(rg2,vn,rg2,plus,buffer);d.consume(vp,vn,c.quiescentCurrent);
   const r=railOutput(d,{plus:vp,minus:vn,out,terms:[...middle,[plus,minus,c.value],[plus,rg2,buffer*c.gainResistor/2],[rg1,minus,buffer*c.gainResistor/2]],high:c.highHeadroom,low:c.lowHeadroom,resistance:c.outputResistance});
-  d.meta={powered,saturated:r.saturated,dissipatedPower:r.loss+d.diff(vp,vn)*c.quiescentCurrent};break;
+  d.meta={powered,saturated:r.saturated,dissipatedPower:r.loss+d.diff(vp,vn)*c.quiescentCurrent};return d.describe(1);
  }
  default:{ // audioamp
-  const [plus,minus,g1,g8,vs,ground,out]=[0,1,2,3,4,5,6],powered=d.diff(vs,ground)>2,inner=1/150;
+  const [plus,minus,g1,g8,vs,ground,out]=[0,1,2,3,4,5,6],powered=d.over(vs,ground,2),inner=1/150;
   d.input(plus,ground,50000);d.input(minus,ground,50000);d.input(vs,ground);
   d.voltage={p:out,n:ground};d.currentPin=out;
-  if(!powered){d.input(out,ground);d.input(g1,ground);d.input(g8,ground);d.meta={powered};break;}
+  if(!powered){d.input(out,ground);d.input(g1,ground);d.input(g8,ground);d.meta={powered};return d.describe(2);}
   d.coupled(g8,ground,g8,plus,inner);d.resistor(g8,g1,1350);d.coupled(g1,ground,g1,minus,1);d.consume(vs,ground,c.quiescentCurrent);
   const r=railOutput(d,{plus:vs,minus:ground,out,terms:[[vs,-1,.5],[ground,-1,.5],[plus,g8,c.value*1500*inner]],high:c.highHeadroom,low:c.lowHeadroom,resistance:c.outputResistance});
-  d.meta={powered,saturated:r.saturated,dissipatedPower:r.loss+d.diff(vs,ground)*c.quiescentCurrent};
+  d.meta={powered,saturated:r.saturated,dissipatedPower:r.loss+d.diff(vs,ground)*c.quiescentCurrent};return d.describe(1);
  }
  }
  return d.describe();

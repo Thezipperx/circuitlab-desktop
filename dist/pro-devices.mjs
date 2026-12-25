@@ -77,7 +77,7 @@ const types=new Set(Object.keys(proDefinitions).filter(t=>t!=='pwl'));
 const LOW_IMPEDANCE=1000;
 const defaults=type=>Object.fromEntries(Object.entries(proDefinitions[type]?.fields||{}).map(([k,f])=>[k,f.value]));
 
-const levelOf=(d,pin,ground,rail,sampled=true)=>{const v=sampled&&d.sampleV?d.sampleV:d.v,at=i=>i<0?0:v[i]||0;return at(pin)-at(ground)>rail/2;};
+const levelOf=(d,pin,ground,rail,sampled=true)=>sampled?d.saw(pin,ground,rail/2):d.over(pin,ground,rail/2);
 const drive=(d,pin,ground,high,rail)=>d.output(pin,ground,high?rail:0,null,d.c.outputResistance);
 const inputs=(d,list,ground)=>{for(const pin of list)d.input(pin,ground);};
 function risingClock(d,pin,ground,rail){
@@ -93,13 +93,13 @@ export function buildPro(component,context){
   case 'threephase':{
    const shift=[0,-2*Math.PI/3,2*Math.PI/3];
    shift.forEach((phase,i)=>d.branch(i,3,LOW_IMPEDANCE,dc?0:c.value*Math.sin(2*Math.PI*(c.frequency||50)*d.time+phase)));
-   d.voltage={p:0,n:3};break;
+   d.voltage={p:0,n:3};return d.describe(2);
   }
   case 'cell':{
    const charge=Number.isFinite(prior.charge)?prior.charge:c.charge,emf=c.value*(.85+.15*charge),i=d.branch(0,1,1/c.internalResistance,emf);
    // Current leaving the positive terminal discharges the cell.
    d.next={charge:dc?charge:Math.max(0,Math.min(1,charge+i*d.dt/(c.capacity*3600)))};
-   d.meta={charge,emf};break;
+   d.meta={charge,emf};return d.describe(1);
   }
   case 'solarcell':{
    const cells=Math.max(1,c.openVoltage/.6),nvt=1.3*cells*thermalVoltage(context.temperature??27),photo=c.value*c.irradiance/1000,model={saturation:c.value/Math.expm1(c.openVoltage/nvt),nvt,rs:c.seriesResistance},v=d.diff(0,1),
@@ -121,7 +121,7 @@ export function buildPro(component,context){
   case 'diac':{
    const v=d.diff(0,1),accepted=!dc&&d.acceptedV?d.acceptedV[0]-d.acceptedV[1]:v,held=prior.on===true&&Math.abs(prior.current||0)>=c.holdingCurrent,on=held||Math.abs(accepted)>=c.value,polarity=Math.sign(prior.on===true?prior.current:accepted)||1;
    const current=d.branch(0,1,on?1/c.onResistance:1e-9,on?polarity*c.onVoltage:0);
-   d.next={on,current};d.meta={active:on};break;
+   d.next={on,current};d.meta={active:on};return d.describe(dc?0:1);
   }
   case 'photodiode':{
    const photo=c.value*(c.illumination??0);
@@ -154,16 +154,16 @@ export function buildPro(component,context){
    d.voltage={p:0,n:2};d.meta={baseCurrent:ib,saturated:target>Math.max(0,vce-.9)*2};break;
   }
   case 'tl431':{
-   const excess=d.diff(1,2)-c.value;
+   const over=d.over(1,2,c.value);
    d.input(1,2,1e8);d.branch(0,2,1e-7);
-   if(excess>0){d.coupled(0,2,1,2,c.transconductance);d.current(0,2,-c.transconductance*c.value);}
-   d.voltage={p:0,n:2};d.meta={regulating:excess>0};break;
+   if(over){d.coupled(0,2,1,2,c.transconductance);d.current(0,2,-c.transconductance*c.value);}
+   d.voltage={p:0,n:2};d.meta={regulating:over};return d.describe(2);
   }
   case 'lm393':{
-   const ground=2,plus=d.diff(0,ground),minus=d.diff(1,ground),accepted=!dc&&d.acceptedV?(d.acceptedV[0]-d.acceptedV[1]):plus-minus,window=c.hysteresis/2,high=prior.high===true?accepted>-window:accepted>window;
+   const ground=2,window=c.hysteresis/2,limit=prior.high===true?-window:window,high=dc?d.diff(0,ground)-d.diff(1,ground)>limit:d.was(0,1,limit);
    d.input(0,ground);d.input(1,ground);
    d.branch(3,ground,high?1e-9:1/c.outputResistance,high?0:.2);
-   d.next={high};d.voltage={p:3,n:ground};d.currentPin=3;d.meta={active:!high};break;
+   d.next={high};d.voltage={p:3,n:ground};d.currentPin=3;d.meta={active:!high};return d.describe(dc?0:2);
   }
   case 'inamp':{
    const out=3,target=d.diff(2,-1)+c.value*d.diff(0,1),limit=c.rail??13;
@@ -181,9 +181,9 @@ export function buildPro(component,context){
    d.voltage={p:2,n:3};d.currentPin=2;d.meta={output:f};break;
   }
   case 'vswitch':{
-   const control=!dc&&d.acceptedV?d.acceptedV[0]-d.acceptedV[1]:d.diff(0,1),band=c.hysteresis/2,on=prior.on===true?control>c.value-band:control>c.value+band;
+   const band=c.hysteresis/2,limit=prior.on===true?c.value-band:c.value+band,on=dc?d.over(0,1,limit):d.was(0,1,limit);
    d.input(0,1);d.resistor(2,3,on?c.onResistance:c.offResistance);
-   d.next={on};d.voltage={p:2,n:3};d.currentPin=2;d.meta={active:on};break;
+   d.next={on};d.voltage={p:2,n:3};d.currentPin=2;d.meta={active:on};return d.describe(2);
   }
   case 'wattmeter':{
    const current=d.branch(0,1,LOW_IMPEDANCE);d.input(2,3,1e9);
@@ -194,31 +194,31 @@ export function buildPro(component,context){
    const g=3,[J,K]=[levelOf(d,0,g,rail),levelOf(d,2,g,rail)],rising=risingClock(d,1,g,rail);
    inputs(d,[0,1,2],g);let q=prior.q===true;
    if(rising)q=J&&K?!q:J?true:K?false:q;
-   d.next.q=q;drive(d,4,g,q,rail);drive(d,5,g,!q,rail);d.voltage={p:4,n:g};d.currentPin=4;d.meta={state:q?1:0};break;
+   d.next.q=q;drive(d,4,g,q,rail);drive(d,5,g,!q,rail);d.voltage={p:4,n:g};d.currentPin=4;d.meta={state:q?1:0};return d.describe(2);
   }
   case 'srlatch':{
    const g=2,S=levelOf(d,0,g,rail,false),R=levelOf(d,1,g,rail,false);
    inputs(d,[0,1],g);let q=prior.q===true;
    if(S&&!R)q=true;else if(R&&!S)q=false;
-   d.next.q=q;drive(d,3,g,q&&!(S&&R),rail);drive(d,4,g,!q&&!(S&&R),rail);d.voltage={p:3,n:g};d.currentPin=3;d.meta={state:q?1:0};break;
+   d.next.q=q;drive(d,3,g,q&&!(S&&R),rail);drive(d,4,g,!q&&!(S&&R),rail);d.voltage={p:3,n:g};d.currentPin=3;d.meta={state:q?1:0};return d.describe(2);
   }
   case 'dlatch':{
    const g=2,D=levelOf(d,0,g,rail,false),E=levelOf(d,1,g,rail,false);
    inputs(d,[0,1],g);const q=E?D:prior.q===true;
-   d.next.q=q;drive(d,3,g,q,rail);drive(d,4,g,!q,rail);d.voltage={p:3,n:g};d.currentPin=3;d.meta={state:q?1:0};break;
+   d.next.q=q;drive(d,3,g,q,rail);drive(d,4,g,!q,rail);d.voltage={p:3,n:g};d.currentPin=3;d.meta={state:q?1:0};return d.describe(2);
   }
   case 'hc138':{
    const g=4,address=[0,1,2].reduce((sum,pin,i)=>sum+(levelOf(d,pin,g,rail,false)?1<<i:0),0),enabled=levelOf(d,3,g,rail,false);
    inputs(d,[0,1,2,3],g);
    for(let i=0;i<8;i++)drive(d,5+i,g,!(enabled&&i===address),rail);
-   d.voltage={p:5,n:g};d.currentPin=5;d.meta={address,enabled};break;
+   d.voltage={p:5,n:g};d.currentPin=5;d.meta={address,enabled};return d.describe(2);
   }
   default:{ // hc283
    const g=9,read=first=>[0,1,2,3].reduce((sum,i)=>sum+(levelOf(d,first+i,g,rail,false)?1<<i:0),0),a=read(0),b=read(4),carry=levelOf(d,8,g,rail,false)?1:0,sum=a+b+carry;
    inputs(d,[0,1,2,3,4,5,6,7,8],g);
    for(let i=0;i<4;i++)drive(d,10+i,g,!!(sum&(1<<i)),rail);
    drive(d,14,g,sum>15,rail);
-   d.voltage={p:10,n:g};d.currentPin=10;d.meta={sum};
+   d.voltage={p:10,n:g};d.currentPin=10;d.meta={sum};return d.describe(2);
   }
  }
  return d.describe();

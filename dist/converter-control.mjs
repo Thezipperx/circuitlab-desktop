@@ -70,9 +70,20 @@ function amplifier(d,out,ground,plus,minus,{offset=0,top=5,source=5000,sink=150}
 }
 const totem=(d,out,ground,rail,high,resistance)=>{if(high)d.branch(out,rail,1/resistance);else d.branch(out,ground,1/resistance);};
 
+// Its supplies count as they were in the accepted step, and nothing else depends on the time.
+function gateDriver(c,d){
+ const {prior,dc}=d,[vcc,hin,lin,com,vb,ho,vs,lo]=[0,1,2,3,4,5,6,7],was=(p,n,limit)=>dc?d.over(p,n,limit):d.was(p,n,limit),a=d.over(hin,com,c.threshold),b=d.over(lin,com,c.threshold),low=c.inputMode===2?b&&!a:c.inputMode===1?!b:b,high=c.inputMode===2?a&&b:a,live=was(vcc,com,c.minimumSupply*(prior.live?.9:1)),floating=was(vb,vs,c.minimumSupply*(prior.floating?.9:1));
+ d.next={live,floating};
+ d.input(hin,com,1e5);d.input(lin,com,1e5);d.input(vcc,com);d.input(vb,vs,1e8);d.input(vs,com,1e9);
+ d.consume(vcc,com,c.quiescentCurrent,live);
+ totem(d,lo,com,vcc,live&&low,c.outputResistance);totem(d,ho,vs,vb,live&&floating&&high,c.outputResistance);
+ d.voltage={p:ho,n:vs};d.currentPin=ho;d.meta={powered:live,active:high,outputs:[live&&low,live&&floating&&high]};
+ return d.describe(2);
+}
 export function buildController(component,context){
  if(!Object.hasOwn(controllerDefinitions,component.type))return null;
- const c=complete(component,defaults),d=answer(c,floored(context)),{prior,dc,dt}=d,time=d.time||0;
+ const c=complete(component,defaults),d=answer(c,floored(context));if(c.type==='gatedriver')return gateDriver(c,d);
+ const {prior,dc,dt}=d,time=d.time||0;
  const accepted=!dc&&d.acceptedV?d.acceptedV:d.v,was=(p,n)=>(accepted[p]||0)-(accepted[n]||0);
  const f=controllerSwitching.includes(c.type)?controllerFrequency(c):0,period=f?1/f:0,cycle=f?cycleAt(time,f):0,start=cycle/f,fresh=prior.cycle!==cycle;
  const started=(vcc,ground)=>{const v=was(vcc,ground);return prior.on?v>c.offVoltage:v>=c.onVoltage;};
@@ -131,14 +142,6 @@ export function buildController(component,context){
   d.next={on,cycle,high,offAt:high?Math.max(time,ends(d.diff(comp,ground),d.diff(ss,ground))):start};
   d.meta={powered:true,active:high,dutyCycle:.48*share(was(comp,ground),was(ss,ground)),switchingFrequency:f/2};break;
  }
- case 'gatedriver':{
-  const [vcc,hin,lin,com,vb,ho,vs,lo]=[0,1,2,3,4,5,6,7],a=d.diff(hin,com)>c.threshold,b=d.diff(lin,com)>c.threshold,low=c.inputMode===2?b&&!a:c.inputMode===1?!b:b,high=c.inputMode===2?a&&b:a,live=was(vcc,com)>c.minimumSupply*(prior.live?.9:1),floating=was(vb,vs)>c.minimumSupply*(prior.floating?.9:1);
-  d.next={live,floating};
-  d.input(hin,com,1e5);d.input(lin,com,1e5);d.input(vcc,com);d.input(vb,vs,1e8);d.input(vs,com,1e9);
-  d.consume(vcc,com,c.quiescentCurrent,live);
-  totem(d,lo,com,vcc,live&&low,c.outputResistance);totem(d,ho,vs,vb,live&&floating&&high,c.outputResistance);
-  d.voltage={p:ho,n:vs};d.currentPin=ho;d.meta={powered:live,active:high,outputs:[live&&low,live&&floating&&high]};break;
- }
  case 'offline':{
   const [bp,fb,drain,source]=[0,1,2,3],top=c.bypassVoltage,v=was(bp,source),on=prior.on?v>top*.84:v>=top-.05,wide=c.controlMode===2;
   d.input(drain,source,1e8);d.voltage={p:drain,n:source};d.currentPin=drain;
@@ -166,7 +169,9 @@ export function buildController(component,context){
   d.meta={powered:true,active:high,dutyCycle:d.next.duty,switchCurrent:i,dissipatedPower:Math.min(i*i,c.value**2*1.5)*c.switchResistance};break;
  }
  case 'cd4046':{
-  const [sig,cin,vcoin,inh,ca,cb,r1,r2,vdd,vss,pc1,pc2,pcp,vco,sf]=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14],rail=d.diff(vdd,vss),powered=rail>2.5,live=i=>d.diff(i,vss)>rail/2;
+  const [sig,cin,vcoin,inh,ca,cb,r1,r2,vdd,vss,pc1,pc2,pcp,vco,sf]=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14],powered=d.over(vdd,vss,2.5),live=i=>d.overSpan(i,vss,vdd,.5);
+  // Everything else comes from the accepted step.
+  d.steady=dc?0:2;
   for(const i of [sig,cin,inh,vdd])d.input(i,vss);d.input(vcoin,vss,1e12);for(const i of [ca,cb,r1,r2])d.input(i,vss,1e8);d.voltage={p:vco,n:vss};d.currentPin=vco;
   if(!powered){for(const i of [pc1,pc2,pcp,vco,sf])d.input(i,vss);d.next={};d.meta={powered};break;}
   d.consume(vdd,vss,c.quiescentCurrent);
@@ -179,7 +184,7 @@ export function buildController(component,context){
   d.next={levels,state,phase,rate,edge};d.meta={powered,active:high,frequency:rate,switchingFrequency:rate};break;
  }
  default:{ // cd4047
-  const [cc,cr,rc,astn,ast,minus,plus,rst,vdd,vss,osc,q,qn]=[0,1,2,3,4,5,6,7,8,9,10,11,12],rail=d.diff(vdd,vss),powered=rail>2.5,span=was(vdd,vss),half=i=>was(i,vss)>span/2;
+  const [cc,cr,rc,astn,ast,minus,plus,rst,vdd,vss,osc,q,qn]=[0,1,2,3,4,5,6,7,8,9,10,11,12],powered=d.over(vdd,vss,2.5),span=was(vdd,vss),half=i=>was(i,vss)>span/2;
   for(const i of [cc,cr,rc,astn,ast,minus,plus,rst,vdd])d.input(i,vss);d.voltage={p:q,n:vss};d.currentPin=q;
   if(!powered){for(const i of [osc,q,qn])d.input(i,vss);d.next={};d.meta={powered};break;}
   d.consume(vdd,vss,c.quiescentCurrent);
@@ -189,8 +194,8 @@ export function buildController(component,context){
   else if(free){phase=dc?0:prior.free?((prior.phase||0)+c.frequency*dt+1e-9)%1:0;high=phase<.5;ring=phase*2%1<.5;edge=time+(Math.floor(phase*4+1)/4-phase)/c.frequency;}
   else{if(fired)until=time+pulse;high=until>time+1e-12;ring=high;edge=high?until:null;}
   totem(d,q,vss,vdd,high,c.outputResistance);totem(d,qn,vss,vdd,!high,c.outputResistance);totem(d,osc,vss,vdd,ring,c.outputResistance);
-  d.next={levels,free,phase,until,edge};d.meta={powered,active:high,frequency:free?c.frequency:null};
+  d.next={levels,free,phase,until,edge};d.meta={powered,active:high,frequency:free?c.frequency:null};d.steady=dc?0:2;
  }
  }
- return d.describe();
+ return d.describe(d.steady);
 }

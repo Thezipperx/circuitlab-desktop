@@ -107,8 +107,8 @@ function buildElements(c,d){
   else{i=d.diode(p,n,parameter??(c.type==='rgbled'?2:c.value),kind==='l'?c.segmentResistance??10:c.dynamicResistance??.5);reverse=Math.max(reverse,-v);if(kind==='l')lights.push(i);}
   currents.push(i);strongest=Math.max(strongest,Math.abs(i));hottest=Math.max(hottest,Math.abs(v*i));
  }
+ d.voltage={p:list[0][1],n:list[0][2]};d.currentPin=list[0][1];if(d.brief){d.partial=true;return;}
  const full=c.type==='rgbled'?c.value:.01,common=c.type==='segdisplay'&&!c.elements;
- d.voltage={p:list[0][1],n:list[0][2]};d.currentPin=list[0][1];
  d.meta={elements:list.length,elementCurrent:strongest,elementReverse:reverse,elementPower:hottest,...(lights.length?{active:lights.some(i=>i>1e-5),brightness:lights.map(i=>Math.max(0,Math.min(1,i/full))),segmentCurrents:lights,totalCurrent:lights.reduce((a,b)=>a+Math.max(0,b),0),...(common?{segments:lights.map(i=>i>full*.02)}:{})}:{})};
 }
 
@@ -146,21 +146,21 @@ const switches={
 export function buildArray(component,context){
  if(!Object.hasOwn(arrayDefinitions,component.type))return null;
  const c=complete(component,defaults),d=answer(c,context),{prior,dc}=d;
- if(elementTypes.includes(c.type)){buildElements(c,d);return d.describe();}
+ // Resistors and contacts alone are always the same.
+ if(elementTypes.includes(c.type)){buildElements(c,d);return d.describe(d.junctions||d.guards?0:1);}
  if(switches[c.type]){
-  const s=switches[c.type],rail=d.diff(s.supply,s.ground),powered=rail>.5,level=i=>d.diff(i,s.ground)>rail*(c.threshold??.5),open=!powered||s.inhibit!==null&&level(s.inhibit)===((c.inhibitLevel??1)===1),picked=[];
+  const s=switches[c.type],powered=d.over(s.supply,s.ground,.5),level=i=>d.overSpan(i,s.ground,s.supply,c.threshold??.5),open=!powered||s.inhibit!==null&&level(s.inhibit)===((c.inhibitLevel??1)===1),picked=[];
   for(const i of [...new Set(s.channels.flatMap(([,,select])=>select)),...(s.inhibit===null?[]:[s.inhibit]),s.supply])d.input(i,s.ground);
   if(s.low!==s.ground)d.input(s.low,s.ground);
   d.consume(s.supply,s.ground,c.quiescentCurrent,powered);
-  let overrange=false;
   for(const [common,inputs,select]of s.channels){
    const n=select.reduce((sum,i,k)=>sum+(level(i)!==!!c.swapped?2**k:0),0);picked.push(n);
    d.input(common,s.low,1e10);
    inputs.forEach((i,k)=>{d.input(i,s.low,1e10);d.resistor(i,common,!open&&k===n?c.onResistance:1e10);});
-   if(powered&&!open&&[common,inputs[n]].some(i=>d.at(i)<d.at(s.low)-1e-6||d.at(i)>d.at(s.supply)+1e-6))overrange=true;
   }
-  const [common,inputs]=s.channels[0];d.voltage={p:common,n:s.ground};d.currentPin=common;d.meta={powered,enabled:!open,selected:picked.length===1?picked[0]:picked.join(' '),overrange,implicitSupply:false};
-  return d.describe();
+  const [common,inputs]=s.channels[0];d.voltage={p:common,n:s.ground};d.currentPin=common;
+  d.show=()=>({powered,enabled:!open,selected:picked.length===1?picked[0]:picked.join(' '),overrange:powered&&!open&&s.channels.some(([common,inputs],k)=>[common,inputs[picked[k]]].some(i=>d.at(i)<d.at(s.low)-1e-6||d.at(i)>d.at(s.supply)+1e-6)),implicitSupply:false});
+  return d.describe(2);
  }
  switch(c.type){
  case 'npnbias':case 'pnpbias':{
@@ -199,8 +199,8 @@ export function buildArray(component,context){
   d.voltage={p:0,n:2};d.meta={plateCurrent:i,screenCurrent:is,active:i>1e-6,dissipatedPower:Math.max(0,d.diff(0,2)*i)};break;
  }
  case 'tubediode':{const i=controlled(d,0,1,v=>v>0?c.value*(v/10)**1.5:0,[0,1]);d.input(0,1,1e9);d.meta={plateCurrent:i,active:i>1e-6};break;}
- case 'relay2':buildRelay(c,d,false);break;
- case 'relaylatch':buildRelay(c,d,true);break;
+ case 'relay2':buildRelay(c,d,false);return d.describe(dc?0:1);
+ case 'relaylatch':buildRelay(c,d,true);return d.describe(dc?0:1);
  case 'ssr':{
   const i=d.diode(0,1,c.forwardVoltage,20),drive=dc?i:prior.input??i,on=prior.on?drive>c.value*.6:drive>=c.value;
   d.resistor(2,3,on?c.onResistance:1e9);d.next={input:i,on,soon:(on?i>c.value*.6:i>=c.value)!==on};d.voltage={p:2,n:3};d.currentPin=2;d.meta={active:on,inputCurrent:i};break;
@@ -215,10 +215,10 @@ export function buildArray(component,context){
   const L=[c.primaryInductance,c.primaryInductance/c.value**2,c.primaryInductance/c.ratio2**2],h=dc?0:1/Math.max(1e-15,d.dt||1e-6),old=prior.currents||[0,0,0],M=L.map((a,i)=>L.map((b,j)=>i===j?a:c.coupling*Math.sqrt(a*b))),G=inverse3(M.map((r,i)=>r.map((m,j)=>m*h+(i===j?c.windingResistance:0)))),e=M.map(r=>h*r.reduce((s,m,j)=>s+m*old[j],0));
   const v=[0,1,2].map(k=>d.diff(2*k,2*k+1)),currents=G.map((r,i)=>{r.forEach((g,j)=>i===j?d.branch(2*i,2*i+1,g):d.coupled(2*i,2*i+1,2*j,2*j+1,g));const memory=r.reduce((s,g,j)=>s+g*e[j],0);d.current(2*i,2*i+1,memory);return memory+r.reduce((s,g,j)=>s+g*v[j],0);});
   for(const k of [1,3,5])d.input(k,-1,1e12);
-  d.next={currents};d.voltage={p:2,n:3};d.currentPin=2;d.meta={primaryVoltage:v[0],secondaryVoltage:v[1],secondaryCurrent:currents[1],secondVoltage:v[2],dissipatedPower:c.windingResistance*currents.reduce((s,i)=>s+i*i,0)};break;
+  d.next={currents};d.voltage={p:2,n:3};d.currentPin=2;d.meta={primaryVoltage:v[0],secondaryVoltage:v[1],secondaryCurrent:currents[1],secondVoltage:v[2],dissipatedPower:c.windingResistance*currents.reduce((s,i)=>s+i*i,0)};return d.describe(1);
  }
  default:{ // isource
-  const value=sourceWaveform(c,d.time||0,dc);d.input(0,1,1e12);d.current(0,1,value);d.meta={outputCurrent:value};
+  const value=sourceWaveform(c,d.time||0,dc);d.input(0,1,1e12);d.current(0,1,value);d.meta={outputCurrent:value};return d.describe(2);
  }
  }
  return d.describe();
