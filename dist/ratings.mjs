@@ -57,14 +57,15 @@ export function ratingDefaults(type){
 export const ratingsOf=c=>({...ratingDefaults(c.type),...(c.type==='ws2811'?{maxCurrent:.0565*((c.ledCount??36)/3),maxPower:.678*((c.ledCount??36)/3)}:c.type==='rgbstrip'?{maxCurrent:.02*(c.ledCount??12),maxPower:.24*(c.ledCount??12)}:c.type==='ws2812'?{maxCurrent:.0366*(c.ledCount??12),maxPower:.183*(c.ledCount??12)}:c.type==='bulb'?{maxPower:2*(c.nominalPower??5)}:{}),...c.ratings});
 export const ratingLabels={maxPower:'Potencia nominal (W)',maxCurrent:'Corriente máxima (A)',maxReverse:'Tensión inversa máxima (V)',maxVoltage:'Tensión máxima (V)',thermalTime:'Respuesta térmica (s)',maxTemperature:'Temperatura límite (°C)',onResistance:'Resistencia en conducción (Ω)',color:'Color del LED'};
 export function componentStress(c,r,limit=ratingsOf(c)){
- let stress=0,reason='';
- const check=(ratio,message)=>{if(ratio>1&&ratio<1+1e-9)ratio=1;if(ratio>stress){stress=ratio;reason=message;}};
+ // Heat needs time and forgives a short pulse; a voltage does not.
+ let stress=0,reason='',volts=0,heating=0,cause='';
+ const check=(ratio,message,voltage=false)=>{if(ratio>1&&ratio<1+1e-9)ratio=1;if(ratio>stress){stress=ratio;reason=message;}if(voltage)volts=Math.max(volts,ratio);else if(ratio>heating){heating=ratio;cause=message;}};
  if(limit.maxPower)check(Math.max(0,Number.isFinite(r.dissipatedPower)?r.dissipatedPower:r.elementPower??r.power)/limit.maxPower,'Potencia excedida');
  if(limit.maxCurrent)check((Math.abs(r.elementCurrent??r.current)/limit.maxCurrent)**2,'Corriente excedida');
- if(limit.maxReverse)check((r.elementReverse??Math.max(0,-r.voltage))/limit.maxReverse,'Tensión inversa excedida');
- if(limit.maxVoltage)check(Math.abs(r.voltage)/limit.maxVoltage,'Tensión excedida');
- if(c.type==='electrolytic'&&r.voltage<-.5)check(-r.voltage/.5,'Polaridad invertida');
- return {stress,reason:stress>1?reason:''};
+ if(limit.maxReverse)check((r.elementReverse??Math.max(0,-r.voltage))/limit.maxReverse,'Tensión inversa excedida',true);
+ if(limit.maxVoltage)check(Math.abs(r.voltage)/limit.maxVoltage,'Tensión excedida',true);
+ if(c.type==='electrolytic'&&r.voltage<-.5)check(-r.voltage/.5,'Polaridad invertida',true);
+ return {stress,reason:stress>1?reason:'',volts,heating,cause:heating>1?cause:''};
 }
 // `energy` adds up what the part took in every internal step, also between two samples; `jump` marks a step
 // that starts at an edge, where the power before it says nothing.
@@ -72,6 +73,9 @@ export function advanceThermal(c,r,prior={},dt=0,enabled=true,limit=ratingsOf(c)
  const load=componentStress(c,r,limit);
  const heat=enabled?load.stress+(Math.max(0,prior.heat||0)-load.stress)*Math.exp(-dt/(limit.thermalTime||1)):0;
  const failed=enabled&&(prior.failed===true||heat>=1.02);
+ // `level` is where it is heading: the average of the heating so far, as its thermal response weighs it, or the
+ // voltage of this instant. A resistor that takes short pulses is not in danger because one is passing now.
+ const span=limit.thermalTime||1,age=(prior.age||0)+dt,warm=load.heating+((prior.warm||0)-load.heating)*Math.exp(-dt/span),settled=age>0?warm/-Math.expm1(-age/span):load.heating,level=Math.max(settled,load.volts),cause=load.cause||prior.cause||'';
  const power=Number.isFinite(r.power)?r.power:0;
- return {heat,failed,energy:(prior.energy||0)+(jump||prior.power===undefined?power:(prior.power+power)/2)*dt,power,stress:load.stress,reason:failed?(prior.reason||load.reason||'Daño térmico'):load.reason,temperature:25+heat*((limit.maxTemperature||150)-25),glow:failed?0:c.type==='led'?Math.min(1,Math.max(0,r.current)/.01):c.type==='lamp'?Math.min(1,Math.max(0,r.power)/(limit.maxPower||1)):c.type==='bulb'?r.meta?.brightness||0:0};
+ return {heat,failed,energy:(prior.energy||0)+(jump||prior.power===undefined?power:(prior.power+power)/2)*dt,power,age,warm,level,cause,warning:!(level>1)?'':load.volts>=settled?load.reason||'Tensión excedida':cause||'Potencia excedida',stress:load.stress,reason:failed?(prior.reason||load.reason||'Daño térmico'):load.reason,temperature:25+heat*((limit.maxTemperature||150)-25),glow:failed?0:c.type==='led'?Math.min(1,Math.max(0,r.current)/.01):c.type==='lamp'?Math.min(1,Math.max(0,r.power)/(limit.maxPower||1)):c.type==='bulb'?r.meta?.brightness||0:0};
 }

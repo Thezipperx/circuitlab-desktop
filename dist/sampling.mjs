@@ -33,8 +33,8 @@ export function channelRange(values,voltsPerDiv=null,offset=0){
  let rawLo=0,rawHi=0;for(const value of values){rawLo=Math.min(rawLo,value);rawHi=Math.max(rawHi,value);}const noise=Math.max(Math.abs(rawLo),Math.abs(rawHi))*1e-6;
  const lo=Math.abs(rawLo)<=noise?0:rawLo,hi=Math.abs(rawHi)<=noise?0:rawHi;
  // Leave space for the stroke at peaks, including exact engineering steps.
- const bipolar=lo<0&&hi>0,extent=Math.max(-lo,hi)*1.1;
- const division=niceDivision(Math.max(extent/(bipolar?2:3),1e-6));
- const minimum=bipolar?-2*division:lo<0?-3*division:-division;
- return {min:minimum,max:minimum+division*4,voltsPerDiv:division};
+ // The zero goes on one of the three lines: the middle, unless the signal is much larger to one side.
+ const bipolar=lo<0&&hi>0,scale=below=>niceDivision(Math.max(-lo*1.1/below,hi*1.1/(4-below),1e-6));
+ let below=bipolar?2:lo<0?3:1,division=scale(below);if(bipolar)for(const other of [1,3])if(scale(other)<division*.999){below=other;division=scale(other);}
+ return {min:-below*division,max:(4-below)*division,voltsPerDiv:division};
 }

@@ -1,6 +1,7 @@
 // Example circuits for dependent sources, net labels and the frequency-domain
 // analyses. Coordinates follow the 10-unit grid; every wire is orthogonal.
 import {makeComponent,pins} from './catalog.mjs';
+import {limitExamples} from './limit-examples.mjs';
 
 function sheet(name,description){
  const p={version:1,id:crypto.randomUUID(),name,description,components:[],wires:[]};
@@ -238,4 +239,4 @@ export const controlExamples=[
  {type:'hc138',build:()=>chipSheet('hc138','74HC138 · decodificador','Tres relojes recorren las direcciones: una sola salida baja por vez.',{0:{frequency:8},1:{frequency:4},2:{frequency:2},3:5},1)},
  {type:'hc283',build:()=>chipSheet('hc283','74HC283 · sumador de 4 bits','A = 5 y B = 3 con acarreo alterno.',{0:5,1:0,2:5,3:0,4:5,5:5,6:0,7:0,8:{frequency:4}},1)},
 ];
-export const labExamples=lab.map(e=>({id:e.id,name:e.name,description:e.description,category:e.category||'Análisis',available:true,build:()=>e.build()}));
+export const labExamples=[...lab,...limitExamples].map(e=>({id:e.id,name:e.name,description:e.description,category:e.category||'Análisis',available:true,build:()=>e.build()}));

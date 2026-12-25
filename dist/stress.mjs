@@ -15,6 +15,12 @@ export function rhythm(times,values,from=0){
  }
  return {frequency:count>1?(count-1)/(last-first):null,swing,count,time};
 }
+// A capture with two or three cycles has too few of them in its second half: if the signal is still as large,
+// the whole capture tells its frequency.
+export function lasting(times,values,from){
+ const late=rhythm(times,values,from);if(late.frequency||!(late.count>0))return late;const whole=rhythm(times,values,1);
+ return late.swing>.6*whole.swing?{...late,frequency:whole.frequency}:late;
+}
 // The terminals between which a component works, where they are not the first and the last of three.
 const ends={vswitch:[2,3],ssr:[2,3],optotriac:[2,3],optocoupler:[0,1],relay:[0,1],regulator:[0,1],regulatorneg:[0,1],threephase:[0,1],opamp:[2,2]};
 /** Measures every component of a transient result. Returns a map by id; empty without a capture. */
@@ -38,7 +44,7 @@ export function measureStress(project,result){
   // switch takes while it is closed, with little voltage, tells its conduction from its transitions.
   const spent=k=>{const r=rows[k].readings[c.id];return r?.energy??r?.effect?.energy;},E=spent(n-1)-spent(from),total=close(power,span),reach=.12*Math.max(...closed.map(x=>x[0]),0);
   if(Number.isFinite(E)&&end>times[from])total.mean=E/(end-times[from]);const conduction=span?closed.reduce((sum,[v,e])=>v<=reach?sum+e:sum,0)/span:0;
-  out.set(c.id,{across:close(across,span),power:total,conduction,control:close(control,span),pins:v.map(q=>close(q,span)),currents:i.map(q=>close(q,span)),current:close(i[one],span),surge:Math.max(0,early.max),steadyPeak:early2,slope,voltageRhythm:rhythm(times,wave,from),currentRhythm:rhythm(times,flow,from),wave,flow,times,from});
+  out.set(c.id,{across:close(across,span),power:total,conduction,control:close(control,span),pins:v.map(q=>close(q,span)),currents:i.map(q=>close(q,span)),current:close(i[one],span),surge:Math.max(0,early.max),steadyPeak:early2,slope,voltageRhythm:lasting(times,wave,from),currentRhythm:lasting(times,flow,from),wave,flow,times,from});
  }
  return out;
 }

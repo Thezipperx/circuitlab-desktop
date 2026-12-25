@@ -48,17 +48,22 @@ export function diodeParameters({forwardVoltage,referenceCurrent=.01,ideality=1.
  const base=saturationCurrent>0?saturationCurrent:reference/Math.expm1(junction/(ideality*thermalVoltage(27)));
  return {saturation:saturationAt(base,temperature,ideality),nvt,rs};
 }
-export function diodeEvaluate(voltage,{saturation,nvt,rs}){
+function junctionLaw(voltage,{saturation,nvt},rs){
  const scale=nvt/rs,argument=Math.log(saturation/scale)+(voltage+saturation*rs)/nvt,w=wrightOmega(argument);
- return {current:scale*w-saturation+GMIN*voltage,conductance:w/(rs*(1+w))+GMIN};
+ return {current:scale*w-saturation,conductance:w/(rs*(1+w))};
+}
+export function diodeEvaluate(voltage,model){
+ const {current,conductance}=junctionLaw(voltage,model,model.rs);
+ return {current:current+GMIN*voltage,conductance:conductance+GMIN};
 }
 
 // A junction that conducts keeps a charge, `transit` times its current, and does not block until it is
 // gone: that is what makes a rectifier slow. With dQ/dt = transit·(alpha·i + beta) the same closed form
 // gives the current of the junction, and the terminals carry both.
 export function chargedDiode(voltage,model,transit,{alpha,beta}){
- const grow=1+alpha*transit,held=beta*transit,{current,conductance}=diodeEvaluate(voltage-model.rs*held,{...model,rs:model.rs*grow});
- return {current:current*grow+held,conductance:conductance*grow,junction:current};
+ // Next to an edge the step is tiny and both terms are huge: the leakage stays out of the product.
+ const grow=1+alpha*transit,held=beta*transit,{current,conductance}=junctionLaw(voltage-model.rs*held,model,model.rs*grow);
+ return {current:current*grow+held+GMIN*voltage,conductance:conductance*grow+GMIN,junction:current};
 }
 
 // The core of a coil stores a flux in proportion to the current up to a point; past it, the coil is worth a

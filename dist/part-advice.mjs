@@ -2,7 +2,7 @@
 // component stood and applies the rule of its kind. When no known part does, the requirements are the answer.
 import {format} from './catalog.mjs';
 import {realPart,logicParts,speedOf} from './part-data.mjs';
-import {measureStress,shareOf,worstOf,rhythm} from './stress.mjs';
+import {measureStress,shareOf,worstOf,lasting} from './stress.mjs';
 import {circuitKinds,antiparallel,reach,outputPin} from './circuit-kind.mjs';
 import {rules,steps,fuses,q} from './part-rules.mjs';
 import {findPart,withoutPart} from './parts.mjs';
@@ -16,13 +16,19 @@ export function transistorMode(m){
  return linear>.35?'linear':'switch';
 }
 const amplifiers=new Set(['opamp','opampsupply','comparator']),twins=new Set(['diode','schottky','nmos','pmos','igbt','npn','pnp','darlington','scr','triac']);
-// The output of an amplifier apart from its inputs: how much, how often and how fast it moves.
-function watchOutput(result,c,m){
- const pin=outputPin(c),times=[],values=[];for(const r of result.series)if(!r.synthetic&&r.readings?.[c.id]?.pinVoltages){times.push(r.time);values.push(r.readings[c.id].pinVoltages[pin]);}
- const from=Math.max(0,times.findIndex(t=>t>=m.times[m.from])),seen=rhythm(times,values,from);let slope=0;
+// The output of an amplifier apart from its inputs: how much, how often and how fast it has to move. One that
+// is too slow lets its inputs apart, and that difference, as many times as the feedback divides, is what it
+// still owes: the requirements come from the output that the circuit asks for, not from the one it gets.
+function watchOutput(result,c,m,gain){
+ const pin=outputPin(c),supplied=c.type==='opampsupply',times=[],values=[];let owed=0,asked=0;
+ for(const r of result.series){
+  const v=!r.synthetic&&r.readings?.[c.id]?.pinVoltages;if(!v)continue;const top=supplied?v[2]:c.rail||12,bottom=supplied?v[3]:-top,wanted=gain?Math.max(bottom,Math.min(top,v[pin]+gain*(v[0]-v[1]))):v[pin];
+  times.push(r.time);values.push(wanted);if(r.time>=m.times[m.from]){owed+=(wanted-v[pin])**2;asked+=wanted**2;}
+ }
+ const from=Math.max(0,times.findIndex(t=>t>=m.times[m.from])),seen=lasting(times,values,from);let slope=0;
  for(let k=Math.max(1,from);k<times.length;k++)if(times[k]-times[k-1]>1e-12)slope=Math.max(slope,Math.abs(values[k]-values[k-1])/(times[k]-times[k-1]));
  // A step of the calculation can look like a very steep edge: three times the slope of a sine is enough.
- return {...seen,slope:seen.frequency?Math.min(slope,Math.PI*seen.frequency*seen.swing*3):0};
+ return {...seen,short:asked>0?Math.sqrt(owed/asked):0,slope:seen.frequency?Math.min(slope,Math.PI*seen.frequency*seen.swing*3):0};
 }
 // The parts that are bought alike because they do the same work: each one is measured as the worst of them.
 function families(project,graph,raw,measures){
@@ -36,7 +42,7 @@ export function adviseCircuit(project,result){
  const modes=c=>transistorMode(measures.get(c.id)),top=project.wires.some(w=>w.cable)?topology(idealWires(project)):result.topology,{graph,blocks,raw}=circuitKinds(project,top,measures,modes),alike=families(project,graph,raw,measures);
  const high=project.components.filter(c=>['ac','threephase'].includes(c.type)&&c.value>=100),series=new Set(['fuse','ferrite','thermistor','inductor','switch','ammeter','connector','wattmeter']),lines=new Set(high.flatMap(c=>graph.of(c).flatMap(n=>[...reach(graph,n,series,8)])));
  const names=new Map(),gains=new Map(),outputs=new Map();for(const b of raw)if(b.kind==='opamp'){names.set(b.parts[0].id,b.name);gains.set(b.parts[0].id,b.gain);}
- for(const c of project.components)if(amplifiers.has(c.type)&&measures.has(c.id))outputs.set(measures.get(c.id),watchOutput(result,c,measures.get(c.id)));
+ for(const c of project.components)if(amplifiers.has(c.type)&&measures.has(c.id))outputs.set(measures.get(c.id),watchOutput(result,c,measures.get(c.id),/^(Seguidor|Amplificador|Sumador)/.test(names.get(c.id)||'')?gains.get(c.id):0));
  const context={graph,modes,measures,names,gains,mains:high.length>0,line:Math.max(0,...project.components.filter(c=>['ac','funcgen','threephase'].includes(c.type)).map(c=>c.frequency||0)),synchronous:new Set(raw.filter(b=>b.kind==='synchronous').flatMap(b=>b.parts.map(c=>c.id))),
   acrossMains:c=>{const [a,b]=graph.of(c);return high.length>0&&a!==b&&lines.has(a)&&lines.has(b);},output:m=>outputs.get(m)||{},slope:m=>outputs.get(m)?.slope||0};
  const items=[],logic=new Map(),groups=new Map();
