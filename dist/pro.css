@@ -111,23 +111,8 @@ html:root body .scope-window:not(.scope-floating) #scope-window-close{display:no
 html:root body .workbench.dock-full.scope-open .instruments.scope-window:not(.scope-floating){flex:1;height:auto}
 
 /* Osciloscopio: columna de canales y gráfico que ocupa el resto */
-.scope-side{min-height:0;overflow:auto;padding:6px;border-right:1px solid var(--ui-border);background:var(--ui-surface);display:flex;flex-direction:column;gap:6px}
+
 .scope-main{min-width:0;min-height:0;display:flex;flex-direction:column}
-html:root body .scope-side .channel-rails{display:flex;flex-direction:column;gap:3px;padding:0;margin:0;border:0;background:none}
-html:root body .scope-side .channel-rail{display:grid;grid-template-columns:18px minmax(0,1fr) 22px;align-items:center;gap:4px;min-height:0;padding:2px 3px;border:1px solid var(--ui-border);border-radius:5px;background:var(--ui-panel)}
-html:root body .scope-side .channel-rail b{font:700 11px var(--mono);text-align:center}
-html:root body .scope-side .channel-rail.a b{color:#4bd3b6}html:root body .scope-side .channel-rail.b b{color:#e7ba66}html:root body .scope-side .channel-rail.c b{color:#6cb6ff}html:root body .scope-side .channel-rail.d b{color:#f08bb4}
-html:root body .scope-side .rail-selects{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:3px}
-html:root body .scope-side .rail-selects label{font-size:0;display:block}
-html:root body .scope-side .rail-selects select{width:100%;height:23px;padding:0 3px;font-size:11px;border-radius:4px;background:var(--ui-field);color:var(--ui-ink);border:0}
-html:root body .scope-side .signal-identity{display:none}
-html:root body .scope-side .channel-rail button{width:22px;height:22px;padding:0;border:0;background:transparent;color:var(--ui-muted)}
-html:root body .scope-side .channel-rail button:hover{color:var(--ui-accent)}
-html:root body .scope-side .scope-quick{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;padding:0;margin:0;border:0;background:none;height:auto;min-height:0;flex:none;align-items:end}
-html:root body .scope-side .scope-quick label{display:flex;flex-direction:column;gap:1px;min-width:0;font:500 10px var(--font);color:var(--ui-muted);white-space:nowrap}
-html:root body .scope-side .scope-quick select,html:root body .scope-side .scope-quick input{width:100%;height:24px;padding:0 3px;border:0;border-radius:4px;background:var(--ui-field);color:var(--ui-ink);font-size:11px;box-sizing:border-box}
-html:root body .scope-side .scope-quick button{height:24px;padding:0 4px;border:1px solid var(--ui-border);border-radius:4px;background:transparent;color:var(--ui-sub);font-size:11px}
-html:root body .scope-side .scope-quick button[aria-pressed=true]{background:var(--ui-accent-soft);color:var(--ui-accent);border-color:transparent}
 html:root body .scope-main .scope-window-toolbar{flex:none;display:flex;align-items:center;gap:4px;height:30px;padding:0 6px;border-bottom:1px solid var(--ui-border);background:var(--ui-surface)}
 html:root body .scope-main .scope-window-toolbar select,html:root body .scope-main .scope-window-toolbar button,html:root body .scope-main .scope-window-toolbar summary{height:24px;font-size:11px;border-radius:4px}
 html:root body .scope-main #scope-tab,html:root body .scope-main #readings-tab,html:root body .scope-main #csv-btn{display:none}
@@ -229,8 +214,6 @@ html:root body .reading span{font-size:11px}
 html:root body #toast{inset:calc(var(--ui-header) + var(--ui-toolbar) + 12px) auto auto 50%;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 40px));height:auto;margin:0;border:0;padding:9px 16px;border-radius:8px;font-size:12.5px;line-height:1.4;text-align:center;z-index:90}
 /* Cede el lugar al avance del cálculo, que aparece en el mismo sitio. */
 body:has(.run-progress:not([hidden])) #toast{margin-top:62px}
-html:root body .scope-side .channel-rail{padding:1px 3px}
-html:root body .scope-side .rail-selects select{height:22px}
 
 @media print{
  #print-sheet .sheet-art .symbol,#print-sheet .sheet-art .component{color:#000!important}

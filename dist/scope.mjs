@@ -25,12 +25,13 @@ export function digitalTrace(trace,project){
  return nodes.some(n=>n!==null&&n!==-1&&driven.has(n))&&nodes.every(n=>n!==null&&(n===-1||driven.has(n)));
 }
 export const channelNames=['A','B','C','D'];
-// Channels C and D are optional; A and B always exist, as the math operations use them.
-export function scopeChannels(get){return channelNames.map(name=>({name,id:get('channel-'+name.toLowerCase())?.value||'',quantity:get('quantity-'+name.toLowerCase())?.value||'voltage'})).filter((c,i)=>i<2||c.id);}
+// Only A is always there. B stays unless it was hidden, which is not the same as having no signal: a new
+// circuit chooses one for it.
+export function scopeChannels(get){return channelNames.map(name=>({name,id:get('channel-'+name.toLowerCase())?.value||'',quantity:get('quantity-'+name.toLowerCase())?.value||'voltage'})).filter((c,i)=>i===0||(i===1?!get('channel-b-off')?.checked:c.id));}
 export function scopeTraces(series,channels,operation='none',context={}){
  const colors=['#4bd3b6','#e7ba66','#6cb6ff','#f08bb4'],mathColor='#bb9bff';
  const traces=channels.map((c,i)=>{const signal=choiceSignal(c.id||'');const values=signal?signalValues(signal,context.project,context.result,series):series.map(s=>measure(Object.hasOwn(s.readings,c.id)?s.readings[c.id]:undefined,c.quantity));const available=signal?context.result?values!==null:!!context.project&&[signal.positive,signal.negative].every(a=>anchorNode(a,netView(context.project))!==null):!context.project||context.project.components.some(component=>component.id===c.id);const name=c.name||(i?'B':'A');return {...c,name,key:name,color:colors[channelNames.indexOf(name)],unit:signal?'V':measurementUnit(c.quantity),label:signal?signalLabel(signal,context.project):context.project?componentSignalLabel(c,context.project):'',available,values:available?values||[]:[]};});
- const incompatibility=traces.some(t=>!t.available)?'unavailable':traces[0].unit!==traces[1].unit?'units':null,compatible=incompatibility===null;
+ const second=traces.find(t=>t.name==='B'),incompatibility=!second||traces.some(t=>!t.available)?'unavailable':traces[0].unit!==second.unit?'units':null,compatible=incompatibility===null;
  if(operation==='expression'){
   try{
    const present=traces.filter(t=>t.available),fn=compileExpression(context.expression||'A',[...present.map(t=>t.name),'t']),length=Math.max(0,...present.map(t=>t.values.length)),values=Array.from({length},(_,i)=>{const scope={t:series[i]?.time??0};for(const t of present)scope[t.name]=t.values[i]??0;const y=fn(scope);return Number.isFinite(y)?y:0;});
@@ -38,7 +39,7 @@ export function scopeTraces(series,channels,operation='none',context={}){
    return {traces,compatible:true,incompatibility:null};
   }catch(error){return {traces,compatible:false,incompatibility:'expression',expressionError:error.message};}
  }
- if(operation!=='none'&&compatible){const a=traces[0].values,b=traces[1].values,first=traces[operation==='reverse'?1:0],second=traces[operation==='reverse'?0:1];traces.push({name:operation==='sum'?'A+B':operation==='subtract'?'A−B':'B−A',key:'M',label:`(${first.label||first.name}) ${operation==='sum'?'+':'−'} (${second.label||second.name})`,unit:traces[0].unit,color:mathColor,available:true,values:a.map((v,i)=>operation==='sum'?v+b[i]:operation==='subtract'?v-b[i]:b[i]-v)});}
+ if(operation!=='none'&&compatible){const a=traces[0].values,b=second.values,[first,last]=operation==='reverse'?[second,traces[0]]:[traces[0],second];traces.push({name:operation==='sum'?'A+B':operation==='subtract'?'A−B':'B−A',key:'M',label:`(${first.label||first.name}) ${operation==='sum'?'+':'−'} (${last.label||last.name})`,unit:traces[0].unit,color:mathColor,available:true,values:a.map((v,i)=>operation==='sum'?v+b[i]:operation==='subtract'?v-b[i]:b[i]-v)});}
  return {traces,compatible,incompatibility};
 }
 export function selectedTrace(traces,selection){const trace=selection==='M'?traces.find(t=>t.key==='M'):channelNames.includes(selection)?traces.find(t=>t.name===selection):null;return trace?.available===false?null:trace||null;}

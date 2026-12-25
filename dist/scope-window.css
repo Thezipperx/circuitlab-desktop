@@ -37,8 +37,6 @@ html:root body .scope-window.scope-minimized .scope-icon,html:root body .scope-w
 html:root body .scope-window:not(.scope-floating) .instrument-heading{cursor:default;border-radius:0}
 html:root body .scope-window-resize{position:absolute;right:0;bottom:0;width:22px;height:22px;cursor:nwse-resize;touch-action:none;background:repeating-linear-gradient(135deg,transparent 0 4px,#9ba0a9 5px 6px,transparent 7px 9px);clip-path:polygon(100% 0,100% 100%,0 100%);border-radius:0 0 9px 0;opacity:.65}
 @container scope-window (max-width:560px){
- html:root body .scope-window .channel-rails{gap:5px;padding:6px 8px 0}
- html:root body .scope-window .rail-selects{grid-template-columns:minmax(0,1fr);gap:3px}
  html:root body .scope-window .scope-quick{gap:5px;padding:5px 8px}
  html:root body .scope-window .scope-quick label{font-size:8px}
  html:root body .scope-window .scope-quick select{width:76px;font-size:9px}

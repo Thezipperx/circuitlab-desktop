@@ -405,7 +405,17 @@ async function runSmoke() {
         }; poll();
       });
       window.circuitlabDock.show('scope');
-      return { analysis, info, bridge: Object.keys(window.circuitlabDesktop), nodeUnavailable: typeof window.require === 'undefined' && typeof window.process === 'undefined', components: document.querySelectorAll('#component-layer .component').length, libraryItems: document.querySelectorAll('#component-list button').length, simulation, simulationMs: workerMs, visibleSimulation:document.getElementById('scope-status').textContent, scopePaths:document.querySelectorAll('#scope path').length, title: document.title, url: location.href };
+      // The signals of the oscilloscope, as they are chosen with the mouse and the keyboard.
+      const chips = () => [...document.querySelectorAll('.scope-chips [data-chip]')].map(b => b.textContent).join('|'), until = test => new Promise((resolve, reject) => { const deadline = performance.now()+8000, poll = () => test() ? resolve() : performance.now()>deadline ? reject(Error('El osciloscopio no respondió: '+chips())) : setTimeout(poll, 30); poll(); });
+      const signals = [chips()];
+      document.querySelector('.scope-add').click(); await until(() => !document.querySelector('.scope-editor').hidden);
+      const search = document.querySelector('.scope-search'); search.value = 'r1'; search.dispatchEvent(new Event('input', {bubbles:true}));
+      search.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true})); await until(() => /CR1/.test(chips()));
+      document.querySelector('.scope-quantities [data-quantity=current]').click(); await until(() => /CR1corriente/.test(chips()));
+      signals.push(chips());
+      document.querySelector('.scope-editor .scope-remove').click(); await until(() => !/CR1/.test(chips()));
+      signals.push(chips());
+      return { signals, analysis, info, bridge: Object.keys(window.circuitlabDesktop), nodeUnavailable: typeof window.require === 'undefined' && typeof window.process === 'undefined', components: document.querySelectorAll('#component-layer .component').length, libraryItems: document.querySelectorAll('#component-list button').length, simulation, simulationMs: workerMs, visibleSimulation:document.getElementById('scope-status').textContent, scopePaths:document.querySelectorAll('#scope path').length, title: document.title, url: location.href };
     })()`);
     command('selectAll');
     await new Promise(resolve => setTimeout(resolve, 250));
@@ -447,7 +457,7 @@ async function runSmoke() {
     })()`);
     screenshots.dark1440 = smokePath.replace(/\.json$/i, '') + '-dark.png';
     await fs.writeFile(screenshots.dark1440, (await mainWindow.webContents.capturePage()).toPNG());
-    const ok = result.nodeUnavailable && /Corte superior/.test(result.analysis) && result.selectAll > 0 && result.components > 0 && result.simulation.samples > 1 && result.visibleSimulation === 'SIMULADO' && result.scopePaths > 0 && result.nativeFileRoundTrip && compactLayout.library && compactLayout.properties && smokeErrors.length === 0;
+    const ok = result.nodeUnavailable && /Corte superior/.test(result.analysis) && result.signals[1] === result.signals[0] + '|CR1corriente' && result.signals[2] === result.signals[0] && result.selectAll > 0 && result.components > 0 && result.simulation.samples > 1 && result.visibleSimulation === 'SIMULADO' && result.scopePaths > 0 && result.nativeFileRoundTrip && compactLayout.library && compactLayout.properties && smokeErrors.length === 0;
     await finishSmoke({ ok, ...result, screenshot: screenshotPath, screenshots, compactLayout, darkStyles, errors: smokeErrors });
   } catch (error) { await finishSmoke({ ok: false, error: error.message, errors: smokeErrors }); }
 }

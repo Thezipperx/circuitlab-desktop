@@ -1,3 +1,4 @@
+import {ScopeBar} from './scope-bar.mjs';
 // Bottom panel of the workspace. Instruments and results live here as tabs, next
 // to the schematic instead of on top of it, and share one resizable height.
 const panes=[['scope','Osciloscopio'],['analysis','Análisis'],['advice','Componentes reales'],['readings','Mediciones'],['problems','Problemas'],['log','Registro']];
@@ -8,11 +9,9 @@ export class Dock{
   this.active='scope';this.panes=new Map();
   const heading=section.querySelector('.instrument-heading'),toolbar=section.querySelector('.scope-window-toolbar');
   const scope=this.createPane('scope');
-  const side=document.createElement('div');side.className='scope-side';
   const main=document.createElement('div');main.className='scope-main';
-  side.append(section.querySelector('.channel-rails'),section.querySelector('.scope-quick'));
-  main.append(toolbar,section.querySelector('.scope-body'));
-  scope.append(side,main);
+  main.append(toolbar,section.querySelector('.scope-body'));scope.append(main);
+  this.scopeBar=new ScopeBar({main,toolbar,channels:section.querySelector('.scope-channels'),quick:section.querySelector('.scope-quick')});
   this.createPane('analysis');
   this.createPane('advice');
   this.createPane('readings').append(section.querySelector('#readings-body'));

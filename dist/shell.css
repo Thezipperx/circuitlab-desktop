@@ -234,3 +234,60 @@ html:root body .statusbar>span{min-width:0;overflow:hidden;text-overflow:ellipsi
  .advice-row{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}
  .advice-row>div:first-child{grid-column:1/-1}
 }
+
+/* ───────── Osciloscopio: las señales arriba, las escalas abajo y la gráfica en todo el ancho ───────── */
+html:root body .scope-main{flex:1;position:relative}
+.instruments[data-pane=scope] .dock-pane[data-pane=scope]{display:flex}
+html:root body .scope-main .scope-window-toolbar{position:relative;flex-wrap:nowrap;gap:2px;height:32px;min-height:32px;padding:0 8px}
+html:root body .scope-main .scope-window-toolbar :is(#scope-view,#quick-cursors,#quick-statistics,#scope-auto,summary){height:24px;width:auto;max-width:none;min-width:0;padding:0 8px;border:0;border-radius:5px;background:transparent;color:var(--ui-sub);font:500 11.5px var(--font);cursor:pointer;flex:none}
+html:root body .scope-main .scope-window-toolbar :is(#scope-view,#quick-cursors,#quick-statistics,#scope-auto,summary):hover{background:var(--ui-field);color:var(--ui-ink)}
+html:root body .scope-main .scope-window-toolbar :is(#quick-cursors,#quick-statistics)[aria-pressed=true]{background:var(--ui-accent-soft);color:var(--ui-accent)}
+html:root body .scope-main .scope-window-toolbar #scope-view{margin-left:auto;padding:0 2px 0 8px;field-sizing:content}
+html:root body .scope-main .scope-window-toolbar .scope-menu{margin:0}
+html:root body .scope-main .scope-window-toolbar :is(#scope-auto,#quick-cursors)[hidden]{display:none}
+.scope-chips{display:flex;align-items:center;gap:4px;min-width:0;flex:0 1 auto}
+html:root body .scope-chip{display:inline-flex;align-items:center;gap:6px;min-width:0;height:24px;padding:0 9px 0 7px;border:0;border-radius:5px;background:var(--ui-field);color:var(--ui-ink);font:500 11.5px var(--font);cursor:pointer;--trace:#4bd3b6}
+html:root body .scope-chip.b{--trace:#e7ba66}html:root body .scope-chip.c{--trace:#6cb6ff}html:root body .scope-chip.d{--trace:#f08bb4}html:root body .scope-chip.m{--trace:#bb9bff}
+.scope-chip b{color:var(--trace);font:700 11px var(--mono)}.scope-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}.scope-chip small{color:var(--ui-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html:root body .scope-chip:is(:hover,[aria-expanded=true],.target-hover){box-shadow:inset 0 0 0 1px var(--trace)}
+.scope-chip.missing span{color:#e7ba66}
+html:root body .scope-add{height:24px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:var(--ui-muted);font:500 11.5px var(--font);white-space:nowrap;cursor:pointer;flex:none}html:root body .scope-add:hover{color:var(--ui-accent)}
+.scope-editor{position:absolute;top:calc(100% + 3px);z-index:45;display:flex;flex-direction:column;gap:8px;width:290px;padding:10px;border:1px solid var(--ui-border-strong);border-radius:9px;background:var(--ui-surface);box-shadow:var(--ui-sh2);color:var(--ui-ink);font:500 12px var(--font)}.scope-editor[hidden]{display:none}.scope-editor.up{top:auto;bottom:calc(100% + 38px)}
+.scope-editor header{display:flex;align-items:center;gap:8px;min-height:22px}.scope-editor header b{font-weight:600}
+.scope-editor[data-channel=A] header b{color:#4bd3b6}.scope-editor[data-channel=B] header b{color:#e7ba66}.scope-editor[data-channel=C] header b{color:#6cb6ff}.scope-editor[data-channel=D] header b{color:#f08bb4}
+html:root body .scope-editor button{border:0;border-radius:5px;background:transparent;color:var(--ui-ink);font:500 12px var(--font);cursor:pointer}
+html:root body .scope-editor .scope-remove{margin-left:auto;padding:3px 7px;color:var(--ui-muted)}html:root body .scope-editor .scope-remove:hover{color:#ff8a7d}.scope-remove[hidden]{display:none!important}
+html:root body .scope-search{flex:none;width:100%;height:28px;padding:0 9px;border:1px solid var(--ui-border-strong);border-radius:6px;background:var(--ui-field);color:var(--ui-ink);font:400 12px var(--font)}
+.scope-list{flex:1 1 auto;min-height:56px;overflow:auto;scrollbar-width:thin}.scope-list p{margin:5px 6px 2px;color:var(--ui-muted);font-size:11px}
+html:root body .scope-list button{display:block;width:100%;padding:4px 7px;color:var(--ui-sub);font-weight:400;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scope-list b{color:var(--ui-ink);font-weight:600}
+html:root body .scope-list button:is(:hover,:focus-visible){background:var(--ui-field);outline:0}html:root body .scope-list button[aria-selected=true]{background:var(--ui-accent-soft);color:var(--ui-ink)}
+.scope-quantities{display:flex;flex-wrap:wrap;gap:4px;flex:none}.scope-quantities:empty{display:none}
+html:root body .scope-quantities button{padding:4px 9px;background:var(--ui-field);color:var(--ui-sub)}html:root body .scope-quantities button[aria-pressed=true]{background:var(--ui-accent);color:var(--ui-on-accent)}
+.scope-hint{flex:none;margin:0;color:var(--ui-muted);font-size:11px;font-weight:400}
+.scope-picking #schematic :is([data-id],[data-wire],[data-pin]){cursor:crosshair}
+html:root body .scope-main .scope-menu .hud-popover{width:284px;resize:none;margin-bottom:33px;padding:4px 12px 12px;border:1px solid var(--ui-border-strong);border-radius:9px;background:var(--ui-surface);box-shadow:var(--ui-sh2);color:var(--ui-ink);font:500 12px var(--font)}
+html:root body .scope-main .scope-settings section{display:grid;gap:7px;padding:9px 0 11px;border-bottom:1px solid var(--ui-border)}html:root body .scope-main .scope-settings section[hidden]{display:none}
+html:root body .scope-main .scope-settings h4{margin:0;color:var(--ui-muted);font:500 11px var(--font)}
+html:root body .scope-main .scope-settings label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0;color:var(--ui-ink);font:500 12px var(--font);letter-spacing:0;text-transform:none}html:root body .scope-main .scope-settings label[hidden]{display:none}
+html:root body .scope-main .scope-settings label.check{justify-content:flex-start}html:root body .scope-main .scope-settings input[type=checkbox]{flex:none;width:15px;height:15px;margin:0}
+html:root body .scope-main .scope-settings :is(select,input:not([type=checkbox])){flex:none;width:150px;height:26px;margin:0;padding:0 7px;border:1px solid var(--ui-border-strong);border-radius:5px;background:var(--ui-field);color:var(--ui-ink);font:500 12px var(--font)}
+html:root body .scope-main .scope-settings .math-note{margin:0;color:#e7ba66;font-size:11px}html:root body .scope-main .scope-settings .math-note:empty{display:none}
+html:root body .scope-main .scope-actions{display:grid;gap:6px;padding:11px 0 0}html:root body .scope-main .scope-actions button{height:28px;padding:0 9px;border:1px solid var(--ui-border-strong);border-radius:5px;background:transparent;color:var(--ui-sub);font:500 12px var(--font);cursor:pointer}html:root body .scope-main .scope-actions button:hover{border-color:var(--ui-accent);color:var(--ui-accent)}
+html:root body .scope-main .scope-plot{padding:2px 6px 0}
+.scope-foot{flex:none;display:flex;align-items:center;gap:4px 14px;min-height:27px;padding:0 10px 2px;color:var(--ui-muted);font:500 11.5px var(--font)}
+html:root body .scope-foot .scope-quick{display:flex;align-items:center;gap:14px;flex:none;width:auto;height:auto;min-height:0;padding:0;margin:0;border:0;background:none}
+html:root body .scope-foot .scope-quick label{display:flex;flex-direction:row;align-items:center;gap:3px;color:var(--ui-muted);font:500 11.5px var(--font);white-space:nowrap}html:root body .scope-foot .scope-quick label[hidden]{display:none}
+html:root body .scope-foot .scope-quick select{width:auto;height:21px;padding:0 1px;border:0;border-radius:4px;background:transparent;color:var(--ui-ink);font:500 11.5px var(--font);field-sizing:content;cursor:pointer}html:root body .scope-foot .scope-quick select:hover{background:var(--ui-field)}
+html:root body .scope-foot .scope-quick input{width:62px;height:21px;padding:0 5px;border:0;border-radius:4px;background:var(--ui-field);color:var(--ui-ink);font:500 11.5px var(--mono)}
+html:root body .scope-foot .scope-quick label:has(#trigger-source,#trigger-level){margin-left:-9px}
+html:root body .scope-foot .cursor-reading{flex:1 1 0;min-width:0;margin:0;min-height:0;color:var(--ui-sub);font:400 11.5px var(--mono);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html:root body .scope-main .scope-measures{display:block;max-height:98px;margin:0 10px;padding:2px 0 3px;overflow:auto;flex:none}html:root body .scope-main .scope-measures[hidden]{display:none}
+.scope-measures table{border-collapse:collapse;font:400 11.5px var(--mono);color:var(--ui-ink)}.scope-measures :is(th,td){padding:1px 18px 1px 0;text-align:left;white-space:nowrap;font-weight:400}.scope-measures thead th{color:var(--ui-muted);font:500 10.5px var(--font)}.scope-measures tbody th{font-weight:700;padding-right:12px}
+/* With little room the unit already says which scale it is. */
+@container scope-window (max-width:780px){
+ html:root body .scope-foot .scope-quick label>span{display:none}html:root body .scope-foot .scope-quick{gap:10px}
+}
+@container scope-window (max-width:600px){
+ .scope-chip small{display:none}.scope-foot{flex-wrap:wrap;padding-block:2px 4px}html:root body .scope-foot .scope-quick{flex:1 1 100%;flex-wrap:wrap;gap:2px 9px}html:root body .scope-foot .cursor-reading{flex:1 1 100%;min-height:15px;text-align:left}
+ html:root body .scope-main .scope-window-toolbar :is(#scope-view,#quick-cursors,#quick-statistics,#scope-auto,summary){padding:0 5px;font-size:11px}
+}

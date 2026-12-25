@@ -100,7 +100,6 @@ html:root body .statusbar > span { white-space: nowrap; }
 html:root body .statusbar .dot { width: 6px; height: 6px; box-shadow: none; }
 html:root body .scope-window { box-shadow: 0 12px 36px #07151e44; }
 html:root body .scope-window .instrument-heading { background: var(--ui-chrome-2); }
-html:root body .scope-window .channel-rail { border-radius: 6px; }
 html:root body .scope-window .scope-settings { background: #24262b; border-color: #464a53; color: #e4e5e8; }
 html:root body .scope-window .scope-settings label { color: #b6bac1; }
 html:root body .scope-window .scope-settings select, html:root body .scope-window .scope-settings input:not([type=checkbox]) { background: #2f3237; border-color: #51565f; color: #e8e9ec; }
