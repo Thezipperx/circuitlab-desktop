@@ -10,6 +10,7 @@ La pestaña **Componentes reales**, debajo del esquema, simula el circuito, mide
 - Un clic pone la pieza en el esquema con sus límites y su modelo. Otro la pone en todos los componentes a la vez.
 - Si ya habías elegido una pieza, dice si alcanza o no.
 - Avisa lo que falta: el diodo de un relé, el fusible de un equipo de red, los capacitores de desacople.
+- **Lista de materiales** muestra todo lo que hay que comprar, con las piezas y los límites elegidos.
 
 ## Cables reales
 
@@ -39,6 +40,7 @@ Se revisaron los símbolos de todos los componentes. Los signos + y − del oper
 - El PDF sale igual con el tema claro y con el oscuro, sin etiquetas cortadas ni pedazos de otras hojas. La lista de materiales, que en los circuitos grandes se cortaba, ahora ocupa las hojas necesarias e incluye los límites de cada pieza.
 - Pestañas de hojas, avisos, ventanas y propiedades más claras y cómodas.
 - **Análisis** sigue al circuito: la lista de señales se actualiza al editar, y al abrir otro proyecto no queda el gráfico del anterior.
+- En una ventana chica, el panel inferior se reacomoda: los botones y las tablas quedan siempre a la vista.
 - En el tema oscuro, los valores de **Lecturas** eran casi invisibles. Ahora se leen bien, y los textos secundarios tienen más contraste en los dos temas.
 
 ## Velocidad
