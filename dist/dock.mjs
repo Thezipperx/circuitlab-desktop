@@ -1,6 +1,6 @@
 // Bottom panel of the workspace. Instruments and results live here as tabs, next
 // to the schematic instead of on top of it, and share one resizable height.
-const panes=[['scope','Osciloscopio'],['analysis','Análisis'],['readings','Mediciones'],['problems','Problemas'],['log','Registro']];
+const panes=[['scope','Osciloscopio'],['analysis','Análisis'],['advice','Componentes reales'],['readings','Mediciones'],['problems','Problemas'],['log','Registro']];
 
 export class Dock{
  constructor({section,scopeWindow,board,onShow=()=>{}}){
@@ -14,6 +14,7 @@ export class Dock{
   main.append(toolbar,section.querySelector('.scope-body'));
   scope.append(side,main);
   this.createPane('analysis');
+  this.createPane('advice');
   this.createPane('readings').append(section.querySelector('#readings-body'));
   this.createPane('problems').className+=' dock-list';
   this.createPane('log').className+=' dock-list';
