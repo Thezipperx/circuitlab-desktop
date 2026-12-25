@@ -118,6 +118,11 @@ function titleBlock(p,margin,index,total){
  p.comments.forEach((c,i)=>{if(c)text+=frameText(L+pad,y(20.4+i*3),c,size);});
  return {lines,text};
 }
+/** The edges of a sheet and its title block, where nothing else should be written. */
+export function frameBoxes(p){
+ const edge=12*MM,w=110*MM,h=32*MM;
+ return [{x:p.x,y:p.y,w:edge,h:p.h},{x:p.x+p.w-edge,y:p.y,w:edge,h:p.h},{x:p.x,y:p.y,w:p.w,h:edge},{x:p.x,y:p.y+p.h-edge,w:p.w,h:edge},{x:p.x+p.w-edge-w,y:p.y+p.h-edge-h,w,h}];
+}
 export function pageMarkup(p,index,total){
  const margin=10*MM,inner=2*MM,zones=zoneMarks(p,margin),block=titleBlock(p,margin,index,total);
  const r=(a,b)=>`<rect x="${round(a)}" y="${round(a)}" width="${round(b)}" height="${round(p.h-2*a)}"/>`;

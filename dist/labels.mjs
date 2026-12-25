@@ -2,6 +2,7 @@ import {resistance} from './controls.mjs';
 import {pins,format} from './catalog.mjs';
 import {symbolBounds,textWidth} from './symbol-layout.mjs';
 import {cableLabel} from './cables.mjs';
+import {frameBoxes} from './art.mjs';
 const overlaps=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
 /** What a component covers before it is placed, turned or mirrored: its drawing and its terminals. */
 export function localBounds(c,scale=1){
@@ -76,11 +77,11 @@ function annotationPosition(c,b,width,height,gap,{taken,wires,named},anywhere=tr
 const kept=new Map();
 export function labelLayout(project,readings={},scale=1){
  const records=project.components.map(c=>{const r=Object.hasOwn(readings,c.id)?readings[c.id]:undefined,lines=annotationLines(c,r);return {c,lines,width:lines.length?(Math.ceil((Math.max(...lines.map(textWidth))+4)/12)*12+8)*scale:0,height:lines.length?(lines.length*15+6)*scale:0};});
- const signature=JSON.stringify([scale,records.map(({c,width,height})=>[c.id,c.type,c.x,c.y,c.rotation,c.mirror,c.net,c.text,c.fontSize,c.ledCount,c.size,c.labelOffset,width,height,c.art?1:0]),project.wires.map(w=>[w.points,w.cable])]),known=kept.get(signature),map=Object.create(null);
+ const signature=JSON.stringify([scale,records.map(({c,width,height})=>[c.id,c.type,c.x,c.y,c.rotation,c.mirror,c.net,c.text,c.fontSize,c.ledCount,c.size,c.labelOffset,width,height,c.art?1:0]),project.wires.map(w=>[w.points,w.cable]),(project.pages||[]).map(p=>[p.x,p.y,p.w,p.h])]),known=kept.get(signature),map=Object.create(null);
  if(known){for(const {c,lines}of records)map[c.id]={...known[c.id],lines};kept.delete(signature);kept.set(signature,known);return map;}
  for(const r of records)r.b=componentBounds(r.c,scale);
  const manual=r=>({x:r.c.x+r.c.labelOffset.x,y:r.c.y+r.c.labelOffset.y,w:r.width,h:r.height});
- const taken=new Boxes([...records.map(r=>r.b),...records.filter(r=>r.c.labelOffset).map(manual),...project.wires.filter(w=>w.cable).map(w=>cableLabel(w,scale))]),wires=new Boxes(project.wires.flatMap(w=>w.points.slice(1).map((p,i)=>{const a=w.points[i];return {x:Math.min(p.x,a.x)-2,y:Math.min(p.y,a.y)-2,w:Math.abs(p.x-a.x)+4,h:Math.abs(p.y-a.y)+4};}))),named=new Boxes(records.filter(r=>r.lines.length&&!['ground','netlabel','note'].includes(r.c.type)).map(r=>r.b)),sheet={taken,wires,named};
+ const taken=new Boxes([...records.map(r=>r.b),...records.filter(r=>r.c.labelOffset).map(manual),...project.wires.filter(w=>w.cable).map(w=>cableLabel(w,scale)),...(project.pages||[]).flatMap(frameBoxes)]),wires=new Boxes(project.wires.flatMap(w=>w.points.slice(1).map((p,i)=>{const a=w.points[i];return {x:Math.min(p.x,a.x)-2,y:Math.min(p.y,a.y)-2,w:Math.abs(p.x-a.x)+4,h:Math.abs(p.y-a.y)+4};}))),named=new Boxes(records.filter(r=>r.lines.length&&!['ground','netlabel','note'].includes(r.c.type)).map(r=>r.b)),sheet={taken,wires,named};
  for(const {c,lines,b,width,height} of records){
   if(!lines.length){map[c.id]={x:c.x,y:c.y,w:0,h:0,lines,scale};continue;}
   // Where there is no room next to the part, a smaller label there says more than a large one far away.

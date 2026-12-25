@@ -197,6 +197,7 @@ html:root body .statusbar .dot{width:6px;height:6px}
  #print-sheet .title-block b{font-size:13px}
  #print-sheet table.report{width:100%;border-collapse:collapse;margin-top:3mm;font-size:10px}
  #print-sheet table.report th,#print-sheet table.report td{border:.2mm solid #999;padding:1mm 2mm;text-align:left}
+ #print-sheet table.materials{table-layout:fixed}#print-sheet table.materials th:nth-child(1){width:34%}#print-sheet table.materials th:nth-child(2){width:36%}#print-sheet table.materials th:nth-child(4){width:8%}
  #print-sheet h2{margin:0 0 2mm;font-size:14px}
 }
 

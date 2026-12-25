@@ -108,6 +108,11 @@ html:root body .hud-actions,html:root body .header-actions{flex:none}
 .page-tabs button[aria-selected=true]{background:var(--ui-accent);color:var(--ui-on-accent)}
 .page-tabs button:focus-visible{outline:2px solid var(--ui-accent);outline-offset:1px}
 @media print{
+ /* El papel es blanco con cualquiera de los dos temas de la pantalla. */
+ #print-sheet{--g-body:#fff;--g-tint:transparent;--g-wire:#000;--g-wire-sel:#000;--g-pin:#fff;--g-pin-ring:#000;--g-junction-ring:#fff;--ui-canvas:#fff;--ui-surface:#fff;--ui-panel:#fff;--ui-field:#fff;--ui-ink:#000;--ui-sub:#333;--ui-muted:#555;--ui-border:#999;--ui-border-strong:#555;--ui-accent:#000}
+ #print-sheet .sheet-art .component text{fill:#000}
+ #print-sheet .sheet-art .cable-core{stroke:#fff}
+ #print-sheet .sheet-art .cable-label{fill:#000}
  #print-sheet section.page-sheet{padding:0}
  #print-sheet svg.sheet-art.page-art{left:0;top:0;width:297mm;height:209mm}
  #print-sheet .sheet-art #page-layer{color:#000}
