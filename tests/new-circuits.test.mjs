@@ -67,9 +67,9 @@ test('phase control with a zero crossing detector, a board and an optotriac fire
  const fired=[200,1000].map(steps=>{const r=transient(p,.05,steps,{captureEvents:true}),s=r.series;for(let i=1;i<s.length;i++)if(s[i].time>.03&&Math.abs(s[i].readings.RL.voltage)>50)return s[i].time-.03;return NaN;});
  for(const t of fired)assert.ok(Math.abs(t-.00482)<2e-5,String(fired));
 });
-test('the five new circuits of ejemplos/ open and start',async()=>{
+test('the newer circuits of ejemplos/ open and start',async()=>{
  const fs=await import('node:fs'),{validateProject}=await import('../dist/project.mjs');
- for(const [name,pages]of [['sintetizador-pll',7],['cargador-solar',5],['control-de-potencia-ca',7],['mesa-posicionadora',7],['amplificador-clase-d',8]]){
+ for(const [name,pages]of [['sintetizador-pll',7],['cargador-solar',5],['control-de-potencia-ca',7],['mesa-posicionadora',7],['amplificador-clase-d',8],['multiplicador-serie',6],['banco-de-contadores',8],['bus-de-datos',8],['adquisidor-de-16-canales',9],['emisora-y-receptor-am',6],['anillo-de-seis-placas',7]]){
   const p=validateProject(JSON.parse(fs.readFileSync(new URL('../ejemplos/'+name+'.circuitlab',import.meta.url),'utf8'))),s=p.simulation;assert.equal(p.pages.length,pages,name);
   const part=60,r=transient(p,s.duration/part,Math.round(s.steps/part),{semiconductors:'physical',captureEvents:true});assert.ok(p.components.every(q=>!r.readings[q.id]?.effect?.failed),name);
   for(const channel of [s.channelA,s.channelB])assert.ok(p.components.some(q=>q.ref===channel||q.id===channel),name+' '+channel);

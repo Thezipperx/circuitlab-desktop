@@ -52,3 +52,8 @@ test('a loop that only waits does not spend its instructions, and misses nothing
  const out=['','static int turns = 0; turns++;'].map(extra=>text(run([c('clock','CK',5,['K','GND'],{frequency:400}),board('arduino','U1',{2:'K'},body(extra))],{duration:.03,steps:600}),'U1'));
  assert.equal(out[0],out[1]);assert.match(out[0],/^\d+ \d+ \d+ \d+ \d+/);
 });
+test('pins chosen with setRX and setTX, and reading up to a mark',()=>{
+ const r=run([board('pico','U1',{12:'A'},`void setup() { Serial1.setTX(12); Serial1.setRX(13); Serial1.begin(38400); delay(1); Serial1.print("AB;CDE"); }\nvoid loop() {}`),
+  board('pico','U2',{9:'A'},`uint8_t b[8];\nvoid setup() { Serial2.setRX(9); Serial2.setTX(8); Serial2.begin(38400); Serial2.setTimeout(5); int n = Serial2.readBytesUntil(';', b, 8); Serial.print(n); Serial.write(b, n); char next = Serial2.peek(); if (next < 0) { delay(1); next = Serial2.peek(); } Serial.print(next); n = Serial2.readBytes(b, 8); Serial.print(n); }\nvoid loop() {}`)]);
+ assert.equal(text(r,'U2'),'2ABC3');
+});

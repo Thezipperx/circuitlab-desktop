@@ -1,0 +1,9204 @@
+{
+ "version": 1,
+ "id": "adquisidor-de-16-canales",
+ "name": "Adquisidor analógico de 16 canales",
+ "description": "Lee 16 canales, de galgas, PT100, lazo de 4 a 20 mA y fuentes de corriente, por cuatro multiplexores, y los convierte. Incluye sus siete fuentes.",
+ "components": [
+  {
+   "type": "ac",
+   "name": "Fuente senoidal",
+   "category": "Fuentes",
+   "symbol": "ac",
+   "value": 21,
+   "unit": "V pico",
+   "prefix": "V",
+   "model": "linear",
+   "frequency": 50,
+   "offset": 0,
+   "phase": 0,
+   "id": "c-v1",
+   "ref": "V1",
+   "x": 300,
+   "y": 280,
+   "rotation": 90,
+   "ratings": {}
+  },
+  {
+   "type": "ac",
+   "name": "Fuente senoidal",
+   "category": "Fuentes",
+   "symbol": "ac",
+   "value": 21,
+   "unit": "V pico",
+   "prefix": "V",
+   "model": "linear",
+   "frequency": 50,
+   "offset": 0,
+   "phase": 180,
+   "id": "c-v2",
+   "ref": "V2",
+   "x": 510,
+   "y": 280,
+   "rotation": 90,
+   "ratings": {}
+  },
+  {
+   "type": "dualdiode",
+   "name": "Diodo doble",
+   "category": "Semiconductores",
+   "value": 0.7,
+   "unit": "V umbral",
+   "prefix": "D",
+   "symbol": "dualdiode",
+   "model": "dynamic",
+   "arrangement": 0,
+   "dynamicResistance": 0.5,
+   "id": "c-d1",
+   "ref": "D1",
+   "x": 770,
+   "y": 280,
+   "rotation": 0,
+   "ratings": {
+    "maxCurrent": 5,
+    "maxReverse": 100
+   }
+  },
+  {
+   "type": "dualdiode",
+   "name": "Diodo doble",
+   "category": "Semiconductores",
+   "value": 0.7,
+   "unit": "V umbral",
+   "prefix": "D",
+   "symbol": "dualdiode",
+   "model": "dynamic",
+   "arrangement": 1,
+   "dynamicResistance": 0.5,
+   "id": "c-d2",
+   "ref": "D2",
+   "x": 1030,
+   "y": 280,
+   "rotation": 0,
+   "ratings": {
+    "maxCurrent": 5,
+    "maxReverse": 100
+   }
+  },
+  {
+   "type": "electrolytic",
+   "name": "Capacitor electrolítico",
+   "category": "Pasivos",
+   "symbol": "capacitor",
+   "value": 0.0022,
+   "unit": "F",
+   "prefix": "C",
+   "model": "linear",
+   "ic": 19,
+   "id": "c-c1",
+   "ref": "C1",
+   "x": 1240,
+   "y": 280,
+   "rotation": 90,
+   "ratings": {
+    "maxVoltage": 35
+   }
+  },
+  {
+   "type": "electrolytic",
+   "name": "Capacitor electrolítico",
+   "category": "Pasivos",
+   "symbol": "capacitor",
+   "value": 0.0022,
+   "unit": "F",
+   "prefix": "C",
+   "model": "linear",
+   "ic": 19,
+   "id": "c-c2",
+   "ref": "C2",
+   "x": 300,
+   "y": 530,
+   "rotation": 270,
+   "ratings": {
+    "maxVoltage": 35
+   }
+  },
+  {
+   "type": "lm317",
+   "name": "LM317 · regulador ajustable",
+   "category": "Analógicos",
+   "value": 1.25,
+   "unit": "V referencia",
+   "prefix": "U",
+   "symbol": "box",
+   "model": "dynamic",
+   "dropout": 2,
+   "outputResistance": 0.004,
+   "adjustCurrent": 0.00005,
+   "id": "c-u1",
+   "ref": "U1",
+   "x": 570,
+   "y": 530,
+   "rotation": 0,
+   "ratings": {}
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 240,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r1",
+   "ref": "R1",
+   "x": 790,
+   "y": 530,
+   "rotation": 90
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 2000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r2",
+   "ref": "R2",
+   "x": 1000,
+   "y": 530,
+   "rotation": 90
+  },
+  {
+   "type": "electrolytic",
+   "name": "Capacitor electrolítico",
+   "category": "Pasivos",
+   "symbol": "capacitor",
+   "value": 0.0001,
+   "unit": "F",
+   "prefix": "C",
+   "model": "linear",
+   "ic": 11.7,
+   "id": "c-c3",
+   "ref": "C3",
+   "x": 1210,
+   "y": 530,
+   "rotation": 90,
+   "ratings": {
+    "maxVoltage": 25
+   }
+  },
+  {
+   "type": "regulatorneg",
+   "name": "Regulador negativo 79xx",
+   "category": "Analógicos",
+   "value": 12,
+   "unit": "V bajo GND",
+   "prefix": "U",
+   "symbol": "regulatorneg",
+   "model": "dynamic",
+   "dropout": 2,
+   "outputResistance": 0.05,
+   "quiescentCurrent": 0.003,
+   "id": "c-u2",
+   "ref": "U2",
+   "x": 350,
+   "y": 790,
+   "rotation": 0,
+   "ratings": {
+    "maxPower": 10
+   }
+  },
+  {
+   "type": "electrolytic",
+   "name": "Capacitor electrolítico",
+   "category": "Pasivos",
+   "symbol": "capacitor",
+   "value": 0.0001,
+   "unit": "F",
+   "prefix": "C",
+   "model": "linear",
+   "ic": 12,
+   "id": "c-c4",
+   "ref": "C4",
+   "x": 560,
+   "y": 790,
+   "rotation": 270,
+   "ratings": {
+    "maxVoltage": 25
+   }
+  },
+  {
+   "type": "regulator",
+   "name": "Regulador 7805",
+   "category": "Otros",
+   "symbol": "box",
+   "value": 5,
+   "unit": "V",
+   "prefix": "U",
+   "model": "dynamic",
+   "dropout": 2,
+   "outputResistance": 0.05,
+   "quiescentCurrent": 0.005,
+   "id": "c-u3",
+   "ref": "U3",
+   "x": 820,
+   "y": 790,
+   "rotation": 0,
+   "ratings": {
+    "maxPower": 10
+   }
+  },
+  {
+   "type": "electrolytic",
+   "name": "Capacitor electrolítico",
+   "category": "Pasivos",
+   "symbol": "capacitor",
+   "value": 0.0001,
+   "unit": "F",
+   "prefix": "C",
+   "model": "linear",
+   "ic": 5,
+   "id": "c-c5",
+   "ref": "C5",
+   "x": 1030,
+   "y": 790,
+   "rotation": 90,
+   "ratings": {
+    "maxVoltage": 16
+   }
+  },
+  {
+   "type": "chargepump",
+   "name": "Inversor de tensión ICL7660",
+   "category": "Fuentes",
+   "value": 10000,
+   "unit": "Hz",
+   "prefix": "U",
+   "symbol": "box",
+   "model": "dynamic",
+   "switchResistance": 12,
+   "quiescentCurrent": 0.0001,
+   "id": "c-u4",
+   "ref": "U4",
+   "x": 410,
+   "y": 1050,
+   "rotation": 0
+  },
+  {
+   "type": "electrolytic",
+   "name": "Capacitor electrolítico",
+   "category": "Pasivos",
+   "symbol": "capacitor",
+   "value": 0.00001,
+   "unit": "F",
+   "prefix": "C",
+   "model": "linear",
+   "ic": 5,
+   "id": "c-c6",
+   "ref": "C6",
+   "x": 690,
+   "y": 1050,
+   "rotation": 0,
+   "ratings": {
+    "maxVoltage": 16
+   }
+  },
+  {
+   "type": "electrolytic",
+   "name": "Capacitor electrolítico",
+   "category": "Pasivos",
+   "symbol": "capacitor",
+   "value": 0.00001,
+   "unit": "F",
+   "prefix": "C",
+   "model": "linear",
+   "ic": 5,
+   "id": "c-c7",
+   "ref": "C7",
+   "x": 920,
+   "y": 1050,
+   "rotation": 270,
+   "ratings": {
+    "maxVoltage": 16
+   }
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "VM12",
+   "id": "c-lab1",
+   "ref": "N1",
+   "x": 400,
+   "y": 700,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "VM5",
+   "id": "c-lab2",
+   "ref": "N2",
+   "x": 480,
+   "y": 950,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd1",
+   "ref": "GND1",
+   "x": 310,
+   "y": 360,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd2",
+   "ref": "GND2",
+   "x": 520,
+   "y": 360,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd3",
+   "ref": "GND3",
+   "x": 1250,
+   "y": 360,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd4",
+   "ref": "GND4",
+   "x": 310,
+   "y": 610,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd5",
+   "ref": "GND5",
+   "x": 1010,
+   "y": 610,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd6",
+   "ref": "GND6",
+   "x": 1220,
+   "y": 610,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd7",
+   "ref": "GND7",
+   "x": 360,
+   "y": 870,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd8",
+   "ref": "GND8",
+   "x": 570,
+   "y": 870,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd9",
+   "ref": "GND9",
+   "x": 830,
+   "y": 870,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd10",
+   "ref": "GND10",
+   "x": 1040,
+   "y": 870,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd11",
+   "ref": "GND11",
+   "x": 350,
+   "y": 1160,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd12",
+   "ref": "GND12",
+   "x": 930,
+   "y": 1130,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "VP",
+   "id": "c-lab3",
+   "ref": "N3",
+   "x": 860,
+   "y": 270,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "VP",
+   "id": "c-lab4",
+   "ref": "N4",
+   "x": 1250,
+   "y": 200,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "VP",
+   "id": "c-lab5",
+   "ref": "N5",
+   "x": 470,
+   "y": 510,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V12",
+   "id": "c-lab6",
+   "ref": "N6",
+   "x": 670,
+   "y": 490,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V12",
+   "id": "c-lab7",
+   "ref": "N7",
+   "x": 850,
+   "y": 510,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V12",
+   "id": "c-lab8",
+   "ref": "N8",
+   "x": 1220,
+   "y": 450,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V12",
+   "id": "c-lab9",
+   "ref": "N9",
+   "x": 770,
+   "y": 730,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab10",
+   "ref": "N10",
+   "x": 870,
+   "y": 730,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab11",
+   "ref": "N11",
+   "x": 1040,
+   "y": 710,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab12",
+   "ref": "N12",
+   "x": 350,
+   "y": 960,
+   "rotation": 0
+  },
+  {
+   "type": "dc",
+   "name": "Fuente de tensión DC",
+   "category": "Fuentes",
+   "symbol": "source",
+   "value": 12,
+   "unit": "V",
+   "prefix": "V",
+   "model": "linear",
+   "id": "c-vb",
+   "ref": "VB",
+   "x": 2080,
+   "y": 280,
+   "rotation": 90,
+   "ratings": {}
+  },
+  {
+   "type": "inductor",
+   "name": "Inductor",
+   "category": "Pasivos",
+   "symbol": "inductor",
+   "value": 0.0001,
+   "unit": "H",
+   "prefix": "L",
+   "model": "linear",
+   "ic": 0,
+   "id": "c-l1",
+   "ref": "L1",
+   "x": 2290,
+   "y": 280,
+   "rotation": 90,
+   "ratings": {
+    "maxCurrent": 10
+   }
+  },
+  {
+   "type": "nmos",
+   "name": "MOSFET canal N",
+   "category": "Semiconductores",
+   "symbol": "mos",
+   "value": 3,
+   "unit": "V umbral",
+   "prefix": "M",
+   "model": "nonlinear",
+   "transconductance": 20,
+   "lambda": 0.01,
+   "id": "c-m1",
+   "ref": "M1",
+   "x": 2550,
+   "y": 280,
+   "rotation": 0,
+   "ratings": {
+    "maxPower": 300,
+    "maxCurrent": 20,
+    "maxVoltage": 100
+   }
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 0.2,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-rs1",
+   "ref": "RS1",
+   "x": 2760,
+   "y": 280,
+   "rotation": 90,
+   "ratings": {
+    "maxPower": 3
+   }
+  },
+  {
+   "type": "schottky",
+   "name": "Diodo Schottky",
+   "category": "Semiconductores",
+   "symbol": "diode",
+   "value": 0.4,
+   "unit": "V umbral",
+   "prefix": "D",
+   "model": "nonlinear",
+   "id": "c-d3",
+   "ref": "D3",
+   "x": 2970,
+   "y": 280,
+   "rotation": 270,
+   "ratings": {
+    "maxCurrent": 10,
+    "maxReverse": 60,
+    "maxPower": 20,
+    "onResistance": 0.05
+   }
+  },
+  {
+   "type": "electrolytic",
+   "name": "Capacitor electrolítico",
+   "category": "Pasivos",
+   "symbol": "capacitor",
+   "value": 0.00022,
+   "unit": "F",
+   "prefix": "C",
+   "model": "linear",
+   "ic": 11.6,
+   "id": "c-c8",
+   "ref": "C8",
+   "x": 2080,
+   "y": 540,
+   "rotation": 90,
+   "ratings": {
+    "maxVoltage": 50
+   }
+  },
+  {
+   "type": "uc3842",
+   "name": "UC3842 · controlador PWM",
+   "category": "Fuentes",
+   "value": 2.5,
+   "unit": "V referencia de FB",
+   "prefix": "U",
+   "symbol": "box",
+   "model": "dynamic",
+   "frequency": 100000,
+   "onVoltage": 16,
+   "offVoltage": 10,
+   "quiescentCurrent": 0.011,
+   "halfRate": 0,
+   "outputResistance": 10,
+   "id": "c-u5",
+   "ref": "U5",
+   "x": 2420,
+   "y": 540,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 10000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-rt",
+   "ref": "RT",
+   "x": 2730,
+   "y": 540,
+   "rotation": 0
+  },
+  {
+   "type": "capacitor",
+   "name": "Capacitor",
+   "category": "Pasivos",
+   "symbol": "capacitor",
+   "value": 1.8e-9,
+   "unit": "F",
+   "prefix": "C",
+   "model": "linear",
+   "ic": 0,
+   "id": "c-ct",
+   "ref": "CT",
+   "x": 2960,
+   "y": 540,
+   "rotation": 90
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 10,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r3",
+   "ref": "R3",
+   "x": 2100,
+   "y": 790,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 1000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r4",
+   "ref": "R4",
+   "x": 2350,
+   "y": 790,
+   "rotation": 0
+  },
+  {
+   "type": "capacitor",
+   "name": "Capacitor",
+   "category": "Pasivos",
+   "symbol": "capacitor",
+   "value": 1e-10,
+   "unit": "F",
+   "prefix": "C",
+   "model": "linear",
+   "ic": 0,
+   "id": "c-c9",
+   "ref": "C9",
+   "x": 2580,
+   "y": 790,
+   "rotation": 90
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 86600,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r5",
+   "ref": "R5",
+   "x": 2790,
+   "y": 790,
+   "rotation": 90
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 10000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r6",
+   "ref": "R6",
+   "x": 3000,
+   "y": 790,
+   "rotation": 90
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 47000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r7",
+   "ref": "R7",
+   "x": 3230,
+   "y": 790,
+   "rotation": 0
+  },
+  {
+   "type": "capacitor",
+   "name": "Capacitor",
+   "category": "Pasivos",
+   "symbol": "capacitor",
+   "value": 1e-8,
+   "unit": "F",
+   "prefix": "C",
+   "model": "linear",
+   "ic": 0,
+   "id": "c-c10",
+   "ref": "C10",
+   "x": 2100,
+   "y": 1040,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 68,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-rl1",
+   "ref": "RL1",
+   "x": 2330,
+   "y": 1040,
+   "rotation": 90,
+   "ratings": {
+    "maxPower": 20
+   }
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "VBAT",
+   "id": "c-lab13",
+   "ref": "N13",
+   "x": 2090,
+   "y": 200,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "VBAT",
+   "id": "c-lab14",
+   "ref": "N14",
+   "x": 2300,
+   "y": 200,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd13",
+   "ref": "GND13",
+   "x": 2090,
+   "y": 360,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd14",
+   "ref": "GND14",
+   "x": 2810,
+   "y": 350,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd15",
+   "ref": "GND15",
+   "x": 2090,
+   "y": 620,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd16",
+   "ref": "GND16",
+   "x": 2480,
+   "y": 630,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd17",
+   "ref": "GND17",
+   "x": 2970,
+   "y": 620,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd18",
+   "ref": "GND18",
+   "x": 2590,
+   "y": 900,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd19",
+   "ref": "GND19",
+   "x": 3010,
+   "y": 870,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd20",
+   "ref": "GND20",
+   "x": 2340,
+   "y": 1120,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V24",
+   "id": "c-lab15",
+   "ref": "N15",
+   "x": 2980,
+   "y": 200,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V24",
+   "id": "c-lab16",
+   "ref": "N16",
+   "x": 2090,
+   "y": 460,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V24",
+   "id": "c-lab17",
+   "ref": "N17",
+   "x": 2800,
+   "y": 710,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V24",
+   "id": "c-lab18",
+   "ref": "N18",
+   "x": 2270,
+   "y": 1020,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "VP",
+   "id": "c-lab19",
+   "ref": "N19",
+   "x": 2560,
+   "y": 560,
+   "rotation": 180
+  },
+  {
+   "type": "inductor",
+   "name": "Inductor",
+   "category": "Pasivos",
+   "symbol": "inductor",
+   "value": 0.000022,
+   "unit": "H",
+   "prefix": "L",
+   "model": "linear",
+   "ic": 0,
+   "id": "c-l2",
+   "ref": "L2",
+   "x": 4070,
+   "y": 280,
+   "rotation": 90,
+   "ratings": {
+    "maxCurrent": 5
+   }
+  },
+  {
+   "type": "boostreg",
+   "name": "Regulador conmutado elevador",
+   "category": "Fuentes",
+   "value": 1.25,
+   "unit": "V en FB",
+   "prefix": "U",
+   "symbol": "box",
+   "model": "dynamic",
+   "frequency": 200000,
+   "maxCurrent": 4,
+   "switchResistance": 0.1,
+   "softStart": 0.001,
+   "quiescentCurrent": 0.003,
+   "id": "c-u6",
+   "ref": "U6",
+   "x": 4380,
+   "y": 280,
+   "rotation": 0
+  },
+  {
+   "type": "schottky",
+   "name": "Diodo Schottky",
+   "category": "Semiconductores",
+   "symbol": "diode",
+   "value": 0.4,
+   "unit": "V umbral",
+   "prefix": "D",
+   "model": "nonlinear",
+   "id": "c-d4",
+   "ref": "D4",
+   "x": 4640,
+   "y": 280,
+   "rotation": 270,
+   "ratings": {
+    "maxCurrent": 3,
+    "maxReverse": 40,
+    "maxPower": 20,
+    "onResistance": 0.05
+   }
+  },
+  {
+   "type": "electrolytic",
+   "name": "Capacitor electrolítico",
+   "category": "Pasivos",
+   "symbol": "capacitor",
+   "value": 0.000047,
+   "unit": "F",
+   "prefix": "C",
+   "model": "linear",
+   "ic": 4.6,
+   "id": "c-c11",
+   "ref": "C11",
+   "x": 4850,
+   "y": 280,
+   "rotation": 90,
+   "ratings": {
+    "maxVoltage": 25
+   }
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 62000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r8",
+   "ref": "R8",
+   "x": 5060,
+   "y": 280,
+   "rotation": 90
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 10000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r9",
+   "ref": "R9",
+   "x": 4070,
+   "y": 530,
+   "rotation": 90
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 180,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-rl2",
+   "ref": "RL2",
+   "x": 4280,
+   "y": 530,
+   "rotation": 90,
+   "ratings": {
+    "maxPower": 2
+   }
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab20",
+   "ref": "N20",
+   "x": 4080,
+   "y": 200,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab21",
+   "ref": "N21",
+   "x": 4310,
+   "y": 200,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd21",
+   "ref": "GND21",
+   "x": 4320,
+   "y": 370,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd22",
+   "ref": "GND22",
+   "x": 4800,
+   "y": 350,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd23",
+   "ref": "GND23",
+   "x": 4080,
+   "y": 610,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd24",
+   "ref": "GND24",
+   "x": 4290,
+   "y": 610,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V9",
+   "id": "c-lab22",
+   "ref": "N22",
+   "x": 4650,
+   "y": 200,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V9",
+   "id": "c-lab23",
+   "ref": "N23",
+   "x": 4860,
+   "y": 200,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V9",
+   "id": "c-lab24",
+   "ref": "N24",
+   "x": 5070,
+   "y": 200,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V9",
+   "id": "c-lab25",
+   "ref": "N25",
+   "x": 4340,
+   "y": 510,
+   "rotation": 180
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 350,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r10",
+   "ref": "R10",
+   "x": 260,
+   "y": 1990,
+   "rotation": 90
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 353.5,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r11",
+   "ref": "R11",
+   "x": 470,
+   "y": 1990,
+   "rotation": 90
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 350,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r12",
+   "ref": "R12",
+   "x": 680,
+   "y": 1990,
+   "rotation": 90
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 350,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r13",
+   "ref": "R13",
+   "x": 890,
+   "y": 1990,
+   "rotation": 90
+  },
+  {
+   "type": "inamp",
+   "name": "Amplificador de instrumentación",
+   "category": "Analógicos",
+   "symbol": "inamp",
+   "value": 100,
+   "unit": "ganancia",
+   "prefix": "U",
+   "model": "dynamic",
+   "rail": 13,
+   "id": "c-u7",
+   "ref": "U7",
+   "x": 1160,
+   "y": 1990,
+   "rotation": 0
+  },
+  {
+   "type": "current",
+   "name": "Fuente de corriente",
+   "category": "Fuentes",
+   "symbol": "current",
+   "value": 0.001,
+   "unit": "A",
+   "prefix": "I",
+   "model": "linear",
+   "id": "c-i1",
+   "ref": "I1",
+   "x": 260,
+   "y": 2250,
+   "rotation": 270
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 138.5,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-rpt",
+   "ref": "RPT",
+   "x": 470,
+   "y": 2250,
+   "rotation": 90
+  },
+  {
+   "type": "opampsupply",
+   "name": "Operacional con alimentación",
+   "category": "Analógicos",
+   "value": 100000,
+   "unit": "ganancia",
+   "prefix": "U",
+   "symbol": "opampsupply",
+   "model": "dynamic",
+   "gbw": 3000000,
+   "slewRate": 5000000,
+   "highHeadroom": 1.5,
+   "lowHeadroom": 1.5,
+   "outputResistance": 50,
+   "quiescentCurrent": 0.0007,
+   "id": "c-u8",
+   "ref": "U8",
+   "x": 780,
+   "y": 2250,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 10000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r14",
+   "ref": "R14",
+   "x": 1040,
+   "y": 2250,
+   "rotation": 90
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 100000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r15",
+   "ref": "R15",
+   "x": 1270,
+   "y": 2250,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S0",
+   "id": "c-lab26",
+   "ref": "N26",
+   "x": 1220,
+   "y": 2050,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "VM12",
+   "id": "c-lab27",
+   "ref": "N27",
+   "x": 790,
+   "y": 2340,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S1",
+   "id": "c-lab28",
+   "ref": "N28",
+   "x": 860,
+   "y": 2370,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab29",
+   "ref": "N29",
+   "x": 270,
+   "y": 1910,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab30",
+   "ref": "N30",
+   "x": 620,
+   "y": 1970,
+   "rotation": 180
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd25",
+   "ref": "GND25",
+   "x": 480,
+   "y": 2070,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd26",
+   "ref": "GND26",
+   "x": 900,
+   "y": 2070,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd27",
+   "ref": "GND27",
+   "x": 1100,
+   "y": 2050,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd28",
+   "ref": "GND28",
+   "x": 270,
+   "y": 2330,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd29",
+   "ref": "GND29",
+   "x": 480,
+   "y": 2330,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd30",
+   "ref": "GND30",
+   "x": 990,
+   "y": 2320,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V12",
+   "id": "c-lab31",
+   "ref": "N31",
+   "x": 880,
+   "y": 2220,
+   "rotation": 180
+  },
+  {
+   "type": "jfet",
+   "name": "Transistor JFET",
+   "category": "Otros",
+   "symbol": "box",
+   "value": -2,
+   "unit": "V corte",
+   "prefix": "U",
+   "model": "dynamic",
+   "idss": 0.005,
+   "id": "c-q1",
+   "ref": "Q1",
+   "x": 2160,
+   "y": 1990,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 1000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r16",
+   "ref": "R16",
+   "x": 2390,
+   "y": 1990,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 1000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r17",
+   "ref": "R17",
+   "x": 2620,
+   "y": 1990,
+   "rotation": 90
+  },
+  {
+   "type": "pjfet",
+   "name": "Transistor JFET canal P",
+   "category": "Semiconductores",
+   "value": 2,
+   "unit": "V corte",
+   "prefix": "Q",
+   "symbol": "pjfet",
+   "model": "dynamic",
+   "idss": 0.005,
+   "id": "c-q2",
+   "ref": "Q2",
+   "x": 2880,
+   "y": 1990,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 1000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r18",
+   "ref": "R18",
+   "x": 3090,
+   "y": 1990,
+   "rotation": 90
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 1000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r19",
+   "ref": "R19",
+   "x": 2110,
+   "y": 2240,
+   "rotation": 90
+  },
+  {
+   "type": "nmosdep",
+   "name": "MOSFET N de empobrecimiento",
+   "category": "Semiconductores",
+   "value": -2,
+   "unit": "V corte",
+   "prefix": "Q",
+   "symbol": "nmosdep",
+   "model": "dynamic",
+   "idss": 0.15,
+   "id": "c-q3",
+   "ref": "Q3",
+   "x": 2370,
+   "y": 2240,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 200,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r20",
+   "ref": "R20",
+   "x": 2600,
+   "y": 2240,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 200,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r21",
+   "ref": "R21",
+   "x": 2830,
+   "y": 2240,
+   "rotation": 90
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S2",
+   "id": "c-lab32",
+   "ref": "N32",
+   "x": 2240,
+   "y": 1930,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S4",
+   "id": "c-lab33",
+   "ref": "N33",
+   "x": 2320,
+   "y": 2360,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S3",
+   "id": "c-lab34",
+   "ref": "N34",
+   "x": 2880,
+   "y": 1910,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V12",
+   "id": "c-lab35",
+   "ref": "N35",
+   "x": 2070,
+   "y": 1910,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V12",
+   "id": "c-lab36",
+   "ref": "N36",
+   "x": 2280,
+   "y": 2220,
+   "rotation": 180
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd31",
+   "ref": "GND31",
+   "x": 2630,
+   "y": 2070,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd32",
+   "ref": "GND32",
+   "x": 2120,
+   "y": 2320,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd33",
+   "ref": "GND33",
+   "x": 2840,
+   "y": 2320,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab37",
+   "ref": "N37",
+   "x": 2790,
+   "y": 1970,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab38",
+   "ref": "N38",
+   "x": 3100,
+   "y": 1910,
+   "rotation": 0
+  },
+  {
+   "type": "current",
+   "name": "Fuente de corriente",
+   "category": "Fuentes",
+   "symbol": "current",
+   "value": 0.012,
+   "unit": "A",
+   "prefix": "I",
+   "model": "linear",
+   "id": "c-i2",
+   "ref": "I2",
+   "x": 3950,
+   "y": 1990,
+   "rotation": 90
+  },
+  {
+   "type": "ccvs",
+   "name": "Fuente de tensión controlada por corriente (H)",
+   "category": "Fuentes",
+   "symbol": "ccvs",
+   "value": 150,
+   "unit": "V/A",
+   "prefix": "H",
+   "model": "dynamic",
+   "id": "c-h1",
+   "ref": "H1",
+   "x": 4210,
+   "y": 1990,
+   "rotation": 0
+  },
+  {
+   "type": "cccs",
+   "name": "Fuente de corriente controlada por corriente (F)",
+   "category": "Fuentes",
+   "symbol": "cccs",
+   "value": 0.2,
+   "unit": "A/A",
+   "prefix": "F",
+   "model": "dynamic",
+   "id": "c-f1",
+   "ref": "F1",
+   "x": 4470,
+   "y": 1990,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 1000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r22",
+   "ref": "R22",
+   "x": 4680,
+   "y": 1990,
+   "rotation": 90
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 250,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r23",
+   "ref": "R23",
+   "x": 4890,
+   "y": 1990,
+   "rotation": 90
+  },
+  {
+   "type": "vcvs",
+   "name": "Fuente de tensión controlada por tensión (E)",
+   "category": "Fuentes",
+   "symbol": "vcvs",
+   "value": 1.2,
+   "unit": "V/V",
+   "prefix": "E",
+   "model": "dynamic",
+   "id": "c-e1",
+   "ref": "E1",
+   "x": 4000,
+   "y": 2220,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S5",
+   "id": "c-lab39",
+   "ref": "N39",
+   "x": 4260,
+   "y": 1930,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S7",
+   "id": "c-lab40",
+   "ref": "N40",
+   "x": 4050,
+   "y": 2160,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S6",
+   "id": "c-lab41",
+   "ref": "N41",
+   "x": 4560,
+   "y": 1970,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V24",
+   "id": "c-lab42",
+   "ref": "N42",
+   "x": 3960,
+   "y": 1910,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd34",
+   "ref": "GND34",
+   "x": 4290,
+   "y": 2010,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd35",
+   "ref": "GND35",
+   "x": 4510,
+   "y": 1930,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd36",
+   "ref": "GND36",
+   "x": 4630,
+   "y": 2060,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd37",
+   "ref": "GND37",
+   "x": 4900,
+   "y": 2070,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd38",
+   "ref": "GND38",
+   "x": 3950,
+   "y": 2280,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd39",
+   "ref": "GND39",
+   "x": 4050,
+   "y": 2280,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 500,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r24",
+   "ref": "R24",
+   "x": 260,
+   "y": 3210,
+   "rotation": 270
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 1000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r25",
+   "ref": "R25",
+   "x": 490,
+   "y": 3210,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 1000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r26",
+   "ref": "R26",
+   "x": 740,
+   "y": 3210,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 1000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r27",
+   "ref": "R27",
+   "x": 990,
+   "y": 3210,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 8500,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r28",
+   "ref": "R28",
+   "x": 1240,
+   "y": 3210,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 200,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r29",
+   "ref": "R29",
+   "x": 1470,
+   "y": 3210,
+   "rotation": 270
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 300,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r30",
+   "ref": "R30",
+   "x": 280,
+   "y": 3460,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 300,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r31",
+   "ref": "R31",
+   "x": 530,
+   "y": 3460,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 300,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r32",
+   "ref": "R32",
+   "x": 780,
+   "y": 3460,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 3900,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r33",
+   "ref": "R33",
+   "x": 1010,
+   "y": 3460,
+   "rotation": 270
+  },
+  {
+   "type": "cd4052",
+   "name": "CD4052 · doble multiplexor analógico",
+   "category": "Analógicos",
+   "value": 5,
+   "unit": "V nominal",
+   "prefix": "U",
+   "symbol": "box",
+   "model": "dynamic",
+   "onResistance": 125,
+   "quiescentCurrent": 4e-8,
+   "id": "c-u9",
+   "ref": "U9",
+   "x": 450,
+   "y": 3790,
+   "rotation": 0
+  },
+  {
+   "type": "opampsupply",
+   "name": "Operacional con alimentación",
+   "category": "Analógicos",
+   "value": 100000,
+   "unit": "ganancia",
+   "prefix": "U",
+   "symbol": "opampsupply",
+   "model": "dynamic",
+   "gbw": 3000000,
+   "slewRate": 5000000,
+   "highHeadroom": 1.5,
+   "lowHeadroom": 1.5,
+   "outputResistance": 50,
+   "quiescentCurrent": 0.0007,
+   "id": "c-u10",
+   "ref": "U10",
+   "x": 900,
+   "y": 3790,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 100000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r34",
+   "ref": "R34",
+   "x": 1180,
+   "y": 3790,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 100000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r35",
+   "ref": "R35",
+   "x": 280,
+   "y": 4110,
+   "rotation": 0
+  },
+  {
+   "type": "opampsupply",
+   "name": "Operacional con alimentación",
+   "category": "Analógicos",
+   "value": 100000,
+   "unit": "ganancia",
+   "prefix": "U",
+   "symbol": "opampsupply",
+   "model": "dynamic",
+   "gbw": 3000000,
+   "slewRate": 5000000,
+   "highHeadroom": 1.5,
+   "lowHeadroom": 1.5,
+   "outputResistance": 50,
+   "quiescentCurrent": 0.0007,
+   "id": "c-u11",
+   "ref": "U11",
+   "x": 610,
+   "y": 4110,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 10000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r36",
+   "ref": "R36",
+   "x": 870,
+   "y": 4110,
+   "rotation": 90
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 20000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r37",
+   "ref": "R37",
+   "x": 1100,
+   "y": 4110,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "A0",
+   "id": "c-lab43",
+   "ref": "N43",
+   "x": 350,
+   "y": 3920,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "A1",
+   "id": "c-lab44",
+   "ref": "N44",
+   "x": 260,
+   "y": 3850,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "VM5",
+   "id": "c-lab45",
+   "ref": "N45",
+   "x": 550,
+   "y": 3720,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S9",
+   "id": "c-lab46",
+   "ref": "N46",
+   "x": 680,
+   "y": 3990,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S8",
+   "id": "c-lab47",
+   "ref": "N47",
+   "x": 960,
+   "y": 3990,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "N3",
+   "id": "c-lab48",
+   "ref": "N48",
+   "x": 1070,
+   "y": 3250,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "N3",
+   "id": "c-lab49",
+   "ref": "N49",
+   "x": 260,
+   "y": 3790,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "VM12",
+   "id": "c-lab50",
+   "ref": "N50",
+   "x": 1290,
+   "y": 3890,
+   "rotation": 180
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd40",
+   "ref": "GND40",
+   "x": 270,
+   "y": 3290,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd41",
+   "ref": "GND41",
+   "x": 1480,
+   "y": 3290,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd42",
+   "ref": "GND42",
+   "x": 410,
+   "y": 4000,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd43",
+   "ref": "GND43",
+   "x": 580,
+   "y": 3790,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd44",
+   "ref": "GND44",
+   "x": 770,
+   "y": 3790,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd45",
+   "ref": "GND45",
+   "x": 860,
+   "y": 4220,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab51",
+   "ref": "N51",
+   "x": 1020,
+   "y": 3380,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab52",
+   "ref": "N52",
+   "x": 620,
+   "y": 3720,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V12",
+   "id": "c-lab53",
+   "ref": "N53",
+   "x": 1000,
+   "y": 3760,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V12",
+   "id": "c-lab54",
+   "ref": "N54",
+   "x": 600,
+   "y": 4020,
+   "rotation": 0
+  },
+  {
+   "type": "clock",
+   "name": "Reloj digital",
+   "category": "Digitales",
+   "symbol": "pulse",
+   "value": 5,
+   "unit": "V",
+   "prefix": "CLK",
+   "model": "linear",
+   "frequency": 2000,
+   "duty": 0.5,
+   "id": "c-ck1",
+   "ref": "CK1",
+   "x": 2320,
+   "y": 3210,
+   "rotation": 90
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 10000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r38",
+   "ref": "R38",
+   "x": 2530,
+   "y": 3210,
+   "rotation": 90
+  },
+  {
+   "type": "capacitor",
+   "name": "Capacitor",
+   "category": "Pasivos",
+   "symbol": "capacitor",
+   "value": 1e-8,
+   "unit": "F",
+   "prefix": "C",
+   "model": "linear",
+   "ic": 0,
+   "id": "c-c12",
+   "ref": "C12",
+   "x": 2740,
+   "y": 3210,
+   "rotation": 90
+  },
+  {
+   "type": "hc14",
+   "name": "74HC14 · inversor Schmitt (1/6)",
+   "category": "Digitales",
+   "value": 5,
+   "unit": "V nominal",
+   "prefix": "U",
+   "symbol": "box",
+   "model": "dynamic",
+   "highThreshold": 0.6,
+   "lowThreshold": 0.4,
+   "outputResistance": 50,
+   "quiescentCurrent": 0.00001,
+   "id": "c-u12",
+   "ref": "U12",
+   "x": 3010,
+   "y": 3210,
+   "rotation": 0
+  },
+  {
+   "type": "counter",
+   "name": "Contador binario",
+   "category": "Digitales",
+   "symbol": "box",
+   "value": 5,
+   "unit": "V",
+   "prefix": "U",
+   "model": "dynamic",
+   "outputResistance": 50,
+   "id": "c-u13",
+   "ref": "U13",
+   "x": 2450,
+   "y": 3530,
+   "rotation": 0
+  },
+  {
+   "type": "cd4053",
+   "name": "CD4053 · triple llave analógica",
+   "category": "Analógicos",
+   "value": 5,
+   "unit": "V nominal",
+   "prefix": "U",
+   "symbol": "box",
+   "model": "dynamic",
+   "onResistance": 125,
+   "quiescentCurrent": 4e-8,
+   "id": "c-u14",
+   "ref": "U14",
+   "x": 2930,
+   "y": 3530,
+   "rotation": 0
+  },
+  {
+   "type": "analogspdt",
+   "name": "Llave analógica inversora",
+   "category": "Analógicos",
+   "value": 5,
+   "unit": "V nominal",
+   "prefix": "U",
+   "symbol": "box",
+   "model": "dynamic",
+   "onResistance": 10,
+   "threshold": 0.5,
+   "swapped": 0,
+   "quiescentCurrent": 1e-7,
+   "id": "c-u15",
+   "ref": "U15",
+   "x": 2430,
+   "y": 3960,
+   "rotation": 0
+  },
+  {
+   "type": "cd4067",
+   "name": "CD4067 · multiplexor analógico de 16",
+   "category": "Analógicos",
+   "value": 5,
+   "unit": "V nominal",
+   "prefix": "U",
+   "symbol": "box",
+   "model": "dynamic",
+   "inhibitLevel": 1,
+   "onResistance": 125,
+   "quiescentCurrent": 4e-8,
+   "id": "c-u16",
+   "ref": "U16",
+   "x": 2890,
+   "y": 3960,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 1000000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r39",
+   "ref": "R39",
+   "x": 3240,
+   "y": 3960,
+   "rotation": 90
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S0",
+   "id": "c-lab55",
+   "ref": "N55",
+   "x": 2870,
+   "y": 3380,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S1",
+   "id": "c-lab56",
+   "ref": "N56",
+   "x": 2830,
+   "y": 3440,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S2",
+   "id": "c-lab57",
+   "ref": "N57",
+   "x": 2760,
+   "y": 3460,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S3",
+   "id": "c-lab58",
+   "ref": "N58",
+   "x": 2740,
+   "y": 3540,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S4",
+   "id": "c-lab59",
+   "ref": "N59",
+   "x": 2830,
+   "y": 3650,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S5",
+   "id": "c-lab60",
+   "ref": "N60",
+   "x": 2740,
+   "y": 3600,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "VM5",
+   "id": "c-lab61",
+   "ref": "N61",
+   "x": 3030,
+   "y": 3450,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S6",
+   "id": "c-lab62",
+   "ref": "N62",
+   "x": 2370,
+   "y": 3860,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S7",
+   "id": "c-lab63",
+   "ref": "N63",
+   "x": 2330,
+   "y": 3920,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S8",
+   "id": "c-lab64",
+   "ref": "N64",
+   "x": 2780,
+   "y": 3990,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "S9",
+   "id": "c-lab65",
+   "ref": "N65",
+   "x": 2820,
+   "y": 4150,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "CK",
+   "id": "c-lab66",
+   "ref": "N66",
+   "x": 2320,
+   "y": 3130,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "MUX",
+   "id": "c-lab67",
+   "ref": "N67",
+   "x": 2990,
+   "y": 4050,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "A1",
+   "id": "c-lab68",
+   "ref": "N68",
+   "x": 2640,
+   "y": 3500,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "A0",
+   "id": "c-lab69",
+   "ref": "N69",
+   "x": 2510,
+   "y": 3430,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd46",
+   "ref": "GND46",
+   "x": 2330,
+   "y": 3290,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd47",
+   "ref": "GND47",
+   "x": 2750,
+   "y": 3290,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd48",
+   "ref": "GND48",
+   "x": 2950,
+   "y": 3270,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd49",
+   "ref": "GND49",
+   "x": 2390,
+   "y": 3600,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd50",
+   "ref": "GND50",
+   "x": 3060,
+   "y": 3670,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd51",
+   "ref": "GND51",
+   "x": 3060,
+   "y": 3520,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd52",
+   "ref": "GND52",
+   "x": 2370,
+   "y": 4040,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd53",
+   "ref": "GND53",
+   "x": 3070,
+   "y": 4000,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd54",
+   "ref": "GND54",
+   "x": 3120,
+   "y": 4000,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd55",
+   "ref": "GND55",
+   "x": 3250,
+   "y": 4040,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab70",
+   "ref": "N70",
+   "x": 2540,
+   "y": 3130,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab71",
+   "ref": "N71",
+   "x": 2900,
+   "y": 3190,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab72",
+   "ref": "N72",
+   "x": 2330,
+   "y": 3580,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab73",
+   "ref": "N73",
+   "x": 2990,
+   "y": 3380,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab74",
+   "ref": "N74",
+   "x": 2310,
+   "y": 4020,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab75",
+   "ref": "N75",
+   "x": 3090,
+   "y": 3910,
+   "rotation": 0
+  },
+  {
+   "type": "opampsupply",
+   "name": "Operacional con alimentación",
+   "category": "Analógicos",
+   "value": 100000,
+   "unit": "ganancia",
+   "prefix": "U",
+   "symbol": "opampsupply",
+   "model": "dynamic",
+   "gbw": 3000000,
+   "slewRate": 5000000,
+   "highHeadroom": 1.5,
+   "lowHeadroom": 1.5,
+   "outputResistance": 50,
+   "quiescentCurrent": 0.0007,
+   "id": "c-u17",
+   "ref": "U17",
+   "x": 4270,
+   "y": 3220,
+   "rotation": 0
+  },
+  {
+   "type": "cd4066",
+   "name": "CD4066 · llave analógica (1/4)",
+   "category": "Analógicos",
+   "value": 5,
+   "unit": "V nominal",
+   "prefix": "U",
+   "symbol": "box",
+   "model": "dynamic",
+   "onResistance": 125,
+   "activeLow": 0,
+   "quiescentCurrent": 4e-8,
+   "id": "c-u18",
+   "ref": "U18",
+   "x": 4640,
+   "y": 3220,
+   "rotation": 0
+  },
+  {
+   "type": "capacitor",
+   "name": "Capacitor",
+   "category": "Pasivos",
+   "symbol": "capacitor",
+   "value": 4.7e-9,
+   "unit": "F",
+   "prefix": "C",
+   "model": "linear",
+   "ic": 0,
+   "id": "c-c13",
+   "ref": "C13",
+   "x": 4900,
+   "y": 3220,
+   "rotation": 90
+  },
+  {
+   "type": "opampsupply",
+   "name": "Operacional con alimentación",
+   "category": "Analógicos",
+   "value": 100000,
+   "unit": "ganancia",
+   "prefix": "U",
+   "symbol": "opampsupply",
+   "model": "dynamic",
+   "gbw": 3000000,
+   "slewRate": 5000000,
+   "highHeadroom": 1.5,
+   "lowHeadroom": 1.5,
+   "outputResistance": 50,
+   "quiescentCurrent": 0.0007,
+   "id": "c-u19",
+   "ref": "U19",
+   "x": 4270,
+   "y": 3490,
+   "rotation": 0
+  },
+  {
+   "type": "hc04",
+   "name": "74HC04 · inversor (1/6)",
+   "category": "Digitales",
+   "value": 5,
+   "unit": "V nominal",
+   "prefix": "U",
+   "symbol": "box",
+   "model": "dynamic",
+   "outputResistance": 50,
+   "quiescentCurrent": 0.00001,
+   "id": "c-u20",
+   "ref": "U20",
+   "x": 4590,
+   "y": 3490,
+   "rotation": 0
+  },
+  {
+   "type": "adc",
+   "name": "Conversor ADC",
+   "category": "Otros",
+   "symbol": "box",
+   "value": 5,
+   "unit": "V",
+   "prefix": "U",
+   "model": "dynamic",
+   "outputResistance": 50,
+   "id": "c-u21",
+   "ref": "U21",
+   "x": 4940,
+   "y": 3490,
+   "rotation": 0
+  },
+  {
+   "type": "dac",
+   "name": "Conversor DAC",
+   "category": "Otros",
+   "symbol": "box",
+   "value": 5,
+   "unit": "V",
+   "prefix": "U",
+   "model": "dynamic",
+   "outputResistance": 50,
+   "id": "c-u22",
+   "ref": "U22",
+   "x": 4290,
+   "y": 3760,
+   "rotation": 0
+  },
+  {
+   "type": "resistor",
+   "name": "Resistencia",
+   "category": "Pasivos",
+   "symbol": "resistor",
+   "value": 10000,
+   "unit": "Ω",
+   "prefix": "R",
+   "model": "linear",
+   "id": "c-r40",
+   "ref": "R40",
+   "x": 4600,
+   "y": 3760,
+   "rotation": 0
+  },
+  {
+   "type": "capacitor",
+   "name": "Capacitor",
+   "category": "Pasivos",
+   "symbol": "capacitor",
+   "value": 1e-9,
+   "unit": "F",
+   "prefix": "C",
+   "model": "linear",
+   "ic": 0,
+   "id": "c-c14",
+   "ref": "C14",
+   "x": 4830,
+   "y": 3760,
+   "rotation": 90
+  },
+  {
+   "type": "voltmeter",
+   "name": "Voltímetro",
+   "category": "Instrumentos",
+   "symbol": "meter",
+   "value": 0,
+   "unit": "V",
+   "prefix": "VM",
+   "model": "linear",
+   "id": "c-vm1",
+   "ref": "VM1",
+   "x": 5040,
+   "y": 3760,
+   "rotation": 90
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "MUX",
+   "id": "c-lab76",
+   "ref": "N76",
+   "x": 4210,
+   "y": 3130,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "VM12",
+   "id": "c-lab77",
+   "ref": "N77",
+   "x": 4270,
+   "y": 3320,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "CK",
+   "id": "c-lab78",
+   "ref": "N78",
+   "x": 4540,
+   "y": 3190,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "BF",
+   "id": "c-lab79",
+   "ref": "N79",
+   "x": 4210,
+   "y": 3380,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "BF",
+   "id": "c-lab80",
+   "ref": "N80",
+   "x": 4580,
+   "y": 3130,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V12",
+   "id": "c-lab81",
+   "ref": "N81",
+   "x": 4280,
+   "y": 3130,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V12",
+   "id": "c-lab82",
+   "ref": "N82",
+   "x": 4160,
+   "y": 3460,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab83",
+   "ref": "N83",
+   "x": 4560,
+   "y": 3290,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab84",
+   "ref": "N84",
+   "x": 4490,
+   "y": 3530,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab85",
+   "ref": "N85",
+   "x": 4800,
+   "y": 3450,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab86",
+   "ref": "N86",
+   "x": 4390,
+   "y": 3820,
+   "rotation": 180
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V5",
+   "id": "c-lab87",
+   "ref": "N87",
+   "x": 4460,
+   "y": 3810,
+   "rotation": 180
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd56",
+   "ref": "GND56",
+   "x": 4620,
+   "y": 3290,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd57",
+   "ref": "GND57",
+   "x": 4910,
+   "y": 3300,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd58",
+   "ref": "GND58",
+   "x": 4550,
+   "y": 3560,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd59",
+   "ref": "GND59",
+   "x": 4880,
+   "y": 3560,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd60",
+   "ref": "GND60",
+   "x": 4380,
+   "y": 3720,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd61",
+   "ref": "GND61",
+   "x": 4780,
+   "y": 3830,
+   "rotation": 0
+  },
+  {
+   "type": "ground",
+   "name": "Tierra / referencia",
+   "category": "Fuentes",
+   "symbol": "ground",
+   "value": 0,
+   "unit": "",
+   "prefix": "GND",
+   "model": "linear",
+   "id": "c-gnd62",
+   "ref": "GND62",
+   "x": 4990,
+   "y": 3830,
+   "rotation": 0
+  },
+  {
+   "type": "netlabel",
+   "name": "Etiqueta de red",
+   "category": "Fuentes",
+   "symbol": "netlabel",
+   "value": 0,
+   "unit": "",
+   "prefix": "N",
+   "model": "linear",
+   "net": "V24",
+   "id": "c-lab88",
+   "ref": "N88",
+   "x": 5080,
+   "y": 3680,
+   "rotation": 0
+  }
+ ],
+ "wires": [
+  {
+   "id": "c-w1",
+   "points": [
+    {
+     "x": 400,
+     "y": 790
+    },
+    {
+     "x": 400,
+     "y": 730
+    },
+    {
+     "x": 560,
+     "y": 730
+    },
+    {
+     "x": 560,
+     "y": 740
+    }
+   ]
+  },
+  {
+   "id": "c-w2",
+   "points": [
+    {
+     "x": 350,
+     "y": 1040
+    },
+    {
+     "x": 350,
+     "y": 1050
+    },
+    {
+     "x": 310,
+     "y": 1050
+    },
+    {
+     "x": 310,
+     "y": 1100
+    },
+    {
+     "x": 630,
+     "y": 1100
+    },
+    {
+     "x": 630,
+     "y": 1050
+    },
+    {
+     "x": 640,
+     "y": 1050
+    }
+   ]
+  },
+  {
+   "id": "c-w3",
+   "points": [
+    {
+     "x": 350,
+     "y": 1060
+    },
+    {
+     "x": 350,
+     "y": 1070
+    },
+    {
+     "x": 330,
+     "y": 1070
+    },
+    {
+     "x": 330,
+     "y": 1120
+    },
+    {
+     "x": 750,
+     "y": 1120
+    },
+    {
+     "x": 750,
+     "y": 1050
+    },
+    {
+     "x": 740,
+     "y": 1050
+    }
+   ]
+  },
+  {
+   "id": "c-w4",
+   "points": [
+    {
+     "x": 470,
+     "y": 1050
+    },
+    {
+     "x": 480,
+     "y": 1050
+    },
+    {
+     "x": 480,
+     "y": 980
+    },
+    {
+     "x": 920,
+     "y": 980
+    },
+    {
+     "x": 920,
+     "y": 1000
+    }
+   ]
+  },
+  {
+   "id": "c-w5",
+   "points": [
+    {
+     "x": 510,
+     "y": 230
+    },
+    {
+     "x": 700,
+     "y": 230
+    },
+    {
+     "x": 700,
+     "y": 300
+    },
+    {
+     "x": 720,
+     "y": 300
+    }
+   ]
+  },
+  {
+   "id": "c-w6",
+   "points": [
+    {
+     "x": 710,
+     "y": 300
+    },
+    {
+     "x": 710,
+     "y": 320
+    },
+    {
+     "x": 970,
+     "y": 320
+    },
+    {
+     "x": 970,
+     "y": 300
+    },
+    {
+     "x": 980,
+     "y": 300
+    }
+   ]
+  },
+  {
+   "id": "c-w7",
+   "points": [
+    {
+     "x": 570,
+     "y": 590
+    },
+    {
+     "x": 790,
+     "y": 590
+    },
+    {
+     "x": 790,
+     "y": 580
+    }
+   ]
+  },
+  {
+   "id": "c-w8",
+   "points": [
+    {
+     "x": 790,
+     "y": 590
+    },
+    {
+     "x": 960,
+     "y": 590
+    },
+    {
+     "x": 960,
+     "y": 470
+    },
+    {
+     "x": 1000,
+     "y": 470
+    },
+    {
+     "x": 1000,
+     "y": 480
+    }
+   ]
+  },
+  {
+   "id": "c-w9",
+   "points": [
+    {
+     "x": 300,
+     "y": 230
+    },
+    {
+     "x": 310,
+     "y": 230
+    },
+    {
+     "x": 310,
+     "y": 190
+    },
+    {
+     "x": 710,
+     "y": 190
+    },
+    {
+     "x": 710,
+     "y": 260
+    },
+    {
+     "x": 720,
+     "y": 260
+    }
+   ]
+  },
+  {
+   "id": "c-w10",
+   "points": [
+    {
+     "x": 710,
+     "y": 240
+    },
+    {
+     "x": 970,
+     "y": 240
+    },
+    {
+     "x": 970,
+     "y": 260
+    },
+    {
+     "x": 980,
+     "y": 260
+    }
+   ]
+  },
+  {
+   "id": "c-w11",
+   "points": [
+    {
+     "x": 1080,
+     "y": 280
+    },
+    {
+     "x": 1080,
+     "y": 440
+    },
+    {
+     "x": 300,
+     "y": 440
+    },
+    {
+     "x": 300,
+     "y": 480
+    }
+   ]
+  },
+  {
+   "id": "c-w12",
+   "points": [
+    {
+     "x": 300,
+     "y": 470
+    },
+    {
+     "x": 260,
+     "y": 470
+    },
+    {
+     "x": 260,
+     "y": 790
+    },
+    {
+     "x": 300,
+     "y": 790
+    }
+   ]
+  },
+  {
+   "id": "c-w13",
+   "points": [
+    {
+     "x": 300,
+     "y": 330
+    },
+    {
+     "x": 310,
+     "y": 330
+    }
+   ]
+  },
+  {
+   "id": "c-w14",
+   "points": [
+    {
+     "x": 510,
+     "y": 330
+    },
+    {
+     "x": 520,
+     "y": 330
+    }
+   ]
+  },
+  {
+   "id": "c-w15",
+   "points": [
+    {
+     "x": 1240,
+     "y": 330
+    },
+    {
+     "x": 1250,
+     "y": 330
+    }
+   ]
+  },
+  {
+   "id": "c-w16",
+   "points": [
+    {
+     "x": 300,
+     "y": 580
+    },
+    {
+     "x": 310,
+     "y": 580
+    }
+   ]
+  },
+  {
+   "id": "c-w17",
+   "points": [
+    {
+     "x": 1000,
+     "y": 580
+    },
+    {
+     "x": 1010,
+     "y": 580
+    }
+   ]
+  },
+  {
+   "id": "c-w18",
+   "points": [
+    {
+     "x": 1210,
+     "y": 580
+    },
+    {
+     "x": 1220,
+     "y": 580
+    }
+   ]
+  },
+  {
+   "id": "c-w19",
+   "points": [
+    {
+     "x": 350,
+     "y": 840
+    },
+    {
+     "x": 360,
+     "y": 840
+    }
+   ]
+  },
+  {
+   "id": "c-w20",
+   "points": [
+    {
+     "x": 560,
+     "y": 840
+    },
+    {
+     "x": 570,
+     "y": 840
+    }
+   ]
+  },
+  {
+   "id": "c-w21",
+   "points": [
+    {
+     "x": 820,
+     "y": 840
+    },
+    {
+     "x": 830,
+     "y": 840
+    }
+   ]
+  },
+  {
+   "id": "c-w22",
+   "points": [
+    {
+     "x": 1030,
+     "y": 840
+    },
+    {
+     "x": 1040,
+     "y": 840
+    }
+   ]
+  },
+  {
+   "id": "c-w23",
+   "points": [
+    {
+     "x": 350,
+     "y": 1080
+    },
+    {
+     "x": 350,
+     "y": 1130
+    }
+   ]
+  },
+  {
+   "id": "c-w24",
+   "points": [
+    {
+     "x": 920,
+     "y": 1100
+    },
+    {
+     "x": 930,
+     "y": 1100
+    }
+   ]
+  },
+  {
+   "id": "c-w25",
+   "points": [
+    {
+     "x": 820,
+     "y": 280
+    },
+    {
+     "x": 820,
+     "y": 300
+    },
+    {
+     "x": 860,
+     "y": 300
+    }
+   ]
+  },
+  {
+   "id": "c-w26",
+   "points": [
+    {
+     "x": 1240,
+     "y": 230
+    },
+    {
+     "x": 1250,
+     "y": 230
+    }
+   ]
+  },
+  {
+   "id": "c-w27",
+   "points": [
+    {
+     "x": 510,
+     "y": 530
+    },
+    {
+     "x": 510,
+     "y": 540
+    },
+    {
+     "x": 470,
+     "y": 540
+    }
+   ]
+  },
+  {
+   "id": "c-w28",
+   "points": [
+    {
+     "x": 630,
+     "y": 530
+    },
+    {
+     "x": 630,
+     "y": 520
+    },
+    {
+     "x": 670,
+     "y": 520
+    }
+   ]
+  },
+  {
+   "id": "c-w29",
+   "points": [
+    {
+     "x": 790,
+     "y": 480
+    },
+    {
+     "x": 850,
+     "y": 480
+    }
+   ]
+  },
+  {
+   "id": "c-w30",
+   "points": [
+    {
+     "x": 1210,
+     "y": 480
+    },
+    {
+     "x": 1220,
+     "y": 480
+    }
+   ]
+  },
+  {
+   "id": "c-w31",
+   "points": [
+    {
+     "x": 770,
+     "y": 790
+    },
+    {
+     "x": 770,
+     "y": 760
+    }
+   ]
+  },
+  {
+   "id": "c-w32",
+   "points": [
+    {
+     "x": 870,
+     "y": 790
+    },
+    {
+     "x": 870,
+     "y": 760
+    }
+   ]
+  },
+  {
+   "id": "c-w33",
+   "points": [
+    {
+     "x": 1030,
+     "y": 740
+    },
+    {
+     "x": 1040,
+     "y": 740
+    }
+   ]
+  },
+  {
+   "id": "c-w34",
+   "points": [
+    {
+     "x": 350,
+     "y": 1020
+    },
+    {
+     "x": 350,
+     "y": 990
+    }
+   ]
+  },
+  {
+   "id": "c-w35",
+   "points": [
+    {
+     "x": 2480,
+     "y": 510
+    },
+    {
+     "x": 2480,
+     "y": 520
+    },
+    {
+     "x": 2670,
+     "y": 520
+    },
+    {
+     "x": 2670,
+     "y": 540
+    },
+    {
+     "x": 2680,
+     "y": 540
+    }
+   ]
+  },
+  {
+   "id": "c-w36",
+   "points": [
+    {
+     "x": 2360,
+     "y": 550
+    },
+    {
+     "x": 2360,
+     "y": 560
+    },
+    {
+     "x": 2320,
+     "y": 560
+    },
+    {
+     "x": 2320,
+     "y": 720
+    },
+    {
+     "x": 2410,
+     "y": 720
+    },
+    {
+     "x": 2410,
+     "y": 790
+    },
+    {
+     "x": 2400,
+     "y": 790
+    }
+   ]
+  },
+  {
+   "id": "c-w37",
+   "points": [
+    {
+     "x": 2410,
+     "y": 730
+    },
+    {
+     "x": 2580,
+     "y": 730
+    },
+    {
+     "x": 2580,
+     "y": 740
+    }
+   ]
+  },
+  {
+   "id": "c-w38",
+   "points": [
+    {
+     "x": 2480,
+     "y": 550
+    },
+    {
+     "x": 2480,
+     "y": 560
+    },
+    {
+     "x": 2520,
+     "y": 560
+    },
+    {
+     "x": 2520,
+     "y": 700
+    },
+    {
+     "x": 2040,
+     "y": 700
+    },
+    {
+     "x": 2040,
+     "y": 790
+    },
+    {
+     "x": 2050,
+     "y": 790
+    }
+   ]
+  },
+  {
+   "id": "c-w39",
+   "points": [
+    {
+     "x": 2360,
+     "y": 570
+    },
+    {
+     "x": 2360,
+     "y": 590
+    },
+    {
+     "x": 2790,
+     "y": 590
+    },
+    {
+     "x": 2790,
+     "y": 540
+    },
+    {
+     "x": 2780,
+     "y": 540
+    }
+   ]
+  },
+  {
+   "id": "c-w40",
+   "points": [
+    {
+     "x": 2790,
+     "y": 540
+    },
+    {
+     "x": 2790,
+     "y": 480
+    },
+    {
+     "x": 2960,
+     "y": 480
+    },
+    {
+     "x": 2960,
+     "y": 490
+    }
+   ]
+  },
+  {
+   "id": "c-w41",
+   "points": [
+    {
+     "x": 2290,
+     "y": 330
+    },
+    {
+     "x": 2460,
+     "y": 330
+    },
+    {
+     "x": 2460,
+     "y": 220
+    },
+    {
+     "x": 2550,
+     "y": 220
+    },
+    {
+     "x": 2550,
+     "y": 230
+    }
+   ]
+  },
+  {
+   "id": "c-w42",
+   "points": [
+    {
+     "x": 2460,
+     "y": 330
+    },
+    {
+     "x": 2460,
+     "y": 370
+    },
+    {
+     "x": 2970,
+     "y": 370
+    },
+    {
+     "x": 2970,
+     "y": 330
+    }
+   ]
+  },
+  {
+   "id": "c-w43",
+   "points": [
+    {
+     "x": 2500,
+     "y": 280
+    },
+    {
+     "x": 2500,
+     "y": 470
+    },
+    {
+     "x": 2180,
+     "y": 470
+    },
+    {
+     "x": 2180,
+     "y": 790
+    },
+    {
+     "x": 2150,
+     "y": 790
+    }
+   ]
+  },
+  {
+   "id": "c-w44",
+   "points": [
+    {
+     "x": 2550,
+     "y": 330
+    },
+    {
+     "x": 2720,
+     "y": 330
+    },
+    {
+     "x": 2720,
+     "y": 220
+    },
+    {
+     "x": 2760,
+     "y": 220
+    },
+    {
+     "x": 2760,
+     "y": 230
+    }
+   ]
+  },
+  {
+   "id": "c-w45",
+   "points": [
+    {
+     "x": 2560,
+     "y": 330
+    },
+    {
+     "x": 2560,
+     "y": 450
+    },
+    {
+     "x": 2290,
+     "y": 450
+    },
+    {
+     "x": 2290,
+     "y": 790
+    },
+    {
+     "x": 2300,
+     "y": 790
+    }
+   ]
+  },
+  {
+   "id": "c-w46",
+   "points": [
+    {
+     "x": 2360,
+     "y": 510
+    },
+    {
+     "x": 2360,
+     "y": 520
+    },
+    {
+     "x": 2340,
+     "y": 520
+    },
+    {
+     "x": 2340,
+     "y": 680
+    },
+    {
+     "x": 3170,
+     "y": 680
+    },
+    {
+     "x": 3170,
+     "y": 790
+    },
+    {
+     "x": 3180,
+     "y": 790
+    }
+   ]
+  },
+  {
+   "id": "c-w47",
+   "points": [
+    {
+     "x": 2360,
+     "y": 530
+    },
+    {
+     "x": 2360,
+     "y": 540
+    },
+    {
+     "x": 2200,
+     "y": 540
+    },
+    {
+     "x": 2200,
+     "y": 1040
+    },
+    {
+     "x": 2150,
+     "y": 1040
+    }
+   ]
+  },
+  {
+   "id": "c-w48",
+   "points": [
+    {
+     "x": 2200,
+     "y": 860
+    },
+    {
+     "x": 2790,
+     "y": 860
+    },
+    {
+     "x": 2790,
+     "y": 840
+    }
+   ]
+  },
+  {
+   "id": "c-w49",
+   "points": [
+    {
+     "x": 2790,
+     "y": 850
+    },
+    {
+     "x": 2960,
+     "y": 850
+    },
+    {
+     "x": 2960,
+     "y": 730
+    },
+    {
+     "x": 3000,
+     "y": 730
+    },
+    {
+     "x": 3000,
+     "y": 740
+    }
+   ]
+  },
+  {
+   "id": "c-w50",
+   "points": [
+    {
+     "x": 3280,
+     "y": 790
+    },
+    {
+     "x": 3280,
+     "y": 950
+    },
+    {
+     "x": 2040,
+     "y": 950
+    },
+    {
+     "x": 2040,
+     "y": 1040
+    },
+    {
+     "x": 2050,
+     "y": 1040
+    }
+   ]
+  },
+  {
+   "id": "c-w51",
+   "points": [
+    {
+     "x": 2080,
+     "y": 230
+    },
+    {
+     "x": 2090,
+     "y": 230
+    }
+   ]
+  },
+  {
+   "id": "c-w52",
+   "points": [
+    {
+     "x": 2290,
+     "y": 230
+    },
+    {
+     "x": 2300,
+     "y": 230
+    }
+   ]
+  },
+  {
+   "id": "c-w53",
+   "points": [
+    {
+     "x": 2080,
+     "y": 330
+    },
+    {
+     "x": 2090,
+     "y": 330
+    }
+   ]
+  },
+  {
+   "id": "c-w54",
+   "points": [
+    {
+     "x": 2760,
+     "y": 330
+    },
+    {
+     "x": 2800,
+     "y": 330
+    },
+    {
+     "x": 2800,
+     "y": 320
+    },
+    {
+     "x": 2810,
+     "y": 320
+    }
+   ]
+  },
+  {
+   "id": "c-w55",
+   "points": [
+    {
+     "x": 2080,
+     "y": 590
+    },
+    {
+     "x": 2090,
+     "y": 590
+    }
+   ]
+  },
+  {
+   "id": "c-w56",
+   "points": [
+    {
+     "x": 2480,
+     "y": 570
+    },
+    {
+     "x": 2480,
+     "y": 600
+    }
+   ]
+  },
+  {
+   "id": "c-w57",
+   "points": [
+    {
+     "x": 2960,
+     "y": 590
+    },
+    {
+     "x": 2970,
+     "y": 590
+    }
+   ]
+  },
+  {
+   "id": "c-w58",
+   "points": [
+    {
+     "x": 2580,
+     "y": 840
+    },
+    {
+     "x": 2590,
+     "y": 840
+    },
+    {
+     "x": 2590,
+     "y": 870
+    }
+   ]
+  },
+  {
+   "id": "c-w59",
+   "points": [
+    {
+     "x": 3000,
+     "y": 840
+    },
+    {
+     "x": 3010,
+     "y": 840
+    }
+   ]
+  },
+  {
+   "id": "c-w60",
+   "points": [
+    {
+     "x": 2330,
+     "y": 1090
+    },
+    {
+     "x": 2340,
+     "y": 1090
+    }
+   ]
+  },
+  {
+   "id": "c-w61",
+   "points": [
+    {
+     "x": 2970,
+     "y": 230
+    },
+    {
+     "x": 2980,
+     "y": 230
+    }
+   ]
+  },
+  {
+   "id": "c-w62",
+   "points": [
+    {
+     "x": 2080,
+     "y": 490
+    },
+    {
+     "x": 2090,
+     "y": 490
+    }
+   ]
+  },
+  {
+   "id": "c-w63",
+   "points": [
+    {
+     "x": 2790,
+     "y": 740
+    },
+    {
+     "x": 2800,
+     "y": 740
+    }
+   ]
+  },
+  {
+   "id": "c-w64",
+   "points": [
+    {
+     "x": 2330,
+     "y": 990
+    },
+    {
+     "x": 2270,
+     "y": 990
+    }
+   ]
+  },
+  {
+   "id": "c-w65",
+   "points": [
+    {
+     "x": 2480,
+     "y": 530
+    },
+    {
+     "x": 2480,
+     "y": 540
+    },
+    {
+     "x": 2550,
+     "y": 540
+    },
+    {
+     "x": 2550,
+     "y": 530
+    },
+    {
+     "x": 2560,
+     "y": 530
+    }
+   ]
+  },
+  {
+   "id": "c-w66",
+   "points": [
+    {
+     "x": 4070,
+     "y": 330
+    },
+    {
+     "x": 4450,
+     "y": 330
+    },
+    {
+     "x": 4450,
+     "y": 270
+    },
+    {
+     "x": 4440,
+     "y": 270
+    }
+   ]
+  },
+  {
+   "id": "c-w67",
+   "points": [
+    {
+     "x": 4450,
+     "y": 330
+    },
+    {
+     "x": 4450,
+     "y": 340
+    },
+    {
+     "x": 4640,
+     "y": 340
+    },
+    {
+     "x": 4640,
+     "y": 330
+    }
+   ]
+  },
+  {
+   "id": "c-w68",
+   "points": [
+    {
+     "x": 4440,
+     "y": 290
+    },
+    {
+     "x": 4440,
+     "y": 460
+    },
+    {
+     "x": 4070,
+     "y": 460
+    },
+    {
+     "x": 4070,
+     "y": 480
+    }
+   ]
+  },
+  {
+   "id": "c-w69",
+   "points": [
+    {
+     "x": 4440,
+     "y": 370
+    },
+    {
+     "x": 5060,
+     "y": 370
+    },
+    {
+     "x": 5060,
+     "y": 330
+    }
+   ]
+  },
+  {
+   "id": "c-w70",
+   "points": [
+    {
+     "x": 4070,
+     "y": 230
+    },
+    {
+     "x": 4080,
+     "y": 230
+    }
+   ]
+  },
+  {
+   "id": "c-w71",
+   "points": [
+    {
+     "x": 4320,
+     "y": 260
+    },
+    {
+     "x": 4310,
+     "y": 260
+    },
+    {
+     "x": 4310,
+     "y": 280
+    },
+    {
+     "x": 4320,
+     "y": 280
+    }
+   ]
+  },
+  {
+   "id": "c-w72",
+   "points": [
+    {
+     "x": 4310,
+     "y": 260
+    },
+    {
+     "x": 4310,
+     "y": 230
+    }
+   ]
+  },
+  {
+   "id": "c-w73",
+   "points": [
+    {
+     "x": 4320,
+     "y": 300
+    },
+    {
+     "x": 4320,
+     "y": 340
+    }
+   ]
+  },
+  {
+   "id": "c-w74",
+   "points": [
+    {
+     "x": 4850,
+     "y": 330
+    },
+    {
+     "x": 4810,
+     "y": 330
+    },
+    {
+     "x": 4810,
+     "y": 320
+    },
+    {
+     "x": 4800,
+     "y": 320
+    }
+   ]
+  },
+  {
+   "id": "c-w75",
+   "points": [
+    {
+     "x": 4070,
+     "y": 580
+    },
+    {
+     "x": 4080,
+     "y": 580
+    }
+   ]
+  },
+  {
+   "id": "c-w76",
+   "points": [
+    {
+     "x": 4280,
+     "y": 580
+    },
+    {
+     "x": 4290,
+     "y": 580
+    }
+   ]
+  },
+  {
+   "id": "c-w77",
+   "points": [
+    {
+     "x": 4640,
+     "y": 230
+    },
+    {
+     "x": 4650,
+     "y": 230
+    }
+   ]
+  },
+  {
+   "id": "c-w78",
+   "points": [
+    {
+     "x": 4850,
+     "y": 230
+    },
+    {
+     "x": 4860,
+     "y": 230
+    }
+   ]
+  },
+  {
+   "id": "c-w79",
+   "points": [
+    {
+     "x": 5060,
+     "y": 230
+    },
+    {
+     "x": 5070,
+     "y": 230
+    }
+   ]
+  },
+  {
+   "id": "c-w80",
+   "points": [
+    {
+     "x": 4280,
+     "y": 480
+    },
+    {
+     "x": 4340,
+     "y": 480
+    }
+   ]
+  },
+  {
+   "id": "c-w81",
+   "points": [
+    {
+     "x": 1220,
+     "y": 1990
+    },
+    {
+     "x": 1220,
+     "y": 2020
+    }
+   ]
+  },
+  {
+   "id": "c-w82",
+   "points": [
+    {
+     "x": 780,
+     "y": 2310
+    },
+    {
+     "x": 790,
+     "y": 2310
+    }
+   ]
+  },
+  {
+   "id": "c-w83",
+   "points": [
+    {
+     "x": 840,
+     "y": 2250
+    },
+    {
+     "x": 850,
+     "y": 2250
+    },
+    {
+     "x": 850,
+     "y": 2340
+    },
+    {
+     "x": 1330,
+     "y": 2340
+    },
+    {
+     "x": 1330,
+     "y": 2250
+    },
+    {
+     "x": 1320,
+     "y": 2250
+    }
+   ]
+  },
+  {
+   "id": "c-w84",
+   "points": [
+    {
+     "x": 260,
+     "y": 2200
+    },
+    {
+     "x": 260,
+     "y": 2190
+    },
+    {
+     "x": 470,
+     "y": 2190
+    },
+    {
+     "x": 470,
+     "y": 2200
+    }
+   ]
+  },
+  {
+   "id": "c-w85",
+   "points": [
+    {
+     "x": 470,
+     "y": 2190
+    },
+    {
+     "x": 710,
+     "y": 2190
+    },
+    {
+     "x": 710,
+     "y": 2230
+    },
+    {
+     "x": 720,
+     "y": 2230
+    }
+   ]
+  },
+  {
+   "id": "c-w86",
+   "points": [
+    {
+     "x": 680,
+     "y": 2040
+    },
+    {
+     "x": 850,
+     "y": 2040
+    },
+    {
+     "x": 850,
+     "y": 1930
+    },
+    {
+     "x": 890,
+     "y": 1930
+    },
+    {
+     "x": 890,
+     "y": 1940
+    }
+   ]
+  },
+  {
+   "id": "c-w87",
+   "points": [
+    {
+     "x": 890,
+     "y": 1930
+    },
+    {
+     "x": 1080,
+     "y": 1930
+    },
+    {
+     "x": 1080,
+     "y": 1990
+    },
+    {
+     "x": 1100,
+     "y": 1990
+    }
+   ]
+  },
+  {
+   "id": "c-w88",
+   "points": [
+    {
+     "x": 720,
+     "y": 2270
+    },
+    {
+     "x": 720,
+     "y": 2260
+    },
+    {
+     "x": 680,
+     "y": 2260
+    },
+    {
+     "x": 680,
+     "y": 2150
+    },
+    {
+     "x": 1040,
+     "y": 2150
+    },
+    {
+     "x": 1040,
+     "y": 2200
+    }
+   ]
+  },
+  {
+   "id": "c-w89",
+   "points": [
+    {
+     "x": 1040,
+     "y": 2190
+    },
+    {
+     "x": 1210,
+     "y": 2190
+    },
+    {
+     "x": 1210,
+     "y": 2250
+    },
+    {
+     "x": 1220,
+     "y": 2250
+    }
+   ]
+  },
+  {
+   "id": "c-w90",
+   "points": [
+    {
+     "x": 260,
+     "y": 2040
+    },
+    {
+     "x": 430,
+     "y": 2040
+    },
+    {
+     "x": 430,
+     "y": 1930
+    },
+    {
+     "x": 470,
+     "y": 1930
+    },
+    {
+     "x": 470,
+     "y": 1940
+    }
+   ]
+  },
+  {
+   "id": "c-w91",
+   "points": [
+    {
+     "x": 460,
+     "y": 1930
+    },
+    {
+     "x": 460,
+     "y": 1900
+    },
+    {
+     "x": 1090,
+     "y": 1900
+    },
+    {
+     "x": 1090,
+     "y": 1970
+    },
+    {
+     "x": 1100,
+     "y": 1970
+    }
+   ]
+  },
+  {
+   "id": "c-w92",
+   "points": [
+    {
+     "x": 260,
+     "y": 1940
+    },
+    {
+     "x": 270,
+     "y": 1940
+    }
+   ]
+  },
+  {
+   "id": "c-w93",
+   "points": [
+    {
+     "x": 680,
+     "y": 1940
+    },
+    {
+     "x": 620,
+     "y": 1940
+    }
+   ]
+  },
+  {
+   "id": "c-w94",
+   "points": [
+    {
+     "x": 470,
+     "y": 2040
+    },
+    {
+     "x": 480,
+     "y": 2040
+    }
+   ]
+  },
+  {
+   "id": "c-w95",
+   "points": [
+    {
+     "x": 890,
+     "y": 2040
+    },
+    {
+     "x": 900,
+     "y": 2040
+    }
+   ]
+  },
+  {
+   "id": "c-w96",
+   "points": [
+    {
+     "x": 1100,
+     "y": 2010
+    },
+    {
+     "x": 1100,
+     "y": 2020
+    }
+   ]
+  },
+  {
+   "id": "c-w97",
+   "points": [
+    {
+     "x": 260,
+     "y": 2300
+    },
+    {
+     "x": 270,
+     "y": 2300
+    }
+   ]
+  },
+  {
+   "id": "c-w98",
+   "points": [
+    {
+     "x": 470,
+     "y": 2300
+    },
+    {
+     "x": 480,
+     "y": 2300
+    }
+   ]
+  },
+  {
+   "id": "c-w99",
+   "points": [
+    {
+     "x": 1040,
+     "y": 2300
+    },
+    {
+     "x": 1000,
+     "y": 2300
+    },
+    {
+     "x": 1000,
+     "y": 2290
+    },
+    {
+     "x": 990,
+     "y": 2290
+    }
+   ]
+  },
+  {
+   "id": "c-w100",
+   "points": [
+    {
+     "x": 780,
+     "y": 2190
+    },
+    {
+     "x": 880,
+     "y": 2190
+    }
+   ]
+  },
+  {
+   "id": "c-w101",
+   "points": [
+    {
+     "x": 2880,
+     "y": 2040
+    },
+    {
+     "x": 2880,
+     "y": 2050
+    },
+    {
+     "x": 3090,
+     "y": 2050
+    },
+    {
+     "x": 3090,
+     "y": 2040
+    }
+   ]
+  },
+  {
+   "id": "c-w102",
+   "points": [
+    {
+     "x": 2160,
+     "y": 2040
+    },
+    {
+     "x": 2330,
+     "y": 2040
+    },
+    {
+     "x": 2330,
+     "y": 1990
+    },
+    {
+     "x": 2340,
+     "y": 1990
+    }
+   ]
+  },
+  {
+   "id": "c-w103",
+   "points": [
+    {
+     "x": 2370,
+     "y": 2290
+    },
+    {
+     "x": 2540,
+     "y": 2290
+    },
+    {
+     "x": 2540,
+     "y": 2240
+    },
+    {
+     "x": 2550,
+     "y": 2240
+    }
+   ]
+  },
+  {
+   "id": "c-w104",
+   "points": [
+    {
+     "x": 2110,
+     "y": 1990
+    },
+    {
+     "x": 2110,
+     "y": 1900
+    },
+    {
+     "x": 2450,
+     "y": 1900
+    },
+    {
+     "x": 2450,
+     "y": 1990
+    },
+    {
+     "x": 2440,
+     "y": 1990
+    }
+   ]
+  },
+  {
+   "id": "c-w105",
+   "points": [
+    {
+     "x": 2450,
+     "y": 1930
+    },
+    {
+     "x": 2620,
+     "y": 1930
+    },
+    {
+     "x": 2620,
+     "y": 1940
+    }
+   ]
+  },
+  {
+   "id": "c-w106",
+   "points": [
+    {
+     "x": 2320,
+     "y": 2240
+    },
+    {
+     "x": 2320,
+     "y": 2330
+    },
+    {
+     "x": 2660,
+     "y": 2330
+    },
+    {
+     "x": 2660,
+     "y": 2240
+    },
+    {
+     "x": 2650,
+     "y": 2240
+    }
+   ]
+  },
+  {
+   "id": "c-w107",
+   "points": [
+    {
+     "x": 2660,
+     "y": 2240
+    },
+    {
+     "x": 2660,
+     "y": 2180
+    },
+    {
+     "x": 2830,
+     "y": 2180
+    },
+    {
+     "x": 2830,
+     "y": 2190
+    }
+   ]
+  },
+  {
+   "id": "c-w108",
+   "points": [
+    {
+     "x": 2880,
+     "y": 1940
+    },
+    {
+     "x": 2720,
+     "y": 1940
+    },
+    {
+     "x": 2720,
+     "y": 2150
+    },
+    {
+     "x": 2110,
+     "y": 2150
+    },
+    {
+     "x": 2110,
+     "y": 2190
+    }
+   ]
+  },
+  {
+   "id": "c-w109",
+   "points": [
+    {
+     "x": 2160,
+     "y": 1940
+    },
+    {
+     "x": 2070,
+     "y": 1940
+    }
+   ]
+  },
+  {
+   "id": "c-w110",
+   "points": [
+    {
+     "x": 2370,
+     "y": 2190
+    },
+    {
+     "x": 2280,
+     "y": 2190
+    }
+   ]
+  },
+  {
+   "id": "c-w111",
+   "points": [
+    {
+     "x": 2620,
+     "y": 2040
+    },
+    {
+     "x": 2630,
+     "y": 2040
+    }
+   ]
+  },
+  {
+   "id": "c-w112",
+   "points": [
+    {
+     "x": 2110,
+     "y": 2290
+    },
+    {
+     "x": 2120,
+     "y": 2290
+    }
+   ]
+  },
+  {
+   "id": "c-w113",
+   "points": [
+    {
+     "x": 2830,
+     "y": 2290
+    },
+    {
+     "x": 2840,
+     "y": 2290
+    }
+   ]
+  },
+  {
+   "id": "c-w114",
+   "points": [
+    {
+     "x": 2830,
+     "y": 1990
+    },
+    {
+     "x": 2830,
+     "y": 2000
+    },
+    {
+     "x": 2790,
+     "y": 2000
+    }
+   ]
+  },
+  {
+   "id": "c-w115",
+   "points": [
+    {
+     "x": 3090,
+     "y": 1940
+    },
+    {
+     "x": 3100,
+     "y": 1940
+    }
+   ]
+  },
+  {
+   "id": "c-w116",
+   "points": [
+    {
+     "x": 4260,
+     "y": 1970
+    },
+    {
+     "x": 4260,
+     "y": 1960
+    }
+   ]
+  },
+  {
+   "id": "c-w117",
+   "points": [
+    {
+     "x": 4050,
+     "y": 2200
+    },
+    {
+     "x": 4050,
+     "y": 2190
+    }
+   ]
+  },
+  {
+   "id": "c-w118",
+   "points": [
+    {
+     "x": 4520,
+     "y": 2010
+    },
+    {
+     "x": 4520,
+     "y": 2000
+    },
+    {
+     "x": 4640,
+     "y": 2000
+    },
+    {
+     "x": 4640,
+     "y": 1930
+    },
+    {
+     "x": 4680,
+     "y": 1930
+    },
+    {
+     "x": 4680,
+     "y": 1940
+    }
+   ]
+  },
+  {
+   "id": "c-w119",
+   "points": [
+    {
+     "x": 3950,
+     "y": 2040
+    },
+    {
+     "x": 4140,
+     "y": 2040
+    },
+    {
+     "x": 4140,
+     "y": 1970
+    },
+    {
+     "x": 4160,
+     "y": 1970
+    }
+   ]
+  },
+  {
+   "id": "c-w120",
+   "points": [
+    {
+     "x": 4160,
+     "y": 2010
+    },
+    {
+     "x": 4160,
+     "y": 2030
+    },
+    {
+     "x": 4400,
+     "y": 2030
+    },
+    {
+     "x": 4400,
+     "y": 1970
+    },
+    {
+     "x": 4420,
+     "y": 1970
+    }
+   ]
+  },
+  {
+   "id": "c-w121",
+   "points": [
+    {
+     "x": 4420,
+     "y": 2010
+    },
+    {
+     "x": 4420,
+     "y": 2130
+    },
+    {
+     "x": 3940,
+     "y": 2130
+    },
+    {
+     "x": 3940,
+     "y": 2200
+    },
+    {
+     "x": 3950,
+     "y": 2200
+    }
+   ]
+  },
+  {
+   "id": "c-w122",
+   "points": [
+    {
+     "x": 4420,
+     "y": 2080
+    },
+    {
+     "x": 4850,
+     "y": 2080
+    },
+    {
+     "x": 4850,
+     "y": 1930
+    },
+    {
+     "x": 4890,
+     "y": 1930
+    },
+    {
+     "x": 4890,
+     "y": 1940
+    }
+   ]
+  },
+  {
+   "id": "c-w123",
+   "points": [
+    {
+     "x": 3950,
+     "y": 1940
+    },
+    {
+     "x": 3960,
+     "y": 1940
+    }
+   ]
+  },
+  {
+   "id": "c-w124",
+   "points": [
+    {
+     "x": 4260,
+     "y": 2010
+    },
+    {
+     "x": 4260,
+     "y": 1980
+    },
+    {
+     "x": 4290,
+     "y": 1980
+    }
+   ]
+  },
+  {
+   "id": "c-w125",
+   "points": [
+    {
+     "x": 4520,
+     "y": 1970
+    },
+    {
+     "x": 4520,
+     "y": 1900
+    },
+    {
+     "x": 4510,
+     "y": 1900
+    }
+   ]
+  },
+  {
+   "id": "c-w126",
+   "points": [
+    {
+     "x": 4680,
+     "y": 2040
+    },
+    {
+     "x": 4640,
+     "y": 2040
+    },
+    {
+     "x": 4640,
+     "y": 2030
+    },
+    {
+     "x": 4630,
+     "y": 2030
+    }
+   ]
+  },
+  {
+   "id": "c-w127",
+   "points": [
+    {
+     "x": 4890,
+     "y": 2040
+    },
+    {
+     "x": 4900,
+     "y": 2040
+    }
+   ]
+  },
+  {
+   "id": "c-w128",
+   "points": [
+    {
+     "x": 3950,
+     "y": 2240
+    },
+    {
+     "x": 3950,
+     "y": 2250
+    }
+   ]
+  },
+  {
+   "id": "c-w129",
+   "points": [
+    {
+     "x": 4050,
+     "y": 2240
+    },
+    {
+     "x": 4050,
+     "y": 2250
+    }
+   ]
+  },
+  {
+   "id": "c-w130",
+   "points": [
+    {
+     "x": 390,
+     "y": 3850
+    },
+    {
+     "x": 390,
+     "y": 3860
+    },
+    {
+     "x": 350,
+     "y": 3860
+    },
+    {
+     "x": 350,
+     "y": 3890
+    }
+   ]
+  },
+  {
+   "id": "c-w131",
+   "points": [
+    {
+     "x": 390,
+     "y": 3870
+    },
+    {
+     "x": 390,
+     "y": 3880
+    },
+    {
+     "x": 260,
+     "y": 3880
+    }
+   ]
+  },
+  {
+   "id": "c-w132",
+   "points": [
+    {
+     "x": 510,
+     "y": 3790
+    },
+    {
+     "x": 510,
+     "y": 3780
+    },
+    {
+     "x": 550,
+     "y": 3780
+    },
+    {
+     "x": 550,
+     "y": 3750
+    }
+   ]
+  },
+  {
+   "id": "c-w133",
+   "points": [
+    {
+     "x": 510,
+     "y": 3830
+    },
+    {
+     "x": 510,
+     "y": 3840
+    },
+    {
+     "x": 540,
+     "y": 3840
+    },
+    {
+     "x": 540,
+     "y": 4090
+    },
+    {
+     "x": 550,
+     "y": 4090
+    }
+   ]
+  },
+  {
+   "id": "c-w134",
+   "points": [
+    {
+     "x": 330,
+     "y": 3460
+    },
+    {
+     "x": 330,
+     "y": 3450
+    },
+    {
+     "x": 470,
+     "y": 3450
+    },
+    {
+     "x": 470,
+     "y": 3460
+    },
+    {
+     "x": 480,
+     "y": 3460
+    }
+   ]
+  },
+  {
+   "id": "c-w135",
+   "points": [
+    {
+     "x": 350,
+     "y": 3450
+    },
+    {
+     "x": 350,
+     "y": 3790
+    },
+    {
+     "x": 390,
+     "y": 3790
+    }
+   ]
+  },
+  {
+   "id": "c-w136",
+   "points": [
+    {
+     "x": 670,
+     "y": 4110
+    },
+    {
+     "x": 680,
+     "y": 4110
+    },
+    {
+     "x": 680,
+     "y": 4020
+    },
+    {
+     "x": 1160,
+     "y": 4020
+    },
+    {
+     "x": 1160,
+     "y": 4110
+    },
+    {
+     "x": 1150,
+     "y": 4110
+    }
+   ]
+  },
+  {
+   "id": "c-w137",
+   "points": [
+    {
+     "x": 550,
+     "y": 4130
+    },
+    {
+     "x": 550,
+     "y": 4210
+    },
+    {
+     "x": 830,
+     "y": 4210
+    },
+    {
+     "x": 830,
+     "y": 4050
+    },
+    {
+     "x": 870,
+     "y": 4050
+    },
+    {
+     "x": 870,
+     "y": 4060
+    }
+   ]
+  },
+  {
+   "id": "c-w138",
+   "points": [
+    {
+     "x": 870,
+     "y": 4050
+    },
+    {
+     "x": 1040,
+     "y": 4050
+    },
+    {
+     "x": 1040,
+     "y": 4110
+    },
+    {
+     "x": 1050,
+     "y": 4110
+    }
+   ]
+  },
+  {
+   "id": "c-w139",
+   "points": [
+    {
+     "x": 510,
+     "y": 3810
+    },
+    {
+     "x": 510,
+     "y": 3820
+    },
+    {
+     "x": 830,
+     "y": 3820
+    },
+    {
+     "x": 830,
+     "y": 3890
+    },
+    {
+     "x": 1120,
+     "y": 3890
+    },
+    {
+     "x": 1120,
+     "y": 3790
+    },
+    {
+     "x": 1130,
+     "y": 3790
+    }
+   ]
+  },
+  {
+   "id": "c-w140",
+   "points": [
+    {
+     "x": 580,
+     "y": 3460
+    },
+    {
+     "x": 580,
+     "y": 3450
+    },
+    {
+     "x": 720,
+     "y": 3450
+    },
+    {
+     "x": 720,
+     "y": 3460
+    },
+    {
+     "x": 730,
+     "y": 3460
+    }
+   ]
+  },
+  {
+   "id": "c-w141",
+   "points": [
+    {
+     "x": 620,
+     "y": 3450
+    },
+    {
+     "x": 620,
+     "y": 3650
+    },
+    {
+     "x": 330,
+     "y": 3650
+    },
+    {
+     "x": 330,
+     "y": 3810
+    },
+    {
+     "x": 390,
+     "y": 3810
+    }
+   ]
+  },
+  {
+   "id": "c-w142",
+   "points": [
+    {
+     "x": 260,
+     "y": 3160
+    },
+    {
+     "x": 430,
+     "y": 3160
+    },
+    {
+     "x": 430,
+     "y": 3210
+    },
+    {
+     "x": 440,
+     "y": 3210
+    }
+   ]
+  },
+  {
+   "id": "c-w143",
+   "points": [
+    {
+     "x": 380,
+     "y": 3160
+    },
+    {
+     "x": 380,
+     "y": 3690
+    },
+    {
+     "x": 390,
+     "y": 3690
+    }
+   ]
+  },
+  {
+   "id": "c-w144",
+   "points": [
+    {
+     "x": 540,
+     "y": 3210
+    },
+    {
+     "x": 540,
+     "y": 3220
+    },
+    {
+     "x": 680,
+     "y": 3220
+    },
+    {
+     "x": 680,
+     "y": 3210
+    },
+    {
+     "x": 690,
+     "y": 3210
+    }
+   ]
+  },
+  {
+   "id": "c-w145",
+   "points": [
+    {
+     "x": 600,
+     "y": 3220
+    },
+    {
+     "x": 600,
+     "y": 3630
+    },
+    {
+     "x": 370,
+     "y": 3630
+    },
+    {
+     "x": 370,
+     "y": 3710
+    },
+    {
+     "x": 390,
+     "y": 3710
+    }
+   ]
+  },
+  {
+   "id": "c-w146",
+   "points": [
+    {
+     "x": 960,
+     "y": 3790
+    },
+    {
+     "x": 960,
+     "y": 3960
+    },
+    {
+     "x": 340,
+     "y": 3960
+    },
+    {
+     "x": 340,
+     "y": 4110
+    },
+    {
+     "x": 330,
+     "y": 4110
+    }
+   ]
+  },
+  {
+   "id": "c-w147",
+   "points": [
+    {
+     "x": 830,
+     "y": 3460
+    },
+    {
+     "x": 830,
+     "y": 3520
+    },
+    {
+     "x": 1010,
+     "y": 3520
+    },
+    {
+     "x": 1010,
+     "y": 3510
+    }
+   ]
+  },
+  {
+   "id": "c-w148",
+   "points": [
+    {
+     "x": 830,
+     "y": 3520
+    },
+    {
+     "x": 310,
+     "y": 3520
+    },
+    {
+     "x": 310,
+     "y": 3830
+    },
+    {
+     "x": 390,
+     "y": 3830
+    }
+   ]
+  },
+  {
+   "id": "c-w149",
+   "points": [
+    {
+     "x": 790,
+     "y": 3210
+    },
+    {
+     "x": 790,
+     "y": 3220
+    },
+    {
+     "x": 930,
+     "y": 3220
+    },
+    {
+     "x": 930,
+     "y": 3210
+    },
+    {
+     "x": 940,
+     "y": 3210
+    }
+   ]
+  },
+  {
+   "id": "c-w150",
+   "points": [
+    {
+     "x": 830,
+     "y": 3220
+    },
+    {
+     "x": 830,
+     "y": 3120
+    },
+    {
+     "x": 190,
+     "y": 3120
+    },
+    {
+     "x": 190,
+     "y": 3730
+    },
+    {
+     "x": 390,
+     "y": 3730
+    }
+   ]
+  },
+  {
+   "id": "c-w151",
+   "points": [
+    {
+     "x": 840,
+     "y": 3810
+    },
+    {
+     "x": 840,
+     "y": 3800
+    },
+    {
+     "x": 800,
+     "y": 3800
+    },
+    {
+     "x": 800,
+     "y": 3690
+    },
+    {
+     "x": 1240,
+     "y": 3690
+    },
+    {
+     "x": 1240,
+     "y": 3790
+    },
+    {
+     "x": 1230,
+     "y": 3790
+    }
+   ]
+  },
+  {
+   "id": "c-w152",
+   "points": [
+    {
+     "x": 800,
+     "y": 3800
+    },
+    {
+     "x": 800,
+     "y": 3940
+    },
+    {
+     "x": 390,
+     "y": 3940
+    },
+    {
+     "x": 390,
+     "y": 3950
+    },
+    {
+     "x": 220,
+     "y": 3950
+    },
+    {
+     "x": 220,
+     "y": 4110
+    },
+    {
+     "x": 230,
+     "y": 4110
+    }
+   ]
+  },
+  {
+   "id": "c-w153",
+   "points": [
+    {
+     "x": 1040,
+     "y": 3210
+    },
+    {
+     "x": 1040,
+     "y": 3220
+    },
+    {
+     "x": 1180,
+     "y": 3220
+    },
+    {
+     "x": 1180,
+     "y": 3210
+    },
+    {
+     "x": 1190,
+     "y": 3210
+    }
+   ]
+  },
+  {
+   "id": "c-w154",
+   "points": [
+    {
+     "x": 390,
+     "y": 3750
+    },
+    {
+     "x": 390,
+     "y": 3760
+    },
+    {
+     "x": 260,
+     "y": 3760
+    }
+   ]
+  },
+  {
+   "id": "c-w155",
+   "points": [
+    {
+     "x": 1290,
+     "y": 3210
+    },
+    {
+     "x": 1290,
+     "y": 3860
+    },
+    {
+     "x": 900,
+     "y": 3860
+    },
+    {
+     "x": 900,
+     "y": 3850
+    }
+   ]
+  },
+  {
+   "id": "c-w156",
+   "points": [
+    {
+     "x": 1190,
+     "y": 3860
+    },
+    {
+     "x": 1190,
+     "y": 4180
+    },
+    {
+     "x": 610,
+     "y": 4180
+    },
+    {
+     "x": 610,
+     "y": 4170
+    }
+   ]
+  },
+  {
+   "id": "c-w157",
+   "points": [
+    {
+     "x": 1470,
+     "y": 3160
+    },
+    {
+     "x": 1460,
+     "y": 3160
+    },
+    {
+     "x": 1460,
+     "y": 3140
+    },
+    {
+     "x": 220,
+     "y": 3140
+    },
+    {
+     "x": 220,
+     "y": 3460
+    },
+    {
+     "x": 230,
+     "y": 3460
+    }
+   ]
+  },
+  {
+   "id": "c-w158",
+   "points": [
+    {
+     "x": 220,
+     "y": 3460
+    },
+    {
+     "x": 220,
+     "y": 3820
+    },
+    {
+     "x": 300,
+     "y": 3820
+    },
+    {
+     "x": 300,
+     "y": 3780
+    },
+    {
+     "x": 380,
+     "y": 3780
+    },
+    {
+     "x": 380,
+     "y": 3770
+    },
+    {
+     "x": 390,
+     "y": 3770
+    }
+   ]
+  },
+  {
+   "id": "c-w159",
+   "points": [
+    {
+     "x": 260,
+     "y": 3260
+    },
+    {
+     "x": 270,
+     "y": 3260
+    }
+   ]
+  },
+  {
+   "id": "c-w160",
+   "points": [
+    {
+     "x": 1470,
+     "y": 3260
+    },
+    {
+     "x": 1480,
+     "y": 3260
+    }
+   ]
+  },
+  {
+   "id": "c-w161",
+   "points": [
+    {
+     "x": 390,
+     "y": 3890
+    },
+    {
+     "x": 390,
+     "y": 3920
+    },
+    {
+     "x": 410,
+     "y": 3920
+    },
+    {
+     "x": 410,
+     "y": 3970
+    }
+   ]
+  },
+  {
+   "id": "c-w162",
+   "points": [
+    {
+     "x": 510,
+     "y": 3770
+    },
+    {
+     "x": 510,
+     "y": 3760
+    },
+    {
+     "x": 580,
+     "y": 3760
+    }
+   ]
+  },
+  {
+   "id": "c-w163",
+   "points": [
+    {
+     "x": 840,
+     "y": 3770
+    },
+    {
+     "x": 840,
+     "y": 3760
+    },
+    {
+     "x": 770,
+     "y": 3760
+    }
+   ]
+  },
+  {
+   "id": "c-w164",
+   "points": [
+    {
+     "x": 870,
+     "y": 4160
+    },
+    {
+     "x": 860,
+     "y": 4160
+    },
+    {
+     "x": 860,
+     "y": 4190
+    }
+   ]
+  },
+  {
+   "id": "c-w165",
+   "points": [
+    {
+     "x": 1010,
+     "y": 3410
+    },
+    {
+     "x": 1020,
+     "y": 3410
+    }
+   ]
+  },
+  {
+   "id": "c-w166",
+   "points": [
+    {
+     "x": 510,
+     "y": 3750
+    },
+    {
+     "x": 510,
+     "y": 3690
+    },
+    {
+     "x": 620,
+     "y": 3690
+    }
+   ]
+  },
+  {
+   "id": "c-w167",
+   "points": [
+    {
+     "x": 900,
+     "y": 3730
+    },
+    {
+     "x": 1000,
+     "y": 3730
+    }
+   ]
+  },
+  {
+   "id": "c-w168",
+   "points": [
+    {
+     "x": 610,
+     "y": 4050
+    },
+    {
+     "x": 600,
+     "y": 4050
+    }
+   ]
+  },
+  {
+   "id": "c-w169",
+   "points": [
+    {
+     "x": 2870,
+     "y": 3440
+    },
+    {
+     "x": 2870,
+     "y": 3410
+    }
+   ]
+  },
+  {
+   "id": "c-w170",
+   "points": [
+    {
+     "x": 2870,
+     "y": 3460
+    },
+    {
+     "x": 2870,
+     "y": 3470
+    },
+    {
+     "x": 2830,
+     "y": 3470
+    }
+   ]
+  },
+  {
+   "id": "c-w171",
+   "points": [
+    {
+     "x": 2870,
+     "y": 3480
+    },
+    {
+     "x": 2870,
+     "y": 3490
+    },
+    {
+     "x": 2760,
+     "y": 3490
+    }
+   ]
+  },
+  {
+   "id": "c-w172",
+   "points": [
+    {
+     "x": 2870,
+     "y": 3500
+    },
+    {
+     "x": 2870,
+     "y": 3510
+    },
+    {
+     "x": 2740,
+     "y": 3510
+    }
+   ]
+  },
+  {
+   "id": "c-w173",
+   "points": [
+    {
+     "x": 2870,
+     "y": 3520
+    },
+    {
+     "x": 2870,
+     "y": 3530
+    },
+    {
+     "x": 2830,
+     "y": 3530
+    },
+    {
+     "x": 2830,
+     "y": 3620
+    }
+   ]
+  },
+  {
+   "id": "c-w174",
+   "points": [
+    {
+     "x": 2870,
+     "y": 3540
+    },
+    {
+     "x": 2870,
+     "y": 3550
+    },
+    {
+     "x": 2780,
+     "y": 3550
+    },
+    {
+     "x": 2780,
+     "y": 3570
+    },
+    {
+     "x": 2740,
+     "y": 3570
+    }
+   ]
+  },
+  {
+   "id": "c-w175",
+   "points": [
+    {
+     "x": 2990,
+     "y": 3520
+    },
+    {
+     "x": 2990,
+     "y": 3510
+    },
+    {
+     "x": 3030,
+     "y": 3510
+    },
+    {
+     "x": 3030,
+     "y": 3480
+    }
+   ]
+  },
+  {
+   "id": "c-w176",
+   "points": [
+    {
+     "x": 2370,
+     "y": 3920
+    },
+    {
+     "x": 2370,
+     "y": 3890
+    }
+   ]
+  },
+  {
+   "id": "c-w177",
+   "points": [
+    {
+     "x": 2370,
+     "y": 3940
+    },
+    {
+     "x": 2370,
+     "y": 3950
+    },
+    {
+     "x": 2330,
+     "y": 3950
+    }
+   ]
+  },
+  {
+   "id": "c-w178",
+   "points": [
+    {
+     "x": 2830,
+     "y": 3970
+    },
+    {
+     "x": 2820,
+     "y": 3970
+    },
+    {
+     "x": 2820,
+     "y": 3990
+    },
+    {
+     "x": 2830,
+     "y": 3990
+    }
+   ]
+  },
+  {
+   "id": "c-w179",
+   "points": [
+    {
+     "x": 2820,
+     "y": 3990
+    },
+    {
+     "x": 2820,
+     "y": 4010
+    },
+    {
+     "x": 2830,
+     "y": 4010
+    }
+   ]
+  },
+  {
+   "id": "c-w180",
+   "points": [
+    {
+     "x": 2820,
+     "y": 4010
+    },
+    {
+     "x": 2820,
+     "y": 4030
+    },
+    {
+     "x": 2830,
+     "y": 4030
+    }
+   ]
+  },
+  {
+   "id": "c-w181",
+   "points": [
+    {
+     "x": 2820,
+     "y": 4020
+    },
+    {
+     "x": 2780,
+     "y": 4020
+    }
+   ]
+  },
+  {
+   "id": "c-w182",
+   "points": [
+    {
+     "x": 2830,
+     "y": 4050
+    },
+    {
+     "x": 2820,
+     "y": 4050
+    },
+    {
+     "x": 2820,
+     "y": 4070
+    },
+    {
+     "x": 2830,
+     "y": 4070
+    }
+   ]
+  },
+  {
+   "id": "c-w183",
+   "points": [
+    {
+     "x": 2820,
+     "y": 4070
+    },
+    {
+     "x": 2820,
+     "y": 4090
+    },
+    {
+     "x": 2830,
+     "y": 4090
+    }
+   ]
+  },
+  {
+   "id": "c-w184",
+   "points": [
+    {
+     "x": 2820,
+     "y": 4090
+    },
+    {
+     "x": 2820,
+     "y": 4110
+    },
+    {
+     "x": 2830,
+     "y": 4110
+    }
+   ]
+  },
+  {
+   "id": "c-w185",
+   "points": [
+    {
+     "x": 2820,
+     "y": 4110
+    },
+    {
+     "x": 2820,
+     "y": 4120
+    }
+   ]
+  },
+  {
+   "id": "c-w186",
+   "points": [
+    {
+     "x": 2490,
+     "y": 3960
+    },
+    {
+     "x": 2490,
+     "y": 3950
+    },
+    {
+     "x": 2830,
+     "y": 3950
+    }
+   ]
+  },
+  {
+   "id": "c-w187",
+   "points": [
+    {
+     "x": 2820,
+     "y": 3950
+    },
+    {
+     "x": 2820,
+     "y": 3930
+    },
+    {
+     "x": 2830,
+     "y": 3930
+    }
+   ]
+  },
+  {
+   "id": "c-w188",
+   "points": [
+    {
+     "x": 2320,
+     "y": 3160
+    },
+    {
+     "x": 2380,
+     "y": 3160
+    },
+    {
+     "x": 2380,
+     "y": 3500
+    },
+    {
+     "x": 2390,
+     "y": 3500
+    }
+   ]
+  },
+  {
+   "id": "c-w189",
+   "points": [
+    {
+     "x": 2950,
+     "y": 4030
+    },
+    {
+     "x": 2950,
+     "y": 4020
+    },
+    {
+     "x": 3200,
+     "y": 4020
+    },
+    {
+     "x": 3200,
+     "y": 3900
+    },
+    {
+     "x": 3240,
+     "y": 3900
+    },
+    {
+     "x": 3240,
+     "y": 3910
+    }
+   ]
+  },
+  {
+   "id": "c-w190",
+   "points": [
+    {
+     "x": 2990,
+     "y": 3540
+    },
+    {
+     "x": 2990,
+     "y": 3550
+    },
+    {
+     "x": 3030,
+     "y": 3550
+    },
+    {
+     "x": 3030,
+     "y": 3770
+    },
+    {
+     "x": 2820,
+     "y": 3770
+    },
+    {
+     "x": 2820,
+     "y": 3810
+    },
+    {
+     "x": 2830,
+     "y": 3810
+    }
+   ]
+  },
+  {
+   "id": "c-w191",
+   "points": [
+    {
+     "x": 2820,
+     "y": 3810
+    },
+    {
+     "x": 2820,
+     "y": 3830
+    },
+    {
+     "x": 2830,
+     "y": 3830
+    }
+   ]
+  },
+  {
+   "id": "c-w192",
+   "points": [
+    {
+     "x": 2990,
+     "y": 3560
+    },
+    {
+     "x": 2990,
+     "y": 3570
+    },
+    {
+     "x": 3010,
+     "y": 3570
+    },
+    {
+     "x": 3010,
+     "y": 3750
+    },
+    {
+     "x": 2790,
+     "y": 3750
+    },
+    {
+     "x": 2790,
+     "y": 3850
+    },
+    {
+     "x": 2830,
+     "y": 3850
+    }
+   ]
+  },
+  {
+   "id": "c-w193",
+   "points": [
+    {
+     "x": 2820,
+     "y": 3850
+    },
+    {
+     "x": 2820,
+     "y": 3870
+    },
+    {
+     "x": 2830,
+     "y": 3870
+    }
+   ]
+  },
+  {
+   "id": "c-w194",
+   "points": [
+    {
+     "x": 2990,
+     "y": 3580
+    },
+    {
+     "x": 2990,
+     "y": 3730
+    },
+    {
+     "x": 2770,
+     "y": 3730
+    },
+    {
+     "x": 2770,
+     "y": 3890
+    },
+    {
+     "x": 2830,
+     "y": 3890
+    }
+   ]
+  },
+  {
+   "id": "c-w195",
+   "points": [
+    {
+     "x": 2820,
+     "y": 3890
+    },
+    {
+     "x": 2820,
+     "y": 3910
+    },
+    {
+     "x": 2830,
+     "y": 3910
+    }
+   ]
+  },
+  {
+   "id": "c-w196",
+   "points": [
+    {
+     "x": 2530,
+     "y": 3260
+    },
+    {
+     "x": 2700,
+     "y": 3260
+    },
+    {
+     "x": 2700,
+     "y": 3150
+    },
+    {
+     "x": 2740,
+     "y": 3150
+    },
+    {
+     "x": 2740,
+     "y": 3160
+    }
+   ]
+  },
+  {
+   "id": "c-w197",
+   "points": [
+    {
+     "x": 2740,
+     "y": 3150
+    },
+    {
+     "x": 2940,
+     "y": 3150
+    },
+    {
+     "x": 2940,
+     "y": 3190
+    },
+    {
+     "x": 2950,
+     "y": 3190
+    }
+   ]
+  },
+  {
+   "id": "c-w198",
+   "points": [
+    {
+     "x": 2510,
+     "y": 3520
+    },
+    {
+     "x": 2510,
+     "y": 3530
+    },
+    {
+     "x": 2700,
+     "y": 3530
+    },
+    {
+     "x": 2700,
+     "y": 3710
+    },
+    {
+     "x": 2960,
+     "y": 3710
+    },
+    {
+     "x": 2960,
+     "y": 3910
+    },
+    {
+     "x": 2950,
+     "y": 3910
+    }
+   ]
+  },
+  {
+   "id": "c-w199",
+   "points": [
+    {
+     "x": 2510,
+     "y": 3540
+    },
+    {
+     "x": 2510,
+     "y": 3550
+    },
+    {
+     "x": 2680,
+     "y": 3550
+    },
+    {
+     "x": 2680,
+     "y": 3690
+    },
+    {
+     "x": 3050,
+     "y": 3690
+    },
+    {
+     "x": 3050,
+     "y": 3930
+    },
+    {
+     "x": 2950,
+     "y": 3930
+    }
+   ]
+  },
+  {
+   "id": "c-w200",
+   "points": [
+    {
+     "x": 2510,
+     "y": 3560
+    },
+    {
+     "x": 2510,
+     "y": 4180
+    },
+    {
+     "x": 3030,
+     "y": 4180
+    },
+    {
+     "x": 3030,
+     "y": 3950
+    },
+    {
+     "x": 2950,
+     "y": 3950
+    }
+   ]
+  },
+  {
+   "id": "c-w201",
+   "points": [
+    {
+     "x": 3070,
+     "y": 3210
+    },
+    {
+     "x": 3070,
+     "y": 3350
+    },
+    {
+     "x": 2350,
+     "y": 3350
+    },
+    {
+     "x": 2350,
+     "y": 3520
+    },
+    {
+     "x": 2390,
+     "y": 3520
+    }
+   ]
+  },
+  {
+   "id": "c-w202",
+   "points": [
+    {
+     "x": 2510,
+     "y": 3500
+    },
+    {
+     "x": 2510,
+     "y": 3460
+    },
+    {
+     "x": 2290,
+     "y": 3460
+    },
+    {
+     "x": 2290,
+     "y": 3970
+    },
+    {
+     "x": 2360,
+     "y": 3970
+    },
+    {
+     "x": 2360,
+     "y": 3960
+    },
+    {
+     "x": 2370,
+     "y": 3960
+    }
+   ]
+  },
+  {
+   "id": "c-w203",
+   "points": [
+    {
+     "x": 2290,
+     "y": 3630
+    },
+    {
+     "x": 2790,
+     "y": 3630
+    },
+    {
+     "x": 2790,
+     "y": 3600
+    },
+    {
+     "x": 2870,
+     "y": 3600
+    }
+   ]
+  },
+  {
+   "id": "c-w204",
+   "points": [
+    {
+     "x": 2860,
+     "y": 3600
+    },
+    {
+     "x": 2860,
+     "y": 3580
+    },
+    {
+     "x": 2870,
+     "y": 3580
+    }
+   ]
+  },
+  {
+   "id": "c-w205",
+   "points": [
+    {
+     "x": 2860,
+     "y": 3580
+    },
+    {
+     "x": 2860,
+     "y": 3560
+    },
+    {
+     "x": 2870,
+     "y": 3560
+    }
+   ]
+  },
+  {
+   "id": "c-w206",
+   "points": [
+    {
+     "x": 2790,
+     "y": 3630
+    },
+    {
+     "x": 2790,
+     "y": 3680
+    },
+    {
+     "x": 2870,
+     "y": 3680
+    },
+    {
+     "x": 2870,
+     "y": 3670
+    },
+    {
+     "x": 2980,
+     "y": 3670
+    },
+    {
+     "x": 2980,
+     "y": 3890
+    },
+    {
+     "x": 2950,
+     "y": 3890
+    }
+   ]
+  },
+  {
+   "id": "c-w207",
+   "points": [
+    {
+     "x": 2320,
+     "y": 3260
+    },
+    {
+     "x": 2330,
+     "y": 3260
+    }
+   ]
+  },
+  {
+   "id": "c-w208",
+   "points": [
+    {
+     "x": 2740,
+     "y": 3260
+    },
+    {
+     "x": 2750,
+     "y": 3260
+    }
+   ]
+  },
+  {
+   "id": "c-w209",
+   "points": [
+    {
+     "x": 2950,
+     "y": 3230
+    },
+    {
+     "x": 2950,
+     "y": 3240
+    }
+   ]
+  },
+  {
+   "id": "c-w210",
+   "points": [
+    {
+     "x": 2390,
+     "y": 3560
+    },
+    {
+     "x": 2390,
+     "y": 3570
+    }
+   ]
+  },
+  {
+   "id": "c-w211",
+   "points": [
+    {
+     "x": 2870,
+     "y": 3620
+    },
+    {
+     "x": 2870,
+     "y": 3640
+    },
+    {
+     "x": 3060,
+     "y": 3640
+    }
+   ]
+  },
+  {
+   "id": "c-w212",
+   "points": [
+    {
+     "x": 2990,
+     "y": 3500
+    },
+    {
+     "x": 2990,
+     "y": 3490
+    },
+    {
+     "x": 3060,
+     "y": 3490
+    }
+   ]
+  },
+  {
+   "id": "c-w213",
+   "points": [
+    {
+     "x": 2370,
+     "y": 4000
+    },
+    {
+     "x": 2370,
+     "y": 4010
+    }
+   ]
+  },
+  {
+   "id": "c-w214",
+   "points": [
+    {
+     "x": 2950,
+     "y": 3970
+    },
+    {
+     "x": 3070,
+     "y": 3970
+    }
+   ]
+  },
+  {
+   "id": "c-w215",
+   "points": [
+    {
+     "x": 2950,
+     "y": 4010
+    },
+    {
+     "x": 2950,
+     "y": 4000
+    },
+    {
+     "x": 3010,
+     "y": 4000
+    },
+    {
+     "x": 3010,
+     "y": 3970
+    },
+    {
+     "x": 3120,
+     "y": 3970
+    }
+   ]
+  },
+  {
+   "id": "c-w216",
+   "points": [
+    {
+     "x": 3240,
+     "y": 4010
+    },
+    {
+     "x": 3250,
+     "y": 4010
+    }
+   ]
+  },
+  {
+   "id": "c-w217",
+   "points": [
+    {
+     "x": 2530,
+     "y": 3160
+    },
+    {
+     "x": 2540,
+     "y": 3160
+    }
+   ]
+  },
+  {
+   "id": "c-w218",
+   "points": [
+    {
+     "x": 2950,
+     "y": 3210
+    },
+    {
+     "x": 2950,
+     "y": 3220
+    },
+    {
+     "x": 2900,
+     "y": 3220
+    }
+   ]
+  },
+  {
+   "id": "c-w219",
+   "points": [
+    {
+     "x": 2390,
+     "y": 3540
+    },
+    {
+     "x": 2390,
+     "y": 3550
+    },
+    {
+     "x": 2330,
+     "y": 3550
+    }
+   ]
+  },
+  {
+   "id": "c-w220",
+   "points": [
+    {
+     "x": 2990,
+     "y": 3480
+    },
+    {
+     "x": 2990,
+     "y": 3410
+    }
+   ]
+  },
+  {
+   "id": "c-w221",
+   "points": [
+    {
+     "x": 2370,
+     "y": 3980
+    },
+    {
+     "x": 2370,
+     "y": 3990
+    },
+    {
+     "x": 2310,
+     "y": 3990
+    }
+   ]
+  },
+  {
+   "id": "c-w222",
+   "points": [
+    {
+     "x": 2950,
+     "y": 3990
+    },
+    {
+     "x": 2950,
+     "y": 3980
+    },
+    {
+     "x": 3000,
+     "y": 3980
+    },
+    {
+     "x": 3000,
+     "y": 3940
+    },
+    {
+     "x": 3090,
+     "y": 3940
+    }
+   ]
+  },
+  {
+   "id": "c-w223",
+   "points": [
+    {
+     "x": 4210,
+     "y": 3200
+    },
+    {
+     "x": 4210,
+     "y": 3160
+    }
+   ]
+  },
+  {
+   "id": "c-w224",
+   "points": [
+    {
+     "x": 4350,
+     "y": 3730
+    },
+    {
+     "x": 4350,
+     "y": 3740
+    },
+    {
+     "x": 4540,
+     "y": 3740
+    },
+    {
+     "x": 4540,
+     "y": 3760
+    },
+    {
+     "x": 4550,
+     "y": 3760
+    }
+   ]
+  },
+  {
+   "id": "c-w225",
+   "points": [
+    {
+     "x": 4650,
+     "y": 3760
+    },
+    {
+     "x": 4650,
+     "y": 3700
+    },
+    {
+     "x": 4830,
+     "y": 3700
+    },
+    {
+     "x": 4830,
+     "y": 3710
+    }
+   ]
+  },
+  {
+   "id": "c-w226",
+   "points": [
+    {
+     "x": 4650,
+     "y": 3490
+    },
+    {
+     "x": 4650,
+     "y": 3500
+    },
+    {
+     "x": 4880,
+     "y": 3500
+    }
+   ]
+  },
+  {
+   "id": "c-w227",
+   "points": [
+    {
+     "x": 4270,
+     "y": 3280
+    },
+    {
+     "x": 4270,
+     "y": 3290
+    },
+    {
+     "x": 4370,
+     "y": 3290
+    },
+    {
+     "x": 4370,
+     "y": 3560
+    },
+    {
+     "x": 4270,
+     "y": 3560
+    },
+    {
+     "x": 4270,
+     "y": 3550
+    }
+   ]
+  },
+  {
+   "id": "c-w228",
+   "points": [
+    {
+     "x": 4580,
+     "y": 3210
+    },
+    {
+     "x": 4580,
+     "y": 3220
+    },
+    {
+     "x": 4520,
+     "y": 3220
+    },
+    {
+     "x": 4520,
+     "y": 3470
+    },
+    {
+     "x": 4530,
+     "y": 3470
+    }
+   ]
+  },
+  {
+   "id": "c-w229",
+   "points": [
+    {
+     "x": 4210,
+     "y": 3240
+    },
+    {
+     "x": 4210,
+     "y": 3350
+    },
+    {
+     "x": 4340,
+     "y": 3350
+    },
+    {
+     "x": 4340,
+     "y": 3220
+    },
+    {
+     "x": 4330,
+     "y": 3220
+    }
+   ]
+  },
+  {
+   "id": "c-w230",
+   "points": [
+    {
+     "x": 4580,
+     "y": 3190
+    },
+    {
+     "x": 4580,
+     "y": 3160
+    }
+   ]
+  },
+  {
+   "id": "c-w231",
+   "points": [
+    {
+     "x": 4210,
+     "y": 3510
+    },
+    {
+     "x": 4210,
+     "y": 3590
+    },
+    {
+     "x": 4340,
+     "y": 3590
+    },
+    {
+     "x": 4340,
+     "y": 3490
+    },
+    {
+     "x": 4330,
+     "y": 3490
+    }
+   ]
+  },
+  {
+   "id": "c-w232",
+   "points": [
+    {
+     "x": 4340,
+     "y": 3580
+    },
+    {
+     "x": 4840,
+     "y": 3580
+    },
+    {
+     "x": 4840,
+     "y": 3460
+    },
+    {
+     "x": 4880,
+     "y": 3460
+    }
+   ]
+  },
+  {
+   "id": "c-w233",
+   "points": [
+    {
+     "x": 4700,
+     "y": 3220
+    },
+    {
+     "x": 4710,
+     "y": 3220
+    },
+    {
+     "x": 4710,
+     "y": 3160
+    },
+    {
+     "x": 4900,
+     "y": 3160
+    },
+    {
+     "x": 4900,
+     "y": 3170
+    }
+   ]
+  },
+  {
+   "id": "c-w234",
+   "points": [
+    {
+     "x": 4710,
+     "y": 3220
+    },
+    {
+     "x": 4710,
+     "y": 3410
+    },
+    {
+     "x": 4200,
+     "y": 3410
+    },
+    {
+     "x": 4200,
+     "y": 3470
+    },
+    {
+     "x": 4210,
+     "y": 3470
+    }
+   ]
+  },
+  {
+   "id": "c-w235",
+   "points": [
+    {
+     "x": 5000,
+     "y": 3460
+    },
+    {
+     "x": 5000,
+     "y": 3470
+    },
+    {
+     "x": 5040,
+     "y": 3470
+    },
+    {
+     "x": 5040,
+     "y": 3670
+    },
+    {
+     "x": 4220,
+     "y": 3670
+    },
+    {
+     "x": 4220,
+     "y": 3730
+    },
+    {
+     "x": 4230,
+     "y": 3730
+    }
+   ]
+  },
+  {
+   "id": "c-w236",
+   "points": [
+    {
+     "x": 5000,
+     "y": 3480
+    },
+    {
+     "x": 5000,
+     "y": 3490
+    },
+    {
+     "x": 5020,
+     "y": 3490
+    },
+    {
+     "x": 5020,
+     "y": 3650
+    },
+    {
+     "x": 4190,
+     "y": 3650
+    },
+    {
+     "x": 4190,
+     "y": 3750
+    },
+    {
+     "x": 4230,
+     "y": 3750
+    }
+   ]
+  },
+  {
+   "id": "c-w237",
+   "points": [
+    {
+     "x": 5000,
+     "y": 3500
+    },
+    {
+     "x": 5000,
+     "y": 3510
+    },
+    {
+     "x": 5010,
+     "y": 3510
+    },
+    {
+     "x": 5010,
+     "y": 3530
+    },
+    {
+     "x": 5000,
+     "y": 3530
+    },
+    {
+     "x": 5000,
+     "y": 3630
+    },
+    {
+     "x": 4170,
+     "y": 3630
+    },
+    {
+     "x": 4170,
+     "y": 3770
+    },
+    {
+     "x": 4230,
+     "y": 3770
+    }
+   ]
+  },
+  {
+   "id": "c-w238",
+   "points": [
+    {
+     "x": 5000,
+     "y": 3520
+    },
+    {
+     "x": 5140,
+     "y": 3520
+    },
+    {
+     "x": 5140,
+     "y": 3850
+    },
+    {
+     "x": 4220,
+     "y": 3850
+    },
+    {
+     "x": 4220,
+     "y": 3790
+    },
+    {
+     "x": 4230,
+     "y": 3790
+    }
+   ]
+  },
+  {
+   "id": "c-w239",
+   "points": [
+    {
+     "x": 4270,
+     "y": 3160
+    },
+    {
+     "x": 4280,
+     "y": 3160
+    }
+   ]
+  },
+  {
+   "id": "c-w240",
+   "points": [
+    {
+     "x": 4270,
+     "y": 3430
+    },
+    {
+     "x": 4160,
+     "y": 3430
+    }
+   ]
+  },
+  {
+   "id": "c-w241",
+   "points": [
+    {
+     "x": 4580,
+     "y": 3230
+    },
+    {
+     "x": 4580,
+     "y": 3240
+    },
+    {
+     "x": 4560,
+     "y": 3240
+    },
+    {
+     "x": 4560,
+     "y": 3260
+    }
+   ]
+  },
+  {
+   "id": "c-w242",
+   "points": [
+    {
+     "x": 4530,
+     "y": 3490
+    },
+    {
+     "x": 4530,
+     "y": 3500
+    },
+    {
+     "x": 4490,
+     "y": 3500
+    }
+   ]
+  },
+  {
+   "id": "c-w243",
+   "points": [
+    {
+     "x": 4880,
+     "y": 3480
+    },
+    {
+     "x": 4800,
+     "y": 3480
+    }
+   ]
+  },
+  {
+   "id": "c-w244",
+   "points": [
+    {
+     "x": 4350,
+     "y": 3750
+    },
+    {
+     "x": 4350,
+     "y": 3760
+    },
+    {
+     "x": 4390,
+     "y": 3760
+    },
+    {
+     "x": 4390,
+     "y": 3790
+    }
+   ]
+  },
+  {
+   "id": "c-w245",
+   "points": [
+    {
+     "x": 4350,
+     "y": 3790
+    },
+    {
+     "x": 4350,
+     "y": 3780
+    },
+    {
+     "x": 4460,
+     "y": 3780
+    }
+   ]
+  },
+  {
+   "id": "c-w246",
+   "points": [
+    {
+     "x": 4580,
+     "y": 3250
+    },
+    {
+     "x": 4580,
+     "y": 3260
+    },
+    {
+     "x": 4620,
+     "y": 3260
+    }
+   ]
+  },
+  {
+   "id": "c-w247",
+   "points": [
+    {
+     "x": 4900,
+     "y": 3270
+    },
+    {
+     "x": 4910,
+     "y": 3270
+    }
+   ]
+  },
+  {
+   "id": "c-w248",
+   "points": [
+    {
+     "x": 4530,
+     "y": 3510
+    },
+    {
+     "x": 4530,
+     "y": 3530
+    },
+    {
+     "x": 4550,
+     "y": 3530
+    }
+   ]
+  },
+  {
+   "id": "c-w249",
+   "points": [
+    {
+     "x": 4880,
+     "y": 3520
+    },
+    {
+     "x": 4880,
+     "y": 3530
+    }
+   ]
+  },
+  {
+   "id": "c-w250",
+   "points": [
+    {
+     "x": 4350,
+     "y": 3770
+    },
+    {
+     "x": 4370,
+     "y": 3770
+    },
+    {
+     "x": 4370,
+     "y": 3690
+    },
+    {
+     "x": 4380,
+     "y": 3690
+    }
+   ]
+  },
+  {
+   "id": "c-w251",
+   "points": [
+    {
+     "x": 4830,
+     "y": 3810
+    },
+    {
+     "x": 4790,
+     "y": 3810
+    },
+    {
+     "x": 4790,
+     "y": 3800
+    },
+    {
+     "x": 4780,
+     "y": 3800
+    }
+   ]
+  },
+  {
+   "id": "c-w252",
+   "points": [
+    {
+     "x": 5040,
+     "y": 3810
+    },
+    {
+     "x": 5000,
+     "y": 3810
+    },
+    {
+     "x": 5000,
+     "y": 3800
+    },
+    {
+     "x": 4990,
+     "y": 3800
+    }
+   ]
+  },
+  {
+   "id": "c-w253",
+   "points": [
+    {
+     "x": 5040,
+     "y": 3710
+    },
+    {
+     "x": 5080,
+     "y": 3710
+    }
+   ]
+  }
+ ],
+ "simulation": {
+  "timestep": "adaptive",
+  "temperature": 27,
+  "triggerMode": "off",
+  "triggerSource": "A",
+  "triggerLevel": 0,
+  "quantityC": "voltage",
+  "quantityD": "voltage",
+  "integration": "gear2",
+  "semiconductors": "physical",
+  "initialConditions": "zero",
+  "playback": "single",
+  "duration": 0.009,
+  "steps": 2000,
+  "mode": "transient",
+  "speed": "auto",
+  "timeDiv": "auto",
+  "voltsA": "auto",
+  "voltsB": "auto",
+  "ampsDiv": "auto",
+  "offsetA": 0,
+  "offsetB": 0,
+  "quantityA": "voltage",
+  "quantityB": "voltage",
+  "math": "none",
+  "layout": "together",
+  "view": "time",
+  "cursorMode": "off",
+  "cursorActive": "0",
+  "measureChannel": "B",
+  "fftWindow": "hann",
+  "fftScale": "linear",
+  "fftMax": "auto",
+  "fftDC": true,
+  "statistics": false,
+  "faults": true,
+  "automaticReference": true,
+  "mathExpression": "A*B",
+  "channelA": "C13",
+  "channelB": "U22",
+  "channelC": "",
+  "channelD": "",
+  "cursors": {
+   "time": [
+    0.25,
+    0.75
+   ],
+   "level": [
+    0.35,
+    0.65
+   ]
+  }
+ },
+ "pages": [
+  {
+   "name": "1. Fuentes lineales e inversor",
+   "file": "adquisidor-de-16-canales.circuitlab",
+   "path": "/Fuentes lineales e inversor",
+   "paper": "A3",
+   "x": 0,
+   "y": 0,
+   "w": 1700,
+   "h": 1590,
+   "title": "Fuentes lineales e inversor",
+   "date": "2026-12-24",
+   "rev": "1",
+   "company": "",
+   "comments": [],
+   "parts": 17,
+   "shapes": [],
+   "texts": [],
+   "links": []
+  },
+  {
+   "name": "2. Elevador de 24 V con UC3842",
+   "file": "adquisidor-de-16-canales.circuitlab",
+   "path": "/Elevador de 24 V con UC3842",
+   "paper": "A3",
+   "x": 1820,
+   "y": 0,
+   "w": 1850,
+   "h": 1580,
+   "title": "Elevador de 24 V con UC3842",
+   "date": "2026-12-24",
+   "rev": "1",
+   "company": "",
+   "comments": [],
+   "parts": 17,
+   "shapes": [],
+   "texts": [],
+   "links": []
+  },
+  {
+   "name": "3. Elevador integrado de 9 V",
+   "file": "adquisidor-de-16-canales.circuitlab",
+   "path": "/Elevador integrado de 9 V",
+   "paper": "A3",
+   "x": 3790,
+   "y": 0,
+   "w": 1700,
+   "h": 1100,
+   "title": "Elevador integrado de 9 V",
+   "date": "2026-12-24",
+   "rev": "1",
+   "company": "",
+   "comments": [],
+   "parts": 7,
+   "shapes": [],
+   "texts": [],
+   "links": []
+  },
+  {
+   "name": "4. Puente de galgas y PT100",
+   "file": "adquisidor-de-16-canales.circuitlab",
+   "path": "/Puente de galgas y PT100",
+   "paper": "A3",
+   "x": 0,
+   "y": 1710,
+   "w": 1710,
+   "h": 1100,
+   "title": "Puente de galgas y PT100",
+   "date": "2026-12-24",
+   "rev": "1",
+   "company": "",
+   "comments": [],
+   "parts": 10,
+   "shapes": [],
+   "texts": [],
+   "links": []
+  },
+  {
+   "name": "5. Fuentes de corriente",
+   "file": "adquisidor-de-16-canales.circuitlab",
+   "path": "/Fuentes de corriente",
+   "paper": "A3",
+   "x": 1830,
+   "y": 1710,
+   "w": 1700,
+   "h": 1100,
+   "title": "Fuentes de corriente",
+   "date": "2026-12-24",
+   "rev": "1",
+   "company": "",
+   "comments": [],
+   "parts": 9,
+   "shapes": [],
+   "texts": [],
+   "links": []
+  },
+  {
+   "name": "6. Lazo de 4 a 20 mA",
+   "file": "adquisidor-de-16-canales.circuitlab",
+   "path": "/Lazo de 4 a 20 mA",
+   "paper": "A3",
+   "x": 3650,
+   "y": 1710,
+   "w": 1700,
+   "h": 1100,
+   "title": "Lazo de 4 a 20 mA",
+   "date": "2026-12-24",
+   "rev": "1",
+   "company": "",
+   "comments": [],
+   "parts": 6,
+   "shapes": [],
+   "texts": [],
+   "links": []
+  },
+  {
+   "name": "7. Multiplexor diferencial",
+   "file": "adquisidor-de-16-canales.circuitlab",
+   "path": "/Multiplexor diferencial",
+   "paper": "A3",
+   "x": 0,
+   "y": 2930,
+   "w": 1890,
+   "h": 1730,
+   "title": "Multiplexor diferencial",
+   "date": "2026-12-24",
+   "rev": "1",
+   "company": "",
+   "comments": [],
+   "parts": 17,
+   "shapes": [],
+   "texts": [],
+   "links": []
+  },
+  {
+   "name": "8. Selección de 16 canales",
+   "file": "adquisidor-de-16-canales.circuitlab",
+   "path": "/Selección de 16 canales",
+   "paper": "A3",
+   "x": 2010,
+   "y": 2930,
+   "w": 1700,
+   "h": 1680,
+   "title": "Selección de 16 canales",
+   "date": "2026-12-24",
+   "rev": "1",
+   "company": "",
+   "comments": [],
+   "parts": 9,
+   "shapes": [],
+   "texts": [],
+   "links": []
+  },
+  {
+   "name": "9. Retención y conversión",
+   "file": "adquisidor-de-16-canales.circuitlab",
+   "path": "/Retención y conversión",
+   "paper": "A3",
+   "x": 3830,
+   "y": 2930,
+   "w": 1700,
+   "h": 1370,
+   "title": "Retención y conversión",
+   "date": "2026-12-24",
+   "rev": "1",
+   "company": "",
+   "comments": [],
+   "parts": 10,
+   "shapes": [],
+   "texts": [],
+   "links": []
+  }
+ ]
+}
