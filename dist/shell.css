@@ -213,3 +213,24 @@ html:root body .advice-more{justify-self:start;padding:0;background:none;color:v
 html:root body :is(.reading,.muted,.tiny-icon,.inspector>.panel-heading>span){color:var(--ui-muted)}
 html:root body .reading strong{color:var(--ui-ink)}
 html:root body .inspector .muted{font-size:11px;line-height:1.5}
+
+/* ───────── Con poco ancho ───────── */
+/* Las pestañas se desplazan: los botones del panel quedan siempre a la vista. */
+html:root body .scope-window .instrument-heading{min-width:0}
+.dock-tabs{flex:0 1 auto;min-width:0;overflow:auto hidden;scrollbar-width:none}.dock-tabs::-webkit-scrollbar{display:none}
+.dock-tabs button{flex:none}
+html:root body .scope-window .instrument-heading>:not(.dock-tabs){flex:none}
+html:root body .statusbar>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dock-pane[data-pane=advice]{container:piezas/inline-size}
+@container piezas (max-width:760px){
+ .advice{grid-template-columns:minmax(0,1fr);align-content:start}
+ .advice aside{position:static;display:flex;flex-wrap:wrap;gap:8px;padding:11px 14px}
+ .advice aside h3,.advice-blocks,.advice aside .advice-failure{flex:1 1 100%;margin:0}
+ .advice-fine{display:none}
+ .advice section{border-left:0;border-top:1px solid var(--ui-border)}
+}
+@container piezas (max-width:560px){
+ .advice section>header{display:none}
+ .advice-row{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}
+ .advice-row>div:first-child{grid-column:1/-1}
+}
