@@ -46,7 +46,9 @@ try{
    const third=path.join(os.tmpdir(),'clab-abrir.circuitlab');fs.copyFileSync(two,third);x('windowactivate','--sync',window_);x('key','ctrl+o');await wait(2500);shot('11-abrir');x('key','ctrl+l');await wait(500);x('key','ctrl+a');x('type','--delay','40',third);await wait(1000);
    if(portal)x('key','Return');else{const place=named('Abrir circuito'),g=Object.fromEntries((x('getwindowgeometry','--shell',place)||'').split('\n').map(l=>l.split('=')));x('mousemove',String(+g.X+ +g.WIDTH-50),String(+g.Y+ +g.HEIGHT-28));x('click','1');}
    check('abre el archivo elegido en el diálogo',await until(async()=>(await project())?.file===path.basename(third),10000),JSON.stringify(await project().catch(e=>e.message)));shot('12-abierto');
-   if(!portal){x('windowactivate','--sync',window_);x('key','ctrl+o');await wait(2500);x('key','ctrl+l');await wait(500);x('key','ctrl+a');x('type','--delay','40',one);await wait(1000);x('key','Return');const opened=await until(async()=>(await project())?.file===path.basename(one),4000);console.log('  con Enter, el diálogo de Electron '+(opened?'abre':named('Abrir circuito')?'sigue abierto':'se cancela'));if(named('Abrir circuito')){x('key','Escape');await wait(500);}}
+   if(!portal){x('windowactivate','--sync',window_);x('key','ctrl+o');await wait(2500);x('key','ctrl+l');await wait(500);x('key','ctrl+a');x('type','--delay','40',one);await wait(1000);x('key','Return');const opened=await until(async()=>(await project())?.file===path.basename(one),4000);console.log('  con Enter, el diálogo de Electron '+(opened?'abre':named('Abrir circuito')?'sigue abierto':'se cancela'));shot('13-con-enter');
+    // The first Escape may only close the names that it suggests.
+    for(let n=0;n<5&&named('Abrir circuito');n++){x('windowactivate','--sync',named('Abrir circuito'));x('key','Escape');await wait(600);}check('el diálogo se cierra con Escape',!named('Abrir circuito'));}
   }
   x('windowactivate','--sync',window_);x('key','ctrl+q');check('Ctrl+Q cierra la ventana',await until(()=>closed!==null,10000),'sigue abierta');
  }else console.log('sin xdotool: no se prueban los diálogos');
