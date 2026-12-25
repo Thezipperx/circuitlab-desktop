@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {catalog,makeComponent,pins} from '../dist/catalog.mjs';
 import {extraPins,chipTypes} from '../dist/pin-layouts.mjs';
-import {chipLayout,pinLabelBox,symbolBounds} from '../dist/symbol-layout.mjs';
+import {chipLayout,pinLabelBox,symbolBounds,netFlag} from '../dist/symbol-layout.mjs';
 import {componentBounds,labelLayout} from '../dist/labels.mjs';
 import {symbol,turnClass} from '../dist/symbols.mjs';
 import {loadExample} from '../dist/examples.mjs';
@@ -109,10 +109,18 @@ test('Legacy connected examples retain terminal positions, topology and electric
 
 test('Words stay readable however the part is turned; the net name undoes the turn by itself',()=>{
  const at=(type,rotation,mirror=false)=>({...makeComponent(type,0,0),rotation,mirror});
- assert.deepEqual([0,90,180,270].map(r=>turnClass(at('opamp',r))),['','flipped quarter','flipped','quarter']);assert.equal(turnClass(at('netlabel',90)),'');
- for(const [mirror,angle]of [[false,-90],[true,90]])assert.ok(symbol(at('netlabel',90,mirror)).includes(`rotate(${angle} 0 -6)`));
+ assert.deepEqual([0,90,180,270].map(r=>turnClass(at('opamp',r))),['','turn-90','turn-180','turn-270']);assert.equal(turnClass(at('netlabel',90)),'');
+ for(const [mirror,angle]of [[false,-90],[true,90]])assert.match(symbol(at('netlabel',90,mirror)),new RegExp(`rotate\\(${angle} 0 `));
  assert.match(symbol(at('dff',0)),/<g class="upright"><text[^>]*>CLR<\/text><path/);assert.match(symbol(at('note',180)),/<g class="upright">/);
  assert.equal(symbol(at('opamp',0)).match(/class="sign"/g).length,1);
+});
+
+test('The flag of a net is as wide as its name, fits the rows of a chip on its side, and grows with the zoom',()=>{
+ const flag=(net,rotation,scale)=>netFlag({type:'netlabel',net,rotation},scale);
+ assert.ok(flag('5V',0).w<flag('RESET_N',0).w);assert.equal(flag('A_LONG_NAME_OF_A_NET',0).name.length,16);
+ for(const scale of [1,1.5,2.25])for(const rotation of [90,270]){const f=flag('MOSI',rotation,scale);assert.ok(f.w<=21,'rows are 20 apart');assert.ok(f.h>f.w);}
+ assert.ok(flag('MOSI',0,2).size>1.8*flag('MOSI',0,1).size);
+ for(const rotation of [0,90])for(const scale of [1,2]){const c={...makeComponent('netlabel',0,0),net:'SENSOR',rotation},f=netFlag(c,scale),b=symbolBounds(c,scale);assert.ok(inside(f,b));assert.ok(symbol(c,undefined,scale).includes('>SENSOR</text>'));}
 });
 
 test('External annotations avoid complete tall chip bodies and titles, including quarter-turn boards',()=>{

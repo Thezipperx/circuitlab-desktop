@@ -78,7 +78,7 @@ export class ScopeWindow{
   else{for(const property of ['left','top','width','height'])this.element.style.removeProperty(property);}
   this.toggle.setAttribute('aria-expanded',String(s.open&&!s.minimized));this.toggle.title=s.minimized?'Restaurar osciloscopio':'Minimizar osciloscopio';
   this.opener.setAttribute('aria-expanded',String(s.open&&!s.minimized));this.opener.setAttribute('aria-controls','scope-window');this.opener.setAttribute('aria-pressed',String(s.open&&!s.minimized));this.opener.title=s.open&&!s.minimized?'Minimizar osciloscopio':'Abrir osciloscopio';
-  this.setButton('dock',floating?'Acoplar osciloscopio':'Separar osciloscopio',floating?'▤':'↗');this.setButton('minimize',s.minimized?'Restaurar osciloscopio':'Minimizar osciloscopio',s.minimized?'↗':'−');this.setButton('maximize',s.maximized?'Restaurar tamaño del osciloscopio':'Maximizar osciloscopio',s.maximized?'❐':'□');
+  this.setButton('dock',floating?'Acoplar osciloscopio':'Separar osciloscopio',floating?'▤':'⧉');this.setButton('minimize',s.minimized?'Restaurar osciloscopio':'Minimizar osciloscopio',s.minimized?'▴':floating?'−':'▾');this.setButton('maximize',s.maximized?'Restaurar tamaño del osciloscopio':'Maximizar osciloscopio',s.maximized?'❐':'□');
   this.buttons.maximize.setAttribute('aria-pressed',String(s.maximized));this.buttons.dock.setAttribute('aria-pressed',String(!floating));this.grip.hidden=!floating||s.minimized||s.maximized;
   if(save){try{this.window.localStorage.setItem(this.storageKey,JSON.stringify(s));}catch{}}
   if(s.open&&!s.minimized)this.onChange();

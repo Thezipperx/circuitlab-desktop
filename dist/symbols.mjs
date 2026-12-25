@@ -1,4 +1,4 @@
-import {chipLayout} from './symbol-layout.mjs';
+import {chipLayout,netFlag} from './symbol-layout.mjs';
 import {stripSymbol} from './led-strip-layout.mjs';
 import {artMarkup} from './art.mjs';
 import {shapes,line,text,gateBody} from './symbol-shapes.mjs';
@@ -49,22 +49,26 @@ function potentiometer(c){
  return line(`M-50 0H-25M25 0H50M0 40V30L${tip.x} ${tip.y}M${left.x} ${left.y}L${tip.x} ${tip.y}L${right.x} ${right.y}`)+'<rect x="-25" y="-9" width="50" height="18" rx="1"/>';
 }
 // The name of a net stays level however the label is turned.
-const netLabel=c=>line('M0 30V8')+'<path d="M-30 -20H30V8H-30Z"/>'+`<g transform="rotate(${(c.mirror?1:-1)*(c.rotation||0)} 0 -6)">${text(escape(String(c.net||'').slice(0,8)),0,-2,12)}</g>`;
+function netLabel(c,scale){
+ const {name,size,x,y,w,h}=netFlag(c,scale),middle=y+h/2,f=v=>+v.toFixed(2);
+ return line('M0 30V8')+`<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="2"/><g transform="rotate(${(c.mirror?1:-1)*(c.rotation||0)} 0 ${f(middle)})">${text(escape(name),0,f(middle+size*.35),f(size))}</g>`;
+}
 function note(c){
  const size=c.fontSize||13,step=c.fontSize?size*1.2:17,anchor={c:'middle',r:'end'}[c.align];
  return '<g class="upright">'+String(c.text||'').split(/\s*\|\s*/).map((row,i)=>`<text x="0" y="${i*step}"${anchor?` text-anchor="${anchor}"`:''} stroke="none" fill="currentColor" style="font:${size}px Arial,sans-serif">${escape(row)}</text>`).join('')+'</g>';
 }
-/** Classes that keep the words of a turned component from reading upside down, and its signs level. */
+/** The class with which the style keeps the words of a turned component from reading upside down, and its
+    signs and central letters level. */
 export function turnClass(c){
- const angle=((c.rotation||0)%360+360)%360;if(c.art||c.type==='netlabel')return '';
- return [angle===90||angle===180?'flipped':'',angle%180?'quarter':''].join(' ').trim();
+ const angle=((c.rotation||0)%360+360)%360;
+ return !angle||c.art||c.type==='netlabel'?'':`turn-${angle}`;
 }
 /** The drawing of a component around its own origin, with its state if there is a reading. */
-export function symbol(c,reading){
+export function symbol(c,reading,scale=1){
  if(c.art)return artMarkup(c);
  if(c.type==='kicadpart')return importedSymbol(c);
  const strip=stripSymbol(c);if(strip)return strip;
  const layout=chipLayout(c.type),shape=shapes[c.type];
- const inside=layout?chipSymbol(c,layout):c.type==='pot'?potentiometer(c):c.type==='netlabel'?netLabel(c):c.type==='note'?note(c):typeof shape==='function'?shape(c,reading):shape??line('M-50 0H-28M28 0H50')+'<rect x="-28" y="-25" width="56" height="50" rx="2"/>'+text(escape(String(c.type).slice(0,7).toUpperCase()));
+ const inside=layout?chipSymbol(c,layout):c.type==='pot'?potentiometer(c):c.type==='netlabel'?netLabel(c,scale):c.type==='note'?note(c):typeof shape==='function'?shape(c,reading):shape??line('M-50 0H-28M28 0H50')+'<rect x="-28" y="-25" width="56" height="50" rx="2"/>'+text(escape(String(c.type).slice(0,7).toUpperCase()));
  return `<g class="sym" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${inside}</g>`;
 }

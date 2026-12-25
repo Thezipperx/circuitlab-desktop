@@ -7,10 +7,12 @@ import {format} from './catalog.mjs';
 const n=v=>+v.toFixed(2);
 export const line=(d,more='')=>`<path d="${d}"${more}/>`;
 export const text=(label,x=0,y=4,size=11,more='')=>`<text x="${x}" y="${y}" text-anchor="middle" stroke="none" fill="currentColor" font-size="${size}" style="font:${size}px Arial,sans-serif"${more}>${label}</text>`;
+// What stays level however the part is turned: a sign, a letter in the middle, the shape of a wave.
+const level=' class="sign"',letter=(label,y,size)=>text(label,0,y,size,level),wave=d=>line(d,level);
 const thick=d=>line(d,' stroke-width="3.2" stroke-linecap="butt"'),dashed=d=>line(d,' stroke-dasharray="4 3"');
 const box=(x,y,w,h,rx=2)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"/>`,circle=(r=24,x=0,y=0)=>`<circle cx="${x}" cy="${y}" r="${r}"/>`;
 const dot=(x,y,r=2.2)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="currentColor" stroke="none"/>`,contact=(x,y)=>circle(2.7,x,y),tint=d=>`<path class="sym-tint" d="${d}"/>`;
-const leads=x=>line(`M-50 0H${-x}M${x} 0H50`),plus=(x,y,s=4)=>line(`M${x-s} ${y}H${x+s}M${x} ${y-s}V${y+s}`),minus=(x,y,s=4)=>line(`M${x-s} ${y}H${x+s}`,' class="sign"'); // it stays level when the part is turned
+const leads=x=>line(`M-50 0H${-x}M${x} 0H50`),plus=(x,y,s=4)=>line(`M${x-s} ${y}H${x+s}M${x} ${y-s}V${y+s}`),minus=(x,y,s=4)=>line(`M${x-s} ${y}H${x+s}`,level);
 // An arrowhead with its tip at (x, y), for a line that comes from (x0, y0).
 function head(x0,y0,x,y,size=7,more=''){
  const l=Math.hypot(x-x0,y-y0),u=(x-x0)/l,v=(y-y0)/l,w=size*.45;
@@ -68,16 +70,16 @@ export const shapes={
  battery:line('M-50 0H-12M-12 -21V21M-3 -12V12M6 -21V21M15 -12V12M15 0H50')+plus(-23,-14),
  cell:line('M-50 0H-12M-12 -21V21M-3 -12V12M-3 0H8M36 0H50')+box(8,-6,28,12,1)+plus(-23,-14),
  solarcell:line('M-50 0H-15M15 0H50')+box(-15,-22,30,44)+line('M-15 -7.5H15M-15 7.5H15M0 -22V22')+plus(-26,-13)+minus(26,-13),
- ac:source(line('M-15 0C-11 -16 -4 -16 0 0S11 16 15 0')),
- pulse:source(line('M-16 8H-8V-8H8V8H16')),
- pwl:source(line('M-15 8L-7 -8H3L12 8')),
- funcgen:c=>source(line(['M-15 0C-11 -16 -4 -16 0 0S11 16 15 0','M-14 8V-8H0V8H14V-8','M-15 8L-7 -8L7 8L15 -8','M-15 8L0 -8V8L15 -8V8'][c.waveform??0]||'M-15 0H15')),
+ ac:source(wave('M-15 0C-11 -16 -4 -16 0 0S11 16 15 0')),
+ pulse:source(wave('M-16 8H-8V-8H8V8H16')),
+ pwl:source(wave('M-15 8L-7 -8H3L12 8')),
+ funcgen:c=>source(wave(['M-15 0C-11 -16 -4 -16 0 0S11 16 15 0','M-14 8V-8H0V8H14V-8','M-15 8L-7 -8L7 8L15 -8','M-15 8L0 -8V8L15 -8V8'][c.waveform??0]||'M-15 0H15')),
  current:source(line('M-14 0H8')+head(-14,0,15,0,9)),
- isource:source(line('M-13 -7H8')+head(-13,-7,15,-7,8)+line('M-11 9C-8 2 -3 2 0 9S8 16 11 9')),
- threephase:circle()+line('M-50 0H-24M50 -30H16V-18M50 0H24M50 30H16V18')+text('3~',0,5,13)+text('N',-38,-5,8)+text('L1',38,-34,8)+text('L2',38,-4,8)+text('L3',38,26,8),
+ isource:source(line('M-13 -7H8')+head(-13,-7,15,-7,8)+wave('M-11 9C-8 2 -3 2 0 9S8 16 11 9')),
+ threephase:circle()+line('M-50 0H-24M50 -30H16V-18M50 0H24M50 30H16V18')+letter('3~',5,13)+text('N',-38,-5,8)+text('L1',38,-34,8)+text('L2',38,-4,8)+text('L3',38,26,8),
  ground:line('M0 -30V0M-20 0H20M-13 7H13M-6 14H6'),
  vcvs:commanded(diamond(volts)),vccs:commanded(diamond(amps)),ccvs:commanded(diamond(volts),true),cccs:commanded(diamond(amps),true),
- bsource:commanded(line('M50 -20H22V-14M50 20H22V14')+circle(14,22,0)+text('B',22,4.5,13)),
+ bsource:commanded(line('M50 -20H22V-14M50 20H22V14')+circle(14,22,0)+text('B',22,4.5,13,level)),
  vswitch:commanded(line('M50 -20H22V-11M50 20H22V11M22 -11L11 7')+dot(22,-11)+contact(22,11)),
 
  // Diodes and thyristors
@@ -112,7 +114,7 @@ export const shapes={
 
  // Amplifiers
  opamp:amplifier,
- comparator:amplifier+line('M-6 6H2V-6H10'),
+ comparator:amplifier+wave('M-6 6H2V-6H10'),
  opampsupply:line('M0 -60V-21M0 60V21')+tint('M-36 -42L40 0L-36 42Z')+line('M-60 -20H-36M-60 20H-36M40 0H60')+plus(-25,-20)+minus(-25,20)+text('V+',12,-44,9)+text('V−',12,51,9),
 
  // Contacts
@@ -128,12 +130,12 @@ export const shapes={
  },
 
  // Motors, sound and light
- motor:circle(25)+leads(25)+text('M',0,5,18)+text('DC',0,16,7),
+ motor:circle(25)+leads(25)+letter('M',6.5,19),
  motorac:circle(25)+leads(25)+text('M',0,5,18)+text('1~',0,17,9)+text('L',-42,-8,9)+text('N',42,-8,9),
  motor3ac:circle(29)+line('M-60 -20H-32L-25 -15M-60 20H-32L-25 15M29 0H60')+text('M',0,5,18)+text('3~',0,20,10)+text('U',-48,-27,9)+text('V',-48,33,9)+text('W',47,-8,9),
  solenoid:leads(27)+line('M0 -14V-25M-10 -25H10')+box(-27,-14,54,28)+line('M-19 8L-13 -8M-9 8L-3 -8M1 8L7 -8M11 8L17 -8'),
- actuator:leads(25)+box(-5,-29,10,15,1)+line('M-10 -29H10')+box(-25,-14,50,28,3)+text('M',0,5.5,15)+arrow(20,-24,20,-35,5)+arrow(20,-28,20,-18,5),
- servo:box(-28,-30,56,60,3)+line('M-50 -20H-28M-50 20H-28M28 0H50M-22 0A22 22 0 0 1 22 0ZM0 -22V-17M-15.6 -15.6L-12 -12M15.6 -15.6L12 -12')+text('M',0,22,13)+plus(-39,-28,3)+minus(-39,12,3)+text('PWM',40,-6,7),
+ actuator:leads(25)+box(-5,-29,10,15,1)+line('M-10 -29H10')+box(-25,-14,50,28,3)+letter('M',5.5,15)+arrow(20,-24,20,-35,5)+arrow(20,-28,20,-18,5),
+ servo:box(-28,-30,56,60,3)+line('M-50 -20H-28M-50 20H-28M28 0H50M-22 0A22 22 0 0 1 22 0ZM0 -22V-17M-15.6 -15.6L-12 -12M15.6 -15.6L12 -12')+letter('M',22,13)+plus(-39,-28,3)+minus(-39,12,3)+text('PWM',40,-6,7),
  speaker:line('M-50 0H-20M17 0H50')+tint('M-20 -15H-5L17 -30V30L-5 15H-20Z')+line('M-5 -15V15'),
  buzzer:circle(22)+leads(22)+tint('M-6 -6H0L9 -13V13L0 6H-6Z')+plus(-13,-10,3),
  bulb:circle()+line('M-50 0H-14L-9 -9L-3 9L3 -9L9 9L14 0H50'),
@@ -149,10 +151,10 @@ export const shapes={
 
  // Regulators and instruments
  regulator:c=>threeLegs(standard(c.value,'78')),regulatorneg:c=>threeLegs(standard(c.value,'79')),
- voltmeter:source(text('V',0,5.5,15)),ammeter:source(text('A',0,5.5,15)),ohmmeter:source(text('Ω',0,5.5,15)),
- wattmeter:circle()+line('M-50 -20H-13.3M-50 20H-13.3M50 -20H13.3M50 20H13.3')+text('W',0,5.5,15)+text('I',-38,4,10)+text('V',38,4,10),
+ voltmeter:source(letter('V',5.5,15)),ammeter:source(letter('A',5.5,15)),ohmmeter:source(letter('Ω',5.5,15)),
+ wattmeter:circle()+line('M-50 -20H-13.3M-50 20H-13.3M50 -20H13.3M50 20H13.3')+letter('W',5.5,15)+text('I',-38,4,10)+text('V',38,4,10),
  probe:line('M0 -30V-8')+circle(8),
- logic:c=>line('M-50 0H-23M23 0H50')+box(-23,-17,46,34,3)+text(c.value?'1':'0',0,5,14),
+ logic:c=>line('M-50 0H-23M23 0H50')+box(-23,-17,46,34,3)+letter(c.value?'1':'0',5,14),
 };
 for(const type of Object.keys(gateKinds)){
  const kind=gateKinds[type];

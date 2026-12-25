@@ -6,10 +6,20 @@ export class PageView{
  constructor({layer,tabs,onSelect}){
   this.layer=layer;this.tabs=tabs;this.onSelect=onSelect;this.pages=null;this.signature='';this.active=-1;
   tabs.addEventListener('click',e=>{const b=e.target.closest('[data-page-tab]');if(b)this.select(Number(b.dataset.pageTab));});
+  // The tabs scroll with the wheel and fade where there are more.
+  tabs.addEventListener('wheel',e=>{if(!e.deltaX&&tabs.scrollWidth>tabs.clientWidth){tabs.scrollLeft+=e.deltaY;e.preventDefault();}},{passive:false});
+  tabs.addEventListener('scroll',()=>this.fade());
   layer.addEventListener('dblclick',e=>{const link=e.target.closest('[data-page-link]');if(link)this.select(Number(link.dataset.pageLink));});
  }
  select(index){this.active=index;this.markTabs();this.onSelect();}
- markTabs(){for(const b of this.tabs.querySelectorAll('[data-page-tab]'))b.setAttribute('aria-selected',String(Number(b.dataset.pageTab)===this.active));}
+ markTabs(){
+  for(const b of this.tabs.querySelectorAll('[data-page-tab]')){const on=Number(b.dataset.pageTab)===this.active;b.setAttribute('aria-selected',String(on));if(on)b.scrollIntoView?.({block:'nearest',inline:'center',behavior:'smooth'});}
+  this.fade();
+ }
+ fade(){
+  const t=this.tabs;if(!t.style?.setProperty)return;const before=t.scrollLeft>2,after=t.scrollLeft+t.clientWidth<t.scrollWidth-2;
+  t.style.setProperty('--fade-start',before?'22px':'0px');t.style.setProperty('--fade-end',after?'22px':'0px');
+ }
  update(project){
   const pages=project.pages||[],signature=JSON.stringify(pages.map(p=>[p.name,p.x,p.y,p.w,p.h]))+project.id;
   if(signature===this.signature&&pages.length===this.pages?.length){this.pages=pages;return;}
@@ -21,6 +31,7 @@ export class PageView{
   this.tabs.hidden=pages.length<2;
   const label=p=>p.name||'Raíz';
   this.tabs.innerHTML=pages.length<2?'':`<button data-page-tab="-1" role="tab" aria-selected="${this.active<0}" title="Todas las hojas">Todas</button>`+pages.map((p,i)=>`<button data-page-tab="${i}" role="tab" aria-selected="${i===this.active}" title="${esc(label(p))}">${esc(label(p))}</button>`).join('');
+  this.fade();
  }
  // Where the view goes: the open sheet, or all of them.
  area(project){

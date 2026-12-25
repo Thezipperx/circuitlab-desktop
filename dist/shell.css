@@ -127,3 +127,36 @@ html:root body .hud-actions,html:root body .header-actions{flex:none}
 .run-progress button:hover{background:var(--ui-field)}
 .run-progress button:focus-visible{outline:2px solid var(--ui-accent);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.run-progress progress::-webkit-progress-value{transition:none}}
+
+/* ───────── Capas: los menús de la cabecera pasan por encima de la barra ───────── */
+html:root body .header{z-index:40}
+html:root body .page-tabs{scrollbar-width:none;mask-image:linear-gradient(90deg,transparent 0,#000 var(--fade-start,0px),#000 calc(100% - var(--fade-end,0px)),transparent 100%)}
+
+/* ───────── Diálogos anchos: programa y ejemplos ───────── */
+html:root body dialog[data-kind=wide]{width:min(1240px,calc(100vw - 48px));max-width:none;height:min(820px,calc(100dvh - 48px));max-height:none}
+html:root body dialog[data-kind=wide][open]{display:flex;flex-direction:column}
+html:root body dialog[data-kind=wide] #dialog-content{flex:1;min-height:0;max-height:none;overflow:auto}
+
+/* ───────── Ejemplos y proyectos con su vista previa ───────── */
+.examples-filters{position:sticky;top:-14px;z-index:2;display:grid;gap:10px;margin:-14px -20px 14px;padding:14px 20px 12px;background:var(--ui-surface);border-bottom:1px solid var(--ui-border)}
+html:root body .examples-filters input{width:100%;height:36px;padding:0 12px;border:1px solid var(--ui-border-strong);border-radius:7px;background:var(--ui-surface);color:var(--ui-ink)}
+.example-tabs{display:flex;flex-wrap:wrap;gap:5px}
+.example-tabs button{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid var(--ui-border);border-radius:13px;background:transparent;color:var(--ui-sub);font-size:12px}
+.example-tabs button:hover{border-color:var(--ui-accent);color:var(--ui-accent);background:transparent}
+.example-tabs button[aria-pressed=true]{background:var(--ui-accent);border-color:transparent;color:var(--ui-on-accent)}
+.example-tabs i{all:unset;font-size:10.5px;opacity:.7}
+.example-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.example-grid .empty{grid-column:1/-1}
+html:root body .example-card{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:0 0 12px;overflow:hidden;border:1px solid var(--ui-border);border-radius:10px;background:var(--ui-surface);color:var(--ui-ink);text-align:left;font:12px/1.4 var(--font);transition:border-color .12s,box-shadow .12s;content-visibility:auto;contain-intrinsic-size:auto 250px}
+html:root body .example-card:hover{border-color:var(--ui-accent);box-shadow:var(--ui-sh2)}
+.example-card>:not(.example-picture){padding:0 13px}
+.example-card b{font-size:13px;font-weight:600;margin-top:5px}
+.example-card .example-text{color:var(--ui-sub);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.example-card small{margin-top:auto;color:var(--ui-muted);font-size:11px}
+.example-picture{display:grid;place-items:center;height:132px;padding:8px;box-sizing:border-box;border-bottom:1px solid var(--ui-border);background:var(--ui-canvas);color:var(--ui-muted);font-size:11px}
+.thumbnail{width:100%;height:100%;color:var(--ui-ink);pointer-events:none}
+.thumbnail .wire{stroke:var(--g-wire)}
+html:root body .project-card{align-items:center;gap:14px}
+.project-card .example-picture{flex:none;width:120px;height:74px;padding:5px;border:1px solid var(--ui-border);border-radius:7px}
+.project-card>div{flex:1;min-width:0}
+.export-buttons{display:flex;gap:6px;flex:none}

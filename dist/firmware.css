@@ -1,3 +1,46 @@
-.firmware-editor{display:flex;flex-direction:column;gap:12px;min-width:0}.firmware-toolbar{display:flex;align-items:end;justify-content:space-between;gap:14px}.firmware-toolbar .field{flex:1;margin:0}.firmware-actions,.firmware-send{display:flex;gap:8px}.firmware-actions button{white-space:nowrap;padding:10px 16px}.firmware-source-label{margin:0}.firmware-editor textarea{box-sizing:border-box;width:100%;min-height:280px;resize:vertical;border:1px solid var(--border,#e2e3e6);border-radius:7px;padding:14px;tab-size:2;background:var(--panel,#fff);color:var(--text,#34373c);font:13px/1.65 Consolas,monospace;outline:none}.firmware-editor textarea:focus{border-color:#1170ec;box-shadow:0 0 0 2px #1170ec1c}.firmware-diagnostic{font-size:12px;margin:0;color:#1d70dc}.firmware-diagnostic.error{color:#e26458}.firmware-monitor h3{font-size:13px;margin:0 0 8px}.firmware-monitor pre{height:112px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 8px;padding:10px;border-radius:6px;background:#1a1c1f;color:#c5d5e9;font:12px/1.5 Consolas,monospace}.firmware-send input{flex:1;min-width:0;padding:9px;border:1px solid var(--border,#e2e3e6);border-radius:5px;background:var(--panel,#fff);color:inherit}.firmware-reference{font-size:12px;line-height:1.6}.firmware-reference summary{cursor:pointer}.firmware-reference code{overflow-wrap:anywhere}.firmware-open{width:100%;margin-bottom:12px}[data-theme=dark] .firmware-editor textarea,[data-theme=dark] .firmware-send input{background:#212327;color:#dbdde1;border-color:#41454c}@media(max-width:550px){.firmware-toolbar{align-items:stretch;flex-direction:column}.firmware-actions{justify-content:flex-end}.firmware-editor textarea{font-size:12px;min-height:240px}}@media(prefers-reduced-motion:no-preference){.firmware-editor button{transition:background-color .1s ease,box-shadow .1s ease}}
+/* Programa de una placa: editor a la izquierda; monitor serie, placas y bibliotecas a la derecha. */
+.firmware-editor{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(270px,1fr);gap:18px;min-width:0;height:100%}
+.firmware-code,.firmware-side{display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0}
+.firmware-side{overflow:auto;padding-right:2px}
+.firmware-toolbar{display:flex;align-items:end;justify-content:space-between;gap:14px}
+.firmware-toolbar .field{flex:1;margin:0;max-width:340px}
+.firmware-actions,.firmware-send{display:flex;gap:8px}
+html:root body .firmware-actions button{white-space:nowrap;height:32px;padding:0 14px}
+.firmware-source-label{margin:0;flex:1;min-height:0;display:flex}
+.firmware-diagnostic{font-size:12px;line-height:1.45;margin:0;color:var(--ui-sub)}
+.firmware-diagnostic.error{color:#d6453a;font-weight:600}
+[data-theme=dark] .firmware-diagnostic.error{color:#ff8a80}
 
-.firmware-managers{font-size:12px;line-height:1.6;display:grid;gap:10px}.firmware-managers details{padding:10px;border:1px solid var(--border,#e2e3e6);border-radius:6px}.firmware-managers summary{cursor:pointer;font-weight:600}.firmware-library-fields{display:grid;gap:8px;margin:8px 0}.firmware-library-fields input{padding:9px;border:1px solid var(--border,#e2e3e6);border-radius:5px;background:var(--panel,#fff);color:inherit;width:100%;box-sizing:border-box}.firmware-library{display:flex;justify-content:space-between;align-items:center;padding-top:8px}#firmware-board-releases{display:flex;gap:6px;flex-wrap:wrap}
+.code-editor{flex:1;display:flex;min-width:0;min-height:240px;border:1px solid var(--ui-border-strong);border-radius:7px;background:var(--ui-surface);overflow:hidden;font:13px/20px var(--mono);font-variant-ligatures:none}
+.code-editor:focus-within{border-color:var(--ui-accent);box-shadow:0 0 0 2px var(--ui-accent-soft)}
+.code-lines{flex:none;margin:0;padding:10px 10px 10px 12px;min-width:44px;box-sizing:border-box;text-align:right;color:var(--ui-muted);font:inherit;user-select:none;height:max-content}
+.code-view{position:relative;flex:1;min-width:0;border-left:1px solid var(--ui-border);overflow:hidden}
+.code-paint{position:absolute;left:0;top:0;margin:0;padding:10px 12px;font:inherit;white-space:pre;tab-size:2;color:var(--ui-ink);pointer-events:none}
+.code-mark{position:absolute;left:0;right:0;top:10px;height:20px;background:rgba(226,72,60,.16);box-shadow:inset 3px 0 #e2483c;pointer-events:none}
+html:root body .firmware-editor .code-view textarea,.code-view textarea{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:10px 12px;box-sizing:border-box;border:0;border-radius:0;outline:0;resize:none;background:transparent;color:transparent;caret-color:var(--ui-ink);font:inherit;font-variant-ligatures:none;white-space:pre;tab-size:2;box-shadow:none}
+.code-view textarea::selection{background:rgba(64,134,235,.28);color:transparent}
+.code-comment{color:#73787f}.code-quote{color:#a2541a}.code-directive{color:#9a3fa0}.code-number{color:#0f7a5a}.code-key{color:#8a35b0;font-weight:600}.code-type{color:#0b62c4}.code-value{color:#0f7a5a}.code-call{color:#7a5a00}
+[data-theme=dark] .code-comment{color:#8b9099}[data-theme=dark] .code-quote{color:#e5a679}[data-theme=dark] .code-directive{color:#d18fd6}[data-theme=dark] .code-number,[data-theme=dark] .code-value{color:#74cfae}[data-theme=dark] .code-key{color:#cf98ec}[data-theme=dark] .code-type{color:#7fb4f5}[data-theme=dark] .code-call{color:#e0c56e}
+
+.firmware-monitor{display:flex;flex-direction:column;flex:1;min-height:180px}
+.firmware-monitor h3{display:flex;align-items:center;justify-content:space-between;font-size:13px;margin:0 0 8px;min-height:32px}
+.firmware-clear{padding:3px 9px;font-size:11px;color:var(--ui-muted)}
+.firmware-monitor pre{flex:1;min-height:110px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 8px;padding:10px;border-radius:7px;background:#17191c;color:#cfe0f5;font:12px/1.5 var(--mono);font-variant-ligatures:none}
+.firmware-send input{flex:1;min-width:0;height:32px;padding:0 10px;border:1px solid var(--ui-border-strong);border-radius:6px;background:var(--ui-surface);color:inherit}
+html:root body .firmware-send .dialog-action{height:32px}
+.firmware-reference{font-size:12px;line-height:1.6}
+.firmware-reference summary,.firmware-managers summary{cursor:pointer;font-weight:600}
+.firmware-reference code{overflow-wrap:anywhere}
+.firmware-open{width:100%;margin-bottom:12px}
+.firmware-managers{font-size:12px;line-height:1.6;display:grid;gap:8px}
+.firmware-managers details{padding:8px 10px;border:1px solid var(--ui-border);border-radius:7px}
+.firmware-managers p{margin:6px 0}
+.firmware-library-fields{display:grid;gap:8px;margin:8px 0}
+.firmware-library-fields input{padding:8px;border:1px solid var(--ui-border-strong);border-radius:6px;background:var(--ui-surface);color:inherit;width:100%;box-sizing:border-box}
+.firmware-library{display:flex;justify-content:space-between;align-items:center;padding-top:8px}
+#firmware-board-releases{display:flex;gap:6px;flex-wrap:wrap}
+
+@media(max-width:820px){
+ .firmware-editor{display:flex;flex-direction:column;height:auto}
+ .firmware-toolbar{flex-wrap:wrap}.code-editor{height:320px;flex:none}
+}

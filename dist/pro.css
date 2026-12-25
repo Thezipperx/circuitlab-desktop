@@ -55,8 +55,9 @@ html:root body .category-tabs{display:none}
 #category-select{width:100%;height:28px;padding:0 6px;border:1px solid var(--ui-border);border-radius:5px;background:var(--ui-surface);color:var(--ui-ink);font:500 11.5px var(--font)}
 html:root body .library-subheading{padding:4px 2px}
 html:root body .component-list{gap:0}
-html:root body .component-card{min-height:34px;padding:2px 58px 2px 4px;gap:8px;border-radius:5px}
-html:root body .component-card svg{width:30px;height:20px;background:transparent;padding:0 2px}
+html:root body .component-card{min-height:40px;padding:2px 58px 2px 4px;gap:10px;border-radius:5px}
+html:root body .component-card svg{width:42px;height:30px;background:transparent;padding:0;color:var(--ui-ink)}
+html:root body .component-card:hover svg{color:var(--ui-accent)}
 html:root body .component-card small{font-size:10px}
 html:root body .library-item,html:root body .component-list>div{border-radius:5px}
 
@@ -74,9 +75,12 @@ html:root body .property-tabs{margin-bottom:8px}
 
 /* ───────── Símbolos espejados y girados: el texto se mantiene legible ───────── */
 .component.mirrored .symbol text{transform-box:fill-box;transform-origin:center;transform:scaleX(-1)}
-.flipped .upright,.flipped :is(.sym,.device-state) text:not(.upright text){transform-box:fill-box;transform-origin:center;transform:rotate(180deg)}
-.component.flipped.mirrored .symbol text:not(.upright text){transform:scaleY(-1)}
-.quarter .sym .sign.sign.sign{transform-box:fill-box;transform-origin:center;transform:rotate(90deg)}
+:is(.turn-90,.turn-180) .upright,:is(.turn-90,.turn-180) :is(.sym,.device-state) text:not(.upright text){transform-box:fill-box;transform-origin:center;transform:rotate(180deg)}
+.component.mirrored:is(.turn-90,.turn-180) .symbol text:not(.upright text){transform:scaleY(-1)}
+/* Los signos y las letras del centro siempre quedan derechos. */
+.sym .sign.sign.sign{transform-box:fill-box;transform-origin:center}
+.turn-90 .sym .sign.sign.sign{transform:rotate(-90deg)}.turn-180 .sym .sign.sign.sign{transform:rotate(180deg)}.turn-270 .sym .sign.sign.sign{transform:rotate(90deg)}
+.mirrored .sym .sign.sign.sign{transform:scaleX(-1)}.mirrored.turn-90 .sym .sign.sign.sign{transform:rotate(90deg) scaleX(-1)}.mirrored.turn-180 .sym .sign.sign.sign{transform:rotate(180deg) scaleX(-1)}.mirrored.turn-270 .sym .sign.sign.sign{transform:rotate(-90deg) scaleX(-1)}
 html:root body .canvas-title{display:none}
 
 /* ───────── Panel inferior ───────── */
@@ -221,7 +225,9 @@ html:root body .model-example,html:root body .inspector-measure button{height:26
 html:root body .quick-results{margin-top:10px}
 html:root body .reading strong{font:500 13px var(--mono)}
 html:root body .reading span{font-size:11px}
-html:root body #toast{top:52px;bottom:auto;left:auto;right:12px;transform:none;padding:7px 12px;border-radius:6px;font-size:12px;max-width:420px}
+html:root body #toast{inset:calc(var(--ui-header) + var(--ui-toolbar) + 12px) auto auto 50%;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 40px));height:auto;margin:0;border:0;padding:9px 16px;border-radius:8px;font-size:12.5px;line-height:1.4;text-align:center;z-index:90}
+/* Cede el lugar al avance del cálculo, que aparece en el mismo sitio. */
+body:has(.run-progress:not([hidden])) #toast{margin-top:62px}
 html:root body .scope-side .channel-rail{padding:1px 3px}
 html:root body .scope-side .rail-selects select{height:22px}
 

@@ -1,9 +1,13 @@
 import {resistance} from './controls.mjs';
 import {pins,format} from './catalog.mjs';
-import {symbolBounds} from './symbol-layout.mjs';
+import {symbolBounds,textWidth} from './symbol-layout.mjs';
 const overlaps=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
-export function componentBounds(c){const local=symbolBounds(c),b=c.mirror?{...local,x:-local.x-local.w}:local,angle=(c.rotation||0)*Math.PI/180,co=Math.cos(angle),si=Math.sin(angle),corners=[[b.x,b.y],[b.x+b.w,b.y],[b.x,b.y+b.h],[b.x+b.w,b.y+b.h]].map(([x,y])=>({x:c.x+x*co-y*si,y:c.y+x*si+y*co})),ps=[...corners,...pins(c)],xs=ps.map(p=>p.x),ys=ps.map(p=>p.y),x=Math.min(...xs),y=Math.min(...ys);return {x,y,w:Math.max(...xs)-x,h:Math.max(...ys)-y};}
-const textWidth=text=>Array.from(text).reduce((width,char)=>width+(/[WM@%—]/u.test(char)?11:/[ilI1 .·,:;'’]/u.test(char)?4:/[A-Z]/u.test(char)?8:7),0);
+/** What a component covers before it is placed, turned or mirrored: its drawing and its terminals. */
+export function localBounds(c,scale=1){
+ const b=symbolBounds(c,scale),ps=pins({...c,x:0,y:0,rotation:0,mirror:false}),x=Math.min(b.x,...ps.map(p=>p.x)),y=Math.min(b.y,...ps.map(p=>p.y));
+ return {x,y,w:Math.max(b.x+b.w,...ps.map(p=>p.x))-x,h:Math.max(b.y+b.h,...ps.map(p=>p.y))-y};
+}
+export function componentBounds(c,scale=1){const local=symbolBounds(c,scale),b=c.mirror?{...local,x:-local.x-local.w}:local,angle=(c.rotation||0)*Math.PI/180,co=Math.cos(angle),si=Math.sin(angle),corners=[[b.x,b.y],[b.x+b.w,b.y],[b.x,b.y+b.h],[b.x+b.w,b.y+b.h]].map(([x,y])=>({x:c.x+x*co-y*si,y:c.y+x*si+y*co})),ps=[...corners,...pins(c)],xs=ps.map(p=>p.x),ys=ps.map(p=>p.y),x=Math.min(...xs),y=Math.min(...ys);return {x,y,w:Math.max(...xs)-x,h:Math.max(...ys)-y};}
 function annotationLines(c,r){
  if(c.art)return r&&Number.isFinite(r.voltage)&&!['ground','netlabel'].includes(c.type)?[format(Math.abs(r.voltage)<1e-9?0:r.voltage,'V')]:[];
  const lines=[c.ref,c.type==='ground'?'GND':['npn','pnp'].includes(c.type)?'β = '+format(c.value):['switch','button'].includes(c.type)?c.value?'Cerrado':'Abierto':format(c.value,c.unit)];
@@ -53,7 +57,7 @@ function annotationPosition(c,b,width,height,gap,bodies,placed,wireBoxes){
  return best;
 }
 export function labelLayout(project,readings={},scale=1){
- const map=Object.create(null),records=project.components.map(c=>{const r=Object.hasOwn(readings,c.id)?readings[c.id]:undefined,lines=annotationLines(c,r);return {c,lines,b:componentBounds(c),width:lines.length?Math.max(...lines.map(textWidth))*scale+12*scale:0,height:lines.length?(lines.length*15+6)*scale:0};}),bodies=records.map(r=>r.b);
+ const map=Object.create(null),records=project.components.map(c=>{const r=Object.hasOwn(readings,c.id)?readings[c.id]:undefined,lines=annotationLines(c,r);return {c,lines,b:componentBounds(c,scale),width:lines.length?Math.max(...lines.map(textWidth))*scale+12*scale:0,height:lines.length?(lines.length*15+6)*scale:0};}),bodies=records.map(r=>r.b);
  const manual=r=>({x:r.c.x+r.c.labelOffset.x,y:r.c.y+r.c.labelOffset.y,w:r.width,h:r.height});
  const placed=records.filter(r=>r.c.labelOffset).map(manual),wireBoxes=project.wires.flatMap(w=>w.points.slice(1).map((p,i)=>{const a=w.points[i];return {x:Math.min(p.x,a.x)-2,y:Math.min(p.y,a.y)-2,w:Math.abs(p.x-a.x)+4,h:Math.abs(p.y-a.y)+4};}));
  for(const {c,lines,b,width,height} of records){

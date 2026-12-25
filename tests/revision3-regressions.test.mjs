@@ -169,7 +169,7 @@ test('R3-03: pause alone keeps the last accepted sample; stale errors cannot sto
 
 test('Live simulation leaves its settings menu open and the unified button can pause and resume',()=>{
  const x=clockEditor();x.get('simulation-playback').value='live';x.get('simulation-menu').open=true;
- x.run("$('simulate-btn').onclick()");assert.equal(x.ctx.liveMode,true);x.tick(35);assert.equal(x.get('simulation-menu').open,true);assert.equal(x.get('simulate-btn').disabled,false);assert.equal(x.get('simulate-btn').textContent,'■ Pausar');x.respond(x.posts[0]);
+ x.run("$('simulate-btn').onclick()");assert.equal(x.ctx.liveMode,true);x.tick(35);assert.equal(x.get('simulation-menu').open,true);assert.equal(x.get('simulate-btn').disabled,false);assert.equal(x.get('simulate-btn').textContent,'❙❙ Pausar');x.respond(x.posts[0]);
  const state=x.ctx.liveState,trace=x.ctx.result;x.run("$('simulate-btn').onclick()");assert.equal(x.ctx.liveMode,false);assert.equal(x.get('simulate-btn').disabled,false);
  x.run("$('simulate-btn').onclick()");assert.equal(x.ctx.liveMode,true);assert.equal(x.ctx.liveState,state);assert.equal(x.ctx.result,trace);x.tick(70);assert.equal(x.get('simulation-menu').open,true);x.respond(x.posts[1]);assert.ok(x.ctx.liveState.time>state.time);
 });
