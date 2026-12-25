@@ -7,7 +7,7 @@ note() { printf '\n== %s\n' "$*"; }
 fail() { echo "✖ $*"; bad=1; }
 SUDO=$(command -v sudo || true)
 note "sistema"; . /etc/os-release; echo "$PRETTY_NAME · núcleo $(uname -r) · espacios de usuario restringidos: $(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo no)"
-if command -v apt-get >/dev/null && [ -z "${YA_INSTALADO:-}" ]; then $SUDO apt-get update >/dev/null; $SUDO apt-get install -y xvfb openbox xdotool imagemagick weston dbus-x11 xdg-utils desktop-file-utils >/dev/null; fi
+if command -v apt-get >/dev/null && [ -z "${YA_INSTALADO:-}" ]; then $SUDO apt-get update >/dev/null; $SUDO apt-get install -y xvfb openbox xdotool imagemagick weston dbus-x11 xdg-utils desktop-file-utils libglib2.0-bin >/dev/null; fi
 image=$(ls release/*.AppImage); deb=$(ls release/*.deb); chmod +x "$image" 2>/dev/null
 note "paquetes"; ls -la release/*.AppImage release/*.deb
 
@@ -30,6 +30,30 @@ files() { # nombre, orden…
   local name=$1; shift; note "archivos con $name"
   timeout 150 node qa/linux/archivos.mjs "$out/archivos-$name" -- "$@" || fail "abrir y guardar archivos con $name"
 }
+# Lo que hace el administrador de archivos: del nombre del archivo sale su tipo, del tipo el programa, y se lo entrega.
+kind() { gio info -a standard::content-type "$1" | sed -n 's/.*content-type: //p'; }
+opener() { gio mime "$1" | head -1 | sed 's/.*: //'; }
+click() {
+  note "doble clic en un .circuitlab"; local folder file n window=; folder=$(mktemp -d "/tmp/mis circuitos ñ XXXXXX"); file="$folder/un filtro.circuitlab"
+  node --input-type=module -e "import fs from 'node:fs';import {loadExample} from './dist/examples.mjs';fs.writeFileSync(process.argv[1],JSON.stringify({...loadExample('rc'),name:'Doble clic'}));" "$file"
+  echo "para el escritorio es $(kind "$file") y lo abre $(opener "$(kind "$file")")"
+  [ "$(opener "$(kind "$file")")" = circuitlab-studio.desktop ] || fail "un .circuitlab no es de CircuitLab Studio"
+  gio open "$file"
+  for n in $(seq 1 60); do window=$(xdotool search --name 'Doble clic .*CircuitLab Studio' 2>/dev/null | tail -1); [ -n "$window" ] && break; sleep .5; done; sleep 1
+  import -window root "$out/doble-clic.png"
+  if [ -n "$window" ]; then echo "✔ se abre con el circuito adentro"; kill "$(xdotool getwindowpid "$window")"; sleep 2; else fail "el doble clic no abrió el circuito"; fi
+}
+# Con KiCad en la misma máquina, un esquema de KiCad se tiene que seguir abriendo con KiCad. Se usa lo que el paquete de
+# KiCad le cuenta al escritorio, sin instalarlo entero.
+beside_kicad() {
+  note "junto con KiCad"; [ -n "${YA_INSTALADO:-}" ] && { echo "se prueba en Ubuntu"; return; }
+  local there; there=$(mktemp -d); printf '(kicad_sch (version 20231120) (generator "eeschema") (paper "A4"))\n' > "$there/placa.kicad_sch"; echo "sin KiCad, un .kicad_sch es $(kind "$there/placa.kicad_sch")"
+  (cd "$there" && apt-get download kicad && dpkg-deb -x kicad_*.deb k) > "$out/kicad.txt" 2>&1 || { tail -5 "$out/kicad.txt"; echo "no se pudo bajar KiCad: no se prueba"; return; }
+  $SUDO cp "$there"/k/usr/share/mime/packages/*.xml /usr/share/mime/packages/; $SUDO cp "$there"/k/usr/share/applications/*.desktop /usr/share/applications/; $SUDO cp "$there"/k/usr/bin/eeschema "$there"/k/usr/bin/kicad /usr/bin/
+  $SUDO update-mime-database /usr/share/mime; $SUDO update-desktop-database -q
+  local type; type=$(kind "$there/placa.kicad_sch"); echo "con KiCad es $type"; gio mime "$type"
+  case $(opener "$type") in *kicad*) echo "✔ sus esquemas se siguen abriendo con KiCad";; *) fail "los esquemas de KiCad pasaron a abrirse con $(opener "$type")";; esac
+}
 
 smoke appimage "./$image"
 assistant appimage "$PWD/$image" --mcp
@@ -42,7 +66,8 @@ command -v desktop-file-validate >/dev/null && desktop-file-validate /usr/share/
 smoke deb circuitlab-studio
 assistant deb circuitlab-studio --mcp
 files deb circuitlab-studio
-printf '{}' > /tmp/x.circuitlab; echo "tipo de un .circuitlab: $(xdg-mime query filetype /tmp/x.circuitlab 2>/dev/null) · se abre con $(xdg-mime query default application/x-circuitlab 2>/dev/null)"
+click
+beside_kicad
 
 note "el servidor MCP sin pantalla"
 reply=$( (printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"circuitlab_run","arguments":{"command":"app.info"}}}'; sleep 4) | env -u DISPLAY -u WAYLAND_DISPLAY CIRCUITLAB_PROFILE="$(mktemp -d)" timeout 20 circuitlab-studio --mcp 2>/tmp/mcp-error.txt)
