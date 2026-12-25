@@ -211,9 +211,46 @@ float DHT__readTemperature(int p, int model) {
 }
 float DHT__readTemperature__3(int p, int model, bool f) { float t = DHT__readTemperature(p, model); return f && !isnan(t) ? t * 1.8 + 32 : t; }
 `},
+'SoftwareSerial.h':{classes:{SoftwareSerial:{extra:1}},source:''},
 'TimerOne.h':{classes:{},source:''},
 'MsTimer2.h':{classes:{},source:''},
 };
+// Reading numbers and blocks from a serial port, with the waiting time of setTimeout().
+export const streamFunctions={names:/\.\s*(parseInt|parseFloat|readBytes|readBytesUntil|setTimeout|write)\s*\(/,source:`
+uint32_t Stream__limit = 1000;
+void Stream__setTimeout(int s, uint32_t t) { Stream__limit = t; }
+int Stream__next(int s) { if (!__uart.available(s)) __uart.wait(s, Stream__limit * 0.001); return __uart.peek(s); }
+int32_t Stream__parseInt(int s) {
+  int c = Stream__next(s);
+  while (c >= 0 && c != 45 && (c < 48 || c > 57)) { __uart.read(s); c = Stream__next(s); }
+  if (c < 0) return 0;
+  bool minus = c == 45; int32_t v = 0;
+  if (minus) { __uart.read(s); c = Stream__next(s); }
+  while (c >= 48 && c <= 57) { v = v * 10 + (c - 48); __uart.read(s); c = Stream__next(s); }
+  return minus ? -v : v;
+}
+float Stream__parseFloat(int s) {
+  int c = Stream__next(s);
+  while (c >= 0 && c != 45 && c != 46 && (c < 48 || c > 57)) { __uart.read(s); c = Stream__next(s); }
+  if (c < 0) return 0;
+  bool minus = c == 45, point = false; float v = 0, part = 1;
+  if (minus) { __uart.read(s); c = Stream__next(s); }
+  while (c >= 48 && c <= 57 || c == 46 && !point) {
+    if (c == 46) point = true; else { v = v * 10 + (c - 48); if (point) part = part * 0.1; }
+    __uart.read(s); c = Stream__next(s);
+  }
+  return minus ? -v * part : v * part;
+}
+int Stream__readBytes(int s, uint8_t *b, int n) {
+  for (int k = 0; k < n; k++) { if (Stream__next(s) < 0) return k; b[k] = __uart.read(s); }
+  return n;
+}
+int Stream__readBytesUntil(int s, int end, uint8_t *b, int n) {
+  for (int k = 0; k < n; k++) { int c = Stream__next(s); if (c < 0) return k; __uart.read(s); if (c == end) return k; b[k] = c; }
+  return n;
+}
+int Stream__write(int s, uint8_t *b, int n) { for (int k = 0; k < n; k++) __uart.write(s, b[k]); return n; }
+`};
 // Functions of the Arduino core that also work on the pins.
 export const coreFunctions={names:/\b(pulseIn|shiftOut|shiftIn)\s*\(/,source:`
 uint32_t pulseIn__3(int p, int v, uint32_t limit) {

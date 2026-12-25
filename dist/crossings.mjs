@@ -40,10 +40,11 @@ function logic(c,n,timing){
 export const triggered=c=>Boolean(Object.hasOwn(logicChips,c.type)&&logicChips[c.type].timing);
 // These compare the voltages of the previous step, so their output changes one step after the crossing.
 export const delayedTypes=new Set(['lm393','vswitch','555','diac','ujt','put']);
-// The pins of a board that have an interrupt attached: the program has to hear of them in time.
+// The pins of a board that have an interrupt attached, or a serial line coming in: the program has to
+// hear of them in time.
 function interrupts(board){
  const pins=Object.entries(board.gpioToTerminal),g=board.groundTerminal;
- return (v,state)=>{const watch=state.runtime?.watch;return pins.map(([gpio,terminal])=>watch?.[gpio]?v[terminal]-v[g]-board.voltage/2:NaN);};
+ return (v,state)=>{const watch=state.runtime?.watch;const heard=state.runtime?.listening?Object.values(state.runtime.ports).map(p=>String(p.rx)):[];return pins.map(([gpio,terminal])=>watch?.[gpio]||heard.includes(gpio)?v[terminal]-v[g]-board.voltage/2:NaN);};
 }
 // These answer to the current that they had in the previous step, and tell when the answer is about to
 // change: with a short step in between, it changes at its instant.
