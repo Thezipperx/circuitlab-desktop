@@ -36,6 +36,7 @@ Se revisaron los símbolos de todos los componentes. Los signos + y − del oper
 
 - **Ejemplos** muestra un dibujo de cada circuito, con buscador y categorías. Ahí están también los dieciséis circuitos grandes.
 - **Exportar** guarda el plano como PNG, SVG o PDF, o lo copia para pegarlo en otro programa.
+- El PDF sale igual con el tema claro y con el oscuro, sin etiquetas cortadas ni pedazos de otras hojas. La lista de materiales, que en los circuitos grandes se cortaba, ahora ocupa las hojas necesarias e incluye los límites de cada pieza.
 - Pestañas de hojas, avisos, ventanas y propiedades más claras y cómodas.
 - **Análisis** sigue al circuito: la lista de señales se actualiza al editar, y al abrir otro proyecto no queda el gráfico del anterior.
 - En el tema oscuro, los valores de **Lecturas** eran casi invisibles. Ahora se leen bien, y los textos secundarios tienen más contraste en los dos temas.

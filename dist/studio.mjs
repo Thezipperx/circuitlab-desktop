@@ -1,4 +1,5 @@
 import {icon} from './icons.mjs';
+import {materialPages} from './materials.mjs';
 // Editor layer on top of the schematic: group selection, context menu, command
 // palette, live probes, voltage colouring and rule checks. It talks to the app
 // only through the `api` object, and listens in the capture phase so the base
@@ -395,29 +396,21 @@ export class Studio{
  }
  async copyNetlist(){try{await navigator.clipboard.writeText(netlist(this.api.project()));this.api.toast('Netlist copiada.');}catch{this.api.download(netlist(this.api.project()),'circuito.cir');}}
  renumberAll(){this.apply(renumber(this.api.project()),[]);this.api.toast('Referencias renumeradas.');}
- sheetMarkup(){
+ sheetMarkup(area){
   const project=this.api.project(),art=$('schematic').cloneNode(true),title=esc(project.name),today=new Date().toLocaleDateString('es-AR');
   art.removeAttribute('id');art.setAttribute('class','sheet-art');art.querySelector('#flow-layer')?.remove();art.querySelector('#preview-layer')?.remove();art.querySelector('#studio-layer')?.remove();art.querySelector('#grid-background')?.remove();
   art.querySelectorAll('.selection,.variable-knob').forEach(el=>el.remove());art.querySelectorAll('.wire').forEach(el=>{el.style.stroke='#000';});art.querySelectorAll('.component,.component-label').forEach(el=>el.style.color='#000');art.querySelectorAll('.wire-hit').forEach(el=>el.remove());
-  const xs=[],ys=[];for(const c of project.components){xs.push(c.x-90,c.x+90);ys.push(c.y-90,c.y+90);}for(const w of project.wires)for(const p of w.points){xs.push(p.x);ys.push(p.y);}
-  if(xs.length)art.setAttribute('viewBox',[Math.min(...xs),Math.min(...ys),Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)].join(' '));
-  art.setAttribute('preserveAspectRatio','xMidYMid meet');
-  const parts=project.components.filter(c=>!['ground','netlabel','note','probe'].includes(c.type)),groups=new Map();
-  for(const c of parts){const key=c.type+'|'+c.value+'|'+(c.part||''),row=groups.get(key)||{name:c.part||c.name,value:format(c.value,c.unit),refs:[]};row.refs.push(c.ref);groups.set(key,row);}
-  const rows=[...groups.values()].map(r=>`<tr><td>${esc(r.refs.join(', '))}</td><td>${esc(r.name)}</td><td>${esc(r.value)}</td><td>${r.refs.length}</td></tr>`).join('');
-  const pages=project.pages||[];
-  if(pages.length){
-   art.classList.add('page-art');
-   const drawn=pages.map(p=>{const copy=art.cloneNode(true);copy.setAttribute('viewBox',[p.x,p.y,p.w,p.h].join(' '));return `<section class="page-sheet">${copy.outerHTML}</section>`;}).join('');
-   return `${drawn}<section><div class="sheet-frame"></div><h2>Lista de materiales</h2><table class="report"><thead><tr><th>Referencias</th><th>Componente</th><th>Valor</th><th>Cant.</th></tr></thead><tbody>${rows}</tbody></table><table class="title-block"><tr><td colspan="3"><b>${title}</b></td></tr><tr><td>Fecha: ${today}</td><td>Hoja ${pages.length+1} de ${pages.length+1}</td><td>CircuitLab Studio</td></tr></table></section>`;
-  }
-  return `<section><div class="sheet-frame"></div>${art.outerHTML}<table class="title-block"><tr><td colspan="3"><b>${title}</b></td></tr><tr><td>Fecha: ${today}</td><td>Hoja 1 de 2</td><td>CircuitLab Studio</td></tr></table></section><section><div class="sheet-frame"></div><h2>Lista de materiales</h2><table class="report"><thead><tr><th>Referencias</th><th>Componente</th><th>Valor</th><th>Cant.</th></tr></thead><tbody>${rows}</tbody></table><table class="title-block"><tr><td colspan="3"><b>${title}</b></td></tr><tr><td>Fecha: ${today}</td><td>Hoja 2 de 2</td><td>CircuitLab Studio</td></tr></table></section>`;
+  // Each sheet is cut to its own frame: the others are beside it on the canvas.
+  const box=a=>[a.x,a.y,a.w,a.h].join(' '),inside=art.innerHTML,drawing=(a,kind='')=>`<svg class="sheet-art ${kind}" viewBox="${box(a)}" preserveAspectRatio="xMidYMid meet"><svg x="${a.x}" y="${a.y}" width="${a.w}" height="${a.h}" viewBox="${box(a)}">${inside}</svg></svg>`;
+  const pages=project.pages||[],lists=materialPages(project),first=pages.length||1,frame='<div class="sheet-frame"></div>',block=n=>`<table class="title-block"><tr><td colspan="3"><b>${title}</b></td></tr><tr><td>Fecha: ${today}</td><td>Hoja ${n} de ${first+lists.length}</td><td>CircuitLab Studio</td></tr></table>`;
+  return (pages.length?pages.map(p=>`<section class="page-sheet">${drawing(p,'page-art')}</section>`).join(''):`<section>${frame}${drawing(area)}${block(1)}</section>`)
+   +lists.map((rows,k)=>`<section>${frame}<h2>Lista de materiales${k?' (continuación)':''}</h2><table class="report materials"><thead><tr><th>Referencias</th><th>Componente</th><th>Valor</th><th>Cant.</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.refs.join(', '))}</td><td>${esc(r.name)}</td><td>${esc(r.value)}</td><td>${r.refs.length}</td></tr>`).join('')}</tbody></table>${block(first+k+1)}</section>`).join('');
  }
  async exportSheet(){
-  let sheet=$('print-sheet');if(!sheet){sheet=document.createElement('div');sheet.id='print-sheet';document.body.append(sheet);}
-  sheet.innerHTML=this.sheetMarkup();
   const native=globalThis.circuitlabDesktop?.exportPdf;
   try{
+   const markup=this.api.atNaturalSize(area=>this.sheetMarkup(area));let sheet=$('print-sheet');if(!sheet){sheet=document.createElement('div');sheet.id='print-sheet';document.body.append(sheet);}
+   sheet.innerHTML=markup;
    if(native){const saved=await native({suggestedName:(this.api.project().name||'circuito').replace(/[^\p{L}\p{N} _-]/gu,'').trim()+'.pdf'});if(saved)this.api.toast('PDF guardado: '+saved.name);}
    else window.print();
   }catch(error){this.api.toast(error.message);}
