@@ -142,21 +142,35 @@ export class AnalysisPanel{
  run(){
   let request;
   try{request=this.buildRequest();}catch(error){this.showError(error.message);return;}
+  this.start(request).catch(()=>{});
+ }
+ /** Calculates what an assistant asks for and leaves it on the tab, with the form saying what was asked. */
+ compute(request){this.adopt(request);return this.start(request);}
+ start(request){
   this.cancel();
   this.worker=new Worker('./simulation-worker.mjs',{type:'module'});
   const id=++this.request,project=this.project();
   this.running=true;this.renderForm();this.renderBusy();
-  this.worker.onmessage=({data})=>{
-   if(data.id!==id)return;
-   this.finish();
-   if(data.error){this.showError(data.error);if(data.components?.length)this.focusComponents(data.components);return;}
-   this.result=data.result;this.renderForm();this.renderResult();
-  };
-  this.worker.onerror=()=>{this.finish();this.showError('No se pudo ejecutar el análisis.');};
-  this.worker.postMessage({id,kind:'analysis',project,request});
+  return new Promise((resolve,reject)=>{
+   this.abandon=reject;const fail=(message,components)=>{this.finish();this.showError(message);if(components?.length)this.focusComponents(components);reject(Error(message));};
+   this.worker.onmessage=({data})=>{
+    if(data.id!==id)return;if(data.error){fail(data.error,data.components);return;}
+    this.finish();this.result=data.result;this.renderForm();this.renderResult();resolve(data.result);
+   };
+   this.worker.onerror=()=>fail('No se pudo ejecutar el análisis.');
+   this.worker.postMessage({id,kind:'analysis',project,request});
+  });
+ }
+ adopt(r){
+  const f=this.form,p=this.project(),text=v=>String(v),put=(name,value)=>{if(value!==undefined&&value!==null)f[name]=text(value);},target=t=>t&&t.component+'|'+t.property,all=availableOutputs(p,this.simulation()),key=o=>[o.kind,o.component,o.terminal??''].join('|');
+  this.tab=r.type;this.result=null;put('source',r.source);put('target',target(r.target));put('runs',r.runs);put('fundamental',r.fundamental);put('harmonics',r.harmonics);put('frequency',r.frequency);put('measure',r.measure);
+  if(r.type==='dc'){put('dcStart',r.start);put('dcStop',r.stop);put('dcPoints',r.points);put('dcScale',r.scale);f.secondTarget=target(r.second)||'';}else{put('start',r.start);put('stop',r.stop);put('points',r.points);}
+  if(r.values)f.values=r.values.join('; ');if(r.analysis){f.subType=r.analysis.type;put('duration',r.analysis.duration);put('steps',r.analysis.steps);put('start',r.analysis.start);put('stop',r.analysis.stop);}
+  const same=o=>o&&all.find(q=>q.kind===o.kind&&(o.kind==='node'?q.node===o.node:q.component===o.component));if(r.type==='thevenin'){const a=same(r.positive),b=same(r.negative);if(a)f.nodePositive=a.component+'|'+a.terminal;f.nodeNegative=b?b.component+'|'+b.terminal:'';f.exclude=r.exclude||'';}
+  const chosen=(r.outputs||[]).map(same).filter(Boolean);if(chosen.length)this.selected=chosen.map(key);
  }
  finish(){this.running=false;this.worker?.terminate();this.worker=null;this.renderForm();}
- cancel(){if(this.worker){this.worker.terminate();this.worker=null;this.running=false;this.renderForm();this.renderIdle();}}
+ cancel(){if(this.worker){this.worker.terminate();this.worker=null;this.running=false;this.abandon?.(Error('Se cortó el análisis.'));this.renderForm();this.renderIdle();}}
  parts(){const q=s=>this.element.querySelector(s);return {empty:q('.analysis-empty'),plot:q('.analysis-plot'),html:q('.analysis-html'),metrics:q('.analysis-metrics'),warnings:q('.analysis-warnings')};}
  show(which){const parts=this.parts();for(const [name,el]of Object.entries(parts))el.hidden=!which.includes(name);return parts;}
  renderIdle(){const {empty}=this.show(['empty']);empty.innerHTML=`<p>${esc(hints[this.tab])}</p><span>Configurá el análisis y presioná Calcular.</span>`;}

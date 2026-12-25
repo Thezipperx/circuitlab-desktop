@@ -14,23 +14,26 @@ export function statistics(times,values){
  const frequency=crossings.length>=2?(crossings.length-1)/(crossings.at(-1)-crossings[0]):null;
  return {mean,min,max,peakToPeak:max-min,rms,frequency:max-min<=scale*Number.EPSILON*32?null:frequency};
 }
-// Edge and duty metrics of a repetitive signal, using 10-90 % crossing times.
+// Edge and duty metrics of a repetitive signal, using 10-90 % crossing times. The duty is the share of the time that the
+// signal spends above half way, over whole periods where there is one. `sampled` says that an edge has samples in
+// between: without them it is faster than the capture can tell, and its time is only an upper limit.
 export function pulseMetrics(times,values){
  if(times.length<8)return null;
  let low=Infinity,high=-Infinity;
  for(const v of values){if(v<low)low=v;if(v>high)high=v;}
  const span=high-low;if(!(span>Math.max(Math.abs(high),Math.abs(low))*1e-6))return null;
  const a=low+.1*span,b=low+.9*span,mid=low+.5*span,cross=(i,level)=>times[i-1]+(times[i]-times[i-1])*(level-values[i-1])/(values[i]-values[i-1]);
- let rise=null,fall=null,lastLow=null,lastHigh=null,above=0;
+ let rise=null,fall=null,lastLow=null,lastHigh=null,above=0,first=null,last=null,from=0;const sampled={rise:false,fall:false};
  for(let i=1;i<values.length;i++){
-  const dt=times[i]-times[i-1];
-  if((values[i]+values[i-1])/2>mid)above+=dt;
-  if(values[i-1]<a&&values[i]>=a)lastLow=cross(i,a);
-  if(values[i-1]<b&&values[i]>=b&&lastLow!==null&&rise===null)rise=cross(i,b)-lastLow;
-  if(values[i-1]>b&&values[i]<=b)lastHigh=cross(i,b);
-  if(values[i-1]>a&&values[i]<=a&&lastHigh!==null&&fall===null)fall=cross(i,a)-lastHigh;
+  const dt=times[i]-times[i-1],p=values[i-1]-mid,q=values[i]-mid;
+  if(p<0&&q>=0){last={time:cross(i,mid),above};first??=last;}
+  above+=dt*(p>=0&&q>=0?1:p<0&&q<0?0:Math.max(p,q)/Math.abs(q-p));
+  if(values[i-1]<a&&values[i]>=a){lastLow=cross(i,a);from=i;}
+  if(values[i-1]<b&&values[i]>=b&&lastLow!==null&&rise===null){rise=cross(i,b)-lastLow;sampled.rise=i>from;}
+  if(values[i-1]>b&&values[i]<=b){lastHigh=cross(i,b);from=i;}
+  if(values[i-1]>a&&values[i]<=a&&lastHigh!==null&&fall===null){fall=cross(i,a)-lastHigh;sampled.fall=i>from;}
  }
- return {rise,fall,duty:above/(times.at(-1)-times[0])};
+ return {rise,fall,sampled,duty:last&&last.time>first.time?(last.above-first.above)/(last.time-first.time):above/(times.at(-1)-times[0])};
 }
 // Total harmonic distortion from the first ten harmonics of the dominant tone.
 export function harmonicDistortion(times,values,{harmonics=10}={}){

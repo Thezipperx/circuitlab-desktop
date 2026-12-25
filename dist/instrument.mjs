@@ -25,7 +25,7 @@ export class InstrumentView {
   const mode=$('scope-view').value;$('scope-view').closest('.instrument-tabs').querySelector('.scope-menu').classList.toggle('fft-active',mode==='fft');$('cursor-mode').disabled=$('cursor-active').disabled=mode!=='time';
   svg.setAttribute('aria-label',mode==='xy'?'Gráfico XY de Lissajous':mode==='fft'?'Espectro de amplitud FFT':'Osciloscopio temporal con cursores');
   let out='',reading='';try{({out,reading}=mode==='xy'?this.xy():mode==='fft'?this.fft():this.time());}catch(err){out=text(W/2,H/2,err.message,'#e7ba66','middle');reading='';}
-  if(!result)out+=text(W/2,H/2,'Ejecutá la simulación','#989ca5','middle');
+  if(!result)out+=text(W/2,H/2-10,'Ejecutá la simulación','#989ca5','middle');
   if(!data.compatible&&$('scope-math').value!=='none'){const missing=data.traces.filter(t=>t.available===false).map(t=>t.name);reading=data.incompatibility==='unavailable'?`Operación no disponible: ${missing.length===1?'la señal '+missing[0]+' no está disponible':'las señales '+missing.join(' y ')+' no están disponibles'}.`:'Operación no disponible: A y B tienen unidades distintas.';}
   svg.innerHTML=out;const note=result?.resolutionWarning&&(liveMode&&this.context.chips?'Pocos puntos por ciclo: elegí un s/div menor.':result.resolutionWarning)||(result?.historyPartial?'Historial parcial: se conservan muestras consecutivas recientes sin alterar su frecuencia.':'')||(result?.protocol?.captureLimited?'Captura parcial: reducí s/div para ver todos los pulsos.':'');$('cursor-reading').textContent=[reading,note].filter(Boolean).join(' · ');const axis=svg.nextElementSibling;axis.style.marginLeft=this.geom.left+'px';axis.style.marginRight=(W-this.geom.left-this.geom.width)+'px';
   this.measures();
@@ -39,7 +39,7 @@ export class InstrumentView {
    const say=v=>format(Math.abs(v)<s.peakToPeak*1e-6?0:v,t.unit),mark=marks?.channels.find(c=>c.name===t.name),cells=mark?[['En T1',say(mark.a)],['En T2',say(mark.b)],['Diferencia',say(mark.delta)]]:[];
    if(automatic){
     cells.push(['RMS',format(s.rms,t.unit)],['pp',format(s.peakToPeak,t.unit)],['Media',this.context.chips?say(s.mean):format(s.mean,t.unit)]);
-    if(s.frequency){const p=pulseMetrics(times,values);let thd=null;try{thd=harmonicDistortion(times,values);}catch{}cells.push(['f',format(s.frequency,'Hz')]);if(p){cells.push(['Ciclo',(p.duty*100).toFixed(1)+' %']);if(p.rise!==null)cells.push(['tr',format(p.rise,'s')]);if(p.fall!==null)cells.push(['tf',format(p.fall,'s')]);}if(thd!==null)cells.push(['THD',(thd*100).toFixed(2)+' %']);}
+    if(s.frequency){const p=pulseMetrics(times,values);let thd=null;try{thd=harmonicDistortion(times,values);}catch{}cells.push(['f',format(s.frequency,'Hz')]);if(p){cells.push(['Ciclo',(p.duty*100).toFixed(1)+' %']);for(const [name,edge]of [['tr','rise'],['tf','fall']])if(p[edge]!==null)cells.push([name,(p.sampled[edge]?'':'< ')+format(p[edge],'s')]);}if(thd!==null)cells.push(['THD',(thd*100).toFixed(2)+' %']);}
    }
    return {trace:t,cells};
   }).filter(Boolean);

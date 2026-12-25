@@ -2,29 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import {spawn} from 'node:child_process';
-import {createRequire} from 'node:module';
-import {commandList,runCommand,installAutomation} from '../dist/automation.mjs';
-import {loadExample} from '../dist/examples.mjs';
-import {validateProject} from '../dist/project.mjs';
-import {KicadImport} from '../dist/kicad/open.mjs';
-
-const require=createRequire(import.meta.url);
-const {createAutomation}=require('../desktop/automation.cjs');
-const {atomicWrite}=require('../desktop/security.cjs');
+import {commandList,runCommand} from '../dist/automation.mjs';
+import {editor,desktop} from './assistant-fixture.mjs';
 
 test('sin editor abierto los comandos responden con un error',async()=>{
  assert.deepEqual(await runCommand('schematic.parts'),{ok:false,error:'El editor no está listo.'});
 });
-// An editor without a window: a project, its undo history and the KiCad reader.
-function editor(id='rc'){
- const state={project:loadExample(id),undo:0},load=p=>{state.project=validateProject(p);};
- const kicad=new KicadImport({toast(){},load});
- const api=installAutomation({project:()=>state.project,result:()=>null,kicad,load,edit:change=>{state.undo++;change();}},{});
- return {state,api,run:async(name,args)=>{const reply=await runCommand(name,args);assert.equal(reply.ok,true,reply.error);return JSON.parse(JSON.stringify(reply.result));}};
-}
 test('cada comando dice qué control de la interfaz hace lo mismo, o que no lo hay',()=>{
  const list=commandList();
  for(const c of list){
@@ -37,6 +21,7 @@ test('cada comando dice qué control de la interfaz hace lo mismo, o que no lo h
 test('los comandos responden con un error claro y nunca con una excepción',async()=>{
  editor();
  for(const name of ['no.existe','toString'])assert.deepEqual(await runCommand(name),{ok:false,error:`No existe el comando ${name}. Usá help para ver la lista.`});
+ assert.match((await runCommand('schematic.borrar')).error,/schematic\.remove/);assert.match((await runCommand('simulation.run',{duracion:1})).error,/no tiene el parámetro duracion.*duration/);assert.match((await runCommand('app.info',[1])).error,/objeto/);
  for(const [name,args,text]of [['schematic.set',{ref:'R99',values:{value:1}},/R99/],['schematic.set',{ref:'R1',values:{id:'x'}},/no tiene la propiedad id/],['schematic.set',{ref:'R1',values:{value:-1}},/mayor que cero/],['simulation.run',{signals:['V(NADA)']},/schematic\.signals/],['simulation.run',{steps:1e9},/steps/],['simulation.analyze',{type:'magia'},/type/],['project.load',{project:{}},/inválido/],['schematic.parts',{refs:'R1'},/refs/]]){
   const reply=await runCommand(name,args);
   assert.equal(reply.ok,false,name);assert.match(reply.error,text);
@@ -51,7 +36,7 @@ test('un asistente lee, cambia y simula el circuito abierto',async()=>{
  assert.ok(signals.some(s=>s.startsWith('V(')));assert.ok(targets.includes(ref+'.value'));
  const before=(await run('simulation.run',{mode:'dc',refs:[ref]})).parts[0];
  assert.deepEqual(await run('schematic.set',{ref,values:{value:'4k7'}}),{ref,values:{value:4700}});
- assert.equal(state.undo,1);
+ assert.equal(state.undo.length,1);
  const after=(await run('simulation.run',{mode:'dc',refs:[ref]})).parts[0];
  assert.notEqual(after.current,before.current);
  assert.ok(Math.abs(Math.abs(after.voltage/after.current)-4700)<1);
@@ -80,93 +65,99 @@ test('project.load abre un circuito hecho por un programa y project.get lo devue
  const {state,run}=editor('rc'),project=await run('project.get');project.name='Hecho a mano';
  assert.equal((await run('project.load',{project})).project,'Hecho a mano');
  assert.equal(state.project.name,'Hecho a mano');
- assert.ok((await run('project.examples')).length>100);
- assert.ok((await run('project.example',{id:'led'})).components>0);
+ assert.ok((await run('project.examples')).total>100);const found=await run('project.examples',{text:'555'});assert.ok(found.examples.length&&found.examples.every(e=>e.description));
+ assert.ok((await run('project.example',{id:'led'})).parts>0);
 });
 
-// ---- automation channel and MCP ------------------------------------------------------------------
-// A window that answers commands the way the page does, so the channel runs without Electron.
-async function fakeChannel(){
- const profileRoot=fs.mkdtempSync(path.join(os.tmpdir(),'clab-auto-'));
- const listeners=[];
- const app={getVersion:()=>'9.9.9',on:(event,fn)=>listeners.push([event,fn])};
- const page=async(command,args)=>command==='help'?[{name:'app.info',summary:'Resumen',ui:'Barra de estado',params:{}}]:command==='app.info'?{ok:true,result:{parts:3}}:command==='view.refresh'?{ok:true,result:{}}:command==='schematic.parts'?{ok:true,result:Array.from({length:5000},(_,i)=>({ref:'R'+i,x:i,y:i,rot:0,side:'F.Cu'}))}:command==='schematic.set'?(args.points?{ok:true,result:{segments:1}}:{ok:false,error:'points debe ser una lista'}):{ok:false,error:'No existe el comando '+command};
- const web={isDestroyed:()=>false,executeJavaScript:async code=>{const m=/run\(("(?:[^"\\]|\\.)*"),(.*)\)$/.exec(code);const command=JSON.parse(m[1]);const reply=await page(command,JSON.parse(m[2]));return command==='help'?{ok:true,result:reply}:reply;},invalidate(){},capturePage:async()=>({toPNG:()=>Buffer.from('png'),getSize:()=>({width:2,height:1})})};
- const automation=createAutomation({app,window:()=>({webContents:web}),ready:Promise.resolve(),readKicadBundle:async()=>({}),atomicWrite,profileRoot});
- const info=await automation.serve(0);
- return {info,profileRoot,close:()=>{for(const [e,fn]of listeners)if(e==='will-quit')fn();}};
-}
-test('el canal de automatización pide el token y no atiende páginas web',async()=>{
- const {info,profileRoot,close}=await fakeChannel();
- try{
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(profileRoot,'automation.json'),'utf8')).token,info.token);
-  const ask=(route,{token=info.token,body,origin}={})=>fetch(info.url+route,{method:body?'POST':'GET',headers:{...(token?{authorization:'Bearer '+token}:{}),...(origin?{origin}:{}),'content-type':'application/json'},body:body&&JSON.stringify(body)});
-  assert.equal((await ask('/commands',{token:''})).status,401);
-  assert.equal((await ask('/commands',{origin:'https://evil.example'})).status,403);
-  const list=await (await ask('/commands')).json();
-  assert.ok(list.result.some(c=>c.name==='file.openKicad')&&list.result.some(c=>c.name==='app.info'));
-  assert.deepEqual(await (await ask('/run',{body:{command:'app.info'}})).json(),{ok:true,result:{parts:3}});
-  const failed=await ask('/run',{body:{command:'nada'}});
-  assert.equal(failed.status,422);
-  const batch=await (await ask('/batch',{body:{commands:[{command:'app.info'},{command:'nada'},{command:'app.info'}]}})).json();
-  assert.deepEqual([batch.ok,batch.results.length],[false,2]);
-  const all=await (await ask('/batch',{body:{commands:[{command:'nada'},{command:'app.info'}],continueOnError:true}})).json();
-  assert.equal(all.results.length,2);
-  const shot=await (await ask('/run',{body:{command:'view.capture'}})).json();
-  assert.deepEqual([shot.result.png,shot.result.width],[Buffer.from('png').toString('base64'),2]);
- }finally{close();}
-});
-test('el servidor MCP habla el protocolo y maneja CircuitLab por el canal de automatización',async()=>{
- const {profileRoot,close}=await fakeChannel();
- const child=spawn(process.execPath,[path.resolve('desktop/mcp.cjs')],{stdio:['pipe','pipe','pipe'],env:{...process.env,CIRCUITLAB_PROFILE:profileRoot}});
- try{
-  let buffer='';const waiting=new Map();
-  child.stdout.on('data',d=>{buffer+=d;let i;while((i=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,i);buffer=buffer.slice(i+1);const m=JSON.parse(line);waiting.get(m.id)?.(m);}});
-  let n=0;const rpc=(method,params)=>new Promise(resolve=>{const id=++n;waiting.set(id,resolve);child.stdin.write(JSON.stringify({jsonrpc:'2.0',id,method,params})+'\n');});
-  const init=await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'prueba',version:'1'}});
-  assert.equal(init.result.serverInfo.name,'circuitlab');
-  assert.ok(init.result.capabilities.tools);
-  const tools=await rpc('tools/list',{});
-  assert.deepEqual(tools.result.tools.map(t=>t.name),['circuitlab_commands','circuitlab_run','circuitlab_batch','circuitlab_script','circuitlab_capture']);
-  // Lists come compact and without the interface notes unless asked for.
-  const brief=await rpc('tools/call',{name:'circuitlab_commands',arguments:{}}),full=await rpc('tools/call',{name:'circuitlab_commands',arguments:{detail:true}});
-  assert.ok(!brief.result.content[0].text.includes(String.fromCharCode(10)));
-  assert.ok(!JSON.parse(brief.result.content[0].text).some(c=>'ui' in c));
-  assert.ok(JSON.parse(full.result.content[0].text).some(c=>'ui' in c));
-  const run=await rpc('tools/call',{name:'circuitlab_run',arguments:{command:'app.info'}});
-  assert.deepEqual(JSON.parse(run.result.content[0].text),{parts:3});
-  const bad=await rpc('tools/call',{name:'circuitlab_run',arguments:{command:'nada'}});
-  assert.equal(bad.result.isError,true);
-  // A batch answers how many steps ran and which failed, not every result.
-  const steps=Array.from({length:1266},(_,i)=>({command:'schematic.set',args:{points:[[i,0],[i,1]]}}));
-  const many=await rpc('tools/call',{name:'circuitlab_batch',arguments:{commands:steps}});
-  assert.equal(many.result.content[0].text,'{"ok":true,"count":1266,"failed":[]}');
-  const broken=await rpc('tools/call',{name:'circuitlab_batch',arguments:{commands:[{command:'schematic.set',args:{points:[[0,0],[1,1]]}},{command:'schematic.set',args:{}},{command:'schematic.set',args:{points:[[0,0],[1,1]]}}],continueOnError:true}});
-  assert.deepEqual(JSON.parse(broken.result.content[0].text),{ok:false,count:3,failed:[{index:1,command:'schematic.set',error:'points debe ser una lista'}]});
-  assert.equal(broken.result.isError,true);
-  const detailed=await rpc('tools/call',{name:'circuitlab_batch',arguments:{commands:steps.slice(0,2),details:true}});
-  assert.equal(JSON.parse(detailed.result.content[0].text).results.length,2);
-  // The same plan from a file.
-  const plan=path.join(profileRoot,'plan.json');fs.writeFileSync(plan,JSON.stringify({commands:steps.slice(0,10)}));
-  const script=await rpc('tools/call',{name:'circuitlab_script',arguments:{path:plan}});
-  assert.equal(script.result.content[0].text,'{"ok":true,"count":10,"failed":[]}');
-  // A base64 picture never lands in the conversation.
-  assert.match((await rpc('tools/call',{name:'circuitlab_run',arguments:{command:'view.capture'}})).result.content[0].text,/circuitlab_capture/);
-  // A long answer is cut, and says so.
-  const long=JSON.parse((await rpc('tools/call',{name:'circuitlab_run',arguments:{command:'schematic.parts'}})).result.content[0].text);
-  assert.equal(long.truncated.total,5000);
-  assert.ok(long.items.length>100&&long.items.length<5000);
-  assert.match(long.truncated.note,/refs, signals, points o limit/);
-  const picture=await rpc('tools/call',{name:'circuitlab_capture',arguments:{}});
-  assert.deepEqual([picture.result.content[0].type,picture.result.content[0].mimeType],['image','image/png']);
-  const unknown=await rpc('otra/cosa',{});
-  assert.equal(unknown.error.code,-32601);
- }finally{child.kill();close();}
-});
 test('los cables reales y las piezas recomendadas también se manejan con comandos',async()=>{
- const {state,run}=editor('bridge-full'),before=state.undo,all=state.project.wires.length;
- const made=await run('schematic.cable',{length:20,section:.5});assert.equal(made.wires,all);assert.equal(made.resistance,.7);assert.ok(state.project.wires.every(w=>w.cable.length===20));assert.equal(state.undo,before+1);
+ const {state,run}=editor('bridge-full'),before=state.undo.length,all=state.project.wires.length;
+ const made=await run('schematic.cable',{length:20,section:.5});assert.equal(made.wires,all);assert.equal(made.resistance,.7);assert.ok(state.project.wires.every(w=>w.cable.length===20));assert.equal(state.undo.length,before+1);
  await run('schematic.cable',{wires:[1],ideal:true});assert.equal(state.project.wires[0].cable,undefined);assert.ok(state.project.wires[1].cable);
  assert.match((await runCommand('schematic.cable',{wires:[999],length:1})).error,/No existe el cable 999/);assert.match((await runCommand('schematic.cable',{length:-1})).error,/1 mm a 10 km/);
  const advice=await run('simulation.parts',{refs:['D1']});assert.match(advice.circuit[0],/puente/);assert.equal(advice.parts.length,1);assert.deepEqual(advice.parts[0].refs,['D1','D2','D3','D4']);assert.equal(advice.parts[0].options[0].part,'1N4148');assert.ok(advice.parts[0].needs.some(n=>/Tensión inversa/.test(n)));
+});
+test('un asistente arma un circuito, lo lee, lo cambia y lo deshace',async()=>{
+ const {state,run,refuse}=editor(null);
+ const made=await run('project.build',{name:'Filtro',parts:[{ref:'V1',type:'ac',value:1,frequency:1000,pins:['IN','GND']},{ref:'R1',type:'resistor',value:'1k',pins:['IN','OUT']},{ref:'C1',type:'capacitor',value:'100n',pins:['OUT','GND']}]});
+ assert.deepEqual([made.parts,made.problems,made.nets.sort()],[3,[],['IN','OUT']]);
+ assert.deepEqual((await run('project.describe',{refs:['R1']})).parts,[{ref:'R1',type:'resistor',value:1000,pins:['IN','OUT']}]);
+ assert.deepEqual(await run('schematic.set',{parts:{R1:{value:'2k2'},C1:{value:'47n',esr:'10m'}}}),{changed:{R1:{value:2200},C1:{value:4.7e-8,esr:.01}}});
+ assert.deepEqual((await run('schematic.add',{parts:[{ref:'RL',type:'resistor',value:'10k',pins:['OUT','GND']}]})).added,['RL']);
+ assert.equal((await run('schematic.connect',{pins:['RL.1','V1.+']})).net,'IN');assert.equal((await run('edit.undo')).undone,1);
+ await run('schematic.rename',{ref:'RL',to:'RC'});await run('schematic.remove',{refs:['RC']});assert.equal((await run('schematic.parts')).total,3);
+ assert.equal((await run('edit.undo',{steps:2})).undone,2);assert.ok((await run('schematic.parts')).parts.some(p=>p.ref==='RL'));assert.equal((await run('edit.redo')).redone,1);
+ const count=state.undo.length;assert.match(await refuse('schematic.set',{parts:{R1:{value:'3k'},C1:{value:'nada'}}}),/C1 value/);assert.equal(state.undo.length,count);assert.equal(state.project.components.find(c=>c.ref==='R1').value,2200);
+ assert.deepEqual((await run('schematic.materials')).materials.map(m=>m.refs).flat().sort(),['C1','R1','RC','V1']);assert.match((await run('schematic.materials',{format:'csv'})).text,/^Referencia,/);
+});
+test('una simulación contesta medidas, y muestras solo si se piden',async()=>{
+ const {run,refuse}=editor(null);await run('project.build',{parts:[{ref:'V1',type:'ac',value:10,frequency:1000,pins:['A','GND']},{ref:'V2',type:'pulse',value:5,frequency:2000,duty:.25,pins:['P','GND']},{ref:'R1',type:'resistor',value:100,pins:['A','GND']},{ref:'R2',type:'resistor',value:'1k',pins:['P','A']}]});
+ const r=await run('simulation.run',{duration:'10m',signals:['V(A)','P','V(P,A)','I(R1)','P(R1)','V(R1.1)'],refs:['R1']}),[a,p,,i,w]=r.signals;
+ assert.equal(r.time,undefined);assert.ok(Math.abs(a.max-10)<.01&&Math.abs(a.rms-7.071)<.01&&Math.abs(a.mean)<.01&&Math.abs(a.frequency-1000)<1);
+ assert.ok(Math.abs(p.mean-1.25)<.02&&Math.abs(p.duty-.25)<.01&&Math.abs(p.frequency-2000)<2&&p.unit==='V');assert.ok(Math.abs(i.max-.1)<1e-3&&i.unit==='A');assert.ok(Math.abs(w.mean-.5)<.01&&w.unit==='W');
+ assert.equal(r.signals[5].max,a.max);assert.equal(r.parts.length,1);assert.ok(Math.abs(r.parts[0].meanPower-.5)<.01&&Math.abs(r.parts[0].peakVoltage-10)<.01);assert.deepEqual(r.damaged,[]);assert.equal(r.overloaded[0].ref,'R1');
+ // Few points of a fast signal would draw another one: then the limits of each stretch come instead.
+ const few=await run('simulation.run',{duration:.01,signals:['V(A)'],points:7});assert.equal(few.signals[0].values,undefined);assert.ok(Math.min(...few.signals[0].low)<-9.9&&Math.max(...few.signals[0].high)>9.9);assert.match(few.note,/from y to/);assert.equal(few.time.length,7);
+ const close=await run('simulation.run',{duration:.01,signals:['V(A)'],points:21,from:.002,to:.003});assert.equal(close.signals[0].values.length,21);assert.equal(close.from,.002);assert.ok(Math.abs(close.signals[0].values[5]-10)<.1);
+ assert.match(await refuse('simulation.run',{signals:['V(NADA)']}),/Redes con nombre: .*A/);assert.match(await refuse('simulation.run',{duration:.01,from:1,to:2}),/dentro de la captura/);assert.match(await refuse('simulation.run',{refs:['R7']}),/R7/);assert.match(await refuse('simulation.result'),/simulation\.run/);
+ const dc=await run('simulation.run',{mode:'dc',signals:['V(A)']});assert.equal(typeof dc.signals[0].value,'number');assert.equal(dc.parts.length,4);
+});
+test('con una ventana, la simulación corre aparte: se la espera, se la retoma y se la corta',async()=>{
+ let answer=null,result=null,shown=null;const engine=await import('../dist/engine.mjs');
+ const {state,run,refuse}=editor('rc',s=>({result:()=>result,simulate:({mode,plan})=>new Promise((resolve,reject)=>{answer={go:()=>{result=engine.simulate(s.project,{mode,duration:plan.duration,steps:plan.steps});resolve(result);},reject};}),cancel:()=>answer?.reject(Error('Se canceló el cálculo.')),status:()=>({progress:.4,time:.001,of:.002}),show:what=>{shown=what;}}));
+ const wait=async()=>{while(!answer)await new Promise(r=>setTimeout(r,1));},first=run('simulation.run',{duration:.002,signals:['V(C1)'],wait:.05});await wait();
+ const late=await first;assert.equal(late.running,true);assert.equal(late.progress,.4);assert.match(late.note,/simulation\.result/);assert.equal(shown.signals.length,1);assert.equal((await run('app.info')).running.progress,.4);
+ assert.match(await refuse('simulation.run',{}),/cálculo en curso/);const second=run('simulation.result',{wait:5});answer.go();assert.equal((await second).signals[0].name,'V(C1)');
+ assert.equal((await run('simulation.result',{signals:['I(R1)'],from:.001})).signals[0].unit,'A');assert.match((await run('simulation.table',{signals:['V(C1)']})).text,/^"tiempo_s","V\(C1\) \[V\]"\n[\d.e-]+,[\d.e-]+\n/);
+ answer=null;result=null;const third=runCommand('simulation.run',{wait:5});await wait();assert.equal((await run('simulation.cancel')).cancelled,true);assert.match((await third).error,/canceló/);assert.equal((await run('simulation.cancel')).cancelled,false);assert.match(await refuse('simulation.result'),/cambió/);assert.ok(state.project);
+});
+test('los programas de las placas se cargan comprobados',async()=>{
+ const {state,run,refuse}=editor('component-arduino'),before=(await run('firmware.get',{ref:'U1'})).source;assert.match(before,/setup/);
+ assert.match(await refuse('firmware.set',{ref:'U1',source:'void setup() {\n  pinMode(13, OUTPUT)\n}\nvoid loop() {}'}),/[Ll]ínea [23]/);assert.equal((await run('firmware.get',{ref:'U1'})).source,before);
+ assert.equal((await run('firmware.set',{ref:'U1',source:'void setup() { Serial.begin(9600); Serial.println("hola"); }\nvoid loop() {}'})).lines,2);assert.equal(state.undo.length,1);assert.match(await refuse('firmware.get',{ref:'R1'}),/no lleva programa|No hay ninguna parte/);assert.match(await refuse('firmware.serial',{ref:'U1'}),/simulation\.run/);
+});
+
+// ---- the channel of the desktop process ----------------------------------------------------------------
+test('el canal de automatización pide el token y no atiende páginas web',async()=>{
+ const d=await desktop();
+ try{
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d.profileRoot,'automation.json'),'utf8')).token,d.info.token);
+  assert.equal((await d.ask('/commands',{token:''})).status,401);assert.equal((await d.ask('/commands',{token:'x'.repeat(48)})).status,401);
+  assert.equal((await d.ask('/commands',{headers:{origin:'https://evil.example'}})).status,403);assert.equal((await d.ask('/nada')).status,404);
+  const names=(await d.ask('/commands')).result.map(c=>c.name);for(const name of ['file.open','file.save','file.export','view.capture','app.info','project.build'])assert.ok(names.includes(name),name);assert.equal(new Set(names).size,names.length);
+  const health=(await d.ask('/health')).result;assert.deepEqual([health.version,health.hidden,health.busy],['9.9.9',false,null]);
+  assert.equal((await d.command('app.info')).result.project.parts,3);const failed=await d.command('nada');assert.equal(failed.status,422);assert.equal(failed.ok,false);
+  const batch=await d.ask('/batch',{body:{commands:[{command:'app.info'},{command:'nada'},{command:'app.info'}]}});assert.deepEqual([batch.ok,batch.results.length],[false,2]);
+  assert.equal((await d.ask('/batch',{body:{commands:[{command:'nada'},{command:'app.info'}],continueOnError:true}})).results.length,2);
+  const shot=await d.command('view.capture');assert.deepEqual([shot.result.png,shot.result.width],[Buffer.from('png').toString('base64'),2]);
+  assert.equal((await d.ask('/quit',{body:{}})).status,409);assert.equal(d.quits(),0);
+ }finally{await d.close();}
+ assert.equal(fs.existsSync(path.join(d.profileRoot,'automation.json')),false);
+});
+test('los archivos se abren y se guardan por su ruta, sin pisar otros',async()=>{
+ const d=await desktop(),at=name=>path.join(d.profileRoot,name),error=async(command,args)=>(await d.command(command,args)).error;
+ try{
+  assert.match(await error('file.save',{}),/falta path/);assert.match(await error('file.save',{path:'suelto.circuitlab'}),/ruta completa/);
+  const saved=await d.command('file.save',{path:at('uno')});assert.equal(saved.result.file,at('uno.circuitlab'));assert.equal(d.file(),at('uno.circuitlab'));assert.equal(d.state.saved.name,'uno.circuitlab');
+  await d.command('schematic.set',{ref:'R1',values:{value:'5k6'}});assert.equal((await d.command('file.save',{})).ok,true);assert.equal(JSON.parse(fs.readFileSync(at('uno.circuitlab'),'utf8')).components.find(c=>c.ref==='R1').value,5600);
+  fs.writeFileSync(at('ajeno.circuitlab'),'{}');assert.match(await error('file.save',{path:at('ajeno.circuitlab')}),/Ya existe.*overwrite/);assert.equal(fs.readFileSync(at('ajeno.circuitlab'),'utf8'),'{}');assert.equal((await d.command('file.save',{path:at('ajeno.circuitlab'),overwrite:true})).ok,true);
+  await d.command('project.example',{id:'led'});const opened=await d.command('file.open',{path:at('uno.circuitlab')});assert.equal(opened.result.components,d.state.project.components.length);assert.equal(d.state.project.components.find(c=>c.ref==='R1').value,5600);
+  fs.writeFileSync(at('red.cir'),'Divisor\nV1 a 0 DC 10\nR1 a b 1k\nR2 b 0 1k\n.end');assert.equal((await d.command('file.open',{path:at('red.cir')})).result.parts,3);
+  assert.equal((await d.command('file.export',{path:at('sale.cir')})).ok,true);assert.match(fs.readFileSync(at('sale.cir'),'utf8'),/R1 /);assert.equal((await d.command('file.export',{path:at('piezas.csv'),what:'materiales'})).ok,true);assert.match(fs.readFileSync(at('piezas.csv'),'utf8'),/^Referencia/);
+  fs.writeFileSync(at('programa.ino'),'void setup() {}\nvoid loop() {}');await d.command('project.example',{id:'component-arduino'});assert.equal((await d.command('firmware.load',{ref:'U1',path:at('programa.ino')})).result.loaded,true);
+  assert.match(await error('file.open',{path:at('no-esta.circuitlab')}),/No existe el archivo/);assert.match(await error('file.open',{path:at('uno.exe')}),/\.circuitlab/);assert.match(await error('file.export',{path:at('uno.exe')}),/\.png/);assert.match(await error('file.save',{ruta:'x'}),/no tiene el parámetro ruta/);
+  const shot=at('foto.png');assert.equal((await d.command('view.capture',{path:shot})).ok,true);assert.equal((await d.command('view.capture',{path:shot})).ok,true,'lo que se hizo en esta sesión se puede repetir');fs.writeFileSync(at('mia.png'),'x');assert.match(await error('view.capture',{path:at('mia.png')}),/Ya existe/);
+ }finally{await d.close();}
+});
+test('un pedido que se abandona se corta, y los demás siguen en orden',async()=>{
+ let hold=null,cancelled=0;const d=await desktop({more:()=>({simulate:()=>new Promise((resolve,reject)=>{hold=reject;}),cancel:()=>{cancelled++;hold?.(Error('Se canceló el cálculo.'));},show(){}})});
+ try{
+  const abort=new AbortController(),run=fetch(d.info.url+'/run',{method:'POST',signal:abort.signal,headers:{authorization:'Bearer '+d.info.token},body:JSON.stringify({command:'simulation.run',args:{wait:30}})}).catch(e=>e.name);
+  while(!hold)await new Promise(r=>setTimeout(r,2));assert.equal((await d.ask('/status')).result.busy.command,'simulation.run');assert.equal((await d.ask('/status')).result.simulation.busy,true);
+  // The state is told while the simulation goes on; the rest waits for its turn.
+  assert.ok((await d.command('app.info')).ok);const next=d.command('schematic.check');abort.abort();assert.equal(await run,'AbortError');assert.equal((await next).ok,true);assert.equal(cancelled,1);assert.equal((await d.ask('/health')).result.busy,null);
+ }finally{await d.close();}
+});
+test('una ventana oculta la cierra quien la abrió, y el acceso cortado queda dicho',async()=>{
+ const d=await desktop({options:{hidden:true}});assert.equal((await d.ask('/quit',{body:{}})).ok,true);await new Promise(r=>setTimeout(r,90));assert.equal(d.quits(),1);
+ await d.automation.stop({refuse:true});assert.equal(JSON.parse(fs.readFileSync(path.join(d.profileRoot,'automation.json'),'utf8')).refused,true);await assert.rejects(d.ask('/health'));await d.close();
 });

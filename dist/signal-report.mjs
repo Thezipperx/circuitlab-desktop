@@ -1,0 +1,106 @@
+// What a capture says of some signals, in the numbers that a person reads on an oscilloscope with its measures on.
+// The signals are written as V(OUT), V(U1.OUT), V(A,B), V(R1), I(R1) or P(R1); the name of a net alone is its voltage.
+import {topology} from './engine.mjs';
+import {netNames} from './circuit-builder.mjs';
+import {findTerminal,terminalNames} from './terminals.mjs';
+import {signalChoice} from './net-ui.mjs';
+import {nodeAt,readingAt} from './packed-series.mjs';
+import {statistics,pulseMetrics} from './measurements.mjs';
+
+const drawing=new Set(['note','netlabel','ground']);
+export const tidy=(v,digits=6)=>typeof v==='number'?Number.isFinite(v)?Number(v.toPrecision(digits)):null:v;
+
+/** Finds signals by their name. Each one says what it is made of, and the choice that shows it on the scope. */
+export function findSignals(project,texts,top=topology(project)){
+ const names=netNames(project,top),nodes=new Map();for(const [node,name]of names)if(!nodes.has(name))nodes.set(name,node);const parts=project.components.filter(c=>!drawing.has(c.type));
+ const refused=text=>{const nets=[...names.values()].filter(n=>!n.includes('.')&&n!=='GND').slice(0,14);return Error(`No existe la señal ${text}. ${nets.length?'Redes con nombre: '+nets.join(', ')+'. ':''}También sirven V(R1.2), V(U1.OUT), V(A,B), I(R1) y P(R1); schematic.signals da la lista.`);};
+ const nodeOf=text=>{
+  const t=text.trim();if(t==='0'||/^gnd$/i.test(t))return -1;if(nodes.has(t))return nodes.get(t);
+  if(t.includes('.')){try{const {component,terminals}=findTerminal(parts,t);return top.cp[component.id][terminals[0]];}catch{return null;}}
+  const close=[...nodes].filter(([n])=>n.toLowerCase()===t.toLowerCase());return close.length===1?close[0][1]:null;
+ };
+ // Any terminal of the net serves to point at it on the drawing; its label, if it has one, is the best.
+ const anchor=node=>{if(node===-1)return {kind:'reference'};const c=project.components.find(c=>c.type==='netlabel'&&top.cp[c.id][0]===node)||parts.find(c=>top.cp[c.id].includes(node));return {kind:'terminal',componentId:c.id,terminal:top.cp[c.id].indexOf(node)};};
+ return texts.map(text=>{
+  const m=/^\s*([VIP])\s*\((.+)\)\s*$/i.exec(text),kind=m?m[1].toUpperCase():'V',inside=(m?m[2]:text).trim(),pair=kind==='V'?inside.split(','):[inside];
+  if(pair.length===2){const [a,b]=pair.map(nodeOf);if(a===null||b===null)throw refused(text);return {name:`V(${inside})`,unit:'V',a,b,choice:signalChoice({kind:'voltage',positive:anchor(a),negative:anchor(b)}),quantity:'voltage'};}
+  if(kind==='V'){
+   const node=nodeOf(inside);
+   if(node!==null){const at=anchor(node),c=project.components.find(c=>c.id===at.componentId);return {name:`V(${inside})`,unit:'V',a:node,b:-1,choice:signalChoice({kind:'voltage',positive:at,negative:{kind:'reference'}}),quantity:'voltage',output:c?{kind:'node',component:c.id,terminal:at.terminal,node,label:`V(${inside})`,unit:'V'}:null};}
+  }
+  const [ref,key]=inside.split('.'),c=parts.find(c=>c.ref===ref)||parts.find(c=>c.ref.toLowerCase()===ref.toLowerCase());if(!c||key!==undefined&&kind!=='I')throw refused(text);
+  if(kind==='I'&&key!==undefined){const {terminals}=findTerminal(parts,c.ref+'.'+key);return {name:`I(${c.ref}.${key})`,unit:'A',component:c.id,terminal:terminals[0],choice:c.id,quantity:'current'};}
+  const quantity={V:'voltage',I:'current',P:'power'}[kind],two=top.cp[c.id].length===2;
+  return {name:`${kind}(${c.ref})`,unit:{V:'V',I:'A',P:'W'}[kind],component:c.id,quantity,choice:kind==='P'?null:c.id,output:kind==='P'?null:{kind:kind==='V'?'drop':'current',component:c.id,label:`${kind}(${c.ref})`,unit:kind==='V'?'V':'A',allowed:two}};
+ });
+}
+/** The value of a signal at a row of the capture. */
+export const valueAt=(signal,row)=>{
+ if(signal.component===undefined)return nodeAt(row,signal.a)-nodeAt(row,signal.b);
+ const r=readingAt(row,signal.component);return (signal.terminal===undefined?r?.[signal.quantity]:r?.terminalCurrents?.[signal.terminal])??0;
+};
+/** The nets with their names, and what can be measured without looking them up. */
+export function listSignals(project){
+ const names=netNames(project);
+ return {nets:[...names.values()].filter(n=>n!=='GND'),parts:project.components.filter(c=>!drawing.has(c.type)&&terminalNames(c).length===2).map(c=>c.ref)};
+}
+
+// The measures of a stretch, by its real length in time: the samples are not evenly spaced.
+function measures(times,values){
+ // What is left of adding thousands of samples up is not a level.
+ const s=statistics(times,values),none=v=>Math.abs(v)<1e-9*Math.max(Math.abs(s.min),Math.abs(s.max))?0:v,out={min:none(s.min),max:none(s.max),mean:none(s.mean),rms:s.rms,final:none(values.at(-1))};
+ if(s.frequency){
+  out.frequency=s.frequency;const p=pulseMetrics(times,values),period=1/s.frequency;
+  // The edges only say something of a square wave.
+  if(p&&p.rise!==null&&p.fall!==null&&p.rise+p.fall<period*.2)Object.assign(out,{duty:p.duty,...(p.sampled.rise?{rise:p.rise}:{}),...(p.sampled.fall?{fall:p.fall}:{})});
+ }
+ return Object.fromEntries(Object.entries(out).map(([k,v])=>[k,tidy(v)]));
+}
+const between=(times,values,t)=>{let lo=0,hi=times.length-1;if(t<=times[0])return values[0];if(t>=times[hi])return values[hi];while(hi-lo>1){const m=lo+hi>>1;if(times[m]<=t)lo=m;else hi=m;}return values[lo]+(values[hi]-values[lo])*(t-times[lo])/(times[hi]-times[lo]);};
+/** A signal in a few points. If it moves between them more than they show, its limits in each stretch instead. */
+export function sample(times,values,count){
+ const from=times[0],to=times.at(-1),at=Array.from({length:count},(_,k)=>from+(to-from)*k/(count-1)),points=at.map(t=>between(times,values,t));
+ let low=Infinity,high=-Infinity;for(const v of values){if(v<low)low=v;if(v>high)high=v;}const allowed=(high-low)*.08;
+ const lows=new Array(count).fill(Infinity),highs=new Array(count).fill(-Infinity),step=(to-from)/(count-1)||1;let hidden=false;
+ for(let i=0;i<times.length;i++){
+  const place=(times[i]-from)/step,k=Math.min(count-1,Math.round(place)),left=Math.min(count-2,Math.floor(place)),drawn=points[left]+(points[left+1]-points[left])*(place-left);
+  if(values[i]<lows[k])lows[k]=values[i];if(values[i]>highs[k])highs[k]=values[i];if(Math.abs(values[i]-drawn)>allowed)hidden=true;
+ }
+ if(!hidden||high===low)return {values:points.map(v=>tidy(v,5))};
+ for(let k=0;k<count;k++)if(lows[k]===Infinity)lows[k]=highs[k]=points[k];
+ return {low:lows.map(v=>tidy(v,5)),high:highs.map(v=>tidy(v,5))};
+}
+
+const kept=(c,last)=>!drawing.has(c.type)&&c.type!=='kicadpart'&&!!last.readings[c.id];
+/** What went wrong with the parts: the damaged ones, and those that would be if this went on. */
+export function troubles(project,readings){
+ const list=project.components.map(c=>({ref:c.ref,...readings[c.id]?.effect}));
+ return {damaged:list.filter(e=>e.failed).map(({ref,reason})=>({ref,reason})),overloaded:list.filter(e=>!e.failed&&e.warning).map(({ref,warning,level})=>({ref,reason:warning,times:tidy(level,3)}))};
+}
+const MANY=30;
+/** The answer to a simulation: the signals measured, the parts, and what a person would notice on the screen. */
+export function report(project,result,{signals,refs,points,from,to}={}){
+ const dc=result.mode==='dc',rows=result.series.filter(r=>!r.synthetic),last=result.series.at(-1),end=last.time,start=from??0,stop=to??end;
+ if(!dc&&!(start<stop&&start<end))throw Error(`from y to deben marcar un tramo dentro de la captura, de 0 a ${tidy(end)} s.`);
+ let window=dc?[last]:rows.filter(r=>r.time>=start&&r.time<=stop);if(!dc&&window.length<2)window=rows;
+ // Two rows may share their instant at an edge: for the measures, only the last one counts.
+ const times=[],pick=[];window.forEach((r,i)=>{if(i&&!(r.time>times.at(-1))){pick[pick.length-1]=r;return;}times.push(r.time);pick.push(r);});
+ const out={mode:result.mode,...(dc?{}:{duration:tidy(end),samples:rows.length,...(from!==undefined||to!==undefined?{from:tidy(times[0]),to:tidy(times.at(-1))}:{})})};
+ out.signals=signals.map(s=>{const values=pick.map(r=>valueAt(s,r));if(dc)return {name:s.name,unit:s.unit,value:tidy(values[0])};return {name:s.name,unit:s.unit,...measures(times,values),...(points?sample(times,values,points):{})};});
+ if(points&&!dc){
+  out.time=Array.from({length:points},(_,k)=>tidy(times[0]+(times.at(-1)-times[0])*k/(points-1)));
+  if(out.signals.some(s=>s.low))out.note='low y high son los extremos de la señal alrededor de cada instante: cambia más rápido que los puntos pedidos. Para ver su forma, acortá el tramo con from y to o pedí más points.';
+ }
+ const all=project.components.filter(c=>kept(c,last)),chosen=refs?all.filter(c=>refs.includes(c.ref)):all.length<=MANY?all:[];
+ if(refs)for(const ref of refs)if(!all.some(c=>c.ref===ref))throw Error(`No hay ninguna parte ${ref} que medir.`);
+ if(chosen.length)out.parts=chosen.map(c=>{
+  const q=last.readings[c.id]||{},base={ref:c.ref,voltage:tidy(q.voltage??0),current:tidy(q.current??0),power:tidy(q.power??0)};if(dc)return base;
+  // The last instant says little of what alternates: how far it went, and what it spends on average.
+  let volts=0,amps=0,area=0,before=null,when=0;for(const r of pick){const e=readingAt(r,c.id);if(!e)continue;volts=Math.max(volts,Math.abs(e.voltage||0));amps=Math.max(amps,Math.abs(e.current||0));const p=e.power||0;if(before!==null)area+=(before+p)/2*(r.time-when);before=p;when=r.time;}
+  // What is left of a sine at its zero is not a reading.
+  const none=(v,most)=>Math.abs(v)<1e-9*most?0:v;Object.assign(base,{voltage:none(base.voltage,volts),current:none(base.current,amps),power:none(base.power,volts*amps)});
+  return {...base,peakVoltage:tidy(volts),peakCurrent:tidy(amps),meanPower:tidy(times.length>1?area/(times.at(-1)-times[0]):0)};
+ });
+ else if(!refs)out.partsNote=`${all.length} partes: pedí con refs las que quieras medir.`;
+ const wrong=troubles(project,last.readings);out.damaged=wrong.damaged;if(wrong.overloaded.length)out.overloaded=wrong.overloaded;out.warnings=result.warnings||[];return out;
+}

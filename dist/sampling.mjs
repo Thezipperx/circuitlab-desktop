@@ -1,7 +1,8 @@
 const sourceTypes=['ac','pulse','clock','funcgen','threephase'];
 export const maximumCaptureSteps=64000;
 const DEFAULT_DURATION=.02;
-export function samplingPlan(project,{duration=DEFAULT_DURATION,steps=400,timePerDiv=null,mode='transient',spectrum=false}={}){
+/** `exact`: the duration was asked for as it is, even if it is the usual one. */
+export function samplingPlan(project,{duration=DEFAULT_DURATION,steps=400,timePerDiv=null,mode='transient',spectrum=false,exact=false}={}){
  if(!Number.isFinite(duration)||duration<=0||duration>10)throw Error('La duración debe estar entre 0 y 10 segundos.');
  if(!Number.isInteger(steps)||steps<2||steps>2000)throw Error('Usá entre 2 y 2000 muestras.');
  if(mode==='dc')return {duration,steps,frequency:0,adjusted:false};
@@ -13,7 +14,7 @@ export function samplingPlan(project,{duration=DEFAULT_DURATION,steps=400,timePe
  if(spectrum&&timePerDiv===null&&frequency){span=Math.min(10,32/frequency);return {duration:span,steps:2000,frequency,adjusted:span!==requestedSpan,requestedSpan,timePerDiv:span/10,spectral:true};}
  // Four cycles make a good first view of a fast source, but a duration that was chosen stays:
  // the start of a drive lasts much longer than its carrier.
- if(frequency&&span*frequency*64>2000&&timePerDiv===null&&duration===DEFAULT_DURATION){span=4/frequency;adjusted=true;}
+ if(frequency&&span*frequency*64>2000&&timePerDiv===null&&duration===DEFAULT_DURATION&&!exact){span=4/frequency;adjusted=true;}
  // The noise from outside sets the detail, not the time that is looked at.
  const outside=Math.max(0,...project.components.filter(c=>c.type==='emi'&&![1,2].includes(c.kind)).map(c=>c.frequency||0));
  const count=Math.max(steps,Math.ceil(span*frequency*64),Math.min(maximumCaptureSteps,Math.ceil(span*outside*10)),64);
