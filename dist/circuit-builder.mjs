@@ -52,6 +52,8 @@ export function partType(text){
  if(text==='note')return text;
  if(typeof text==='string'&&Object.hasOwn(byType,text)&&text!=='kicadpart'){if(drawing.has(text))throw Error(text==='ground'?'la tierra no es una parte: conectá los terminales a la red GND y se dibuja sola.':'los nombres de red no son partes: se dibujan solos con el nombre que llevan los terminales.');return text;}
  const words=String(text??'').split(/[\s_-]+/).filter(Boolean),found=[...new Set([String(text??''),...words].flatMap(w=>w?kinds(w):[]))].slice(0,6);
+ // A part number is not a type, but it says which one it is.
+ const numbers=[...byNumber(text)].filter(([,parts])=>parts.length).slice(0,3);if(numbers.length)throw Error(`«${text}» es una pieza: poné ${numbers.map(([c,parts])=>`type "${c.type}" con part "${parts[0]}" (terminales ${terminalNames(makeComponent(c.type,0,0,[])).join(' ')})`).join(', o ')}.`);
  throw Error(`no existe el tipo «${text}».${found.length?' Parecidos: '+found.map(c=>`${c.type} (${c.name}; ${terminalNames(makeComponent(c.type,0,0,[])).join(' ')})`).join(', ')+'.':' Buscalo con library.search.'}`);
 }
 /** The commercial parts that can take the place of a component, by name. */
@@ -99,7 +101,7 @@ export function makePart(spec,existing=[]){
 /** Several parts at once: every mistake is told together, so that they are mended in one go. */
 function makeParts(list,existing){
  if(!Array.isArray(list)||!list.length)throw Error('parts debe ser una lista de partes {ref, type, value, pins}.');if(list.length>600)throw Error('Se pueden pedir hasta 600 partes por vez.');
- const items=[],taken=[...existing],wrong=[];list.forEach((spec,i)=>{try{const item=makePart(spec,taken);taken.push(item.c);items.push(item);}catch(error){wrong.push(`${spec?.ref||'parte '+(i+1)}: ${error.message}`);}});
+ const items=[],taken=[...existing],wrong=[];list.forEach((spec,i)=>{try{const item=makePart(spec,taken);taken.push(item.c);items.push(item);}catch(error){const own=spec?.ref&&error.message.startsWith(spec.ref+' (')?spec.ref.length+1:0;wrong.push(`${spec?.ref||'parte '+(i+1)}: ${error.message.slice(own)}`);}});
  if(wrong.length)throw Error((wrong.length>1?wrong.length+' partes con problemas. ':'')+wrong.slice(0,12).join(' | ')+(wrong.length>12?` | y ${wrong.length-12} más.`:''));return items;
 }
 
@@ -286,4 +288,14 @@ export function describeType(type){
  for(const key of editable(c)){if(key==='value')continue;const f=definition?.fields?.[key];const real=(realInputs[type]||[]).find(([k])=>k===key);fields[key]=real&&!f?{means:real[1],default:c[key]??0}:f?{means:f.label,default:c[key]??f.value,...(f.unit?{unit:f.unit}:{}),...(f.min>1e-300?{min:f.min}:{}),...(f.max<1e12?{max:f.max}:{})}:{default:c[key]};}
  return {type,name:d.name,category:d.category,...(definition?{about:definition.summary}:{}),simulated:d.model!=='symbol',terminals:terminalNames(c),...(d.model!=='symbol'&&(d.value||d.unit)?{value:{means:d.unit||'valor',default:d.value}}:{}),...(Object.keys(fields).length?{properties:fields}:{}),limits:ratingDefaults(type),...(commercial(type).length?{parts:commercial(type)}:{}),...(boardSpecs[type]?{program:'firmware: texto de un sketch de Arduino'}:{})};
 }
-export const searchTypes=(text,category)=>kinds(text||'').filter(c=>!category||c.category===category).map(c=>({type:c.type,name:c.name,category:c.category,terminals:terminalNames(makeComponent(c.type,0,0,[])),...(c.value?{value:format(c.value,c.unit)}:{}),...(c.model==='symbol'?{simulated:false}:{})}));
+export function searchTypes(text='',category){
+ const found=kinds(text),numbers=byNumber(text),types=[...found,...numbers.keys()].filter((c,i,all)=>all.indexOf(c)===i&&(!category||c.category===category));
+ return types.map(c=>({type:c.type,name:c.name,category:c.category,terminals:terminalNames(makeComponent(c.type,0,0,[])),...(c.value?{value:format(c.value,c.unit)}:{}),...(numbers.get(c)?.length?{parts:numbers.get(c)}:{}),...(c.model==='symbol'?{simulated:false}:{})}));
+}
+const bare=text=>String(text).toLowerCase().replace(/[^a-z0-9]/g,'');
+/** The types that a part number belongs to, with the parts that match it: LM2596, 2n3904, IRF540N. */
+function byNumber(text){
+ const wanted=bare(text),out=new Map();if(wanted.length<3||!/\d/.test(wanted))return out;
+ for(const c of catalog){const parts=commercial(c.type).filter(p=>{const own=bare(p);return own.includes(wanted)||own.length>3&&wanted.includes(own);});if(parts.length||bare(modelDefinitions[c.type]?.summary||'').includes(wanted))out.set(c,parts);}
+ return out;
+}

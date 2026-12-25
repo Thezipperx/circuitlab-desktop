@@ -144,7 +144,7 @@ test('los archivos se abren y se guardan por su ruta, sin pisar otros',async()=>
   fs.writeFileSync(at('red.cir'),'Divisor\nV1 a 0 DC 10\nR1 a b 1k\nR2 b 0 1k\n.end');assert.equal((await d.command('file.open',{path:at('red.cir')})).result.parts,3);
   assert.equal((await d.command('file.export',{path:at('sale.cir')})).ok,true);assert.match(fs.readFileSync(at('sale.cir'),'utf8'),/R1 /);assert.equal((await d.command('file.export',{path:at('piezas.csv'),what:'materiales'})).ok,true);assert.match(fs.readFileSync(at('piezas.csv'),'utf8'),/^Referencia/);
   fs.writeFileSync(at('programa.ino'),'void setup() {}\nvoid loop() {}');await d.command('project.example',{id:'component-arduino'});assert.equal((await d.command('firmware.load',{ref:'U1',path:at('programa.ino')})).result.loaded,true);
-  assert.match(await error('file.open',{path:at('no-esta.circuitlab')}),/No existe el archivo/);assert.match(await error('file.open',{path:at('uno.exe')}),/\.circuitlab/);assert.match(await error('file.export',{path:at('uno.exe')}),/\.png/);assert.match(await error('file.save',{ruta:'x'}),/no tiene el parámetro ruta/);
+  assert.match(await error('file.open',{path:at('no-esta.circuitlab')}),/No existe el archivo/);assert.match(await error('file.open',{path:at('uno.exe')}),/\.circuitlab/);assert.match(await error('file.export',{path:at('uno.exe')}),/\.png/);assert.match(await error('file.save',{ruta:'x'}),/no tiene el parámetro ruta/);assert.match(await error('file.save',{path:at('no/existe/x.circuitlab')}),/No existe la carpeta/);assert.equal(fs.existsSync(at('no')),false);assert.equal((await d.command('file.save',{path:at('nueva/x.circuitlab')})).ok,true);
   const shot=at('foto.png');assert.equal((await d.command('view.capture',{path:shot})).ok,true);assert.equal((await d.command('view.capture',{path:shot})).ok,true,'lo que se hizo en esta sesión se puede repetir');fs.writeFileSync(at('mia.png'),'x');assert.match(await error('view.capture',{path:at('mia.png')}),/Ya existe/);
  }finally{await d.close();}
 });
@@ -167,6 +167,15 @@ test('una ventana oculta que usan dos asistentes no se cierra porque se vaya uno
 });
 test('el token queda solo para su dueño',{skip:process.platform==='win32'&&'en Windows lo protege la carpeta del perfil'},async()=>{
  const d=await desktop();assert.equal(fs.statSync(path.join(d.profileRoot,'automation.json')).mode&0o777,0o600);await d.close();
+});
+test('un número de pieza encuentra su tipo, y un nombre casi correcto recibe la pista',async()=>{
+ const {run,refuse}=editor('rc');assert.deepEqual((await run('library.search',{text:'lm2596'})).types.map(t=>[t.type,t.parts[0]]),[['buckreg','LM2596-ADJ']]);assert.equal((await run('library.search',{text:'IRF540NPBF'})).types[0].type,'nmos');
+ assert.match(await refuse('project.build',{parts:[{ref:'Q1',type:'2N3904',pins:['A','B','GND']}]}),/type "npn" con part "2N3904"/);assert.match(await refuse('simulate'),/simulation\.run/);assert.match(await refuse('simulation.analyze',{type:'transient'}),/simulation\.run/);
+ const sweep=await run('simulation.analyze',{type:'parameter',target:'R1.value',values:[500,1000],analysis:{type:'transient',duration:.02,steps:400},signals:['V(C1)']});for(const t of sweep.panels[0].traces)assert.ok(t.y.length===60&&Number.isFinite(t.max)&&t.x===undefined);assert.equal(sweep.panels[0].x.length,60);assert.match(sweep.note,/points/);
+});
+test('un conversor se mide con todos sus ciclos y su potencia sale de la energía',async()=>{
+ const {run}=editor(null);await run('project.build',{parts:[{ref:'VIN',type:'dc',value:12,pins:['IN','GND']},{ref:'U1',type:'buckreg',part:'LM2596-ADJ',pins:{VIN:'IN',EN:'IN',GND:'GND',SW:'SW',FB:'FB'}},{ref:'D1',type:'schottky',pins:['GND','SW']},{ref:'L1',type:'inductor',value:'33u',pins:['SW','OUT'],ratings:{maxCurrent:4}},{ref:'C1',type:'electrolytic',value:'470u',esr:'30m',pins:['OUT','GND']},{ref:'R1',type:'resistor',value:'3k',pins:['OUT','FB']},{ref:'R2',type:'resistor',value:'1k',pins:['FB','GND']},{ref:'RL',type:'resistor',value:5,pins:['OUT','GND'],ratings:{maxPower:10}}]});
+ const r=await run('simulation.run',{duration:'3m',from:'2.5m',signals:['V(OUT)','V(SW)'],refs:['RL','U1']}),[load,chip]=['RL','U1'].map(ref=>r.parts.find(p=>p.ref===ref));assert.ok(r.samples>=7000);assert.ok(Math.abs(r.signals[0].mean-4.95)<.15);assert.ok(Math.abs(r.signals[1].frequency-150000)<8000,String(r.signals[1].frequency));assert.ok(Math.abs(load.meanPower-5)<.3);assert.ok(chip.meanPower>0&&chip.meanPower<3,String(chip.meanPower));
 });
 test('un asistente del navegador recibe los mismos comandos',async()=>{
  const {offerTools}=await import('../dist/automation.mjs'),{state}=editor('rc'),tools=new Map();offerTools({registerTool:(tool,{signal})=>{assert.ok(signal);tools.set(tool.name,tool);}});offerTools(undefined);offerTools({});

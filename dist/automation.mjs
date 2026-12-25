@@ -188,10 +188,20 @@ define('simulation.parts',{summary:'Recomienda piezas reales: simula el circuito
  }});
 define('simulation.analyze',{summary:'Corre un análisis y lo muestra en su pestaña: punto de operación, AC, barrido DC, ruido, Fourier, sensibilidad, barrido de parámetro, Monte Carlo o Thévenin.',ui:'Análisis (Ctrl+Shift+A)',
  params:{type:'op | ac | dc | noise | fourier | sensitivity | parameter | montecarlo | thevenin',source:'referencia de la fuente de estímulo (ac, noise)',start:'inicio',stop:'fin',points:'puntos · por defecto 60',signals:'señales a medir, V(OUT), V(R1) o I(R1)',target:'parámetro a barrer, como R1.value (dc, parameter)',values:'lista de valores (parameter)',analysis:'análisis interno {type, …} (parameter, montecarlo)',fundamental:'Hz (fourier)',runs:'corridas (montecarlo)',positive:'red (thevenin)',negative:'red · opcional (thevenin)',exclude:'referencia de la carga a quitar · opcional (thevenin)'},
- run:async(args={})=>{const p=current(),wanted=request(p,args);return compact(page().analyze?await page().analyze(wanted):runAnalysis(p,wanted));}});
+ run:async(args={})=>{const p=current(),wanted=request(p,args);return shorten(compact(page().analyze?await page().analyze(wanted):runAnalysis(p,wanted)),wanted.points??args.points??60);}});
+/** The curves of an analysis without what repeats or nobody reads: the axis that they share, once, and no more points
+ * than those asked for. What the missing ones would show stays in the limits of each curve. */
+function shorten(answer,most){
+ let cut=0;for(const panel of answer.panels||[]){
+  const [first]=panel.traces||[],shared=first?.x&&panel.traces.every(t=>t.x?.length===first.x.length&&t.x.every((v,i)=>v===first.x[i])),pick=list=>list.length<=most?list:Array.from({length:most},(_,k)=>list[Math.round(k*(list.length-1)/(most-1))]);
+  for(const t of panel.traces||[])if(Array.isArray(t.y)&&t.y.length>most){cut=Math.max(cut,t.y.length);const real=t.y.filter(Number.isFinite);Object.assign(t,{min:real.reduce((a,b)=>Math.min(a,b),Infinity),max:real.reduce((a,b)=>Math.max(a,b),-Infinity),final:t.y.at(-1)});}
+  if(shared)panel.x=pick(first.x);for(const t of panel.traces||[]){if(shared)delete t.x;else if(Array.isArray(t.x))t.x=pick(t.x);if(Array.isArray(t.y))t.y=pick(t.y);}
+ }
+ return cut?{...answer,note:`Cada curva tiene ${cut} puntos y van ${most}; min, max y final son de la curva entera. Con points se piden más.`}:answer;
+}
 const TYPES=['op','ac','dc','noise','fourier','sensitivity','parameter','montecarlo','thevenin'],INNER=['ac','dc','transient'];
 function request(p,args,inner=false){
- const allowed=inner?INNER:TYPES;if(!allowed.includes(args.type))fail(`${inner?'analysis.type':'type'} debe ser ${allowed.join(', ')}.`);
+ const allowed=inner?INNER:TYPES;if(args.type==='bode')args={...args,type:'ac'};if(args.type==='transient'&&!inner)fail('Para ver las señales en el tiempo está simulation.run.');if(!allowed.includes(args.type))fail(`${inner?'analysis.type':'type'} debe ser ${allowed.join(', ')}.`);
  const {signals:names,source,target,analysis,exclude,positive,negative,...rest}=args,out={...rest,simulation:engineOptions(p)};
  for(const key of ['start','stop','points','fundamental','frequency','runs','harmonics','duration','steps'])if(out[key]!==undefined)out[key]=num(out[key],key);if(Array.isArray(out.values))out.values=out.values.map(v=>num(v,'values'));
  if(['ac','noise','dc'].includes(args.type)&&!inner)out.points??=60;
@@ -230,7 +240,7 @@ function describe(c){return {name:c.name,summary:c.summary,ui:c.ui||null,...(c.g
 function unknownParams(c,args){const known=Object.keys(c.params);return Object.keys(args).filter(k=>!known.includes(k)&&!(c.open||[]).includes(k));}
 export async function runCommand(name,args={}){
  const c=Object.hasOwn(commands,name)?commands[name]:null;
- if(!c){const [group,action]=String(name).split('.'),close=action?Object.keys(commands).filter(n=>n.split('.')[1]===action||n.startsWith(group+'.')).slice(0,10):[];return {ok:false,error:`No existe el comando ${name}. ${close.length?'Hay: '+close.join(', ')+'. ':''}Usá help para ver la lista.`};}
+ if(!c){const [group,action]=String(name).split('.'),word=String(action||group).toLowerCase().slice(0,4),close=Object.keys(commands).filter(n=>action&&(n.split('.')[1]===action||n.startsWith(group+'.'))||word.length>3&&n.includes(word)).slice(0,10);return {ok:false,error:`No existe el comando ${name}. ${close.length?'Hay: '+close.join(', ')+'. ':''}Usá help para ver la lista.`};}
  try{
   if(args!==null&&args!==undefined&&(typeof args!=='object'||Array.isArray(args)))fail('args debe ser un objeto con los parámetros.');
   const wrong=unknownParams(c,args??{});if(wrong.length)fail(`${name} no tiene ${wrong.length>1?'los parámetros':'el parámetro'} ${wrong.join(', ')}. Tiene: ${Object.keys(c.params).join(', ')||'ninguno'}.`);

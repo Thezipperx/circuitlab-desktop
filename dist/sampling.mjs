@@ -1,4 +1,4 @@
-const sourceTypes=['ac','pulse','clock','funcgen','threephase'];
+const sourceTypes=['ac','pulse','clock','funcgen','threephase'],converters=['buckreg','boostreg','uc3842','tl494','sg3525','offline'];
 export const maximumCaptureSteps=64000;
 const DEFAULT_DURATION=.02;
 /** `exact`: the duration was asked for as it is, even if it is the usual one. */
@@ -17,10 +17,12 @@ export function samplingPlan(project,{duration=DEFAULT_DURATION,steps=400,timePe
  if(frequency&&span*frequency*64>2000&&timePerDiv===null&&duration===DEFAULT_DURATION&&!exact){span=4/frequency;adjusted=true;}
  // The noise from outside sets the detail, not the time that is looked at.
  const outside=Math.max(0,...project.components.filter(c=>c.type==='emi'&&![1,2].includes(c.kind)).map(c=>c.frequency||0));
- const count=Math.max(steps,Math.ceil(span*frequency*64),Math.min(maximumCaptureSteps,Math.ceil(span*outside*10)),64);
+ // Whoever asks for a time and reads numbers, not a drawing, needs to see every cycle of a converter.
+ const pace=exact?Math.max(0,...project.components.filter(c=>converters.includes(c.type)).map(c=>c.frequency||0)):0;
+ const count=Math.max(steps,Math.ceil(span*frequency*64),Math.min(maximumCaptureSteps,Math.ceil(span*pace*16)),Math.min(maximumCaptureSteps,Math.ceil(span*outside*10)),64);
  const captureLimit=Math.min(maximumCaptureSteps,Math.max(2000,Math.floor(300000/Math.max(1,project.components.length))));
  // Sixteen samples per cycle still draw its shape.
- const limited=count>captureLimit&&captureLimit<16*span*frequency;
+ const limited=count>captureLimit&&captureLimit<Math.max(16*span*frequency,8*span*pace);
  return {duration:span,steps:Math.min(captureLimit,count),frequency,adjusted,limited,requestedSpan,timePerDiv:span/10,
   ...(limited?{resolutionWarning:'Resolución temporal limitada: reducí s/div para distinguir los pulsos rápidos. La velocidad de dibujo se cambia en Simulación.'}:{})};
 }

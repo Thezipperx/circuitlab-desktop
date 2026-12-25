@@ -36,7 +36,9 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
   const written = new Set();
   const write = async (file, content, { overwrite = false, own = false } = {}) => {
     if (!overwrite && !own && !written.has(file) && await fs.access(file).then(() => true, () => false)) throw Error('Ya existe ' + file + '. Con overwrite: true se reemplaza.');
-    await fs.mkdir(path.dirname(file), { recursive: true });
+    // A new folder is made where there is one to put it in; a whole path that is not there is a mistake in its name.
+    const folder = path.dirname(file);
+    if (!await fs.access(folder).then(() => true, () => false)) await fs.mkdir(folder).catch(() => { throw Error('No existe la carpeta ' + path.dirname(folder) + '.'); });
     await atomicWrite(file, content);
     written.add(file);
   };

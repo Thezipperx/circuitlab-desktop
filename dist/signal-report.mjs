@@ -13,7 +13,7 @@ export const tidy=(v,digits=6)=>typeof v==='number'?Number.isFinite(v)?Number(v.
 /** Finds signals by their name. Each one says what it is made of, and the choice that shows it on the scope. */
 export function findSignals(project,texts,top=topology(project)){
  const names=netNames(project,top),nodes=new Map();for(const [node,name]of names)if(!nodes.has(name))nodes.set(name,node);const parts=project.components.filter(c=>!drawing.has(c.type));
- const refused=text=>{const nets=[...names.values()].filter(n=>!n.includes('.')&&n!=='GND').slice(0,14);return Error(`No existe la señal ${text}. ${nets.length?'Redes con nombre: '+nets.join(', ')+'. ':''}También sirven V(R1.2), V(U1.OUT), V(A,B), I(R1) y P(R1); schematic.signals da la lista.`);};
+ const refused=text=>{if(!parts.length)return Error('El circuito está vacío. Armá uno con project.build, o abrilo con file.open o project.example.');const nets=[...names.values()].filter(n=>!n.includes('.')&&n!=='GND').slice(0,14);return Error(`No existe la señal ${text}. ${nets.length?'Redes con nombre: '+nets.join(', ')+'. ':''}También sirven V(R1.2), V(U1.OUT), V(A,B), I(R1) y P(R1); schematic.signals da la lista.`);};
  const nodeOf=text=>{
   const t=text.trim();if(t==='0'||/^gnd$/i.test(t))return -1;if(nodes.has(t))return nodes.get(t);
   if(t.includes('.')){try{const {component,terminals}=findTerminal(parts,t);return top.cp[component.id][terminals[0]];}catch{return null;}}
@@ -96,10 +96,11 @@ export function report(project,result,{signals,refs,points,from,to}={}){
  if(chosen.length)out.parts=chosen.map(c=>{
   const q=last.readings[c.id]||{},base={ref:c.ref,voltage:tidy(q.voltage??0),current:tidy(q.current??0),power:tidy(q.power??0)};if(dc)return base;
   // The last instant says little of what alternates: how far it went, and what it spends on average.
-  let volts=0,amps=0,area=0,before=null,when=0;for(const r of pick){const e=readingAt(r,c.id);if(!e)continue;volts=Math.max(volts,Math.abs(e.voltage||0));amps=Math.max(amps,Math.abs(e.current||0));const p=e.power||0;if(before!==null)area+=(before+p)/2*(r.time-when);before=p;when=r.time;}
+  let volts=0,amps=0,area=0,before=null,when=0;const spent=[pick[0],pick.at(-1)].map(r=>readingAt(r,c.id)?.energy);for(const r of pick){const e=readingAt(r,c.id);if(!e)continue;volts=Math.max(volts,Math.abs(e.voltage||0));amps=Math.max(amps,Math.abs(e.current||0));const p=e.power||0;if(before!==null)area+=(before+p)/2*(r.time-when);before=p;when=r.time;}
   // What is left of a sine at its zero is not a reading.
   const none=(v,most)=>Math.abs(v)<1e-9*most?0:v;Object.assign(base,{voltage:none(base.voltage,volts),current:none(base.current,amps),power:none(base.power,volts*amps)});
-  return {...base,peakVoltage:tidy(volts),peakCurrent:tidy(amps),meanPower:tidy(times.length>1?area/(times.at(-1)-times[0]):0)};
+  return {...base,peakVoltage:tidy(volts),peakCurrent:tidy(amps),// The engine adds up the energy of every inner step: a spike between two samples counts for what it is.
+   meanPower:tidy(times.length>1?(spent.every(Number.isFinite)?spent[1]-spent[0]:area)/(times.at(-1)-times[0]):0)};
  });
  else if(!refs)out.partsNote=`${all.length} partes: pedí con refs las que quieras medir.`;
  const wrong=troubles(project,last.readings);out.damaged=wrong.damaged;if(wrong.overloaded.length)out.overloaded=wrong.overloaded;out.warnings=result.warnings||[];return out;
