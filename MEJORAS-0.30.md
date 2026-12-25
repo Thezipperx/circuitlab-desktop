@@ -14,7 +14,7 @@ La pestaña **Componentes reales**, debajo del esquema, simula el circuito, mide
 
 ## Cables reales
 
-Un cable puede tener largo, sección y construcción. Entonces cae tensión en él, se calienta y avisa si lleva demasiada corriente. Se elige en Propiedades, y un botón copia los datos a todos.
+Un cable puede tener largo, sección y construcción. Entonces cae tensión en él, muestra cuánta potencia se pierde y avisa si lleva demasiada corriente. Se elige en Propiedades, y un botón copia los datos a todos.
 
 Una resistencia en serie hace lo mismo solo con corriente continua o de red. Con señales rápidas también importan la inductancia y la capacidad, que se activan aparte.
 
@@ -55,6 +55,6 @@ Las 664 simulaciones de los ejemplos anteriores dan lo mismo que en la 0.29.0. L
 ## Límites
 
 - Las recomendaciones salen de la captura: simulá también el arranque y la peor carga. Los márgenes son los habituales de un taller, y la hoja de datos tiene la última palabra.
-- Los cables reales no incluyen el efecto pelicular ni el calentamiento del cobre. Un cable largo con señales muy rápidas es una sola inductancia, no una línea de transmisión.
+- Los cables reales no incluyen el efecto pelicular ni el aumento de resistencia del cobre caliente. Un cable largo con señales muy rápidas es una sola inductancia, no una línea de transmisión.
 - El ruido externo usa la distancia en el plano, que no es la distancia real.
 - La pantalla LCD no contesta lecturas: RW va a masa.
