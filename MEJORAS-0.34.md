@@ -3,7 +3,8 @@
 ## 0.34.2 · La ventana y los archivos en Linux
 
 - **Con Wayland, que es lo normal en Ubuntu,** la ventana a veces no aparecía al abrir el programa. Ahora aparece siempre.
-- **Guardar encima de otro archivo:** en los escritorios sin portal de archivos se reemplazaba sin preguntar. Ahora pregunta CircuitLab Studio.
+- **Guardar encima de otro archivo:** en los escritorios sin portal de archivos, como XFCE en Debian, se reemplazaba sin preguntar. Ahora siempre se pregunta.
+- **Diálogos de abrir y guardar:** en esos mismos escritorios, Enter y el doble clic los cancelaban. El `.deb` instala el portal si falta, y funcionan.
 
 ## 0.34.1 · Asistentes y archivos en Linux
 
@@ -72,4 +73,4 @@ Los dos paquetes se probaron en Ubuntu 24.04 y 26.04 y en Debian 13, y el AppIma
 - La versión portátil de Windows no puede atender a un asistente por sí sola: hace falta la instalada, o tener Node.js 18 o posterior.
 - Los cables reales, con largo y sección, no se pueden pedir con palabras al armar un circuito: se agregan después con `schematic.cable`.
 - Los paquetes de Linux son para procesadores x86 de 64 bits.
-- En un Linux sin portal de archivos (`xdg-desktop-portal`), Enter y el doble clic cancelan los diálogos de abrir y guardar: hay que usar el botón. Es una [falla de Electron](https://github.com/electron/electron/issues/54670). Ubuntu, Fedora y Debian traen el portal en su escritorio.
+- Con el AppImage en un escritorio sin portal de archivos, Enter y el doble clic cancelan los diálogos de abrir y guardar, por una [falla de Electron](https://github.com/electron/electron/issues/54670). Usá el botón, o instalá `xdg-desktop-portal-gtk`. GNOME, KDE y Cinnamon ya traen uno.

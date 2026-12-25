@@ -114,7 +114,7 @@ if [ -n "${SOLO_APPIMAGE:-}" ]; then MODO=--recortado assistant appimage-recorta
 
 note "instalar el .deb"
 [ -z "${YA_INSTALADO:-}" ] && { $SUDO apt-get install -y "./$deb" > "$out/apt.txt" 2>&1 || { tail -20 "$out/apt.txt"; bad=1; }; }
-ls -la /usr/bin/circuitlab-studio "/opt/CircuitLab Studio/chrome-sandbox" /etc/apparmor.d/circuitlab-studio; cat /usr/share/applications/circuitlab-studio.desktop
+echo "recomienda: $(dpkg-deb -f "$deb" Recommends)"; ls -la /usr/bin/circuitlab-studio "/opt/CircuitLab Studio/chrome-sandbox" /etc/apparmor.d/circuitlab-studio; cat /usr/share/applications/circuitlab-studio.desktop
 command -v desktop-file-validate >/dev/null && desktop-file-validate /usr/share/applications/circuitlab-studio.desktop
 smoke deb circuitlab-studio; told deb "/usr/bin/circuitlab-studio --mcp"
 MODO=--recortado assistant deb circuitlab-studio --mcp
