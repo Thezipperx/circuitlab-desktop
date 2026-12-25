@@ -4,7 +4,7 @@ import {catalog,makeComponent,pins} from '../dist/catalog.mjs';
 import {extraPins,chipTypes} from '../dist/pin-layouts.mjs';
 import {chipLayout,pinLabelBox,symbolBounds} from '../dist/symbol-layout.mjs';
 import {componentBounds,labelLayout} from '../dist/labels.mjs';
-import {symbol} from '../dist/symbols.mjs';
+import {symbol,turnClass} from '../dist/symbols.mjs';
 import {loadExample} from '../dist/examples.mjs';
 import {validateProject} from '../dist/project.mjs';
 import {simulate} from '../dist/engine.mjs';
@@ -25,7 +25,7 @@ test('Complete terminal names fit within chip bodies and opposing labels remain 
    if(full!==visible)assert.ok(s.includes(`>${visible}</text><path d="M`),`${type}/${visible}: overbar drawn as a line`);
    for(let j=0;j<i;j++)assert.equal(overlap(box,boxes[j]),false,`${type}: ${layout.labels[i].name}/${layout.labels[j].name}`);
   }
-  assert.match(s,/style="font:9px 'Courier New',monospace"/,'schematic CSS cannot enlarge pin text');
+  assert.match(s,/style="font:9px Consolas,'Courier New',monospace"/,'schematic CSS cannot enlarge pin text');
  }
 });
 
@@ -51,11 +51,45 @@ test('Bodies and titles remain inside transformed selection and fit bounds at al
  }
 });
 
-test('Bridge explicitly shows the four correct rectifying branches; optical input is an isolated LED',()=>{
- const bridge=symbol(makeComponent('bridge',0,0));
- const branches=[...bridge.matchAll(/data-bridge-diode="([0-3]):([0-3])"/g)].map(m=>[+m[1],+m[2]]);
- assert.deepEqual(branches,[[0,1],[2,1],[3,0],[3,2]]);
- assert.match(bridge,/M0 4C7 4 7 -4 0 -4/,'adjacent historical AC terminals require a clear crossover');
+// The strokes of a drawing: where each one starts and ends, following the commands of its paths.
+function strokes(markup){
+ const ends=[],points=[];
+ for(const [tag,d]of markup.matchAll(/<path[^>]*? d="([^"]+)"[^>]*>/g)){
+  let x=0,y=0,sx=0,sy=0;const mark=()=>points.push([x,y]);
+  for(const [,command,body]of d.matchAll(/([a-zA-Z])([^a-zA-Z]*)/g)){
+   const v=(body.match(/-?\d*\.?\d+/g)||[]).map(Number),size={M:2,L:2,H:1,V:1,C:6,Q:4,S:4,A:7}[command.toUpperCase()]||0;
+   if(command==='Z'){x=sx;y=sy;mark();continue;}
+   for(let i=0;i<v.length;i+=size){
+    if(command==='M'&&i===0){ends.push([x,y]);[x,y]=[v[0],v[1]];sx=x;sy=y;ends.push([x,y]);}
+    else if(command==='H')x=v[i];else if(command==='V')y=v[i];else if(command==='l'||command==='a'){x+=v[i+size-2];y+=v[i+size-1];}else{x=v[i+size-2];y=v[i+size-1];}
+    mark();
+   }
+  }
+  ends.push([x,y]);assert.ok(points.length,tag);
+ }
+ return {ends,points};
+}
+test('a line reaches every terminal, and nothing is drawn outside of the bounds',()=>{
+ for(const d of catalog){
+  if(d.type==='note')continue;
+  for(const value of d.type==='switch'||d.type==='button'||d.type==='limitswitch'||d.type==='dpdt'?[0,1]:[d.value]){
+   const c={...makeComponent(d.type,0,0),value},{ends,points}=strokes(symbol(c)),b=symbolBounds(c);
+   for(const p of pins(c))assert.ok(ends.some(([x,y])=>Math.hypot(x-p.x,y-p.y)<.01),`${d.type}: terminal ${p.x},${p.y}`);
+   for(const [x,y]of points)assert.ok(inside({x,y,w:0,h:0},b),`${d.type}: ${x},${y}`);
+  }
+ }
+});
+
+test('The bridge names each corner as its terminal; the dots of the transformers mark what goes up together',()=>{
+ const bridge=symbol(makeComponent('bridge',0,0)),marks=Object.fromEntries([...bridge.matchAll(/x="(-?\d+)" y="(-?\d+)"[^>]*data-bridge-mark="(\d)">(.)</g)].map(m=>[m[3],{x:+m[1],y:+m[2],mark:m[4]}])),ps=pins(makeComponent('bridge',0,0));
+ assert.deepEqual([0,1,2,3].map(i=>marks[i].mark),['~','+','~','−']);
+ for(const [i,p]of ps.entries())assert.equal([0,1,2,3].sort((a,b)=>Math.hypot(ps[a].x-marks[i].x,ps[a].y-marks[i].y)-Math.hypot(ps[b].x-marks[i].x,ps[b].y-marks[i].y))[0],i,p.name);
+ const rows=(type,nets,value)=>{const p={version:1,id:'t',name:'t',wires:[],components:[['ground',['0']],['ac',['A','0'],10],[type,nets,value],...['S1','S2'].filter(net=>nets.includes(net)).map(net=>['resistor',[net,'0'],1000])].map(([t,n,v],i)=>Object.assign(makeComponent(t,0,0),{id:'c'+i,ref:'X'+i,...(v===undefined?{}:{value:v}),netPins:Object.fromEntries(n.map((net,k)=>[k,net]))}))};return simulate(p,{mode:'transient',duration:.02,steps:400,faults:false}).series.map(q=>['c1','c3','c4'].map(id=>q.readings[id]?.voltage));};
+ for(const [type,nets]of [['transformer',['A','0','S1','0']],['transformer2',['A','0','S1','0','S2','0']]]){
+  assert.equal([...symbol(makeComponent(type,0,0)).matchAll(/r="2.2" fill="currentColor"/g)].length,nets.length/2);
+  for(const row of rows(type,nets,2).slice(100))if(Math.abs(row[0])>3)for(const v of row.slice(1,nets.length/2))assert.equal(Math.sign(v),Math.sign(row[0]),type);
+ }
+ // The input of the optocoupler is an isolated LED.
  const opto=symbol(makeComponent('optocoupler',0,0));
  assert.match(opto,/M-50 -20H-20V-13/);assert.match(opto,/M-20 3V20H-50/);
  assert.doesNotMatch(opto,/M-50 -20H-25V20H-50/,'input LED must not be shown bypassed by wire');
@@ -71,6 +105,14 @@ test('Legacy connected examples retain terminal positions, topology and electric
   assert.deepEqual(p.components.map(c=>pins(c)),ps,'same connected terminal coordinates');
   const again=simulate(validateProject(JSON.parse(before)),options);assert.deepEqual(again.readings,result.readings);assert.deepEqual(again.topology.cp,result.topology.cp);
  }
+});
+
+test('Words stay readable however the part is turned; the net name undoes the turn by itself',()=>{
+ const at=(type,rotation,mirror=false)=>({...makeComponent(type,0,0),rotation,mirror});
+ assert.deepEqual([0,90,180,270].map(r=>turnClass(at('opamp',r))),['','flipped quarter','flipped','quarter']);assert.equal(turnClass(at('netlabel',90)),'');
+ for(const [mirror,angle]of [[false,-90],[true,90]])assert.ok(symbol(at('netlabel',90,mirror)).includes(`rotate(${angle} 0 -6)`));
+ assert.match(symbol(at('dff',0)),/<g class="upright"><text[^>]*>CLR<\/text><path/);assert.match(symbol(at('note',180)),/<g class="upright">/);
+ assert.equal(symbol(at('opamp',0)).match(/class="sign"/g).length,1);
 });
 
 test('External annotations avoid complete tall chip bodies and titles, including quarter-turn boards',()=>{

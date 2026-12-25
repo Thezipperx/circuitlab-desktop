@@ -72,8 +72,11 @@ html:root body .property-tabs{margin-bottom:8px}
 .align-grid button{height:28px;padding:0;border:1px solid var(--ui-border);border-radius:5px;background:var(--ui-surface);color:var(--ui-sub);font-size:13px}
 .align-grid button:hover{border-color:var(--ui-accent);color:var(--ui-accent)}
 
-/* ───────── Símbolos espejados: el texto se mantiene legible ───────── */
+/* ───────── Símbolos espejados y girados: el texto se mantiene legible ───────── */
 .component.mirrored .symbol text{transform-box:fill-box;transform-origin:center;transform:scaleX(-1)}
+.flipped .upright,.flipped :is(.sym,.device-state) text:not(.upright text){transform-box:fill-box;transform-origin:center;transform:rotate(180deg)}
+.component.flipped.mirrored .symbol text:not(.upright text){transform:scaleY(-1)}
+.quarter .sym .sign.sign.sign{transform-box:fill-box;transform-origin:center;transform:rotate(90deg)}
 html:root body .canvas-title{display:none}
 
 /* ───────── Panel inferior ───────── */

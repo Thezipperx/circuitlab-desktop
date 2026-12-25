@@ -12,7 +12,7 @@ import {controllerLabels} from './converter-control.mjs';
 import {busLabels} from './bus-devices.mjs';
 import {boardSpecs} from './mcu-board.mjs';
 
-const chipNames={arduino:'UNO',esp32:'ESP32',dff:'D FF',counter:'CTR',mux:'MUX',display:'7 SEG','555':'NE555',seven:'BCD',adc:'ADC',dac:'DAC'};
+const chipNames={arduino:'UNO',esp32:'ESP32',dff:'D FF',counter:'CTR',mux:'MUX',display:'7 SEG','555':'NE555',seven:'BCD · 7 SEG',adc:'ADC',dac:'DAC'};
 const pinFont=9;
 // Pin positions belong to saved circuits. Only the body and label geometry may
 // change; increasing the body width leaves all historical terminals in place.
@@ -25,7 +25,7 @@ export function chipLayout(type){
  return {body,labels,leads,title:{text:chipNames[type]||knownLabels[type]||industrialLabels[type]||proLabels[type]||supplyLabels[type]||arrayLabels[type]||powerLabels[type]||coupledLabels[type]||controllerLabels[type]||busLabels[type]||logicLabels[type]||boardSpecs[type]?.label||type.toUpperCase(),x:0,y:body.y-8,fontSize:10}};
 }
 
-// Courier New has a fixed 0.6 em advance. Combining overbars do not advance.
+// Every character takes 0.6 em, with any of the fixed-width fonts. Combining overbars do not advance.
 // The browser measures actual glyph bounds during visual QA as well.
 export function pinLabelBox(label){
  const glyphs=Array.from(label.name).filter(c=>!/[\u0300-\u036f]/u.test(c)).length,width=glyphs*label.fontSize*.6;
@@ -53,6 +53,10 @@ export function symbolBounds(c){
  else if(c.type==='opampsupply')box={x:-66,y:-66,w:132,h:132};
  else if(c.type==='pot')box={x:-56,y:-37,w:112,h:83};
  else if(c.type==='ldr')box={x:-56,y:-44,w:112,h:81};
- else if(c.type==='servo')box={x:-56,y:-48,w:112,h:85};
+ else if(['opamp','comparator'].includes(c.type))box={x:-56,y:-42,w:112,h:84};
+ else if(c.type==='threephase')box={x:-56,y:-42,w:112,h:79};
+ else if(c.type==='rgbled')box={x:-56,y:-46,w:112,h:87};
+ else if(c.type==='phototransistor')box={x:-56,y:-50,w:112,h:87};
+ else if(['ujt','put','optoac'].includes(c.type))box={x:-66,y:-38,w:132,h:76};
  return box;
 }
