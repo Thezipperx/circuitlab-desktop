@@ -25,19 +25,21 @@ function annotationLines(c,r){
  const shown=r&&Math.abs(r.voltage)<1e-9?0:r?.voltage;if(r&&c.type!=='pot'&&c.type!=='ground'&&format(shown,'V')!==lines[1])lines.push(format(shown,'V'));
  if(r?.effect?.failed)lines.push('DAÑADO');return lines;
 }
-function annotationPosition(c,b,width,height,gap,bodies,placed,wireBoxes){
+function annotationPosition(c,b,width,height,gap,bodies,placed,wireBoxes,anywhere=true){
  const choices=[{x:b.x+b.w+gap,y:c.y-height/2},{x:c.x-width/2,y:b.y-gap-height},{x:c.x-width/2,y:b.y+b.h+gap},{x:b.x-gap-width,y:c.y-height/2}],obstacles=[...bodies,...placed];
  const blocked=q=>obstacles.some(o=>overlaps(q,o));
  const score=(q,distance,side)=>wireBoxes.filter(o=>overlaps(q,o)).length*50+distance+side;
  let best=null;
  // Bodies and annotations are exclusions, not soft penalties. A high cable
  // count must never make a label over a chip cheaper than a clear position.
- for(let step=0;step<5;step++)for(let side=0;side<choices.length;side++){
-  const q={...choices[side],w:width,h:height};
-  if(side===0)q.x+=step*30;else if(side===3)q.x-=step*30;else q.y+=(side===1?-1:1)*step*25;
-  if(blocked(q))continue;q.score=score(q,step*25,side);if(!best||q.score<best.score)best=q;
+ // Next to the part first, sliding along each side; then a step away, and another.
+ for(let away=0;away<4&&(away<2||!best||best.score>=50&&away<3);away++)for(const slide of [0,-1,1,-2,2])for(let side=0;side<choices.length;side++){
+  const q={...choices[side],w:width,h:height},level=side===0||side===3,far=away===0?0:away===1?-gap*.55:(away-1)*28;
+  if(level)q.x+=side===0?far:-far;else q.y+=side===1?-far:far;
+  if(level)q.y+=slide*(height/2+3);else q.x+=slide*(width/2+3);
+  if(blocked(q))continue;q.score=score(q,(away===1?5:away*20)+Math.abs(slide)*8,side);if(!best||q.score<best.score)best=q;
  }
- if(best)return best;
+ if(best||!anywhere)return best;
  // Dense layouts can occupy all twenty nearby positions. Follow each ray,
  // jumping past every intersecting obstacle. Each step moves monotonically
  // beyond at least one box, so the search terminates after at most N+1 jumps.
@@ -62,8 +64,20 @@ export function labelLayout(project,readings={},scale=1){
  const placed=records.filter(r=>r.c.labelOffset).map(manual),wireBoxes=project.wires.flatMap(w=>w.points.slice(1).map((p,i)=>{const a=w.points[i];return {x:Math.min(p.x,a.x)-2,y:Math.min(p.y,a.y)-2,w:Math.abs(p.x-a.x)+4,h:Math.abs(p.y-a.y)+4};}));
  for(const {c,lines,b,width,height} of records){
   if(!lines.length){map[c.id]={x:c.x,y:c.y,w:0,h:0,lines,scale};continue;}
-  const best=c.labelOffset?manual({c,width,height}):annotationPosition(c,b,width,height,10*scale,bodies,placed,wireBoxes);
-  map[c.id]={...best,lines,scale};if(!c.labelOffset)placed.push(best);
+  // Where there is no room next to the part, a smaller label there says more than a large one far away.
+  let best=c.labelOffset?manual({c,width,height}):null,size=scale;
+  const place=(factor,anywhere)=>annotationPosition(c,b,width*factor,height*factor,10*scale*factor,bodies,placed,wireBoxes,anywhere);
+  if(!best){
+   let smallest=1;
+   for(const [factor,cost]of [[1,0],[.82,14],[.68,30]]){
+    if(factor<1&&scale*factor<.95)break;smallest=factor;
+    const q=place(factor,false);
+    if(q&&(!best||q.score+cost<best.score)){best={...q,score:q.score+cost};size=scale*factor;}
+    if(best&&best.score<14)break;
+   }
+   if(!best){best=place(smallest,true);size=scale*smallest;}
+  }
+  map[c.id]={...best,lines,scale:size};if(!c.labelOffset)placed.push(best);
  }
  return map;
 }
