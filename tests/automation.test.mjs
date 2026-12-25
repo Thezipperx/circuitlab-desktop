@@ -116,6 +116,15 @@ test('los programas de las placas se cargan comprobados',async()=>{
  assert.equal((await run('firmware.set',{ref:'U1',source:'void setup() { Serial.begin(9600); Serial.println("hola"); }\nvoid loop() {}'})).lines,2);assert.equal(state.undo.length,1);assert.match(await refuse('firmware.get',{ref:'R1'}),/no lleva programa|No hay ninguna parte/);assert.match(await refuse('firmware.serial',{ref:'U1'}),/simulation\.run/);
 });
 
+test('un comando nunca deja un circuito que no se pueda guardar ni volver a abrir (issue 3)',async()=>{
+ const {state,run,refuse}=editor('component-arduino'),before=JSON.stringify(state.project),long='x'.repeat(8193);
+ for(const [name,args]of [['firmware.set',{ref:'U1',serialInput:long}],['firmware.set',{ref:'U1',source:'void setup(){}\nvoid loop(){}',serialInput:long}],['schematic.set',{ref:'U1',values:{serialInput:long}}],['schematic.set',{parts:{U1:{serialInput:long}}}],['schematic.add',{parts:[{type:'arduino',pins:{GND:'GND'},serialInput:long}]}]]){
+  assert.match(await refuse(name,args),/8192/,name);assert.equal(JSON.stringify(state.project),before,name+' no cambia nada');assert.equal(state.undo.length,0);
+ }
+ // What fits is taken, and the circuit goes to a file and comes back whole.
+ await run('firmware.set',{ref:'U1',serialInput:'x'.repeat(8192)});const saved=await run('project.get');await run('project.new',{});await run('project.load',{project:saved});assert.equal(state.project.components.find(c=>c.ref==='U1').serialInput.length,8192);
+});
+
 // ---- the channel of the desktop process ----------------------------------------------------------------
 test('el canal de automatización pide el token y no atiende páginas web',async()=>{
  const d=await desktop();
@@ -146,6 +155,17 @@ test('los archivos se abren y se guardan por su ruta, sin pisar otros',async()=>
   fs.writeFileSync(at('programa.ino'),'void setup() {}\nvoid loop() {}');await d.command('project.example',{id:'component-arduino'});assert.equal((await d.command('firmware.load',{ref:'U1',path:at('programa.ino')})).result.loaded,true);
   assert.match(await error('file.open',{path:at('no-esta.circuitlab')}),/No existe el archivo/);assert.match(await error('file.open',{path:at('uno.exe')}),/\.circuitlab/);assert.match(await error('file.export',{path:at('uno.exe')}),/\.png/);assert.match(await error('file.save',{ruta:'x'}),/no tiene el parámetro ruta/);assert.match(await error('file.save',{path:at('no/existe/x.circuitlab')}),/No existe la carpeta/);assert.equal(fs.existsSync(at('no')),false);assert.equal((await d.command('file.save',{path:at('nueva/x.circuitlab')})).ok,true);
   const shot=at('foto.png');assert.equal((await d.command('view.capture',{path:shot})).ok,true);assert.equal((await d.command('view.capture',{path:shot})).ok,true,'lo que se hizo en esta sesión se puede repetir');fs.writeFileSync(at('mia.png'),'x');assert.match(await error('view.capture',{path:at('mia.png')}),/Ya existe/);
+ }finally{await d.close();}
+});
+test('solo overwrite: true reemplaza un archivo; un texto no vale como permiso (issue 2)',async()=>{
+ const d=await desktop(),at=name=>path.join(d.profileRoot,name);
+ try{
+  for(const [command,name]of [['file.save','previo.circuitlab'],['file.export','previo.csv'],['view.capture','previo.png']]){
+   const file=at(name),more=name.endsWith('.csv')?{what:'materiales'}:{};fs.writeFileSync(file,'mío');
+   for(const overwrite of ['false','true','no','',0,1,null,[],{}]){const r=await d.command(command,{path:file,overwrite,...more});assert.equal(r.ok,false,command+' '+JSON.stringify(overwrite));assert.match(r.error,/overwrite debe ser true o false/);assert.equal(fs.readFileSync(file,'utf8'),'mío');}
+   for(const overwrite of [undefined,false]){const r=await d.command(command,{path:file,overwrite,...more});assert.match(r.error,/Ya existe/);assert.equal(fs.readFileSync(file,'utf8'),'mío');}
+   assert.equal((await d.command(command,{path:file,overwrite:true,...more})).ok,true);assert.notEqual(fs.readFileSync(file,'utf8'),'mío');
+  }
  }finally{await d.close();}
 });
 test('un pedido que se abandona se corta, y los demás siguen en orden',async()=>{

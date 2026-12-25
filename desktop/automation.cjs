@@ -35,6 +35,8 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
   /** Writes a file without going over one that was there, unless that is what was asked for. */
   const written = new Set();
   const write = async (file, content, { overwrite = false, own = false } = {}) => {
+    // Any text would count as a yes, "false" too.
+    if (typeof overwrite !== 'boolean') throw Error('overwrite debe ser true o false, sin comillas. No se escribió nada.');
     if (!overwrite && !own && !written.has(file) && await fs.access(file).then(() => true, () => false)) throw Error('Ya existe ' + file + '. Con overwrite: true se reemplaza.');
     // A new folder is made where there is one to put it in; a whole path that is not there is a mistake in its name.
     const folder = path.dirname(file);

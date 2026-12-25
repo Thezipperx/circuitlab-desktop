@@ -1,9 +1,9 @@
 // Opens KiCad schematics, from the desktop dialog or from files chosen in a browser.
 export class KicadImport{
  constructor({desktop=null,toast,log=()=>{},load}){Object.assign(this,{desktop,toast,log,load});}
- async open(){
+ async open(given=false){
   try{
-   const bundle=this.desktop?.openKicad?await this.desktop.openKicad():await this.chooseFiles();
+   const bundle=this.desktop?.openKicad?await this.desktop.openKicad(given):await this.chooseFiles();
    if(bundle)await this.importBundle(bundle);
   }catch(error){this.toast('No se pudo abrir el esquema: '+error.message);}
  }

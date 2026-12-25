@@ -1,10 +1,20 @@
 # CircuitLab Studio 0.34
 
+## 0.34.3 · Tu trabajo queda a salvo
+
+- **Deshacer después de abrir otro circuito** volvía al anterior, pero «Guardar» seguía apuntando al archivo del segundo y lo reemplazaba. Ahora cada circuito vuelve con su archivo. Si no tenía, «Guardar» pregunta dónde.
+- **Proyectos viejos con placa:** al deshacer entre dos copias del mismo proyecto, el esquema de una quedaba con la placa de la otra. Ahora cada copia conserva la suya.
+- **Doble clic en un archivo con la aplicación abierta:** si contestabas que no querías cambiar de circuito, quedaba pendiente y el siguiente «Abrir…» lo abría sin preguntar. Ahora se descarta.
+- **Asistentes que guardan archivos:** `overwrite` solo vale como `true` o `false`. El texto `"false"` contaba como un sí y reemplazaba el archivo.
+- **Asistentes que cambian un circuito:** un comando ya no puede dejarlo en un estado que después no se pueda guardar. Pasaba con una entrada serie de más de 8192 caracteres.
+
+Corrige #1, #2, #3, #15 y #17.
+
 ## 0.34.2 · La ventana y los archivos en Linux
 
 - **Con Wayland, que es lo normal en Ubuntu,** la ventana a veces no aparecía al abrir el programa. Ahora aparece siempre.
 - **Guardar encima de otro archivo:** en los escritorios sin portal de archivos, como XFCE en Debian, se reemplazaba sin preguntar. Ahora siempre se pregunta.
-- **Diálogos de abrir y guardar:** en esos mismos escritorios, Enter y el doble clic no servían para elegir un archivo. El `.deb` instala el portal si falta, y funcionan.
+- **Diálogos de abrir y guardar:** en esos mismos escritorios, Enter y el doble clic no servían para elegir un archivo. Con el portal funcionan: `apt` lo instala junto con el `.deb`, salvo que tengas desactivados los paquetes recomendados. En ese caso, `sudo apt install xdg-desktop-portal-gtk`.
 
 ## 0.34.1 · Asistentes y archivos en Linux
 
@@ -47,8 +57,8 @@ CircuitLab Studio ahora también es para Linux de 64 bits, en dos formatos:
 
 | Archivo | Para |
 |---|---|
-| `CircuitLab-Studio-0.34.2-Linux-amd64.deb` | Ubuntu, Debian y derivadas. Se instala con `sudo apt install ./archivo.deb` |
-| `CircuitLab-Studio-0.34.2-Linux-x86_64.AppImage` | Cualquier distribución, sin instalar. Dale permiso de ejecución y abrilo |
+| `CircuitLab-Studio-0.34.3-Linux-amd64.deb` | Ubuntu, Debian y derivadas. Se instala con `sudo apt install ./archivo.deb` |
+| `CircuitLab-Studio-0.34.3-Linux-x86_64.AppImage` | Cualquier distribución, sin instalar. Dale permiso de ejecución y abrilo |
 
 - Con el `.deb`, un archivo `.circuitlab` se abre con doble clic. Un esquema de KiCad se abre con «Abrir con» o desde el menú Archivo.
 - Lo que se guarda sin escribir la extensión la recibe, y se pregunta antes de reemplazar otro archivo.

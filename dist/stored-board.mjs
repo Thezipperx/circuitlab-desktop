@@ -4,8 +4,8 @@
 const KEY='circuitlab-board',LOCAL_LIMIT=4e6;
 export class StoredBoard{
  constructor({storage=globalThis.localStorage,warn=()=>{}}={}){this.boards=new Map();this.storage=storage;this.warn=warn;this.kept=undefined;}
- // Takes the board out of a project just loaded. Boards are kept by project, so undoing
- // back to the previous project finds its own.
+ // Takes the board out of a project just loaded. Two copies of a project have the same id and may bring different
+ // boards: the history puts back the one of the copy that it returns to.
  load(project){
   const board=project.pcb;
   delete project.pcb;
@@ -13,6 +13,8 @@ export class StoredBoard{
   this.kept=undefined;
   this.keep(project.id);
  }
+ of(id){return this.boards.get(id);}
+ put(id,board){if(board)this.boards.set(id,board);else this.boards.delete(id);this.kept=undefined;this.keep(id);}
  attach(project){const board=this.boards.get(project.id);return board?{...project,pcb:board}:project;}
  // The local copy that survives a closed window, next to the schematic's own.
  keep(id){
