@@ -225,6 +225,7 @@ function softApi(name,args,a,s,env,board,{voltage,output,pin}){
   case 'atoi':return give(toInteger(text(0)),'long');case 'atof':return give(toDecimal(text(0)),'double');
   case 'strtol':{const v=parseInt(text(0),a[2]||10);return give(Number.isFinite(v)?v:0,'long');}
   case '__format':return scalar(written(text(0),args.slice(1)),'string');
+  case '__printed':return scalar(printed(args,a),'string');
   case 'sprintf':{const t=store(0,written(text(1),args.slice(2)));return give(t.length);}
   case 'snprintf':{const t=store(0,written(text(2),args.slice(3)),a[1]);return give(t.length);}
   case 'itoa':return scalar(store(1,inBase(a[0],a[2])),'cstring');case 'dtostrf':return scalar(store(3,fixedWidth(a[0],a[1],a[2])),'cstring');

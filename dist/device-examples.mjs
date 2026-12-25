@@ -77,13 +77,14 @@ export function deviceExample(type){
  const pending=recipe.parts.filter(q=>!boards.includes(q));let first=null,load=null;
  // The part goes in the middle; boards and other tall parts, to its right.
  const spread=(device,nets,center)=>{
- const terminals=pins(device),sides=[-1,1].map(side=>terminals.map((q,i)=>i).filter(i=>(q=>side<0?q.x<center:q.x>=center)(terminals[i])));
+ // A module much wider than a chip keeps its wires outside.
+ const terminals=pins(device),width=Math.max(...terminals.map(q=>Math.abs(q.x-center))),reach=width>120?width:60,sides=[-1,1].map(side=>terminals.map((q,i)=>i).filter(i=>(q=>side<0?q.x<center:q.x>=center)(terminals[i])));
  sides.forEach((whole,s)=>{const bank=whole.filter(i=>nets[i]),middle=bank.length?Math.round(bank.reduce((sum,i)=>sum+terminals[i].y,0)/bank.length/10)*10+10:0;let hanging=false;const left=s===0,sign=left?-1:1,taken=new Set(whole.map(i=>terminals[i].y));let last=-Infinity;
   bank.forEach((index,k)=>{
    const net=nets[index],q=terminals[index],alone=net!=='0'&&!pending.some(([,,n])=>n.length===2&&n[0]===net&&n[1]==='0');
    // A label needs room under the ground of the row above.
    let y=Math.max(last+(hanging&&(alone||uses.get(net)>2)?110:70),middle+Math.round((k-(bank.length-1)/2)*7)*10);while(taken.has(y))y+=10;last=y;hanging=net==='0';
-   const track=center+sign*(110+k*10),end={x:center+sign*(130+bank.length*10),y};
+   const track=center+sign*(reach+50+k*10),end={x:center+sign*(reach+70+bank.length*10),y};
    wire(end,{x:track,y},{x:track,y:q.y},q);
    const at=pending.findIndex(([,,nets])=>nets.length===2&&nets[0]===net&&nets[1]==='0'&&net!=='0');
    if(at<0){mark(net,end);return;}

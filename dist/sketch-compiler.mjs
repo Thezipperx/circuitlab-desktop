@@ -14,7 +14,7 @@ const softApis={
  log:one,log10:one,log2:one,exp:one,atan:one,atan2:[2,2],asin:one,acos:one,sinh:one,cosh:one,tanh:one,cbrt:one,hypot:[2,2],fmod:[2,2],sq:one,radians:one,degrees:one,trunc:one,
  isDigit:one,isAlpha:one,isAlphaNumeric:one,isSpace:one,isUpperCase:one,isLowerCase:one,isPunct:one,isPrintable:one,isHexadecimalDigit:one,toupper:one,tolower:one,
  String:[0,2],F:one,strlen:one,strcmp:[2,2],strncmp:[3,3],strcasecmp:[2,2],strcpy:[2,2],strncpy:[3,3],strcat:[2,2],strncat:[3,3],strstr:[2,2],strchr:[2,2],strtok:[2,2],atoi:one,atof:one,strtol:[3,3],
- sprintf:many(2),snprintf:many(3),__format:many(1),itoa:[3,3],dtostrf:[4,4],memset:[3,3],memcpy:[3,3],
+ sprintf:many(2),snprintf:many(3),__format:many(1),__printed:[1,2],itoa:[3,3],dtostrf:[4,4],memset:[3,3],memcpy:[3,3],
  makeWord:[2,2],yield:[0,0],digitalToggle:one,analogReference:one,analogReadResolution:one,analogWriteResolution:one,analogWriteFreq:one,analogWriteRange:one,analogReadMilliVolts:one,ledcDetach:one,__servo:[2,2],__servoRead:one,
 };
 // Other names of the same functions.
@@ -100,7 +100,10 @@ export function compileAst(ast,board,extraApis={}){
    if(!serial&&Object.hasOwn(portMethods,method)&&!(method==='write'&&args.length===3))return {...e,name:'__uart.'+method,args,label};
    return named('Stream__'+method,args)||{...e,label};
   }
-  const found=kind?named(`${kind}__${method}`,[variable(base,line),...Array.from({length:ast.classes?.[kind]?.extra||0},(_,i)=>variable(`${base}__${i+1}`,line)),...e.args]):named(`${base}__${method}`,e.args);
+  const refs=kind?[variable(base,line),...Array.from({length:ast.classes?.[kind]?.extra||0},(_,i)=>variable(`${base}__${i+1}`,line))]:[];
+  // A display prints the same text as Serial would.
+  if(kind&&ast.classes?.[kind]?.print&&(method==='print'||method==='write'&&e.args.length===1&&e.args[0].type==='cstring')&&e.args.length)return named(`${kind}__text`,[...refs,{kind:'call',name:'__printed',args:e.args,line}]);
+  const found=kind?named(`${kind}__${method}`,[...refs,...e.args]):named(`${base}__${method}`,e.args);
   if(found)return found;
   if(Object.hasOwn(textReaders,method)||Object.hasOwn(textWriters,method))return {kind:'method',object:variable(base,line),name:method,args:e.args,label,line};
   return {...e,label};

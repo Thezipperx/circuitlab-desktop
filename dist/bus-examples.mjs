@@ -11,6 +11,42 @@ const spi=(before,setup,loop,extra={})=>uno({...SPI,...extra},`#include <SPI.h>\
 export function busExamples({E,run,R,V,C}){
  const lit=(value,frequency,net)=>['clock',value,[net,'0'],{frequency,duty:.5}],PULL=[R(4700,'VCC','SDA'),R(4700,'VCC','SCL')],power=V(5,'VCC'),strong={ratings:{maxCurrent:20,maxPower:200}};
  return {
+  // ---- Displays
+  lcd1602:()=>E('LCD 16×2 · hola y un contador','El sketch usa LiquidCrystal con cuatro cables de datos y arma cada texto con String. El potenciómetro ajusta el contraste.','0 VCC V0 RS 0 E VCC 0 - - - - D4 D5 D6 D7',[power,['pot',10000,['VCC','0','V0'],{position:.9}],uno({12:'RS',11:'E',5:'D4',4:'D5',3:'D6',2:'D7'},`
+#include <LiquidCrystal.h>
+
+LiquidCrystal lcd(12, 11, 5, 4, 3, 2);
+
+void setup() {
+  lcd.begin(16, 2);
+  lcd.print("Hola, mundo!");
+}
+
+void loop() {
+  String texto = "Van " + String(millis() / 1000.0, 1) + " s";
+  lcd.setCursor(0, 1);
+  lcd.print(texto);
+  delay(100);
+}`)],run(.6,{channelB:'device'})),
+  lcdi2c:()=>E('LCD por I2C · voltímetro','Con LiquidCrystal_I2C alcanzan dos cables. El sketch mide el potenciómetro en A0 y muestra la tensión: movelo mientras simula.','0 VCC SDA SCL',[power,['pot',10000,['VCC','0','A0'],{position:.4}],uno({...WIRE,14:'A0'},`
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+
+void setup() {
+  lcd.init();
+  lcd.backlight();
+  lcd.print("Tension en A0:");
+}
+
+void loop() {
+  float volts = analogRead(A0) * 5.0 / 1023;
+  lcd.setCursor(0, 1);
+  lcd.print(volts, 2);
+  lcd.print(" V ");
+  delay(200);
+}`)],run(.6,{channelB:'device'})),
   // ---- Isolation and movement
   digiso:()=>E('Aislador digital · dos masas','Una señal cruza en cada sentido entre un lado de 5 V y otro de 3,3 V que no comparten masa.','VCC 0 - V2 GI - A B D C',[power,['dc',3.3,['V2','GI']],R(1e6,'GI','0'),lit(5,10,'A'),['clock',3.3,['D','GI'],{frequency:5,duty:.5}],R(10000,'B','GI'),R(10000,'C','0')],run(.4,{channelB:'device'})),
   logicopto:()=>E('6N137 · señal lógica aislada','Un reloj enciende el LED con 390 Ω y la salida, de colector abierto, lo repite invertido con una resistencia de 1 kΩ.','A 0 VCC - OUT 0',[power,lit(5,1000,'CK'),R(390,'CK','A'),R(1000,'VCC','OUT')],run(.004,{channelB:'device'})),
