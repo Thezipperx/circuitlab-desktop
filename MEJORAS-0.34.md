@@ -1,4 +1,10 @@
-# CircuitLab Studio 0.34.0
+# CircuitLab Studio 0.34
+
+## 0.34.1 · Asistentes y archivos en Linux
+
+- **Codex y otros asistentes en Linux:** arrancan el servidor MCP sin decirle cuál es la pantalla, y contestaba que no había una sesión gráfica. Ahora la encuentra solo.
+- **Asistentes que son un AppImage o un programa portátil:** el servidor podía abrir al asistente en lugar de CircuitLab Studio.
+- **Esquemas de KiCad en Linux:** con los dos programas instalados, el `.deb` se quedaba con el doble clic de los esquemas. Vuelven a abrirse con KiCad.
 
 ## Un asistente puede trabajar en CircuitLab Studio
 
@@ -35,10 +41,10 @@ CircuitLab Studio ahora también es para Linux de 64 bits, en dos formatos:
 
 | Archivo | Para |
 |---|---|
-| `CircuitLab-Studio-0.34.0-Linux-amd64.deb` | Ubuntu, Debian y derivadas. Se instala con `sudo apt install ./archivo.deb` |
-| `CircuitLab-Studio-0.34.0-Linux-x86_64.AppImage` | Cualquier distribución, sin instalar. Dale permiso de ejecución y abrilo |
+| `CircuitLab-Studio-0.34.1-Linux-amd64.deb` | Ubuntu, Debian y derivadas. Se instala con `sudo apt install ./archivo.deb` |
+| `CircuitLab-Studio-0.34.1-Linux-x86_64.AppImage` | Cualquier distribución, sin instalar. Dale permiso de ejecución y abrilo |
 
-- Con el `.deb`, un archivo `.circuitlab` se abre con doble clic, y un esquema de KiCad con «Abrir con».
+- Con el `.deb`, un archivo `.circuitlab` se abre con doble clic. Un esquema de KiCad se abre con «Abrir con» o desde el menú Archivo.
 - Lo que se guarda sin escribir la extensión la recibe, y se pregunta antes de reemplazar otro archivo.
 - Salir es Ctrl+Q.
 - Un asistente se conecta igual que en Windows, desde el mismo menú.

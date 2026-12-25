@@ -21,12 +21,21 @@ try{
  if(has('xdotool')&&process.env.DISPLAY){
   const window_=x('search','--onlyvisible','--name','CircuitLab Studio').split('\n').at(-1);x('windowactivate','--sync',window_);await wait(500);
   x('key','alt+a');await wait(700);shot('2-menu');x('key','Escape');x('key','Escape');await wait(300);
-  await ask('schematic.set',{ref:'R1',values:{value:1234}});x('windowactivate','--sync',window_);x('key','ctrl+shift+s');await wait(2500);shot('3-guardar');
+  const named=name=>(x('search','--onlyvisible','--name',name)||'').split('\n').filter(Boolean).at(-1),target=path.join(folder,'sin extension.circuitlab'),stored=()=>JSON.parse(fs.readFileSync(target,'utf8')).components.find(c=>c.ref==='R1').value;
   // The dialog opens in the folder of the circuit: only the name is missing, and then its button is pressed.
-  const target=path.join(folder,'sin extension');x('key','ctrl+a');x('type','--delay','60','sin extension');await wait(800);x('key','Return');await wait(1000);
-  if(!fs.existsSync(target+'.circuitlab')){const place=x('search','--onlyvisible','--name','Guardar circuito').split('\n').at(-1),g=Object.fromEntries((x('getwindowgeometry','--shell',place)||'').split('\n').map(l=>l.split('=')));x('mousemove',String(+g.X+ +g.WIDTH-50),String(+g.Y+ +g.HEIGHT-28));x('click','1');await wait(1000);}
-  check('lo guardado sin extensión queda como .circuitlab',await until(()=>fs.existsSync(target+'.circuitlab'),10000),fs.readdirSync(folder).join(', '));await wait(500);shot('4-guardado');
-  if(fs.existsSync(target+'.circuitlab'))check('con el cambio adentro',JSON.parse(fs.readFileSync(target+'.circuitlab','utf8')).components.find(c=>c.ref==='R1').value===1234);
+  const saveAs=async(value,picture)=>{
+   await ask('schematic.set',{ref:'R1',values:{value}});x('windowactivate','--sync',window_);x('key','ctrl+shift+s');await wait(2500);shot(picture);
+   x('key','ctrl+a');x('type','--delay','60','sin extension');await wait(800);x('key','Return');await wait(1000);const place=named('Guardar circuito');if(!place)return;
+   const g=Object.fromEntries((x('getwindowgeometry','--shell',place)||'').split('\n').map(l=>l.split('=')));x('mousemove',String(+g.X+ +g.WIDTH-50),String(+g.Y+ +g.HEIGHT-28));x('click','1');await wait(1000);
+  };
+  await saveAs(1234,'3-guardar');check('lo guardado sin extensión queda como .circuitlab',await until(()=>fs.existsSync(target),10000),fs.readdirSync(folder).join(', '));await wait(500);shot('4-guardado');
+  if(fs.existsSync(target)){
+   check('con el cambio adentro',stored()===1234);
+   // The same name again: a dialog of Linux gives it back without its extension, so it is the program who has to ask.
+   await saveAs(5678,'5-otra-vez');check('pregunta antes de reemplazar un archivo',await until(()=>named('Reemplazar el archivo'),8000),'no preguntó');shot('6-pregunta');
+   x('key','Escape');await wait(1200);check('si la respuesta es no, queda como estaba',!named('Reemplazar el archivo')&&stored()===1234,String(stored()));
+   await saveAs(5678,'7-la-tercera');await until(()=>named('Reemplazar el archivo'),8000);x('key','shift+Tab');await wait(300);shot('8-reemplazar');x('key','space');check('si es sí, lo reemplaza',await until(()=>stored()===5678,8000),String(stored()));await wait(500);
+  }
   x('windowactivate','--sync',window_);x('key','ctrl+q');check('Ctrl+Q cierra la ventana',await until(()=>closed!==null,10000),'sigue abierta');
  }else console.log('sin xdotool: no se prueban los diálogos');
 }finally{if(closed===null)app.kill();}

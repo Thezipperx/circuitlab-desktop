@@ -407,6 +407,8 @@ async function runSmoke() {
     mainWindow.setContentSize(1440, 900);
     const result = await mainWindow.webContents.executeJavaScript(`(async () => {
       const info = await window.circuitlabDesktop.getInfo();
+      // What the window tells people to copy, so that a test can start an assistant with exactly that.
+      const setup = await window.circuitlabDesktop.assistantSetup(), assistant = setup.needs || setup.clients.find(c => c.id === 'codex').text;
       // The panels are drawn a moment after what makes them change: a button is waited for, not taken for granted.
       const press = async selector => { for (let n = 0; n < 300; n++) { const found = document.querySelector(selector); if (found) return found.click(); await new Promise(resolve => setTimeout(resolve, 30)); } throw Error('No apareció ' + selector); };
       const { loadExample } = await import('./examples.mjs');
@@ -451,7 +453,8 @@ async function runSmoke() {
       window.circuitlabDock.show('scope');
       // The signals of the oscilloscope, as they are chosen with the mouse and the keyboard.
       const chips = () => [...document.querySelectorAll('.scope-chips [data-chip]')].map(b => b.textContent).join('|'), until = test => new Promise((resolve, reject) => { const deadline = performance.now()+8000, poll = () => test() ? resolve() : performance.now()>deadline ? reject(Error('El osciloscopio no respondió: '+chips())) : setTimeout(poll, 30); poll(); });
-      const signals = [chips()];
+      // They are drawn with the next frame, and a window out of sight can take a while to get one.
+      await until(chips); const signals = [chips()];
       await press('.scope-add'); await until(() => !document.querySelector('.scope-editor').hidden);
       const search = document.querySelector('.scope-search'); search.value = 'r1'; search.dispatchEvent(new Event('input', {bubbles:true}));
       search.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true})); await until(() => /CR1/.test(chips()));
@@ -459,7 +462,7 @@ async function runSmoke() {
       signals.push(chips());
       await press('.scope-editor .scope-remove'); await until(() => !/CR1/.test(chips()));
       signals.push(chips());
-      return { signals, analysis, info, bridge: Object.keys(window.circuitlabDesktop), nodeUnavailable: typeof window.require === 'undefined' && typeof window.process === 'undefined', components: document.querySelectorAll('#component-layer .component').length, libraryItems: document.querySelectorAll('#component-list button').length, simulation, simulationMs: workerMs, visibleSimulation:document.getElementById('scope-status').textContent, scopePaths:document.querySelectorAll('#scope path').length, title: document.title, url: location.href };
+      return { signals, analysis, info, assistant, bridge: Object.keys(window.circuitlabDesktop), nodeUnavailable: typeof window.require === 'undefined' && typeof window.process === 'undefined', components: document.querySelectorAll('#component-layer .component').length, libraryItems: document.querySelectorAll('#component-list button').length, simulation, simulationMs: workerMs, visibleSimulation:document.getElementById('scope-status').textContent, scopePaths:document.querySelectorAll('#scope path').length, title: document.title, url: location.href };
     })()`);
     command('selectAll');
     await new Promise(resolve => setTimeout(resolve, 250));
