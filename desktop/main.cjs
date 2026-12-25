@@ -451,7 +451,8 @@ async function runSmoke() {
       window.circuitlabDock.show('scope');
       // The signals of the oscilloscope, as they are chosen with the mouse and the keyboard.
       const chips = () => [...document.querySelectorAll('.scope-chips [data-chip]')].map(b => b.textContent).join('|'), until = test => new Promise((resolve, reject) => { const deadline = performance.now()+8000, poll = () => test() ? resolve() : performance.now()>deadline ? reject(Error('El osciloscopio no respondió: '+chips())) : setTimeout(poll, 30); poll(); });
-      const signals = [chips()];
+      // They are drawn with the next frame, and a window out of sight can take a while to get one.
+      await until(chips); const signals = [chips()];
       await press('.scope-add'); await until(() => !document.querySelector('.scope-editor').hidden);
       const search = document.querySelector('.scope-search'); search.value = 'r1'; search.dispatchEvent(new Event('input', {bubbles:true}));
       search.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true})); await until(() => /CR1/.test(chips()));
