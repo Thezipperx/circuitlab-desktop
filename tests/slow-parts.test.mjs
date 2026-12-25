@@ -2,7 +2,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {simulate} from '../dist/engine.mjs';import {makeComponent} from '../dist/catalog.mjs';import {loadExample} from '../dist/examples.mjs';
 import {realPart,speedOf} from '../dist/part-data.mjs';import {adviseCircuit,useAdvice} from '../dist/part-advice.mjs';import {validateProject} from '../dist/project.mjs';
-import {applyPart} from '../dist/parts.mjs';import {fluxOf,saturatedCurrent} from '../dist/semiconductors.mjs';import {ratingsOf,advanceThermal} from '../dist/ratings.mjs';import {channelRange} from '../dist/sampling.mjs';
+import {applyPart} from '../dist/parts.mjs';import {fluxOf,saturatedCurrent} from '../dist/semiconductors.mjs';import {ratingsOf} from '../dist/ratings.mjs';import {advanceThermal} from './reference-laws.mjs';import {channelRange} from '../dist/sampling.mjs';
 const c=(type,ref,value,nets,more={})=>Object.assign(makeComponent(type,0,0,[]),{id:ref,ref,value,netPins:Object.fromEntries(nets.map((n,i)=>[i,n])),...more}),strong={ratings:{maxCurrent:1e4,maxPower:1e6,maxVoltage:1e5,maxReverse:1e5}};
 const run=(parts,duration,steps,more={})=>simulate({version:1,id:'p',name:'p',wires:[],components:[c('ground','GND',0,['0']),...parts]},{mode:'transient',duration,steps,timestep:'adaptive',semiconductors:'physical',captureEvents:true,...more});
 const wave=(r,id,pin)=>r.series.filter(s=>!s.synthetic).map(s=>[s.time,pin===undefined?s.readings[id].current:s.readings[id].pinVoltages[pin]]);

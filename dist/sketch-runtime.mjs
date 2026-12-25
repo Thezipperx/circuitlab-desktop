@@ -2,7 +2,7 @@
 // JavaScript. The state of a program is plain data, and each advance works on a copy of it.
 import {boardSpecs} from './mcu-board.mjs';
 import {copyData} from './values.mjs';
-import {beginPort,endPort,sendBytes,listenPorts,receive,quietPorts,finished} from './serial-line.mjs';
+import {beginPort,endPort,sendBytes,receive,quietPorts,finished} from './serial-line.mjs';
 import {fail} from './sketch-parser.mjs';
 import {allApis,portCall,takesFunction,NOT_A_NUMBER,constantsFor,looseConstants,numericType,bytesOf} from './sketch-compiler.mjs';
 import {textOf,untilZero,putText,toInteger,toDecimal,inBase,textReaders,textWriters,format,fixedWidth} from './sketch-text.mjs';

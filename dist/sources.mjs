@@ -1,7 +1,6 @@
 // Time-domain stimulus shapes of the function generator and the PWL source.
 import {parseValue} from './values.mjs';
 export const waveSourceTypes=new Set(['funcgen','pwl']);
-export const waveformNames=['Senoidal','Cuadrada','Triangular','Diente de sierra','Barrido (chirp)','Modulación AM','Ruido blanco','Modulación FM','Ruido gaussiano','PWL (tramos)'];
 
 // Deterministic white noise: the same time always gives the same value, which
 // keeps Newton iterations and resumed captures reproducible.

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {knownCatalog,knownPins,knownDefinitions,buildKnown} from '../dist/known-components.mjs';
-import {descriptorCurrents} from '../dist/device-core.mjs';
+import {descriptorCurrents} from './reference-laws.mjs';
 const near=(a,b,t=1e-8)=>assert.ok(Math.abs(a-b)<=t,`${a} != ${b}`);
 const run=(type,v,prior={},extras={})=>buildKnown({...knownCatalog.find(c=>c.type===type),...extras.component},{v,prior,dc:false,dt:.001,time:.001,...extras.context});
 const target=(d,p,v)=>{const g=d.branches.find(b=>b.p===p)?.g;return v[p]-(d.voltage.n<0?0:v[d.voltage.n])-descriptorCurrents(d,v)[p]/g;};

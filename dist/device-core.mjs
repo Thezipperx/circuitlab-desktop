@@ -1,7 +1,7 @@
 // Extended educational devices use pin-indexed Norton branches. Pin -1 is the
 // implicit mathematical reference. Descriptors are pure during Newton iterations;
 // `next` is accepted once per solved time step and serialized in state.devices.
-import {diodeEvaluate,diodeParameters,diodeFamilies,LAW,setLaw,setCharge,diodeInto,chargedInto} from './semiconductors.mjs';
+import {diodeParameters,diodeFamilies,LAW,setLaw,setCharge,diodeInto,chargedInto} from './semiconductors.mjs';
 // The parameters of a part do not change during a simulation, and every iteration asks for them. The
 // engine works on its own copies, marked here, and those keep what was worked out from them.
 const settled=new WeakMap();
@@ -176,9 +176,3 @@ export class Device{
 }
 /** The answer that a model fills in: that of the part that asks, or a new one. */
 export const answer=(c,context)=>(context.device||new Device()).open(c,context);
-export function descriptorCurrents(model,v){const currents=v.map(()=>0),at=i=>i<0?0:v[i]||0,put=(p,n,i)=>{if(p>=0)currents[p]+=i;if(n>=0)currents[n]-=i;};
- for(const b of model.branches)put(b.p,b.n,b.g*(at(b.p)-at(b.n)-b.emf));
- for(const b of model.currents)put(b.p,b.n,b.current);
- for(const b of model.couplings)put(b.p,b.n,b.g*(at(b.cp)-at(b.cn)));
- return currents;
-}

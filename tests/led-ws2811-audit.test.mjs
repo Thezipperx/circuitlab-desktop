@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {makeComponent,pins} from '../dist/catalog.mjs';
 import {validateProject,validateProperty} from '../dist/project.mjs';
 import {buildLedStrip,controllerDataLevel,controllerPixelColors,nextProtocolEventTime} from '../dist/led-strips.mjs';
-import {descriptorCurrents} from '../dist/device-core.mjs';
+import {descriptorCurrents} from './reference-laws.mjs';
 import {ledStripLayout,stripLights} from '../dist/led-strip-layout.mjs';
 import {ledExample} from '../dist/led-examples.mjs';
 import {simulate,topology,checkCircuit} from '../dist/engine.mjs';

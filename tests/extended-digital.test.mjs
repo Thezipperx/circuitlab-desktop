@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildDigital} from '../dist/digital-devices.mjs';
-import {descriptorCurrents} from '../dist/device-core.mjs';
+import {descriptorCurrents} from './reference-laws.mjs';
 import {extraPins} from '../dist/pin-layouts.mjs';
 
 const near=(a,b,t=1e-10)=>assert.ok(Math.abs(a-b)<=t,`${a} != ${b}`);

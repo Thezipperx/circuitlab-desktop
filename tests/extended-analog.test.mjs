@@ -5,7 +5,7 @@ import {once} from 'node:events';
 import {makeComponent,pins} from '../dist/catalog.mjs';
 import {simulate,topology} from '../dist/engine.mjs';
 import {buildAnalog} from '../dist/analog-devices.mjs';
-import {descriptorCurrents} from '../dist/device-core.mjs';
+import {descriptorCurrents} from './reference-laws.mjs';
 
 const near=(a,b,t=1e-8)=>assert.ok(Math.abs(a-b)<=t,`${a} != ${b}`);
 // Each terminal takes its own vertical track to an external horizontal bus.

@@ -61,7 +61,6 @@ export const busCatalog=[
  spec('mpu6050','MPU6050 · acelerómetro y giróscopo','Sensores',25,'°C'),spec('hcsr04','HC-SR04 · distancia por ultrasonido','Sensores',50,'cm'),
  spec('rtc','DS3231 · reloj de tiempo real','Digitales',25,'°C'),spec('pcf8574','PCF8574 · expansor de 8 pines I2C','Digitales',5,'V nominal'),spec('mcp23017','MCP23017 · expansor de 16 pines I2C','Digitales',5,'V nominal'),
 ];
-export const memoryTypes=['i2ceeprom','spimemory','parmemory'];
 export const busTypes=Object.keys(busPins);
 export const busLabels={mcp3008:'MCP3008',ads1115:'ADS1115',hx711:'HX711',mcp4922:'MCP4922',mcp4725:'MCP4725',i2ceeprom:'24LC256',spimemory:'25LC256',parmemory:'62256',ds18b20:'DS18B20',dht:'DHT',i2ctemp:'LM75',si7021:'Si7021',rtc:'RTC',mpu6050:'MPU6050',pcf8574:'PCF8574',mcp23017:'MCP23017',hcsr04:'HC-SR04'};
 const known=new Map();

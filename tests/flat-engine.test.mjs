@@ -3,8 +3,9 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {Worker} from 'node:worker_threads';import {once} from 'node:events';
 import {LinearSolver} from '../dist/solver.mjs';
 import {Charges} from '../dist/charges.mjs';
-import {Wear,advanceThermal,ratingsOf} from '../dist/ratings.mjs';
-import {LAW,setLaw,setCharge,diodeInto,chargedInto,diodeEvaluate,chargedDiode,diodeParameters} from '../dist/semiconductors.mjs';
+import {Wear,ratingsOf} from '../dist/ratings.mjs';
+import {advanceThermal,chargedDiode} from './reference-laws.mjs';
+import {LAW,setLaw,setCharge,diodeInto,chargedInto,diodeEvaluate,diodeParameters} from '../dist/semiconductors.mjs';
 import {Moment,settle,remember,rememberAt} from '../dist/device-core.mjs';
 import {buildExtended} from '../dist/extended-models.mjs';
 import {basicTypes} from '../dist/flat-circuit.mjs';
