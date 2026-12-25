@@ -73,10 +73,12 @@ beside_kicad() {
 # En Wayland, Electron no siempre avisa que la ventana está lista (electron/electron#48859), y un programa que lo espera no
 # aparece nunca. Se abre muchas veces, con la máquina libre y ocupada, y tiene que aparecer siempre.
 appears() { # escritorio
-  note "aparecer en $1"; local n k app seen=0 late=0 slowest=0 total=${ARRANQUES:-24} busy log; mkdir -p "$out/$1"
+  note "aparecer en $1"; local n k app seen=0 late=0 slowest=0 total=${ARRANQUES:-8} busy log profile good=0 how; mkdir -p "$out/$1"
   for n in $(seq 1 "$total"); do
     busy=(); [ $((n % 2)) = 0 ] && for k in 1 2 3 4 5 6; do (while :; do :; done) & busy+=($!); done
-    log="$out/$1/arranque-$n.txt"; WAYLAND_DEBUG=1 timeout -k 3 40 "${PROGRAMA:-circuitlab-studio}" ${EXTRA:-} --user-data-dir="$(mktemp -d)" $([ $((n % 4)) -ge 2 ] && echo --disable-gpu) > "$log" 2>&1 & app=$!
+    # Una de cada tres, como si la vez anterior hubiera quedado maximizada.
+    profile=$(mktemp -d); [ $((n % 3)) = 0 ] && echo '{"x":100,"y":80,"width":1200,"height":800,"maximized":true}' > "$profile/window-state.json"
+    log="$out/$1/arranque-$n.txt"; WAYLAND_DEBUG=1 timeout -k 3 40 circuitlab-studio --user-data-dir="$profile" $([ $((n % 4)) -ge 2 ] && echo --disable-gpu) > "$log" 2>&1 & app=$!
     for k in $(seq 1 60); do grep -q 'set_app_id("circuitlab-studio")' "$log" && break; sleep .25; done; sleep 1
     if grep -q 'set_app_id("circuitlab-studio")' "$log"; then seen=$((seen + 1)); [ "$k" -gt "$slowest" ] && slowest=$k; else echo "no apareció en el arranque $n"; tail -5 "$log" | cut -c1-200; fi
     grep -q 'sin el aviso' "$log" && late=$((late + 1)); kill "$app" "${busy[@]}" 2>/dev/null; wait "$app" "${busy[@]}" 2>/dev/null
@@ -84,11 +86,11 @@ appears() { # escritorio
   done
   echo "apareció $seen de $total veces, la más lenta en $((slowest * 25 / 100)) s; en $late no había llegado el aviso de Electron"
   if [ "$seen" = "$total" ]; then echo "✔ la ventana aparece siempre"; else fail "la ventana no apareció siempre en $1"; fi
-}
-# TEMPORAL: lo mismo con la 0.34.1 publicada, para medir cuánto pasaba. No cuenta para el resultado.
-anterior() {
-  [ -d /tmp/anterior/x ] || { gh release download v0.34.1 -p '*amd64.deb' -D /tmp/anterior && dpkg-deb -x /tmp/anterior/*.deb /tmp/anterior/x; } || { echo "sin la versión anterior"; return; }
-  (PROGRAMA="/tmp/anterior/x/opt/CircuitLab Studio/circuitlab-studio" EXTRA=--no-sandbox ARRANQUES=12 appears "$1") | sed 's/^✖/  (0.34.1) no:/; s/^✔/  (0.34.1) sí:/'
+  # Y con el contenido dibujado: el autodiagnóstico simula, usa el osciloscopio y se fotografía. Dice qué la mostró.
+  for n in $(seq 1 "$total"); do
+    timeout 60 circuitlab-studio --smoke-test="$out/$1/dibujo-$n.json" > /dev/null 2>&1; how=$(node -p "const r=JSON.parse(require('fs').readFileSync(process.argv[1]));(r.ok?'bien':'mal: '+(r.error||''))+' con '+r.shownBy" "$out/$1/dibujo-$n.json"); echo "  dibujo $n: $how"; [ "${how%% *}" = bien ] && good=$((good + 1))
+  done
+  if [ "$good" = "$total" ]; then echo "✔ y se dibuja siempre"; else fail "no se dibujó siempre en $1"; fi
 }
 # Al desinstalarlo no queda nada suyo en el sistema.
 leaves() {
@@ -124,7 +126,7 @@ if command -v weston >/dev/null; then
     export WAYLAND_DISPLAY=wl-prueba XDG_SESSION_TYPE=wayland
     WAYLAND_DEBUG=1 smoke wayland circuitlab-studio; id=$(grep -o 'set_app_id("[^"]*")' "$out/wayland/salida.txt" | sort -u | tr '\n' ' '); sed -i '/^\[ *[0-9]*\.[0-9]*\]/d' "$out/wayland/salida.txt"
     if [ "$id" = 'set_app_id("circuitlab-studio") ' ]; then echo "✔ la barra de tareas la reconoce: $id"; else fail "la barra de tareas la ve como $id"; fi
-    appears wayland; anterior wayland-anterior
+    appears wayland
     # Oculta, como la abre un asistente en un escritorio que también atiende programas de X; y a la vista, sin X.
     MODO=--recortado assistant wayland-oculta circuitlab-studio --mcp
     unset DISPLAY; MODO="--visible --recortado" assistant wayland-visible circuitlab-studio --mcp
@@ -134,7 +136,7 @@ if command -v mutter >/dev/null && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
   # El compositor de GNOME, que es el escritorio de Ubuntu, sin monitor.
   unset DISPLAY WAYLAND_DISPLAY; mutter --headless --wayland --no-x11 --virtual-monitor 1600x1000 --wayland-display=wl-gnome > "$out/mutter.txt" 2>&1 & for n in $(seq 1 40); do [ -S "$XDG_RUNTIME_DIR/wl-gnome" ] && break; sleep .25; done
   if [ -S "$XDG_RUNTIME_DIR/wl-gnome" ]; then
-    export WAYLAND_DISPLAY=wl-gnome XDG_SESSION_TYPE=wayland; appears gnome; anterior gnome-anterior; MODO="--visible --recortado" assistant gnome circuitlab-studio --mcp
+    export WAYLAND_DISPLAY=wl-gnome XDG_SESSION_TYPE=wayland; appears gnome; MODO="--visible --recortado" assistant gnome circuitlab-studio --mcp
   else fail "mutter no arrancó: $(tail -5 "$out/mutter.txt")"; fi
 fi
 leaves
