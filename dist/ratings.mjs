@@ -70,12 +70,12 @@ export function componentStress(c,r,limit=ratingsOf(c)){
 // `energy` adds up what the part took in every internal step, also between two samples; `jump` marks a step
 // that starts at an edge, where the power before it says nothing.
 export function advanceThermal(c,r,prior={},dt=0,enabled=true,limit=ratingsOf(c),jump=false){
- const load=componentStress(c,r,limit);
- const heat=enabled?load.stress+(Math.max(0,prior.heat||0)-load.stress)*Math.exp(-dt/(limit.thermalTime||1)):0;
+ const load=componentStress(c,r,limit),fade=dt>0?Math.exp(-dt/(limit.thermalTime||1)):1;
+ const heat=enabled?load.stress+(Math.max(0,prior.heat||0)-load.stress)*fade:0;
  const failed=enabled&&(prior.failed===true||heat>=1.02);
  // `level` is where it is heading: the average of the heating so far, as its thermal response weighs it, or the
  // voltage of this instant. A resistor that takes short pulses is not in danger because one is passing now.
- const span=limit.thermalTime||1,age=(prior.age||0)+dt,warm=load.heating+((prior.warm||0)-load.heating)*Math.exp(-dt/span),settled=age>0?warm/-Math.expm1(-age/span):load.heating,level=Math.max(settled,load.volts),cause=load.cause||prior.cause||'';
+ const past=1-(1-(prior.past||0))*fade,warm=load.heating+((prior.warm||0)-load.heating)*fade,settled=past>1e-13?warm/past:load.heating,level=Math.max(settled,load.volts),cause=load.cause||prior.cause||'';
  const power=Number.isFinite(r.power)?r.power:0;
- return {heat,failed,energy:(prior.energy||0)+(jump||prior.power===undefined?power:(prior.power+power)/2)*dt,power,age,warm,level,cause,warning:!(level>1)?'':load.volts>=settled?load.reason||'Tensión excedida':cause||'Potencia excedida',stress:load.stress,reason:failed?(prior.reason||load.reason||'Daño térmico'):load.reason,temperature:25+heat*((limit.maxTemperature||150)-25),glow:failed?0:c.type==='led'?Math.min(1,Math.max(0,r.current)/.01):c.type==='lamp'?Math.min(1,Math.max(0,r.power)/(limit.maxPower||1)):c.type==='bulb'?r.meta?.brightness||0:0};
+ return {heat,failed,energy:(prior.energy||0)+(jump||prior.power===undefined?power:(prior.power+power)/2)*dt,power,past,warm,level,cause,warning:!(level>1)?'':load.volts>=settled?load.reason||'Tensión excedida':cause||'Potencia excedida',stress:load.stress,reason:failed?(prior.reason||load.reason||'Daño térmico'):load.reason,temperature:25+heat*((limit.maxTemperature||150)-25),glow:failed?0:c.type==='led'?Math.min(1,Math.max(0,r.current)/.01):c.type==='lamp'?Math.min(1,Math.max(0,r.power)/(limit.maxPower||1)):c.type==='bulb'?r.meta?.brightness||0:0};
 }

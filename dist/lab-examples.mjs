@@ -196,7 +196,7 @@ function powerMeter(){
 }
 function buck(){
  const {p,add,wire,ground,label,pin}=sheet('Convertidor buck · 24 V a 12 V','Conmutación a 50 kHz con ciclo de 50 %. Observá la corriente del inductor y el rizado de salida.');
- const vin=add('dc',180,300,90,{value:24}),gate=add('pulse',240,520,90,{value:5,frequency:50000,duty:.52}),s=add('vswitch',420,270,0,{value:2.5,onResistance:.05}),d=add('schottky',560,380,270,{value:.45}),l=add('inductor',680,250,0,{value:2e-4}),c=add('electrolytic',800,330,90,{value:1e-4}),load=add('resistor',920,330,90,{value:10});
+ const vin=add('dc',180,300,90,{value:24}),gate=add('pulse',240,520,90,{value:5,frequency:50000,duty:.52}),s=add('vswitch',420,270,0,{value:2.5,onResistance:.05}),d=add('schottky',560,380,270,{ratings:{maxCurrent:15,maxPower:15},value:.45}),l=add('inductor',680,250,0,{ratings:{maxCurrent:15},value:2e-4}),c=add('electrolytic',800,330,90,{value:1e-4}),load=add('resistor',920,330,90,{ratings:{maxPower:100},value:10});
  wire(pin(vin,0),{x:180,y:230},{x:520,y:230},{x:520,y:250},pin(s,2));wire(pin(s,3),{x:560,y:290},pin(d,1));wire(pin(s,3),{x:560,y:290},{x:560,y:250},pin(l,0));wire(pin(l,1),{x:800,y:250},pin(c,0));wire({x:800,y:250},{x:920,y:250},pin(load,0));
  wire(pin(gate,0),{x:240,y:250},pin(s,0));wire(pin(s,1),{x:340,y:290},{x:340,y:570},pin(gate,1));
  wire(pin(d,0),{x:560,y:450});wire(pin(c,1),{x:800,y:450});wire(pin(load,1),{x:920,y:450},{x:180,y:450},pin(vin,1));ground({x:180,y:450});ground(pin(gate,1));
@@ -204,7 +204,7 @@ function buck(){
 }
 function boost(){
  const {p,add,wire,ground,pin}=sheet('Convertidor boost · 12 V a 24 V','El inductor acumula energía con el interruptor cerrado y la entrega a la salida al abrirse.');
- const vin=add('dc',180,320,90,{value:12}),l=add('inductor',340,250,0,{value:2e-4}),s=add('vswitch',560,390,0,{value:2.5,onResistance:.05}),d=add('schottky',620,250,0,{value:.45}),c=add('electrolytic',780,330,90,{value:1e-4}),load=add('resistor',900,330,90,{value:50}),gate=add('pulse',300,500,90,{value:5,frequency:50000,duty:.5});
+ const vin=add('dc',180,320,90,{value:12}),l=add('inductor',340,250,0,{ratings:{maxCurrent:15},value:2e-4}),s=add('vswitch',560,390,0,{value:2.5,onResistance:.05}),d=add('schottky',620,250,0,{ratings:{maxCurrent:15,maxPower:15},value:.45}),c=add('electrolytic',780,330,90,{value:1e-4}),load=add('resistor',900,330,90,{ratings:{maxPower:100},value:50}),gate=add('pulse',300,500,90,{value:5,frequency:50000,duty:.5});
  wire(pin(vin,0),{x:180,y:250},pin(l,0));wire(pin(l,1),pin(d,0));wire(pin(l,1),{x:430,y:250},{x:430,y:340},{x:640,y:340},{x:640,y:370},{x:610,y:370});wire(pin(d,1),{x:780,y:250},pin(c,0));wire(pin(c,0),{x:780,y:250},{x:900,y:250},pin(load,0));
  wire(pin(s,3),{x:640,y:410},{x:640,y:470});wire(pin(c,1),{x:780,y:470});wire(pin(load,1),{x:900,y:470},{x:180,y:470},pin(vin,1));ground({x:180,y:470});
  wire(pin(gate,0),{x:300,y:370},pin(s,0));wire(pin(s,1),{x:480,y:410},{x:480,y:550},pin(gate,1));ground(pin(gate,1));
