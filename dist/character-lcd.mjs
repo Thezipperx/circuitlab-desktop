@@ -91,7 +91,7 @@ function cells(c){
 /** The module without its text: board, glass and names of the terminals. */
 export function lcdShape(c){
  const {body,glass}=frames[c.type],size=lcdSize(c),names=lcdPins[c.type].map(p=>{const left=p.x<0;return `<path d="M${p.x} ${p.y}H${left?body[0]:body[0]+body[2]}"/><text class="pin-name" x="${left?-174:174}" y="${p.y+3}" text-anchor="${left?'start':'end'}" stroke="none" fill="currentColor" font-size="9">${p.name}</text>`;}).join('');
- return rect(body,'rx="5" class="sym-tint"')+names+rect(glass,'rx="3"')+`<text x="${glass[0]+glass[2]/2}" y="5" text-anchor="middle" stroke="none" fill="currentColor" font-size="13" opacity=".55">LCD ${size.columns} × ${size.rows}</text>`;
+ return rect(body,'rx="5" class="sym-tint"')+names+rect(glass,'rx="3"')+`<text x="${glass[0]+glass[2]/2}" y="5" text-anchor="middle" stroke="none" fill="currentColor" font-size="13" opacity=".8">LCD ${size.columns} × ${size.rows}</text>`;
 }
 const pictures=new Map();
 /** The glass with what the program wrote. */

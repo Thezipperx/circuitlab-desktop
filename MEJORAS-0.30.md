@@ -37,14 +37,16 @@ Se revisaron los símbolos de todos los componentes. Los signos + y − del oper
 - **Ejemplos** muestra un dibujo de cada circuito, con buscador y categorías. Ahí están también los dieciséis circuitos grandes.
 - **Exportar** guarda el plano como PNG, SVG o PDF, o lo copia para pegarlo en otro programa.
 - Pestañas de hojas, avisos, ventanas y propiedades más claras y cómodas.
+- En el tema oscuro, los valores de **Lecturas** eran casi invisibles. Ahora se leen bien, y los textos secundarios tienen más contraste en los dos temas.
 
 ## Velocidad
 
-Ubicar las etiquetas de un plano de 300 componentes pasa de unos 30 ms a 3 ms por cuadro, y los programas de las placas tardan entre un 25 y un 40 % menos en calcularse.
+- Ubicar las etiquetas de un plano de 300 componentes pasa de unos 30 ms a 3 ms por cuadro.
+- El intérprete de programas es un tercio más rápido. Se nota en los que hacen muchas cuentas; en los circuitos de ejemplo el tiempo total casi no cambia, porque lo que pesa es el circuito.
 
 ## Comprobación
 
-Las 664 simulaciones de los ejemplos anteriores dan lo mismo que en la 0.29.0. Los dieciséis circuitos grandes llegan al final. Las piezas sugeridas se pusieron en todos los ejemplos y se volvió a simular: ninguna se daña.
+Las 664 simulaciones de los ejemplos anteriores dan lo mismo que en la 0.29.0. Los dieciséis circuitos grandes llegan al final. Las piezas sugeridas se pusieron en todos los ejemplos y en cuatro de los circuitos grandes, y se volvió a simular: ninguna se daña.
 
 ## Límites
 
