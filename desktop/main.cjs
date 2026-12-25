@@ -369,7 +369,8 @@ async function start() {
   // An assistant opened it out of sight and now a person has it: it is theirs.
   mainWindow.on('show', () => automation?.shown());
   mainWindow.on('closed', () => { clearTimeout(boundsTimer); mainWindow = null; });
-  mainWindow.once('ready-to-show', () => { if (!smokePath && !startHidden) { if (bounds.maximized) mainWindow.maximize(); mainWindow.show(); } });
+  // The self-test works out of sight, except on Wayland, which never draws a window that is not shown.
+  mainWindow.once('ready-to-show', () => { if (smokePath ? process.env.WAYLAND_DISPLAY : !startHidden) { if (bounds.maximized) mainWindow.maximize(); mainWindow.show(); } });
   await mainWindow.loadURL(APP_URL);
   if (smokePath) void runSmoke();
   else if (pendingKicad || pendingProject) rendererReady.then(() => mainWindow?.webContents.send('circuitlab:command', pendingKicad ? 'open-kicad' : 'open')).catch(() => {});
