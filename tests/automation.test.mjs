@@ -177,6 +177,19 @@ test('un conversor se mide con todos sus ciclos y su potencia sale de la energí
  const {run}=editor(null);await run('project.build',{parts:[{ref:'VIN',type:'dc',value:12,pins:['IN','GND']},{ref:'U1',type:'buckreg',part:'LM2596-ADJ',pins:{VIN:'IN',EN:'IN',GND:'GND',SW:'SW',FB:'FB'}},{ref:'D1',type:'schottky',pins:['GND','SW']},{ref:'L1',type:'inductor',value:'33u',pins:['SW','OUT'],ratings:{maxCurrent:4}},{ref:'C1',type:'electrolytic',value:'470u',esr:'30m',pins:['OUT','GND']},{ref:'R1',type:'resistor',value:'3k',pins:['OUT','FB']},{ref:'R2',type:'resistor',value:'1k',pins:['FB','GND']},{ref:'RL',type:'resistor',value:5,pins:['OUT','GND'],ratings:{maxPower:10}}]});
  const r=await run('simulation.run',{duration:'3m',from:'2.5m',signals:['V(OUT)','V(SW)'],refs:['RL','U1']}),[load,chip]=['RL','U1'].map(ref=>r.parts.find(p=>p.ref===ref));assert.ok(r.samples>=7000);assert.ok(Math.abs(r.signals[0].mean-4.95)<.15);assert.ok(Math.abs(r.signals[1].frequency-150000)<8000,String(r.signals[1].frequency));assert.ok(Math.abs(load.meanPower-5)<.3);assert.ok(chip.meanPower>0&&chip.meanPower<3,String(chip.meanPower));
 });
+test('un circuito grande se lee hoja por hoja',async()=>{
+ const {state,run,refuse}=editor(null);await run('project.load',{project:JSON.parse(fs.readFileSync(new URL('../dist/circuitos/fuente-conmutada-240w.circuitlab',import.meta.url),'utf8'))});
+ const whole=await run('project.describe');assert.equal(whole.parts.length,134);assert.equal(whole.sheets.length,9);assert.equal(whole.sheets.reduce((n,s)=>n+s.parts,0),134);
+ const one=await run('project.describe',{sheet:4});assert.equal(one.sheet,whole.sheets[3].name);assert.equal(one.parts.length,whole.sheets[3].parts);assert.deepEqual((await run('project.describe',{sheet:one.sheet})).parts,one.parts);assert.match(await refuse('project.describe',{sheet:'99'}),/Entrada/);
+ // Of a very large one, only the list of sheets: nobody reads a thousand parts by chance.
+ const {project}=state,parts=project.components.filter(c=>c.type==='resistor'),many=[];for(let k=0;k<200;k++)many.push({...parts[k%parts.length],id:'x'+k,ref:'RX'+k,x:project.pages[0].x+40+(k%20)*20,y:project.pages[0].y+project.pages[0].h-20-Math.floor(k/20)*20});state.project={...project,components:[...project.components,...many]};
+ const huge=await run('project.describe');assert.equal(huge.parts,undefined);assert.match(huge.note,/334 partes.*sheet/);assert.equal(huge.sheets[0].parts,whole.sheets[0].parts+200);
+});
+test('la imagen lleva los estilos de todo lo que dibuja',async()=>{
+ const source=fs.readFileSync(new URL('../dist/sheet-image.mjs',import.meta.url),'utf8');for(const rule of ['.art{fill:none;stroke:currentColor','.art text{fill:currentColor','.imported .pin{display:none}','.junction{','.wire{'])assert.ok(source.includes(rule),rule);
+ // The size of an imported text is its own: the rule that the editor has for the rest does not reach it.
+ const {artMarkup}=await import('../dist/art.mjs');assert.match(artMarkup({art:{shapes:[],texts:[{x:0,y:0,s:12,t:'A'}]},ref:'U1',x:0,y:0,rotation:0,type:'kicadpart'}),/style="font-size:16\.3px"/);
+});
 test('un asistente del navegador recibe los mismos comandos',async()=>{
  const {offerTools}=await import('../dist/automation.mjs'),{state}=editor('rc'),tools=new Map();offerTools({registerTool:(tool,{signal})=>{assert.ok(signal);tools.set(tool.name,tool);}});offerTools(undefined);offerTools({});
  assert.ok((await tools.get('circuitlab_commands').execute({name:'simulation.run'})).params.duration);assert.equal((await tools.get('circuitlab_run').execute({command:'app.info'})).project.parts,3);

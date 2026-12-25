@@ -9,7 +9,7 @@ Hasta la 0.33, Claude u otro asistente podía leer y simular un circuito, pero n
 - **Simula en la ventana.** Las señales quedan en el osciloscopio y vos ves el avance. Recibe medidas —mínimo, máximo, media, eficaz, frecuencia, ciclo útil— y qué partes se dañaron o están exigidas de más.
 - **Busca por número de pieza.** «LM2596» o «2N3904» encuentran su componente, con sus terminales y límites.
 - **Mira de cerca.** Pide una imagen del esquema a un tamaño legible, de unas partes o de un panel.
-- **Usa archivos.** Abre proyectos, esquemas de KiCad y netlists SPICE; guarda y exporta en PNG, SVG, PDF, CSV y SPICE. No reemplaza un archivo tuyo si no se lo pedís.
+- **Usa archivos.** Abre proyectos, esquemas de KiCad y netlists SPICE, y lee los grandes hoja por hoja; guarda y exporta en PNG, SVG, PDF, CSV y SPICE. No reemplaza un archivo tuyo si no se lo pedís.
 - **Programa las placas** y lee su puerto serie.
 
 ### Conectarlo
@@ -49,6 +49,7 @@ Los dos paquetes se probaron en Ubuntu 24.04 y 26.04 y en Debian 13, y el AppIma
 
 - **Ciclo útil:** se mide sobre períodos completos. Con pocas muestras daba de menos: una onda de 25 % aparecía como 19,7 %. Los tiempos de subida y bajada que la captura no alcanza a ver ahora se muestran como «< 6 µs».
 - **Imagen exportada:** después de simular, a la imagen le faltaban los cables que tenían tensión.
+- **Esquemas de KiCad:** en la imagen exportada, los símbolos salían negros o vacíos. En pantalla, los textos recuperan el tamaño del original, y Encuadrar respeta la hoja elegida.
 - **Netlists SPICE:** se abren como un esquema con sus cables y los nombres de la netlist, en lugar de una grilla de etiquetas.
 - **Osciloscopio:** una red con nombre se muestra como `V(OUT)`, no como `V(N1.1, GND)`.
 - **Circuitos grandes:** agregar o importar muchas etiquetas es mucho más rápido.

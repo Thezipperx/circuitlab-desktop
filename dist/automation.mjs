@@ -30,6 +30,8 @@ const num=(v,name,{min=-1e12,max=1e12}={})=>{let n=v;if(typeof v==='string'){try
 const list=(v,name)=>{if(v===undefined)return undefined;if(!Array.isArray(v)||v.some(x=>typeof x!=='string'))fail(`${name} debe ser una lista de textos.`);return v;};
 const drawing=new Set(['note','netlabel','ground']);
 const partsOf=project=>project.components.filter(c=>!drawing.has(c.type));
+/** Which sheet is meant by a name or a number. */
+const sheetAt=(p,sheet)=>{const i=(p.pages||[]).findIndex((s,i)=>s.name===sheet||String(i+1)===String(sheet));return i>=0?i:fail(`No existe la hoja ${sheet}. Hay: ${(p.pages||[]).map(s=>s.name).join(', ')||'una sola, sin nombre'}.`);};
 const byRef=(project,ref)=>partsOf(project).find(c=>c.ref===ref)||fail(`No hay ninguna parte ${ref} en el esquema.`);
 
 const commands={};
@@ -50,8 +52,13 @@ function built(byName=[]){
  const p=current(),nets=listSignals(p).nets.filter(n=>!n.includes('.')),issues=checkCircuit(p).filter(i=>i.level!=='info').map(i=>i.message);
  return {project:p.name,parts:partsOf(p).length,wires:p.wires.length,nets:nets.slice(0,40),...(p.pages?.length?{sheets:p.pages.map(s=>s.name)}:{}),problems:issues.slice(0,12),...(issues.length>12?{moreProblems:issues.length-12}:{}),...(byName.length?{joinedByName:byName}:{})};
 }
-define('project.describe',{summary:'El circuito abierto en palabras: cada parte con su valor y la red de cada terminal, en el formato de project.build.',ui:'Esquema',params:{refs:'lista de referencias · opcional'},
- run:({refs}={})=>{const p=current();list(refs,'refs');const parts=describeParts(p,refs),cables=p.wires.filter(w=>w.cable).length;if(refs)for(const r of refs)byRef(p,r);return {name:p.name,...(p.description&&!refs?{description:p.description}:{}),...(cables?{realCables:cables}:{}),parts};}});
+const LONG=250;
+define('project.describe',{summary:'El circuito abierto en palabras: cada parte con su valor y la red de cada terminal, en el formato de project.build. De uno grande con varias hojas, da la lista de hojas para pedirlas de a una.',ui:'Esquema',params:{refs:'lista de referencias · opcional',sheet:'nombre o número de una hoja · opcional'},
+ run:({refs,sheet}={})=>{
+  const p=current(),all=partsOf(p),within=s=>all.filter(c=>c.x>=s.x&&c.x<=s.x+s.w&&c.y>=s.y&&c.y<=s.y+s.h),page=sheet===undefined?null:p.pages[sheetAt(p,sheet)],whole=!list(refs,'refs')&&!page;if(refs)for(const r of refs)byRef(p,r);
+  const wanted=refs||page&&within(page).map(c=>c.ref),cables=p.wires.filter(w=>w.cable).length,sheets=whole&&p.pages?.length>1?p.pages.map(s=>({name:s.name,parts:within(s).length})):null,skip=sheets&&all.length>LONG;
+  return {name:p.name,...(p.description&&whole?{description:p.description}:{}),...(cables?{realCables:cables}:{}),...(page?{sheet:page.name}:{}),...(sheets?{sheets}:{}),...(skip?{note:`Son ${all.length} partes: pedí una hoja con sheet, o partes con refs.`}:{parts:describeParts(p,wanted||undefined)})};
+ }});
 define('project.get',{summary:'Devuelve el circuito abierto en el formato JSON de CircuitLab Studio, con el dibujo. Es largo: para leer el circuito conviene project.describe.',ui:'Exportar → Archivo',run:()=>JSON.parse(JSON.stringify(page().document?.()??current()))});
 define('project.load',{summary:'Abre un circuito en el formato JSON de CircuitLab Studio, por ejemplo uno armado por un programa.',ui:'Archivo → Abrir',params:{project:'{version:1, id, name, components, wires}'},
  run:({project}={})=>{const p=validateProject(project);page().load(project.pcb?project:p);return {project:p.name,components:p.components.length,wires:p.wires.length};}});
@@ -227,11 +234,11 @@ define('view.refresh',{summary:'Espera a que la pantalla muestre el estado actua
 const PANELS={osciloscopio:'scope',analisis:'analysis',componentes:'advice',mediciones:'readings',problemas:'problems',registro:'log'};
 define('view.show',{summary:'Muestra a la persona una parte del esquema, una hoja o un panel.',ui:'Encuadrar, pestañas de hojas y panel inferior',params:{refs:'partes a centrar y resaltar · opcional',sheet:'nombre de hoja, o "todas" · opcional',panel:Object.keys(PANELS).join(' | ')+' · opcional',all:'true encuadra todo el esquema · opcional'},
  run:({refs,sheet,panel,all}={})=>{const p=current(),ids=list(refs,'refs')?.map(r=>byRef(p,r).id),key=String(panel??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();if(panel!==undefined&&!PANELS[key])fail(`panel debe ser ${Object.keys(PANELS).join(', ')}.`);
-  let page_;if(sheet!==undefined){page_=/^todas$/i.test(sheet)?-1:(p.pages||[]).findIndex((s,i)=>s.name===sheet||String(i+1)===String(sheet));if(page_<0&&!/^todas$/i.test(sheet))fail(`No existe la hoja ${sheet}. Hay: ${(p.pages||[]).map(s=>s.name).join(', ')||'una sola'}.`);}
+  const page_=sheet===undefined?undefined:/^todas$/i.test(sheet)?-1:sheetAt(p,sheet);
   page().show?.({ids,sheet:page_,panel:PANELS[key],fit:!!all});return {ok:true};}});
 /** A picture of the drawing at the size that is asked for, whatever the window shows. The desktop process asks for it. */
 define('view.picture',{summary:'Imagen del esquema, o de algunas partes con lo que las rodea, en PNG base64. Para verla o guardarla, view.capture.',ui:'Exportar → Imagen',params:{refs:'partes · opcional',sheet:'nombre de hoja · opcional',width:'píxeles · por defecto entre 1400 y 2000, según lo que haga falta para leerlo',format:'png o svg'},
- run:async({refs,sheet,width,format='png'}={})=>{const p=current();if(!p.components.length)fail('El esquema está vacío.');const ids=list(refs,'refs')?.map(r=>byRef(p,r).id);let index;if(sheet!==undefined){index=(p.pages||[]).findIndex((s,i)=>s.name===sheet||String(i+1)===String(sheet));if(index<0)fail(`No existe la hoja ${sheet}.`);}if(!page().picture)fail('El editor no puede dibujar imágenes.');return page().picture({ids,sheet:index,width:width===undefined?undefined:num(width,'width',{min:200,max:6000}),format});}});
+ run:async({refs,sheet,width,format='png'}={})=>{const p=current();if(!p.components.length)fail('El esquema está vacío.');const ids=list(refs,'refs')?.map(r=>byRef(p,r).id);const index=sheet===undefined?undefined:sheetAt(p,sheet);if(!page().picture)fail('El editor no puede dibujar imágenes.');return page().picture({ids,sheet:index,width:width===undefined?undefined:num(width,'width',{min:200,max:6000}),format});}});
 define('view.print',{summary:'Prepara el plano con rótulo y lista de materiales para imprimirlo o exportarlo.',ui:'Exportar → Plano en PDF',run:()=>{if(!page().print)fail('El editor no puede preparar el plano.');page().print();return {ok:true};}});
 define('view.region',{summary:'Dónde está un panel en la ventana, en píxeles.',ui:null,gap:'Sirve a view.capture para recortar la ventana.',params:{panel:Object.keys(PANELS).join(' | ')},run:({panel='osciloscopio'}={})=>page().region?.(PANELS[panel]||panel)??fail('No se encontró el panel.')});
 

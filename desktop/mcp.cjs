@@ -133,7 +133,7 @@ function fit(value) {
   const whole = JSON.stringify(value);
   if (whole.length <= LIMIT) return whole;
   const keep = (list, room) => { let lo = 0, hi = list.length; while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (JSON.stringify(list.slice(0, mid)).length <= room) lo = mid; else hi = mid - 1; } return lo; };
-  const advice = 'Pedí menos con refs, signals, points o limit; para guardarlo entero, file.save o file.export.';
+  const advice = 'Pedí menos con refs, sheet, signals, points o limit; para guardarlo entero, file.save o file.export.';
   if (Array.isArray(value)) {
     const shown = keep(value, LIMIT - 400);
     return JSON.stringify({ truncated: { items: `${shown} de ${value.length}`, note: advice }, items: value.slice(0, shown) });
@@ -201,8 +201,8 @@ const actions = {
   circuitlab_build: async (info, args, context) => text(await command(info, 'project.build', args, context)),
   circuitlab_simulate: async (info, args, context) => text(await command(info, 'simulation.run', args, context)),
   async circuitlab_capture(info, args, context) {
-    const { png, width, height } = await command(info, 'view.capture', args, context);
-    return { content: [{ type: 'image', data: png, mimeType: 'image/png' }, ...(width ? [{ type: 'text', text: `${width} × ${height}` }] : [])] };
+    const { png, width, height, sheet, sheets } = await command(info, 'view.capture', args, context);
+    return { content: [{ type: 'image', data: png, mimeType: 'image/png' }, ...(width ? [{ type: 'text', text: `${width} × ${height}` + (sheet ? ` · hoja «${sheet}», una de ${sheets}` : '') }] : [])] };
   },
   async circuitlab_commands(info, args, context) {
     const reply = await call(info, '/commands', undefined, { signal: context.signal });
@@ -259,7 +259,7 @@ const resources = {
 // ---- the conversation ----------------------------------------------------------------------
 const instructions = `CircuitLab Studio is a circuit simulator with a window that the person sees. What you do happens there: it is shown to them and edit.undo takes it back.
 1. Make a circuit: circuitlab_build draws it from parts and nets, without coordinates. Or open one with circuitlab_run: file.open {path} (.circuitlab, KiCad, SPICE), or project.examples {text} and project.example {id}.
-2. Read it: project.describe gives parts and nets in the format of circuitlab_build.
+2. Read it: project.describe gives parts and nets in the format of circuitlab_build; of a large one, ask sheet by sheet.
 3. Change it: schematic.set, schematic.add, schematic.connect, schematic.disconnect, schematic.remove.
 4. Measure: circuitlab_simulate with signals such as V(OUT), V(A,B), I(R1). simulation.result measures the same capture again. simulation.analyze runs ac (Bode), dc, op, noise, fourier, parameter, montecarlo and thevenin.
 5. Look: circuitlab_capture; area "esquema" with refs shows a part of the drawing up close.

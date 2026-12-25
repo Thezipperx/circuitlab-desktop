@@ -81,7 +81,7 @@ function textMarkup(t,content,turn=0,flip=false){
  const first=t.v==='t'?size*.8:t.v==='b'?-(lines.length-1)*height-size*.08:size*.34-(lines.length-1)*height/2;
  const angle=(t.r?-90:0)-turn,move=`translate(${t.x} ${t.y})${flip?' scale(-1 1)':''}${angle?` rotate(${angle})`:''}${wanted<8?` scale(${Math.round(wanted/size*1000)/1000})`:''}`;
  const body=lines.length===1?esc(lines[0]):lines.map((line,i)=>`<tspan x="0" dy="${i?round(height):0}">${esc(line)}</tspan>`).join('');
- return `<text transform="${move}" y="${round(first)}" text-anchor="${anchors[t.h||'c']}" font-size="${size}"${t.b?' font-weight="700"':''}${t.i?' font-style="italic"':''}>${body}</text>`;
+ return `<text transform="${move}" y="${round(first)}" text-anchor="${anchors[t.h||'c']}" style="font-size:${size}px"${t.b?' font-weight="700"':''}${t.i?' font-style="italic"':''}>${body}</text>`;
 }
 // A label reads as it did in its sheet until its net is renamed here.
 const netText=(c,t)=>t.t!==undefined&&c.art.net===(c.net??'GND')?t.t:c.net??'GND';

@@ -139,7 +139,7 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
         if (!Object.hasOwn(AREAS, wanted)) throw Error(`area debe ser ${Object.keys(AREAS).join(', ')}.`);
         const target = value === undefined ? null : filePath(value, /\.png$/i, 'una ruta terminada en .png');
         const shot = wanted === 'esquema' ? await picture({ ...(refs ? { refs } : {}), ...(sheet !== undefined ? { sheet } : {}), ...(width ? { width } : {}) }) : await grab(wanted === 'ventana' ? undefined : await renderer('view.region', { panel: AREAS[wanted] }));
-        if (!target) return { png: shot.png, ...(shot.width ? { width: shot.width, height: shot.height } : {}) };
+        if (!target) return shot;
         await write(target, Buffer.from(shot.png, 'base64'), { overwrite });
         return { path: target, ...(shot.width ? { width: shot.width, height: shot.height } : {}) };
       },
