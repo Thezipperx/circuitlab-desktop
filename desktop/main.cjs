@@ -3,7 +3,7 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, screen, session, shell } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
+const { fileURLToPath, pathToFileURL } = require('node:url');
 const { APP_URL, PROJECT_LIMIT, MIME_TYPES, CONTENT_SECURITY_POLICY, isAppURL,
   isAllowedExternalURL, insideDirectory, assetPath, safeFilename, exportOptions, readProjectFile, atomicWrite } = require('./security.cjs');
 const { createAutomation } = require('./automation.cjs');
@@ -14,6 +14,8 @@ const { serverFor, clientsFor, keepHelper } = require('./assistant.cjs');
 // streams, runs the MCP server and this process leaves with its exit code.
 const mcpScript = () => { const file = path.join(__dirname, 'mcp.cjs'), unpacked = file.replace(/app\.asar([\\/])/, 'app.asar.unpacked$1'); return unpacked !== file && require('node:fs').existsSync(unpacked) ? unpacked : file; };
 if (process.argv.includes('--mcp')) {
+  // Outside Windows this very process becomes the server, so it needs no screen and leaves nothing in between.
+  if (process.platform !== 'win32') try { process.execve(process.execPath, [process.execPath, mcpScript()], { ...process.env, ELECTRON_RUN_AS_NODE: '1' }); } catch { /* An older Electron: as on Windows. */ }
   const child = require('node:child_process').spawn(process.execPath, [mcpScript()], { stdio: 'inherit', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true });
   child.on('exit', code => app.exit(code ?? 0));
   child.on('error', () => app.exit(1));
@@ -48,8 +50,8 @@ const startHidden = !smokePath && app.commandLine.hasSwitch('hidden');
 let mainWindow = null;
 let ready = false;
 let activePath = null;
-// A file given when starting: a KiCad schematic, or a circuit of ours.
-const fileIn = (list, pattern) => list.slice(1).find(value => pattern.test(value) && !value.startsWith('-')) || null;
+// A file given when starting: a KiCad schematic, or a circuit of ours. The desktops of Linux hand it over as an address.
+const fileIn = (list, pattern) => { const found = list.slice(1).find(value => pattern.test(value) && !value.startsWith('-')); if (!found) return null; try { return /^file:\/\//i.test(found) ? fileURLToPath(found) : found; } catch { return null; } };
 let pendingKicad = fileIn(process.argv, /\.kicad_(pro|sch)$/i);
 let pendingProject = pendingKicad ? null : fileIn(process.argv, /\.circuitlab$/i);
 let documentState = { name: 'CircuitLab Studio', dirty: false };
@@ -141,6 +143,17 @@ async function readKicadBundle(file) {
   return bundle;
 }
 
+/** Where to write what was chosen in a dialog. On Linux a name comes back as it was typed, without its extension, and
+ * then nobody has asked whether that file exists. */
+async function chosenFile(selected, pattern, extension) {
+  if (selected.canceled || !selected.filePath) return null;
+  if (pattern.test(selected.filePath)) return selected.filePath;
+  const file = selected.filePath + '.' + extension;
+  if (!await fs.access(file).then(() => true, () => false)) return file;
+  const { response } = await dialog.showMessageBox(mainWindow, { type: 'question', title: 'Reemplazar el archivo', message: 'Ya existe «' + path.basename(file) + '». ¿Querés reemplazarlo?', buttons: ['Reemplazar', 'Cancelar'], defaultId: 1, cancelId: 1, noLink: true });
+  return response === 0 ? file : null;
+}
+
 function updateTitle() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.setTitle((documentState.dirty ? '● ' : '') + documentState.name + ' — CircuitLab Studio');
@@ -178,8 +191,8 @@ function installIPC() {
       let filename = safeFilename(value.suggestedName, 'circuito.circuitlab');
       if (!/\.(circuitlab|json)$/i.test(filename)) filename += '.circuitlab';
       const selected = await dialog.showSaveDialog(mainWindow, { title: value.saveAs ? 'Guardar circuito como' : 'Guardar circuito', defaultPath: target || path.join(app.getPath('documents'), filename), filters: [{ name: 'Proyecto de CircuitLab Studio', extensions: ['circuitlab'] }, { name: 'Proyecto JSON', extensions: ['json'] }], properties: ['showOverwriteConfirmation', 'createDirectory'] });
-      if (selected.canceled || !selected.filePath) return null;
-      target = selected.filePath;
+      target = await chosenFile(selected, /\.(circuitlab|json)$/i, 'circuitlab');
+      if (!target) return null;
     }
     await atomicWrite(target, content);
     activePath = target;
@@ -187,11 +200,11 @@ function installIPC() {
   }));
   handle('circuitlab:export-pdf', value => withDialog(async () => {
     const name = safeFilename(value?.suggestedName, 'circuito.pdf');
-    const selected = await dialog.showSaveDialog(mainWindow, { title: 'Exportar PDF', defaultPath: path.join(activePath ? path.dirname(activePath) : app.getPath('documents'), name), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
-    if (selected.canceled || !selected.filePath) return null;
+    const selected = await dialog.showSaveDialog(mainWindow, { title: 'Exportar PDF', defaultPath: path.join(activePath ? path.dirname(activePath) : app.getPath('documents'), name), filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['showOverwriteConfirmation', 'createDirectory'] }), target = await chosenFile(selected, /\.pdf$/i, 'pdf');
+    if (!target) return null;
     const content = await mainWindow.webContents.printToPDF({ printBackground: true, landscape: true, pageSize: 'A4', margins: { marginType: 'none' } });
-    await atomicWrite(selected.filePath, content);
-    return { path: selected.filePath, name: path.basename(selected.filePath) };
+    await atomicWrite(target, content);
+    return { path: target, name: path.basename(target) };
   }));
   handle('circuitlab:open-kicad', () => withDialog(async () => {
     const chosen = pendingKicad ? { canceled: false, filePaths: [path.resolve(pendingKicad)] } : await dialog.showOpenDialog(mainWindow, { title: 'Abrir esquema de KiCad', properties: ['openFile'], filters: [{ name: 'Esquema de KiCad', extensions: ['kicad_sch', 'kicad_pro'] }] });
@@ -202,10 +215,10 @@ function installIPC() {
   }));
   handle('circuitlab:export-file', value => withDialog(async () => {
     const { name, extension, content } = exportOptions(value);
-    const selected = await dialog.showSaveDialog(mainWindow, { title: 'Exportar archivo', defaultPath: path.join(activePath ? path.dirname(activePath) : app.getPath('documents'), name), filters: [{ name: 'Archivo ' + extension.toUpperCase(), extensions: [extension] }], properties: ['showOverwriteConfirmation', 'createDirectory'] });
-    if (selected.canceled || !selected.filePath) return null;
-    await atomicWrite(selected.filePath, content);
-    return { path: selected.filePath, name: path.basename(selected.filePath) };
+    const selected = await dialog.showSaveDialog(mainWindow, { title: 'Exportar archivo', defaultPath: path.join(activePath ? path.dirname(activePath) : app.getPath('documents'), name), filters: [{ name: 'Archivo ' + extension.toUpperCase(), extensions: [extension] }], properties: ['showOverwriteConfirmation', 'createDirectory'] }), target = await chosenFile(selected, new RegExp('\\.' + extension + '$', 'i'), extension);
+    if (!target) return null;
+    await atomicWrite(target, content);
+    return { path: target, name: path.basename(target) };
   }));
   handle('circuitlab:assistant-setup', assistantSetup);
   handle('circuitlab:assistant-allow', async allowed => {
@@ -232,8 +245,8 @@ function tellAssistant() { if (ready && mainWindow && !mainWindow.isDestroyed())
 function installMenu() {
   const item = (label, name, accelerator) => ({ label, accelerator, click: () => command(name) });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: '&Archivo', submenu: [item('Nuevo circuito', 'new', 'CmdOrCtrl+N'), item('Abrir…', 'open', 'CmdOrCtrl+O'), item('Abrir esquema de KiCad…', 'open-kicad'), { type: 'separator' }, item('Guardar', 'save', 'CmdOrCtrl+S'), item('Guardar como…', 'save-as', 'CmdOrCtrl+Shift+S'), item('Exportar…', 'export', 'CmdOrCtrl+E'), { type: 'separator' }, { label: 'Salir', accelerator: 'Alt+F4', click: () => mainWindow?.close() }] },
-    { label: '&Edición', submenu: [item('Deshacer', 'undo', 'CmdOrCtrl+Z'), item('Rehacer', 'redo', 'CmdOrCtrl+Y'), { type: 'separator' }, item('Cortar', 'cut', 'CmdOrCtrl+X'), item('Copiar', 'copy', 'CmdOrCtrl+C'), item('Pegar', 'paste', 'CmdOrCtrl+V'), item('Seleccionar todo', 'selectAll', 'CmdOrCtrl+A')] },
+    { label: '&Archivo', submenu: [item('Nuevo circuito', 'new', 'CmdOrCtrl+N'), item('Abrir…', 'open', 'CmdOrCtrl+O'), item('Abrir esquema de KiCad…', 'open-kicad'), { type: 'separator' }, item('Guardar', 'save', 'CmdOrCtrl+S'), item('Guardar como…', 'save-as', 'CmdOrCtrl+Shift+S'), item('Exportar…', 'export', 'CmdOrCtrl+E'), { type: 'separator' }, { label: 'Salir', accelerator: process.platform === 'win32' ? 'Alt+F4' : 'CmdOrCtrl+Q', click: () => mainWindow?.close() }] },
+    { label: '&Edición', submenu: [item('Deshacer', 'undo', 'CmdOrCtrl+Z'), item('Rehacer', 'redo', 'CmdOrCtrl+Y'), { ...item('Rehacer', 'redo', 'CmdOrCtrl+Shift+Z'), visible: false }, { type: 'separator' }, item('Cortar', 'cut', 'CmdOrCtrl+X'), item('Copiar', 'copy', 'CmdOrCtrl+C'), item('Pegar', 'paste', 'CmdOrCtrl+V'), item('Seleccionar todo', 'selectAll', 'CmdOrCtrl+A')] },
     { label: '&Ver', submenu: [item('Buscar comandos', 'palette', 'CmdOrCtrl+K'), { type: 'separator' }, item('Osciloscopio', 'scope', 'CmdOrCtrl+Shift+O'), item('Análisis', 'analysis', 'CmdOrCtrl+Shift+A'), { type: 'separator' }, { role: 'resetZoom', label: 'Tamaño normal de la interfaz' }, { role: 'zoomIn', label: 'Aumentar interfaz' }, { role: 'zoomOut', label: 'Reducir interfaz' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Pantalla completa' }] },
     { label: '&Simulación', submenu: [item('Iniciar / pausar', 'simulate', 'F5')] },
     { label: 'A&yuda', submenu: [item('Guía de CircuitLab Studio', 'help', 'F1'), item('Circuitos de ejemplo', 'examples'), { type: 'separator' }, item('Conectar un asistente (MCP)…', 'assistant'), { type: 'separator' }, { label: 'Acerca de CircuitLab Studio', click: () => dialog.showMessageBox(mainWindow, { type: 'info', title: 'CircuitLab Studio', message: 'CircuitLab Studio', detail: 'Versión ' + app.getVersion() + '\nDiseñá, simulá y explorá tus circuitos sin conexión.', buttons: ['Cerrar'] }) }] },
@@ -353,6 +366,8 @@ async function start() {
   mainWindow.on('move', queueBounds);
   mainWindow.on('maximize', queueBounds);
   mainWindow.on('unmaximize', queueBounds);
+  // An assistant opened it out of sight and now a person has it: it is theirs.
+  mainWindow.on('show', () => automation?.shown());
   mainWindow.on('closed', () => { clearTimeout(boundsTimer); mainWindow = null; });
   mainWindow.once('ready-to-show', () => { if (!smokePath && !startHidden) { if (bounds.maximized) mainWindow.maximize(); mainWindow.show(); } });
   await mainWindow.loadURL(APP_URL);

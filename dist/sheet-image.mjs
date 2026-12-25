@@ -26,11 +26,16 @@ export function sheetSvg(svg,area,rules=''){
 /** The same image in points: a PNG with twice the size of the drawing, within what a browser can hold, or as
  * wide as it is asked for. */
 export async function sheetPng(markup,area,width=0){
+ const canvas=await sheetCanvas(markup,area,width);
+ return new Promise((done,fail)=>canvas.toBlob(blob=>blob?done(blob):fail(Error('No se pudo crear la imagen.')),'image/png'));
+}
+/** The same in base64, for who is not in front of the window: `toBlob` waits for the page to be idle and seen. */
+export async function sheetBase64(markup,area,width){const canvas=await sheetCanvas(markup,area,width);return {png:canvas.toDataURL('image/png').split(',')[1],width:canvas.width,height:canvas.height};}
+async function sheetCanvas(markup,area,width){
  const scale=width?Math.min(3,width/area.w,width/area.h):Math.min(3,Math.max(1,Math.min(2,9000/Math.max(area.w,area.h)))),url=URL.createObjectURL(new Blob([markup],{type:'image/svg+xml'}));
  try{
   const image=new Image();image.src=url;await image.decode();
-  const canvas=document.createElement('canvas');canvas.width=Math.round(area.w*scale);canvas.height=Math.round(area.h*scale);canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
-  return await new Promise((done,fail)=>canvas.toBlob(blob=>blob?done(blob):fail(Error('No se pudo crear la imagen.')),'image/png'));
+  const canvas=document.createElement('canvas');canvas.width=Math.round(area.w*scale);canvas.height=Math.round(area.h*scale);canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);return canvas;
  }finally{URL.revokeObjectURL(url);}
 }
 /** The rules that keep the words of turned parts readable: the image needs them too. */

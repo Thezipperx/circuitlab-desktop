@@ -47,7 +47,7 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
     await renderer('view.refresh', {});
     currentFile.set(file);
   };
-  const picture = async (args, name) => { const { png } = await renderer('view.picture', { ...args, format: 'png' }); return { png, name }; };
+  const picture = args => renderer('view.picture', { ...args, format: 'png' });
   const grab = async rect => {
     // Panels and canvas are brought up to date and repainted, so the picture is the current state.
     await renderer('view.refresh', {});
@@ -170,12 +170,15 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
   /** How far the calculation is, without waiting for a window that does not answer. */
   const progress = async () => { let timer; try { return await Promise.race([page().executeJavaScript('globalThis.circuitlab?.status?.()', true), new Promise(resolve => { timer = setTimeout(() => resolve(null), 1500); })]); } catch { return null; } finally { clearTimeout(timer); } };
 
-  let server = null, stopServer = null;
-  async function serve(port = 0, { hidden = false } = {}) {
+  let server = null, stopServer = null, hidden = false, idle = null;
+  /** Someone is looking at the window: from now on, only they close it. */
+  function shown() { hidden = false; clearTimeout(idle); }
+  async function serve(port = 0, options = {}) {
+    hidden = !!options.hidden;
     await ready;
     const token = crypto.randomBytes(24).toString('hex'), expected = Buffer.from('Bearer ' + token), file = path.join(profileRoot, 'automation.json');
     const authorized = header => { const given = Buffer.from(String(header || '')); return given.length === expected.length && crypto.timingSafeEqual(given, expected); };
-    let idle = null; const wake = () => { if (!hidden) return; clearTimeout(idle); idle = setTimeout(() => activity.command ? wake() : quit(), IDLE_LIMIT); idle.unref?.(); };
+    const wake = () => { if (!hidden) return; clearTimeout(idle); idle = setTimeout(() => activity.command ? wake() : quit(), IDLE_LIMIT); idle.unref?.(); };
     server = http.createServer(async (request, response) => {
       const send = (code, body) => { if (response.destroyed) return; response.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); response.end(JSON.stringify(body)); };
       // Whoever hangs up no longer wants what they asked for.
@@ -247,7 +250,7 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
     return { ok, target };
   }
 
-  return { run, list, serve, script, state, stop: async options => stopServer?.(options) };
+  return { run, list, serve, script, state, shown, stop: async options => stopServer?.(options) };
 }
 
 module.exports = { createAutomation };

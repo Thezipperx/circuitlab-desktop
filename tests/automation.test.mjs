@@ -157,6 +157,10 @@ test('un pedido que se abandona se corta, y los demás siguen en orden',async()=
   assert.ok((await d.command('app.info')).ok);const next=d.command('schematic.check');abort.abort();assert.equal(await run,'AbortError');assert.equal((await next).ok,true);assert.equal(cancelled,1);assert.equal((await d.ask('/health')).result.busy,null);
  }finally{await d.close();}
 });
+test('una ventana oculta que la persona abre pasa a ser suya: ya no se cierra sola',async()=>{
+ const d=await desktop({options:{hidden:true}});assert.equal((await d.ask('/health')).result.hidden,true);d.automation.shown();
+ assert.equal((await d.ask('/health')).result.hidden,false);assert.equal((await d.ask('/quit',{body:{}})).status,409);await new Promise(r=>setTimeout(r,90));assert.equal(d.quits(),0);await d.close();
+});
 test('una ventana oculta la cierra quien la abrió, y el acceso cortado queda dicho',async()=>{
  const d=await desktop({options:{hidden:true}});assert.equal((await d.ask('/quit',{body:{}})).ok,true);await new Promise(r=>setTimeout(r,90));assert.equal(d.quits(),1);
  await d.automation.stop({refuse:true});assert.equal(JSON.parse(fs.readFileSync(path.join(d.profileRoot,'automation.json'),'utf8')).refused,true);await assert.rejects(d.ask('/health'));await d.close();
