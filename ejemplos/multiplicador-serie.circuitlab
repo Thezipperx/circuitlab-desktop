@@ -15605,7 +15605,7 @@
   "automaticReference": true,
   "mathExpression": "A*B",
   "channelA": "U37",
-  "channelB": "CK1",
+  "channelB": "U16",
   "channelC": "",
   "channelD": "",
   "cursors": {

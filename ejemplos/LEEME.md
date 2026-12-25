@@ -15,7 +15,7 @@ Dieciséis proyectos para exigir el simulador. Se abren con Archivo → Abrir y 
 | `mesa-posicionadora` | Motores, sensores y memoria | 65 | 100 ms | 15 s |
 | `amplificador-clase-d` | PWM con comparadores y realimentación | 78 | 3 ms | 30 s |
 | `anillo-de-seis-placas` | Seis microcontroladores y puertos serie | 38 | 90 ms | 10 s |
-| `emisora-y-receptor-am` | Resonador, radiofrecuencia y válvulas | 63 | 8 ms | 45 s |
+| `emisora-y-receptor-am` | Resonador, radiofrecuencia y válvulas | 66 | 8 ms | 25 s |
 | `adquisidor-de-16-canales` | Sensores, multiplexores y siete fuentes | 102 | 9 ms | 25 s |
 | `multiplicador-serie` | Aritmética secuencial y enlace serie | 60 | 5,2 ms | 10 s |
 | `banco-de-contadores` | Veinte tipos de contadores en cascada | 90 | 30 ms | 30 s |
@@ -271,7 +271,7 @@ La placa 1 mide y manda un mensaje. Cada placa controla la suma, agrega su dato 
 
 El oscilador arranca solo en medio milisegundo y queda en 101 kHz. El audio de 1 kHz llega a los dos parlantes. Al principio se ve el transitorio del transformador de salida.
 
-**Para probar:** poné **X1** en 95 kHz. La emisora queda fuera de sintonía y el audio cae unas veinte veces.
+**Para probar:** poné **X1** en 95 kHz. La emisora queda fuera de sintonía y el audio cae más de veinte veces.
 
 ---
 
@@ -303,7 +303,7 @@ Los 16 canales pasan de a uno cada 0,5 ms. Todos quedan a menos de 0,25 % del va
 | 5 | Envío y recepción en serie del producto |
 | 6 | Comparación, paridad y alarma |
 
-Multiplica sumando y desplazando, un bit por vez, y manda el resultado por un cable. **D1** se enciende si lo recibido no coincide.
+Multiplica sumando y desplazando, un bit por vez, y manda el resultado por un cable. El osciloscopio muestra los datos en serie y el comienzo de cada operación. **D1** se enciende si lo recibido no coincide.
 
 **Para probar:** borrá el cable que llega a la pata SER de **U39**: la alarma se enciende.
 
@@ -320,7 +320,7 @@ Multiplica sumando y desplazando, un bit por vez, y manda el resultado por un ca
 | 7 | Decodificadores y display de ánodo común |
 | 8 | Comparación y alarma |
 
-Sirve para ver las formas de encadenar contadores: por acarreo, por flanco y con dos relojes.
+Sirve para ver las formas de encadenar contadores: por acarreo, por flanco y con dos relojes. El osciloscopio muestra el sentido de la cuenta y el acarreo de la primera década.
 
 **Para probar:** poné **R2** en 15 kΩ: el reloj pasa de 10 a 20 kHz.
 
@@ -337,6 +337,6 @@ Sirve para ver las formas de encadenar contadores: por acarreo, por flanco y con
 | 6 y 7 | Cinco multiplexores y ocho decodificadores que hacen lo mismo |
 | 8 | Salida en serie por un optoacoplador y alarma |
 
-En cada estado escribe un solo chip. **D1** se enciende si un multiplexor no coincide con los demás.
+En cada estado escribe un solo chip. El osciloscopio muestra los datos que salen del optoacoplador y la carga del registro. **D1** se enciende si un multiplexor no coincide con los demás.
 
 **Para probar:** borrá el cable de la pata 1C0 de **U45**: la alarma se enciende.

@@ -22055,8 +22055,8 @@
   "faults": true,
   "automaticReference": true,
   "mathExpression": "A*B",
-  "channelA": "C2",
-  "channelB": "U1",
+  "channelA": "U6",
+  "channelB": "U27",
   "channelC": "",
   "channelD": "",
   "cursors": {
