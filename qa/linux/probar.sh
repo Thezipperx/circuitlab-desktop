@@ -7,7 +7,7 @@ note() { printf '\n== %s\n' "$*"; }
 fail() { echo "✖ $*"; bad=1; }
 SUDO=$(command -v sudo || true)
 note "sistema"; . /etc/os-release; echo "$PRETTY_NAME · núcleo $(uname -r) · espacios de usuario restringidos: $(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo no)"
-if command -v apt-get >/dev/null && [ -z "${YA_INSTALADO:-}" ]; then $SUDO apt-get update >/dev/null; $SUDO apt-get install -y xvfb openbox xdotool imagemagick weston dbus-x11 xdg-utils desktop-file-utils libglib2.0-bin x11-utils mutter >/dev/null; fi
+if command -v apt-get >/dev/null && [ -z "${YA_INSTALADO:-}" ]; then $SUDO apt-get update >/dev/null; $SUDO apt-get install -y xvfb openbox xdotool imagemagick weston dbus-x11 xdg-utils desktop-file-utils libglib2.0-bin x11-utils mutter xdg-desktop-portal xdg-desktop-portal-gtk >/dev/null; fi
 image=$(ls release/*.AppImage); deb=$(ls release/*.deb); chmod +x "$image" 2>/dev/null
 note "paquetes"; ls -la release/*.AppImage release/*.deb
 
@@ -32,13 +32,21 @@ assistant() { # nombre, orden…
 }
 files() { # nombre, orden…
   local name=$1; shift; note "archivos con $name"
-  timeout 150 node qa/linux/archivos.mjs "$out/archivos-$name" -- "$@" || fail "abrir y guardar archivos con $name"
+  timeout 240 node qa/linux/archivos.mjs "$out/archivos-$name" ${MODO:-} -- "$@" || fail "abrir y guardar archivos con $name"
 }
 # Un asistente que es él mismo un AppImage, como Cursor: sus variables llegan al servidor, que no tiene que abrirlo a él.
 from_another() {
   local home; home=$(mktemp -d); mkdir -p "$home/montado/usr/lib"; printf '#!/bin/sh\ntouch "%s/me-abrieron"\n' "$home" > "$home/Otro.AppImage"; chmod +x "$home/Otro.AppImage"
   MODO="--recortado --env=APPIMAGE=$home/Otro.AppImage --env=APPDIR=$home/montado --env=ARGV0=Otro --env=LD_LIBRARY_PATH=$home/montado/usr/lib" assistant deb-desde-otro-appimage circuitlab-studio --mcp
   [ -e "$home/me-abrieron" ] && fail "abrió el programa del asistente"
+}
+# Los diálogos del escritorio, que atiende el portal, son los que ve casi todo el mundo. Los otros los dibuja Electron cuando
+# no hay portal, y se piden con esta opción.
+GTK=--xdg-portal-required-version=99
+with_portal() {
+  [ -x /usr/libexec/xdg-desktop-portal ] || { note "archivos con el portal"; echo "se prueba en Ubuntu"; return; }
+  local config; config=$(mktemp -d); mkdir -p "$config/xdg-desktop-portal"; printf '[preferred]\ndefault=gtk\n' > "$config/xdg-desktop-portal/portals.conf"
+  XDG_CONFIG_HOME=$config XDG_CURRENT_DESKTOP=prueba MODO=--portal files deb-portal dbus-run-session -- circuitlab-studio
 }
 # Espera la ventana con ese título, la fotografía y la cierra.
 opens() { # título, imagen
@@ -102,7 +110,7 @@ leaves() {
 # El entorno completo es el que dan Claude Code y VS Code; el recortado, el de Codex y el de los SDK oficiales.
 smoke appimage "./$image"; told appimage "$PWD/$image --mcp"
 assistant appimage "$PWD/$image" --mcp
-if [ -n "${SOLO_APPIMAGE:-}" ]; then MODO=--recortado assistant appimage-recortado "$PWD/$image" --mcp; files appimage "$PWD/$image"; exit $bad; fi
+if [ -n "${SOLO_APPIMAGE:-}" ]; then MODO=--recortado assistant appimage-recortado "$PWD/$image" --mcp; files appimage "$PWD/$image" $GTK; exit $bad; fi
 
 note "instalar el .deb"
 [ -z "${YA_INSTALADO:-}" ] && { $SUDO apt-get install -y "./$deb" > "$out/apt.txt" 2>&1 || { tail -20 "$out/apt.txt"; bad=1; }; }
@@ -111,7 +119,8 @@ command -v desktop-file-validate >/dev/null && desktop-file-validate /usr/share/
 smoke deb circuitlab-studio; told deb "/usr/bin/circuitlab-studio --mcp"
 MODO=--recortado assistant deb circuitlab-studio --mcp
 from_another
-files deb circuitlab-studio
+files deb circuitlab-studio $GTK
+with_portal
 click
 beside_kicad
 

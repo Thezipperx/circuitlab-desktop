@@ -145,13 +145,20 @@ async function readKicadBundle(file) {
   return bundle;
 }
 
+/** Whether the dialog asks on its own before a file is replaced. On Linux only those of the desktop do, which Electron uses
+ * when its portal is version 3, or the one given in its switch, or later; the ones that it draws otherwise give the file back without a word
+ * (https://github.com/electron/electron/issues/56118). */
+let asks = null;
+const dialogAsks = () => asks ??= process.platform !== 'linux' ? Promise.resolve(true) : new Promise(resolve => require('node:child_process').execFile('gdbus',
+  ['call', '--session', '--timeout', '3', '--dest', 'org.freedesktop.portal.Desktop', '--object-path', '/org/freedesktop/portal/desktop', '--method', 'org.freedesktop.DBus.Properties.Get', 'org.freedesktop.portal.FileChooser', 'version'],
+  { timeout: 5000 }, (error, text) => resolve(!error && Number(/uint32 (\d+)/.exec(text)?.[1]) >= (Number(app.commandLine.getSwitchValue('xdg-portal-required-version')) || 3))));
+
 /** Where to write what was chosen in a dialog. On Linux a name comes back as it was typed, without its extension, and
  * then nobody has asked whether that file exists. */
 async function chosenFile(selected, pattern, extension) {
   if (selected.canceled || !selected.filePath) return null;
-  if (pattern.test(selected.filePath)) return selected.filePath;
-  const file = selected.filePath + '.' + extension;
-  if (!await fs.access(file).then(() => true, () => false)) return file;
+  const whole = pattern.test(selected.filePath), file = whole ? selected.filePath : selected.filePath + '.' + extension;
+  if (!await fs.access(file).then(() => true, () => false) || whole && await dialogAsks()) return file;
   const { response } = await dialog.showMessageBox(mainWindow, { type: 'question', title: 'Reemplazar el archivo', message: 'Ya existe «' + path.basename(file) + '». ¿Querés reemplazarlo?', buttons: ['Reemplazar', 'Cancelar'], defaultId: 1, cancelId: 1, noLink: true });
   return response === 0 ? file : null;
 }
