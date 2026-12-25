@@ -57,3 +57,7 @@ function pwlValue(c,time,dc){
  return v0+(v1-v0)*(t-t0)/(t1-t0);
 }
 export function pwlBreakpoints(c){return parsePwl(c.points).map(p=>p[0]);}
+
+function pulseHigh(time,frequency,duty){const cycles=time*frequency,tolerance=4*Number.EPSILON*Math.abs(cycles),whole=Math.round(cycles);if(Math.abs(cycles-whole)<=tolerance)return duty>0;let phase=cycles-Math.floor(cycles);if(Math.abs(phase-duty)<=tolerance)phase=duty;return phase<duty;}
+/** The voltage of any ideal source at an instant, or at rest. */
+export function sourceLevel(c,t,dc){if(c.type==='ammeter')return 0;if(waveSourceTypes.has(c.type))return sourceWaveform(c,t,dc);if(c.type==='ac')return (c.offset||0)+(dc?0:c.value*Math.sin(2*Math.PI*(c.frequency||100)*t+(c.phase||0)*Math.PI/180));if(['pulse','clock'].includes(c.type))return dc?0:(pulseHigh(t,c.frequency||100,c.duty??.5)?c.value:0);return c.value;}

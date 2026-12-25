@@ -79,3 +79,49 @@ export function advanceThermal(c,r,prior={},dt=0,enabled=true,limit=ratingsOf(c)
  const power=Number.isFinite(r.power)?r.power:0;
  return {heat,failed,energy:(prior.energy||0)+(jump||prior.power===undefined?power:(prior.power+power)/2)*dt,power,past,warm,level,cause,warning:!(level>1)?'':load.volts>=settled?load.reason||'Tensión excedida':cause||'Potencia excedida',stress:load.stress,reason:failed?(prior.reason||load.reason||'Daño térmico'):load.reason,temperature:25+heat*((limit.maxTemperature||150)-25),glow:failed?0:c.type==='led'?Math.min(1,Math.max(0,r.current)/.01):c.type==='lamp'?Math.min(1,Math.max(0,r.power)/(limit.maxPower||1)):c.type==='bulb'?r.meta?.brightness||0:0};
 }
+
+/** The same law for all the parts of a circuit at once, as lists of numbers: every internal step goes through
+ * it, and nearly none of them is looked at. `effect` gives what `advanceThermal` would give for one part. */
+const LASTING=['heat','failed','energy','power','measured','past','warm','cause','reason'];
+export class Wear{
+ constructor(components,limits,enabled){
+  const n=components.length,list=pick=>Float64Array.from(components,(c,i)=>pick(limits[i],c)||0);this.enabled=enabled;
+  this.maxPower=list(q=>q.maxPower);this.maxCurrent=list(q=>q.maxCurrent);this.maxReverse=list(q=>q.maxReverse);this.maxVoltage=list(q=>q.maxVoltage);
+  this.top=list(q=>q.maxTemperature||150);this.polar=Uint8Array.from(components,c=>c.type==='electrolytic');this.shines=components.map(c=>['led','lamp','bulb'].includes(c.type)?c.type:'');this.lit=new Float64Array(n);
+  const times=limits.map(q=>q.thermalTime||1);this.times=[...new Set(times)];this.fades=new Float64Array(this.times.length).fill(1);this.group=Uint16Array.from(times,t=>this.times.indexOf(t));
+  for(const name of ['heat','energy','power','past','warm','stress','volts','heating'])this[name]=new Float64Array(n);
+  this.failed=new Uint8Array(n);this.measured=new Uint8Array(n);this.cause=Array(n).fill('');this.reason=Array(n).fill('');this.now=Array(n).fill('');
+  this.dt=0;this.jump=false;
+ }
+ load(i,prior){this.heat[i]=prior.heat||0;this.failed[i]=prior.failed===true?1:0;this.energy[i]=prior.energy||0;this.measured[i]=prior.power===undefined?0:1;this.power[i]=prior.power||0;this.past[i]=prior.past||0;this.warm[i]=prior.warm||0;this.cause[i]=prior.cause||'';this.reason[i]=prior.reason||'';}
+ copy(into=Object.fromEntries(LASTING.map(name=>[name,this[name].slice()]))){for(const name of LASTING){const from=this[name],to=into[name];if(Array.isArray(from))for(let i=0;i<from.length;i++)to[i]=from[i];else to.set(from);}return into;}
+ restore(from){for(const name of LASTING){const to=this[name];if(Array.isArray(to))for(let i=0;i<to.length;i++)to[i]=from[name][i];else to.set(from[name]);}}
+ begin(dt,jump){if(dt!==this.dt)for(let k=0;k<this.fades.length;k++)this.fades[k]=dt>0?Math.exp(-dt/this.times[k]):1;this.dt=dt;this.jump=jump;}
+ /** `worked`, `carried` and `reverse` are the power, the current and the reverse voltage that the ratings speak of. */
+ advance(i,voltage,current,power,worked,carried,reverse){
+  let stress=0,reason='',volts=0,heating=0,cause='';
+  let limit=this.maxPower[i];
+  if(limit!==0){let ratio=(worked>0?worked:0)/limit;if(ratio>1&&ratio<1+1e-9)ratio=1;if(ratio>0){stress=heating=ratio;reason=cause='Potencia excedida';}}
+  limit=this.maxCurrent[i];
+  if(limit!==0){let ratio=Math.abs(carried)/limit;ratio*=ratio;if(ratio>1&&ratio<1+1e-9)ratio=1;if(ratio>stress){stress=ratio;reason='Corriente excedida';}if(ratio>heating){heating=ratio;cause='Corriente excedida';}}
+  limit=this.maxReverse[i];
+  if(limit!==0){let ratio=reverse/limit;if(ratio>1&&ratio<1+1e-9)ratio=1;if(ratio>stress){stress=ratio;reason='Tensión inversa excedida';}if(ratio>volts)volts=ratio;}
+  limit=this.maxVoltage[i];
+  if(limit!==0){let ratio=Math.abs(voltage)/limit;if(ratio>1&&ratio<1+1e-9)ratio=1;if(ratio>stress){stress=ratio;reason='Tensión excedida';}if(ratio>volts)volts=ratio;}
+  if(this.polar[i]!==0&&voltage<-.5){let ratio=-voltage/.5;if(ratio>1&&ratio<1+1e-9)ratio=1;if(ratio>stress){stress=ratio;reason='Polaridad invertida';}if(ratio>volts)volts=ratio;}
+  if(!(stress>1))reason='';
+  const fade=this.fades[this.group[i]],before=this.heat[i],heat=this.enabled?stress+((before>0?before:0)-stress)*fade:0,past=1-(1-this.past[i])*fade;
+  if(!Number.isFinite(power))power=0;
+  this.energy[i]+=(this.jump||this.measured[i]===0?power:(this.power[i]+power)/2)*this.dt;this.power[i]=power;this.measured[i]=1;
+  this.heat[i]=heat;this.past[i]=past;this.warm[i]=heating+(this.warm[i]-heating)*fade;this.stress[i]=stress;this.volts[i]=volts;this.heating[i]=heating;this.lit[i]=current;
+  if(heating>1&&this.cause[i]!==cause)this.cause[i]=cause;
+  if(this.now[i]!==reason)this.now[i]=reason;
+  if(this.enabled&&(this.failed[i]!==0||heat>=1.02)){this.failed[i]=1;if(this.reason[i]==='')this.reason[i]=reason||'Daño térmico';}
+  else{this.failed[i]=0;if(this.reason[i]!==reason)this.reason[i]=reason;}
+ }
+ effect(i,brightness=0){
+  const heating=this.heating[i],volts=this.volts[i],past=this.past[i],settled=past>1e-13?this.warm[i]/past:heating,level=Math.max(settled,volts),failed=this.failed[i]===1,shines=this.shines[i];
+  return {heat:this.heat[i],failed,energy:this.energy[i],power:this.power[i],past,warm:this.warm[i],level,cause:this.cause[i],warning:!(level>1)?'':volts>=settled?this.now[i]||'Tensión excedida':this.cause[i]||'Potencia excedida',stress:this.stress[i],reason:this.reason[i],temperature:25+this.heat[i]*(this.top[i]-25),
+   glow:failed||shines===''?0:shines==='led'?Math.min(1,Math.max(0,this.lit[i])/.01):shines==='lamp'?Math.min(1,Math.max(0,this.power[i])/(this.maxPower[i]||1)):brightness};
+ }
+}

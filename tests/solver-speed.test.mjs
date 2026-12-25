@@ -21,7 +21,7 @@ test('a large circuit agrees with the dense elimination, and its factors stay ne
  for(let t=0;t<6;t++){const {A,b}=network(150,8,1),solver=new LinearSolver(b.length),x=solver.solve(A,b),y=dense(A,b);x.forEach((v,i)=>assert.ok(Math.abs(v-y[i])<1e-9,`${v} ${y[i]}`));}
  // A star is full if its centre goes first, and gains nothing if it goes last.
  const n=60,A=Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>i===j?i?1:n:i===0||j===0?-.5:0)),solver=new LinearSolver(n);solver.solve(A,Array(n).fill(1));
- let filled=0;for(let w of solver.rowBits)for(;w;w&=w-1)filled++;assert.equal(filled,3*n-2);
+ assert.equal(solver.elimination.cells.length-1,3*n-2);
 });
 test('refinement keeps the rounding of a stiff circuit far below the tolerance of the engine',()=>{
  for(let t=0;t<8;t++){
