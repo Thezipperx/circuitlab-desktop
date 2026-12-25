@@ -1,4 +1,4 @@
-import {Device,complete,floored} from './device-core.mjs';
+import {answer,complete,floored} from './device-core.mjs';
 import {poweredOutput} from './supply-devices.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false)=>({label,value,unit,min,max,integer});
@@ -57,6 +57,7 @@ function induction(d,threePhase){
  const slip=clamp(1-direction*oldOmega/ws,1e-4,1),rotor=c.rotorResistance/slip,resistance=c.statorResistance+rotor;
  const pairs=threePhase?[[0,1],[1,2],[2,0]]:[[0,1]],factor=threePhase?3:1,previous=p.currents||[];
  const currents=pairs.map(([a,b],i)=>d.branch(a,b,1/(factor*(resistance+(d.dc?0:c.inductance/dt))),d.dc?0:-factor*c.inductance/dt*(previous[i]||0)));
+ if(d.brief){d.partial=true;return;}
  const rotorPower=currents.reduce((sum,i)=>sum+factor*rotor*i*i,0),alphaAverage=d.dc?1:-Math.expm1(-dt*c.frequency),meanPower=d.dc?0:(p.rotorPower||0)+alphaAverage*(rotorPower-(p.rotorPower||0));
  const torque=alternating?direction*meanPower/ws:0,opposing=c.loadTorque*Math.sign(oldOmega||torque),omega=d.dc?0:(c.inertia/dt*oldOmega+torque-opposing)/(c.inertia/dt+c.friction);
  // A resisting load cannot drive a stationary, unpowered motor backwards.
@@ -70,13 +71,15 @@ function induction(d,threePhase){
 
 export function buildIndustrial(component,context){
  if(!Object.hasOwn(industrialDefinitions,component.type))return null;
- const c=complete(component,defaults),d=new Device(c,floored(context)),{prior,dc}=d,dt=d.dt;
+ const c=complete(component,defaults),d=answer(c,floored(context)),{prior,dc}=d,dt=['hc00','hc86','cd4051','hallswitch','limitswitch'].includes(c.type)?0:d.dt;
  switch(c.type){
- case 'motorac':case 'motor3ac':induction(d,c.type==='motor3ac');break;
+ // The field of a single phase does not depend on the present voltage: its equations stay the same within a step.
+ case 'motorac':case 'motor3ac':induction(d,c.type==='motor3ac');return d.describe(c.type==='motorac'?1:0);
  case 'contactor':{
   const current=coil(d,c.windingResistance,c.inductance),drive=Math.abs(dc?current:prior.coilCurrent||0)*c.windingResistance,closed=prior.closed?drive>c.value*c.dropout:drive>=c.value*c.pickup;
+  // While it moves, the contacts follow the accepted current of the coil.
   let loss=c.windingResistance*current*current;for(const [a,b,nc]of [[2,3,false],[4,5,false],[6,7,false],[8,9,false],[10,11,true]]){const on=nc?!closed:closed;d.resistor(a,b,on?c.contactResistance:1e10);if(on)loss+=d.diff(a,b)**2/c.contactResistance;}
-  d.next={closed,coilCurrent:current};d.meta={closed,coilCurrent:current,auxNO:closed,auxNC:!closed,dissipatedPower:loss};break;
+  d.next={closed,coilCurrent:current};d.meta={closed,coilCurrent:current,auxNO:closed,auxNC:!closed,dissipatedPower:loss};return d.describe(dc?0:1);
  }
  case 'solenoid':{
   const current=coil(d,c.windingResistance,c.inductance),force=c.forceConstant*current**2,oldPosition=prior.position||0,oldVelocity=prior.velocity||0;
@@ -96,18 +99,18 @@ export function buildIndustrial(component,context){
  }
  case 'limitswitch':{const pressed=c.value===1;d.resistor(0,1,pressed?1e10:c.contactResistance);d.resistor(0,2,pressed?c.contactResistance:1e10);d.meta={pressed,closed:pressed,dissipatedPower:d.diff(0,pressed?2:1)**2/c.contactResistance};break;}
  case 'hc00':case 'hc86':{
-  const rail=Math.max(0,d.diff(2,3)),powered=rail>0,a=d.diff(0,3)>rail/2,b=d.diff(1,3)>rail/2,on=c.type==='hc00'?!(a&&b):a!==b;
-  for(const p of [0,1,2])d.input(p,3);d.consume(2,3,c.quiescentCurrent,powered);poweredOutput(d,4,3,2,on);d.voltage={p:4,n:3};d.currentPin=2;d.meta={powered,active:powered&&on,inputs:[a,b],implicitSupply:false};break;
+  const powered=d.over(2,3,0),a=d.overRail(0,3,2,.5),b=d.overRail(1,3,2,.5),on=c.type==='hc00'?!(a&&b):a!==b;
+  for(const p of [0,1,2])d.input(p,3);d.consume(2,3,c.quiescentCurrent,powered);poweredOutput(d,4,3,2,on);d.voltage={p:4,n:3};d.currentPin=2;d.meta={powered,active:powered&&on,inputs:[a,b],implicitSupply:false};return d.describe(2);
  }
  case 'cd4051':{
-  const rail=d.diff(13,14),valid=rail>0&&d.at(15)<=d.at(14),selected=[9,10,11].reduce((sum,p,i)=>sum+(d.diff(p,14)>rail/2?1<<i:0),0),enabled=valid&&d.diff(12,14)<=rail/2;
+  const valid=d.over(13,14,0)&&!d.over(15,14,0),selected=[9,10,11].reduce((sum,p,i)=>sum+(d.overSpan(p,14,13,.5)?1<<i:0),0),enabled=valid&&!d.overSpan(12,14,13,.5);
   for(const p of [9,10,11,12,13,15])d.input(p,14);d.consume(13,14,c.quiescentCurrent,valid);
   for(let i=0;i<8;i++)d.resistor(i,8,enabled&&i===selected?c.onResistance:1e10);
-  const overrange=d.v.slice(0,9).some(v=>v<d.at(15)-1e-6||v>d.at(13)+1e-6);d.voltage={p:8,n:14};d.currentPin=8;d.meta={powered:valid,selected,enabled,overrange,implicitSupply:false};break;
+  d.voltage={p:8,n:14};d.currentPin=8;d.show=()=>({powered:valid,selected,enabled,overrange:d.v.slice(0,9).some(v=>v<d.at(15)-1e-6||v>d.at(13)+1e-6),implicitSupply:false});return d.describe(2);
  }
  case 'hallswitch':{
-  const powered=d.diff(0,1)>0;let active=prior.active===true;if(!powered)active=false;else if(c.magneticField>=c.value)active=true;else if(c.magneticField<=c.releaseField)active=false;
-  d.input(0,1);d.consume(0,1,c.quiescentCurrent,powered);d.resistor(2,1,active?c.onResistance:1e10);d.next={active};d.voltage={p:2,n:1};d.currentPin=0;d.meta={powered,active,magneticField:c.magneticField,openCollector:true};break;
+  const powered=d.over(0,1,0);let active=prior.active===true;if(!powered)active=false;else if(c.magneticField>=c.value)active=true;else if(c.magneticField<=c.releaseField)active=false;
+  d.input(0,1);d.consume(0,1,c.quiescentCurrent,powered);d.resistor(2,1,active?c.onResistance:1e10);d.next={active};d.voltage={p:2,n:1};d.currentPin=0;d.meta={powered,active,magneticField:c.magneticField,openCollector:true};return d.describe(2);
  }
  }
  return d.describe();

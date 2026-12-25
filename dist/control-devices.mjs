@@ -1,6 +1,6 @@
 // Dependent sources, the function generator and net labels. Dependent sources
 // are built from the same Norton descriptors as every other extended model.
-import {Device} from './device-core.mjs';
+import {answer} from './device-core.mjs';
 
 const part=(type,name,category,value,unit,prefix,extra={})=>({type,name,category,symbol:type,value,unit,prefix,model:'linear',...extra});
 export const controlCatalog=[
@@ -28,7 +28,7 @@ const SENSE=1000,OUTPUT=1000;
 
 export function buildControlled(component,context){
  if(!types.has(component.type))return null;
- const c=component,d=new Device(c,context),gain=c.value;
+ const c=component,d=answer(c,context),gain=c.value;
  switch(c.type){
   case 'vcvs':
    d.input(0,1,1e12);d.branch(2,3,OUTPUT);d.coupled(2,3,0,1,-OUTPUT*gain);

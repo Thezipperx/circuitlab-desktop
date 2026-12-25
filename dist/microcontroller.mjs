@@ -1,4 +1,4 @@
-import {Device,remember} from './device-core.mjs';
+import {answer,remember} from './device-core.mjs';
 import {compileSketch,advanceSketch} from './sketch-runtime.mjs';
 import {boardSpecs,boardPins,defaultSketches} from './mcu-board.mjs';
 import {lineLevel,nextLineEdge,nextArrival} from './serial-line.mjs';
@@ -46,7 +46,7 @@ export const usesBus=(c,attached)=>{try{const p=program(c),b=boardSpecs[c.type];
 const advanced=new WeakMap();
 function advanceOnce(c,compiled,runtime,env,sample){const old=advanced.get(c);if(old&&runtime&&old.runtime===runtime&&old.compiled===compiled&&old.time===env.time&&old.input===env.serialInput&&old.sample.length===sample.length&&old.sample.every((v,i)=>v===sample[i]))return old.result;const result=advanceSketch(compiled,runtime,env);if(runtime)advanced.set(c,{runtime,compiled,time:env.time,input:env.serialInput,sample:sample.slice(),result});return result;}
 export function buildMicrocontroller(c,context){
- const b=boardSpecs[c.type];if(!b)return null;const aref=boardPins[c.type].findIndex(p=>p.name==='AREF'),d=new Device(c,context),g=b.groundTerminal,s=b.supplyTerminal,r=b.resetTerminal,sample=context.holdSequential?(context.acceptedV||context.v):(context.sampleV||context.v),at=i=>sample[i]||0,rail=Math.max(0,d.diff(s,g)),supply=at(s)-at(g),powered=supply>b.voltage*.5,reset=at(r)-at(g)<supply*.3;
+ const b=boardSpecs[c.type];if(!b)return null;const aref=boardPins[c.type].findIndex(p=>p.name==='AREF'),d=answer(c,context),g=b.groundTerminal,s=b.supplyTerminal,r=b.resetTerminal,sample=context.holdSequential?(context.acceptedV||context.v):(context.sampleV||context.v),at=i=>sample[i]||0,rail=Math.max(0,d.diff(s,g)),supply=at(s)-at(g),powered=supply>b.voltage*.5,reset=at(r)-at(g)<supply*.3;
  const nominal=b.voltage,resistance=c.outputResistance||b.resistance,prior=context.prior||{},compiled=program(c);
  d.input(s,g);d.resistor(r,s,10000);d.input(r,g);for(const ground of b.groundPins)if(ground!==g)d.resistor(ground,g,.001);
  // The UNO exposes its onboard 3.3 V regulator; the Dev Module exposes 5 V

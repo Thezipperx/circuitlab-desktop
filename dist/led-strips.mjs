@@ -1,4 +1,4 @@
-import {Device} from './device-core.mjs';
+import {answer} from './device-core.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false)=>({label,value,unit,min,max,integer});
 const CELL_NS=1250,PRE_NS=300000,TAIL_NS=1250,TOL=2e-9;
@@ -124,4 +124,4 @@ function receiver(d,context){
  const pixelColors=latched.map(pixel=>pixel.map((value,j)=>Math.round(value*channelScale[j])));
  d.meta={powered:d.dc?rail>=(ws1?4.5:3.7):active,supplyValid,supplyRange,supplyVoltage:rail,ledCount:c.ledCount,pixelCount:count,pixelColors:ws1?pixelColors.flatMap(pixel=>[pixel,pixel,pixel]):pixelColors,latchedPixelColors:s.latchedPixelColors,channelCurrents,idleCurrent:actualIdle,totalCurrent:total,frames:s.frames,bitsReceived:s.bitsReceived,receivedPixels:s.receivedPixels,frameValid:s.frameValid,lastFrameTime:s.lastFrameTime,protocolError:s.error,dataLevel:level,doutEnabled:forward,bitOrder:profile.bitOrder,dcProtocolStopped:!!d.dc,warnings};
 }
-export function buildLedStrip(c,context){if(!types.has(c.type))return null;validateStripParameters(c);const d=new Device({value:['rgbstrip','ws2811'].includes(c.type)?12:5,...defaults(c.type),...c},context);if(c.type==='rgbstrip')rgb(d);else if(c.type==='wscontroller')controller(d);else receiver(d,context);return d.describe();}
+export function buildLedStrip(c,context){if(!types.has(c.type))return null;validateStripParameters(c);const d=answer({value:['rgbstrip','ws2811'].includes(c.type)?12:5,...defaults(c.type),...c},context);if(c.type==='rgbstrip')rgb(d);else if(c.type==='wscontroller')controller(d);else receiver(d,context);return d.describe();}

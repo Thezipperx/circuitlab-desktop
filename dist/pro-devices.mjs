@@ -1,6 +1,6 @@
 // Protection, optoelectronic, power and behavioural devices, plus sequential
 // logic. All of them use the Norton descriptors of device-core.
-import {Device,complete} from './device-core.mjs';
+import {answer,complete} from './device-core.mjs';
 import {diodeEvaluate} from './semiconductors.mjs';
 import {thermalVoltage} from './semiconductors.mjs';
 import {cachedExpression} from './expression.mjs';
@@ -88,7 +88,7 @@ function risingClock(d,pin,ground,rail){
 
 export function buildPro(component,context){
  if(!types.has(component.type))return null;
- const c=complete(component,defaults),d=new Device(c,context),{prior,dc}=d,rail=Number.isFinite(c.value)&&c.value>0?c.value:5;
+ const c=complete(component,defaults),d=answer(c,context),{prior,dc}=d,rail=Number.isFinite(c.value)&&c.value>0?c.value:5;
  switch(c.type){
   case 'threephase':{
    const shift=[0,-2*Math.PI/3,2*Math.PI/3];

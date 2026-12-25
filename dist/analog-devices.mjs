@@ -1,4 +1,4 @@
-import {Device,complete} from './device-core.mjs';
+import {answer,complete} from './device-core.mjs';
 import {modelDefaults} from './model-definitions.mjs';
 const types=new Set(['jfet','scr','triac','bridge','optocoupler','555','regulator']);
 const outputCurrent=(d,p,n,target,supply,resistance)=>{
@@ -8,7 +8,7 @@ const outputCurrent=(d,p,n,target,supply,resistance)=>{
 };
 export function buildAnalog(component,context){
  if(!types.has(component.type))return null;
- const c=complete(component,modelDefaults),d=new Device(c,context),{prior,dc}=d;
+ const c=complete(component,modelDefaults),d=answer(c,context),{prior,dc}=d;
  switch(c.type){
  case 'jfet':{
   const forward=d.diff(0,2)>=0,p=forward?0:2,n=forward?2:0,vds=d.diff(p,n),vgs=d.diff(1,n),a=Math.max(0,vgs-c.value),beta=2*c.idss/(c.value*c.value),linear=vds<a;

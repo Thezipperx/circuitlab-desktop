@@ -1,6 +1,6 @@
 // Integrated circuits with their real supply terminals, and the complementary parts the
 // first families left out: P-channel JFET, negative regulator, ferrite bead, filament lamp.
-import {Device,complete,floored} from './device-core.mjs';
+import {answer,complete,floored} from './device-core.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false)=>({label,value,unit,min,max,integer});
 const pin=(x,y,name)=>({x,y,name});
@@ -53,8 +53,8 @@ const defaults=type=>{let values=known.get(type);if(!values)known.set(type,value
 
 // An output stage that takes its current from the positive rail and returns it to ground.
 export function poweredOutput(d,pin,ground,supply,on){
- const rail=Math.max(0,d.diff(supply,ground));if(rail<=0){d.input(pin,ground);return;}
- const g=1/d.c.outputResistance;d.branch(pin,ground,g);if(on){d.coupled(pin,ground,supply,ground,-g);if(d.diff(pin,ground)<rail){d.branch(supply,ground,g);d.coupled(supply,ground,pin,ground,-g);}}
+ if(!d.over(supply,ground,0)){d.input(pin,ground);return;}
+ const g=1/d.c.outputResistance;d.branch(pin,ground,g);if(on){d.coupled(pin,ground,supply,ground,-g);if(d.underRail(pin,ground,supply,1)){d.branch(supply,ground,g);d.coupled(supply,ground,pin,ground,-g);}}
 }
 // The span an operational amplifier's output can cover, above and below mid supply.
 function swing(c,supply){const half=supply/2,high=half-c.highHeadroom,low=-half+c.lowHeadroom;return high>low?{high,low}:{high:0,low:0};}
@@ -68,54 +68,54 @@ const AMBIENT=.107,RESISTANCE_EXPONENT=1.2,FILAMENT_KELVIN=2800;
 
 export function buildSupply(component,context){
  if(!Object.hasOwn(supplyDefinitions,component.type))return null;
- const c=complete(component,defaults),d=new Device(c,floored(context)),{prior,dc,dt}=d,gate=supplyGates[c.type];
+ const c=complete(component,defaults),d=answer(c,floored(context)),{prior,dc}=d,gate=supplyGates[c.type];let steady=0;
  if(gate){
-  const s=gate.inputs,g=s+1,y=s+2,rail=Math.max(0,d.diff(s,g)),powered=rail>0,list=[...Array(gate.inputs).keys()];
+  const s=gate.inputs,g=s+1,y=s+2,powered=d.over(s,g,0),list=[...Array(gate.inputs).keys()];steady=2;
   let levels;
   if(gate.schmitt){
    // As in the 74HC14, hysteresis is evaluated on the solution frozen before switching.
-   const v=d.sampleV||d.v,at=i=>(v[i]||0)-(v[g]||0),tolerance=8*Number.EPSILON*Math.max(rail,...v.map(Math.abs));
-   levels=list.map(i=>{const old=prior.levels?.[i]??false;if(d.holdSequential)return old;return powered&&(at(i)>=rail*c.highThreshold-tolerance||old&&at(i)>rail*c.lowThreshold+tolerance);});
-   if(!d.holdSequential)d.next.levels=levels;
-  }else levels=list.map(i=>d.diff(i,g)>rail/2);
+   const held=d.holdSequential,frozen=held?null:d.sampleV,v=frozen||d.v,at=i=>(v[i]||0)-(v[g]||0),top=Math.max(...v.map(Math.abs));
+   levels=list.map(i=>{const old=prior.levels?.[i]??false;return held?old:d.decide(()=>{const rail=Math.max(0,d.diff(s,g)),tolerance=8*Number.EPSILON*Math.max(rail,top);return powered&&(at(i)>=rail*c.highThreshold-tolerance||old&&at(i)>rail*c.lowThreshold+tolerance);});});
+   if(!held){d.next.levels=levels;if(!frozen)steady=0;}
+  }else levels=list.map(i=>d.overRail(i,g,s,.5));
   const on=powered&&gate.rule(...levels);
   for(const i of [...list,s])d.input(i,g);
   d.consume(s,g,c.quiescentCurrent,powered);
   poweredOutput(d,y,g,s,on);
   d.voltage={p:y,n:g};d.currentPin=s;d.meta={powered,active:on,inputs:levels,implicitSupply:false};
-  return d.describe();
+  return d.describe(steady);
  }
  switch(c.type){
  case 'opampsupply':{
-  const [plus,minus,vp,vn,out]=[0,1,2,3,4],supply=d.diff(vp,vn),powered=supply>.5,g=1/c.outputResistance;
+  const [plus,minus,vp,vn,out]=[0,1,2,3,4],powered=d.over(vp,vn,.5),g=1/c.outputResistance;
   d.input(plus,vn,1e12);d.input(minus,vn,1e12);d.input(vp,vn);
   d.voltage={p:out,n:-1};d.currentPin=out;
-  if(!powered){d.input(out,vn);d.next={};d.meta={powered,saturated:false};break;}
+  if(!powered){d.input(out,vn);d.next={};d.meta={powered,saturated:false};steady=2;break;}
   d.consume(vp,vn,c.quiescentCurrent);
   // Output before the limits, measured from mid supply: gain·vd + offset.
-  const {high,low}=swing(c,supply),vd=d.diff(plus,minus);
-  let gain=c.value,offset=0;
-  if(d.physical&&!dc){
-   const pole=dt*2*Math.PI*c.gbw/c.value,hold=1/(1+pole),old=prior.output||0,limit=c.slewRate*dt;
-   gain=c.value*pole*hold;offset=hold*old;
-   const change=gain*vd+offset-old;
-   if(Math.abs(change)>limit){gain=0;offset=old+Math.sign(change)*limit;}
-  }
-  const wanted=gain*vd+offset,side=wanted>high?1:wanted<low?-1:0,value=Math.max(low,Math.min(high,wanted)),target=(d.at(vp)+d.at(vn))/2+value;
-  // Current delivered to the load comes from V+, current taken from it leaves through V−.
-  const rail=d.at(out)<target?vp:vn;
+  let full=c.value,rest=0,old=0,limit=Infinity;
+  if(d.physical&&!dc){const {dt}=d,pole=dt*2*Math.PI*c.gbw/c.value,hold=1/(1+pole);old=prior.output||0;limit=c.slewRate*dt;full=c.value*pole*hold;rest=hold*old;}
+  // Whether it changes as fast as it can, which limit it is at and, as the current delivered to the load comes
+  // from V+ and that taken from it leaves through V−, which rail it works with. The rest follows from that.
+  let turn=0,side=0,value=0,target=0,up=false,flat=false;
+  d.decide(()=>{
+   const {high,low}=swing(c,d.diff(vp,vn)),wished=full*d.diff(plus,minus)+rest,change=wished-old;turn=Math.abs(change)>limit?Math.sign(change):0;
+   const wanted=turn?old+turn*limit:wished;side=wanted>high?1:wanted<low?-1:0;value=Math.max(low,Math.min(high,wanted));target=(d.at(vp)+d.at(vn))/2+value;up=d.at(out)<target;flat=high===0&&low===0;
+   return (turn+1)*27+(side+1)*9+(up?3:0)+(flat?1:0);
+  });
+  const rail=up?vp:vn,gain=turn?0:full,offset=turn?old+turn*limit:rest;steady=1;
   d.coupled(out,rail,out,-1,g);
-  if(side){const from=side>0?vp:vn,margin=side>0?-c.highHeadroom:c.lowHeadroom;if(high===0&&low===0){d.coupled(out,rail,vp,-1,-g/2);d.coupled(out,rail,vn,-1,-g/2);}else{d.coupled(out,rail,from,-1,-g);d.current(out,rail,-g*margin);}}
+  if(side){const from=side>0?vp:vn,margin=side>0?-c.highHeadroom:c.lowHeadroom;if(flat){d.coupled(out,rail,vp,-1,-g/2);d.coupled(out,rail,vn,-1,-g/2);}else{d.coupled(out,rail,from,-1,-g);d.current(out,rail,-g*margin);}}
   else{d.coupled(out,rail,vp,-1,-g/2);d.coupled(out,rail,vn,-1,-g/2);if(gain)d.coupled(out,rail,plus,minus,-g*gain);if(offset)d.current(out,rail,-g*offset);}
+  if(d.brief){d.partial=true;break;}
   d.next={output:value};
-  d.meta={powered,saturated:side!==0,differential:vd,dissipatedPower:Math.max(0,d.diff(rail,out)*g*(target-d.at(out)))+supply*c.quiescentCurrent};break;
+  d.meta={powered,saturated:side!==0,differential:d.diff(plus,minus),dissipatedPower:Math.max(0,d.diff(rail,out)*g*(target-d.at(out)))+d.diff(vp,vn)*c.quiescentCurrent};break;
  }
  case 'cd4066':{
-  const [a,control,s,g,b]=[0,1,2,3,4],rail=d.diff(s,g),powered=rail>0,on=powered&&(d.diff(control,g)>rail/2)!==!!c.activeLow;
+  const [a,control,s,g,b]=[0,1,2,3,4],powered=d.over(s,g,0),on=powered&&d.overSpan(control,g,s,.5)!==!!c.activeLow;steady=2;
   d.input(control,g);d.input(s,g);d.input(a,g,1e10);d.input(b,g,1e10);d.consume(s,g,c.quiescentCurrent,powered);
   d.resistor(a,b,on?c.onResistance:1e10);
-  const overrange=powered&&[a,b].some(i=>d.at(i)<d.at(g)-1e-6||d.at(i)>d.at(s)+1e-6);
-  d.voltage={p:a,n:b};d.currentPin=a;d.meta={powered,active:on,overrange,implicitSupply:false};break;
+  d.voltage={p:a,n:b};d.currentPin=a;d.show=()=>({powered,active:on,overrange:powered&&[a,b].some(i=>d.at(i)<d.at(g)-1e-6||d.at(i)>d.at(s)+1e-6),implicitSupply:false});break;
  }
  case 'pjfet':{
   // The N-channel equations with every voltage and current reversed.
@@ -133,8 +133,8 @@ export function buildSupply(component,context){
   d.voltage={p:out,n:ground};d.currentPin=out;d.meta={regulated,outputVoltage:d.diff(out,ground),inputVoltage:-supply,referenceVoltage:-c.value};break;
  }
  case 'ferrite':{
-  const inductance=c.value/(2*Math.PI*c.cornerFrequency),stored=dc?0:prior.current||0,parallel=1/c.value+dt/inductance,g=dc?1/c.dcResistance:1/(c.dcResistance+1/parallel),current=d.branch(0,1,g,dc?0:-stored/parallel);
-  d.next={current:dc?current:stored+dt/inductance*(d.diff(0,1)-c.dcResistance*current)};d.meta={inductance};break;
+  const {dt}=d,inductance=c.value/(2*Math.PI*c.cornerFrequency),stored=dc?0:prior.current||0,parallel=1/c.value+dt/inductance,g=dc?1/c.dcResistance:1/(c.dcResistance+1/parallel),current=d.branch(0,1,g,dc?0:-stored/parallel);
+  d.next={current:dc?current:stored+dt/inductance*(d.diff(0,1)-c.dcResistance*current)};d.meta={inductance};steady=1;break;
  }
  default:{ // bulb
   const hot=c.value*c.value/c.nominalPower,resistance=t=>hot*t**RESISTANCE_EXPONENT,v=d.diff(0,1);
@@ -144,10 +144,10 @@ export function buildSupply(component,context){
    const at=voltage=>voltage/resistance(settle(voltage,0,0)),h=1e-4*Math.max(1,Math.abs(v)),current=at(v),slope=(at(v+h)-at(v-h))/(2*h),temperature=settle(v,0,0);
    d.branch(0,1,slope,v-current/slope);d.next={temperature};d.meta={filamentTemperature:temperature*FILAMENT_KELVIN,brightness:Math.min(1,temperature**8)};
   }else{
-   const old=prior.temperature??AMBIENT,temperature=settle(v,old,dt/c.filamentTime);
-   d.resistor(0,1,resistance(old));d.next={temperature};d.meta={filamentTemperature:temperature*FILAMENT_KELVIN,brightness:Math.min(1,temperature**8)};
+   const old=prior.temperature??AMBIENT;d.resistor(0,1,resistance(old));steady=1;if(d.brief){d.partial=true;break;}
+   const temperature=settle(v,old,d.dt/c.filamentTime);d.next={temperature};d.meta={filamentTemperature:temperature*FILAMENT_KELVIN,brightness:Math.min(1,temperature**8)};
   }
  }
  }
- return d.describe();
+ return d.describe(steady);
 }

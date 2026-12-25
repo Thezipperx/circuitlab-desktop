@@ -13,7 +13,7 @@ import {Wear} from './ratings.mjs';
 import {Charges} from './charges.mjs';
 import {boardSpecs} from './mcu-board.mjs';
 import {buildExtended} from './extended-models.mjs';
-import {Moment} from './device-core.mjs';
+import {Moment,NOTHING} from './device-core.mjs';
 import {copyData,sameData} from './values.mjs';
 import {sourceLevel} from './sources.mjs';
 import {disturbance} from './interference.mjs';
@@ -36,18 +36,18 @@ for(const type of voltageTypes)if(!readAs.has(type))readAs.set(type,SUPPLY);
 const share=c=>Math.max(.001,Math.min(.999,c.position??.5));
 const out=new Float64Array(3);
 const samePins=(v,ix,x)=>{for(let i=0;i<ix.length;i++)if(v[i]!==x[ix[i]])return false;return true;};
-const pinsAt=(ix,x)=>{const v=new Array(ix.length);for(let i=0;i<ix.length;i++)v[i]=x[ix[i]]+0;return v;};
+const pinsAt=(ix,x,v=new Array(ix.length))=>{for(let i=0;i<ix.length;i++)v[i]=x[ix[i]]+0;return v;};
 
 export class FlatCircuit{
  /** `parts` brings, for each component, what the engine knows about it; `outside` says what comes from the outside. */
- constructor({parts,nodes,sources,linear,cp,physical,temperature,vt,integration,adaptive,faults,limits,followsEdges,energized,warnings}){
+ constructor({parts,nodes,sources,linear,physical,temperature,vt,integration,adaptive,faults,limits,followsEdges,energized,warnings}){
   const n=parts.length,ground=linear.size,list=pick=>Int32Array.from(parts,pick);
   Object.assign(this,{parts,nodes,sources,linear,ground,physical,temperature,vt,adaptive,faults,followsEdges,energized,warnings});
   this.b=new Float64Array(ground+1);this.previous=new Float64Array(ground+1);
   this.rooms=[0,1,2].map(()=>new Float64Array(ground+1));this.held=new Float64Array(ground+1);
   this.time=this.dt=0;this.dc=true;this.hold=false;this.sample=null;this.era=0;this.restarted=true;
   this.scale=1;this.stray=0;this.shunt=0;this.trial=null;
-  parts.forEach((part,i)=>{part.index=i;part.ix=part.ns.map(node=>node<0?ground:node);part.state=undefined;part.next=undefined;part.model=null;part.era=-1;});
+  parts.forEach((part,i)=>{part.index=i;part.ix=part.ns.map(node=>node<0?ground:node);part.state=undefined;part.next=undefined;part.model=null;if(part.extended){part.era=-1;part.accepted=part.ix.map(()=>0);part.revision=0;part.moments=[0,1].map(()=>new Moment(part,temperature,followsEdges));}});
   const pin=k=>list(p=>p.ix[k]??ground);this.first=pin(0);this.second=pin(1);this.third=pin(2);
   this.reads=Uint8Array.from(parts,p=>p.extended?CHIP:readAs.get(p.c.type)??IDLE);
   // What each part keeps from one step to the next.
@@ -142,24 +142,32 @@ export class FlatCircuit{
  // The four places of a conductance between two nodes.
  place(at,p,n,slots=this.slots){const {linear}=this;slots[at]=linear.slot(p,p);slots[at+1]=linear.slot(n,n);slots[at+2]=linear.slot(p,n);slots[at+3]=linear.slot(n,p);}
  conduct(p,n,g){const {linear}=this,V=linear.values;V[linear.slot(p,p)]+=g;V[linear.slot(n,n)]+=g;V[linear.slot(p,n)]-=g;V[linear.slot(n,p)]-=g;}
- // The model of a part at the voltages `x`.
+ // The model of a part at the voltages `x`. `brief` asks only for what enters the equations.
  //
  // A model answers the same to the same: from one iteration to the next, and often from one step to the next,
- // most chips see nothing new. One answer is kept for each of the two phases of a step. A part that never
- // repeats itself is only tried now and then.
- ask(part,x){
-  const {c,ix,answers,state}=part,{dc,hold,sample,previous}=this;
-  if(part.era!==this.era){part.era=this.era;if(part.acceptedV===null||!samePins(part.acceptedV,ix,previous))part.acceptedV=pinsAt(ix,previous);}
-  const sampled=sample!==null&&part.sampled,slot=hold?1:0,tried=part.luck>-24||(part.luck=(part.luck-1)%256)>-32;
-  if(tried)for(let k=0;k<2;k++){
-   const old=answers[k===0?slot:1-slot];if(old===null||old.dc!==dc||old.prior!==state||old.acceptedV!==part.acceptedV)continue;const asked=old.context;
-   if(asked.timed&&!(asked.clock===this.time&&asked.span===this.dt)||asked.phased&&(asked.held!==hold||(sampled?asked.sample===null||!samePins(asked.sample,ix,sample):asked.sample!==null)))continue;
-   if(samePins(old.v,ix,x)){part.luck=Math.min(8,Math.max(0,part.luck+3));return old.model;}
-  }
-  if(tried&&part.luck>-24)part.luck--;
-  const v=pinsAt(ix,x),context=new Moment(v,part.acceptedV,state||{},dc,part,this.temperature,this.followsEdges,part.meter&&this.energized(c,this.time,dc,x),this.time,this.dt,hold,sampled?pinsAt(ix,sample):null),model=buildExtended(c,context);
+ // most chips see nothing new, or nothing that takes them to another part of their law. One answer is kept for
+ // each of the two phases of a step.
+ ask(part,x,brief){
+  const {ix,moments,accepted,state}=part,{hold,previous}=this,frozen=this.sample!==null&&part.sampled?this.sample:null;
+  if(part.era!==this.era){part.era=this.era;if(!samePins(accepted,ix,previous)){pinsAt(ix,previous,accepted);part.revision++;}}
+  const q=moments[hold?1:0],other=moments[hold?0:1];
+  if(q.good&&this.repeats(part,q,x,frozen,brief))return q.device;if(other.good&&this.repeats(part,other,x,frozen,brief))return other.device;
+  pinsAt(ix,x,q.v);q.good=false;q.dc=this.dc;q.state=state;q.prior=state||NOTHING;q.clock=this.time;q.span=this.dt;q.held=hold;q.accepted=accepted;q.revision=part.revision;
+  q.sample=frozen===null?null:pinsAt(ix,frozen,q.frozen);q.timed=q.phased=q.sampled=q.looked=false;q.brief=brief;q.poweredCircuit=part.meter&&this.energized(part.c,this.time,this.dc,x);
+  const model=buildExtended(part.c,q);
   // The voltage of a live net reaches an ohmmeter from outside its terminals.
-  if(tried&&!part.meter)answers[slot]={v,model,context,dc,prior:state,acceptedV:part.acceptedV};return model;
+  q.good=!part.meter;return model;
+ }
+ repeats(part,q,x,frozen,brief){
+  if(q.dc!==this.dc||q.state!==part.state||q.timed&&!(q.clock===this.time&&q.span===this.dt)||q.phased&&q.held!==this.hold||q.looked&&q.revision!==part.revision)return false;
+  const {ix}=part,{device}=q;if(q.sampled&&(frozen===null?q.sample!==null:q.sample===null||!samePins(q.sample,ix,frozen)))return false;
+  if(device.steady>0&&(brief||device.steady===2)){
+   const same=device.holds(ix,x,frozen,this.previous);
+   // Its decisions have looked at the new voltages: what it shows and what it keeps are still those of others.
+   if(device.steady===1){if(device.decisions>0)device.partial=true;}else if(same&&!brief){pinsAt(ix,x,q.v);if(device.show!==null)device.told=null;}
+   return same;
+  }
+  return (brief||!device.partial)&&samePins(q.v,ix,x);
  }
  /** Puts the equations together around the voltages `x`. Returns whether a junction is still on its way to them. */
  stamp(x){
@@ -204,10 +212,24 @@ export class FlatCircuit{
   b[ground]=0;return late;
  }
  stampModel(part,x){
-  const {linear,b,ground}=this,{ix}=part,{branches,currents,couplings}=this.ask(part,x),V=linear.values,count=ix.length,at=pin=>pin>=0&&pin<count?ix[pin]:ground;
-  for(let k=0;k<branches.length;k++){const {p,n,g,emf}=branches[k],a=at(p),z=at(n),I=-g*emf;V[linear.slot(a,a)]+=g;V[linear.slot(z,z)]+=g;V[linear.slot(a,z)]-=g;V[linear.slot(z,a)]-=g;b[a]-=I;b[z]+=I;}
-  for(let k=0;k<currents.length;k++){const {p,n,current}=currents[k];b[at(p)]-=current;b[at(n)]+=current;}
-  for(let k=0;k<couplings.length;k++){const {p,n,cp,cn,g}=couplings[k],a=at(p),z=at(n),c=at(cp),d=at(cn);V[linear.slot(a,c)]+=g;V[linear.slot(a,d)]-=g;V[linear.slot(z,c)]-=g;V[linear.slot(z,d)]+=g;}
+  const {linear,b}=this,V=linear.values,model=this.ask(part,x,true),{wires,feeds,links}=model;
+  if(model.placedWires<wires||model.placedLinks<links)this.placeModel(model,part.ix);
+  const {wireValues,wireSlots:S,feedPins,feedValues,linkValues,linkSlots:T}=model;
+  for(let k=0;k<wires;k++){
+   const at=6*k,g=wireValues[2*k],emf=wireValues[2*k+1];V[S[at]]+=g;V[S[at+1]]+=g;V[S[at+2]]-=g;V[S[at+3]]-=g;
+   if(emf!==0){const I=-g*emf;b[S[at+4]]-=I;b[S[at+5]]+=I;}
+  }
+  for(let k=0;k<feeds;k++){const I=feedValues[k];b[this.nodeOf(part.ix,feedPins[2*k])]-=I;b[this.nodeOf(part.ix,feedPins[2*k+1])]+=I;}
+  for(let k=0;k<links;k++){const at=4*k,g=linkValues[k];V[T[at]]+=g;V[T[at+1]]-=g;V[T[at+2]]-=g;V[T[at+3]]+=g;}
+ }
+ nodeOf(ix,pin){return pin>=0&&pin<ix.length?ix[pin]:this.ground;}
+ // Where the matrix keeps the branches and the couplings of a model. They stay there while their pins do.
+ placeModel(model,ix){
+  const {linear}=this,{wirePins,wireSlots:S,linkPins,linkSlots:T}=model;
+  for(let k=model.placedWires;k<model.wires;k++){const a=this.nodeOf(ix,wirePins[2*k]),z=this.nodeOf(ix,wirePins[2*k+1]),at=6*k;S[at]=linear.slot(a,a);S[at+1]=linear.slot(z,z);S[at+2]=linear.slot(a,z);S[at+3]=linear.slot(z,a);S[at+4]=a;S[at+5]=z;}
+  model.placedWires=Math.max(model.placedWires,model.wires);
+  for(let k=model.placedLinks;k<model.links;k++){const a=this.nodeOf(ix,linkPins[4*k]),z=this.nodeOf(ix,linkPins[4*k+1]),c=this.nodeOf(ix,linkPins[4*k+2]),d=this.nodeOf(ix,linkPins[4*k+3]),at=4*k;T[at]=linear.slot(a,c);T[at+1]=linear.slot(a,d);T[at+2]=linear.slot(z,c);T[at+3]=linear.slot(z,d);}
+  model.placedLinks=Math.max(model.placedLinks,model.links);
  }
  // Ebers-Moll in NPN coordinates. Limit each junction against its last Newton value, then stamp the
  // linearization at the limited point.
@@ -281,7 +303,10 @@ export class FlatCircuit{
  }
  // A state that did not change stays the same object, and then the answer of its model is still good. One
  // that is always on the move is not compared every time.
- kept(part,next){const {state}=part;if(state===undefined||part.moving>0){part.moving--;return copyData(next);}if(sameData(next,state))return state;part.moving=6;return copyData(next);}
+ kept(part,model){
+  const {state}=part,next=model.left;if(next===null)return state===undefined?{}:state;
+  if(state===undefined||part.moving>0){part.moving--;return copyData(next);}if(sameData(next,state))return state;part.moving=6;return copyData(next);
+ }
  /** Reads every part at the accepted solution, with what it keeps for the next step. */
  read(x){
   const {parts,reads,first,second,third,flowAt,flows,volts,amps,watts,back,wear,charges,charge,unknown,laws,physical,dc,dt}=this,{alpha,beta}=charges,count=parts.length;
@@ -368,24 +393,26 @@ export class FlatCircuit{
  }
  // A part with a model of its own leaves the state of the next step in `next`.
  readChip(part,x){
-  const {flows,wear,warnings}=this,{c,ix,index:i}=part,model=this.ask(part,x),{meta,branches,currents,couplings}=model,at=this.flowAt[i],count=ix.length,broken=this.broken(i);
+  const {flows,wear}=this,{c,ix,index:i}=part,model=this.ask(part,x,false),at=this.flowAt[i],count=ix.length,broken=this.broken(i);
   part.model=broken?null:model;
   if(broken)this.leak(part,x);
   else{
-   for(let k=0;k<count;k++)flows[at+k]=0;const level=pin=>pin<0?0:x[ix[pin]],put=(p,n,I)=>{if(p>=0)flows[at+p]+=I;if(n>=0)flows[at+n]-=I;};
-   for(let k=0;k<branches.length;k++){const {p,n,g,emf}=branches[k];put(p,n,g*(level(p)-level(n)-emf));}
-   for(let k=0;k<currents.length;k++){const {p,n,current}=currents[k];put(p,n,current);}
-   for(let k=0;k<couplings.length;k++){const {p,n,cp,cn,g}=couplings[k];put(p,n,g*(level(cp)-level(cn)));}
+   const {wires,wirePins,wireValues,feeds,feedPins,feedValues,links,linkPins,linkValues}=model;for(let k=0;k<count;k++)flows[at+k]=0;
+   for(let k=0;k<wires;k++){const p=wirePins[2*k],n=wirePins[2*k+1],I=wireValues[2*k]*((p<0?0:x[ix[p]])-(n<0?0:x[ix[n]])-wireValues[2*k+1]);if(p>=0)flows[at+p]+=I;if(n>=0)flows[at+n]-=I;}
+   for(let k=0;k<feeds;k++){const p=feedPins[2*k],n=feedPins[2*k+1],I=feedValues[k];if(p>=0)flows[at+p]+=I;if(n>=0)flows[at+n]-=I;}
+   for(let k=0;k<links;k++){const p=linkPins[4*k],n=linkPins[4*k+1],cp=linkPins[4*k+2],cn=linkPins[4*k+3],I=linkValues[k]*((cp<0?0:x[ix[cp]])-(cn<0?0:x[ix[cn]]));if(p>=0)flows[at+p]+=I;if(n>=0)flows[at+n]-=I;}
   }
   let power=0,sum=0;for(let k=0;k<count;k++){power+=x[ix[k]]*flows[at+k];sum+=flows[at+k];}
-  const {p,n}=model.voltage,voltage=(p<0?0:x[ix[p]])-(n<0?0:x[ix[n]]),I=flows[at+model.currentPin]||0;
+  const {p,n}=model.voltage,voltage=(p<0?0:x[ix[p]])-(n<0?0:x[ix[n]]),I=flows[at+model.currentPin]||0,reverse=voltage<0?-voltage:0;
   this.volts[i]=voltage;this.amps[i]=I;this.watts[i]=power;this.back[i]=-sum;
-  if(broken){wear.advance(i,voltage,I,power,power,I,voltage<0?-voltage:0);return;}
-  const notes=Array.isArray(meta.warnings)?meta.warnings:typeof meta.warnings==='string'?[meta.warnings]:[];
-  if(notes.length||meta.runtimeError)for(const note of [...notes,...(meta.runtimeError?[meta.runtimeError]:[])])if(typeof note==='string'&&note&&!warnings.includes(c.ref+': '+note))warnings.push(c.ref+': '+note);
-  part.next=boardSpecs[c.type]?model.next:this.kept(part,model.next);
-  wear.advance(i,voltage,I,power,Number.isFinite(meta.dissipatedPower)?meta.dissipatedPower:meta.elementPower??power,meta.elementCurrent??I,meta.elementReverse??(voltage<0?-voltage:0));
+  if(broken){wear.advance(i,voltage,I,power,power,I,reverse);return;}
+  part.next=boardSpecs[c.type]?model.next:this.kept(part,model);
+  // A model that leaves for later what it shows has no ratings of its own.
+  if(model.show!==null){if(model.notes!==null)this.warn(c,model.notes);wear.advance(i,voltage,I,power,power,I,reverse);return;}
+  const {meta}=model;if(meta.warnings||meta.runtimeError)this.warn(c,[...(Array.isArray(meta.warnings)?meta.warnings:[meta.warnings]),meta.runtimeError]);
+  wear.advance(i,voltage,I,power,Number.isFinite(meta.dissipatedPower)?meta.dissipatedPower:meta.elementPower??power,meta.elementCurrent??I,meta.elementReverse??reverse);
  }
+ warn(c,notes){for(const note of notes)if(typeof note==='string'&&note){const text=c.ref+': '+note;if(!this.warnings.includes(text))this.warnings.push(text);}}
  readParasitics(x){
   const {charges,flows,amps,dc}=this,{alpha,beta}=charges;
   for(const j of this.parasitics){

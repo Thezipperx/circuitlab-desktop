@@ -1,10 +1,10 @@
-import {Device,complete} from './device-core.mjs';
+import {answer,complete} from './device-core.mjs';
 import {modelDefaults} from './model-definitions.mjs';
 import {buildIndustrial} from './industrial-devices.mjs';
 const types=new Set(['relay','transformer','motor','ohmmeter','crystal','speaker','buzzer','servo','connector','dip']);
 export function buildElectromechanical(component,context){
  if(!types.has(component.type))return buildIndustrial(component,context);
- const c=complete(component,modelDefaults),d=new Device(c,context),{prior,dc}=d,dt=Math.max(1e-15,d.dt||1e-6);
+ const c=complete(component,modelDefaults),d=answer(c,context),{prior,dc}=d,dt=Math.max(1e-15,d.dt||1e-6);
  switch(c.type){
  case 'relay':{const g=1/(c.windingResistance+(dc?0:c.inductance/dt)),emf=dc?0:-c.inductance/dt*(prior.coilCurrent||0),i=d.branch(0,1,g,emf);
   // Contact decisions use accepted coil current in transient mode. In a

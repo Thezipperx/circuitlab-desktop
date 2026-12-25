@@ -1,7 +1,7 @@
 // Controllers of external switches: PWM (UC3842, TL494, SG3525), half-bridge drivers, off-line
 // regulators with the switch inside, and the oscillators CD4046 and CD4047. The engine reads
 // the timing resistor and capacitor connected to the part and hands over the frequency.
-import {Device,complete,floored} from './device-core.mjs';
+import {answer,complete,floored} from './device-core.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false,options=null)=>({label,value,unit,min,max,integer,...(options?{options}:{})});
 const pin=(x,y,name)=>({x,y,name});
@@ -72,7 +72,7 @@ const totem=(d,out,ground,rail,high,resistance)=>{if(high)d.branch(out,rail,1/re
 
 export function buildController(component,context){
  if(!Object.hasOwn(controllerDefinitions,component.type))return null;
- const c=complete(component,defaults),d=new Device(c,floored(context)),{prior,dc,dt}=d,time=d.time||0;
+ const c=complete(component,defaults),d=answer(c,floored(context)),{prior,dc,dt}=d,time=d.time||0;
  const accepted=!dc&&d.acceptedV?d.acceptedV:d.v,was=(p,n)=>(accepted[p]||0)-(accepted[n]||0);
  const f=controllerSwitching.includes(c.type)?controllerFrequency(c):0,period=f?1/f:0,cycle=f?cycleAt(time,f):0,start=cycle/f,fresh=prior.cycle!==cycle;
  const started=(vcc,ground)=>{const v=was(vcc,ground);return prior.on?v>c.offVoltage:v>=c.onVoltage;};
