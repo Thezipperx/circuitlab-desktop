@@ -1,89 +1,291 @@
+// The sketch interpreter: a bounded machine that executes the instructions of the compiler, never host
+// JavaScript. The state of a program is plain data, and each advance works on a copy of it.
 import {boardSpecs} from './mcu-board.mjs';
 import {copyData} from './values.mjs';
-import {sketchLibraries,coreFunctions,streamFunctions} from './sketch-library.mjs';
 import {beginPort,endPort,sendBytes,listenPorts,receive,finished} from './serial-line.mjs';
-// A bounded bytecode interpreter, never host JavaScript evaluation.
-const types=new Set(['auto','void','int','long','short','float','double','bool','byte','char','uint8_t','uint16_t','uint32_t','int8_t','int16_t','int32_t','unsigned','hw_timer_t']);
-const QUALIFIERS=['const','volatile','static'],aliases={hw_timer_t:'int'},softTypes={boolean:'bool',word:'uint16_t',size_t:'uint16_t'};
-// Sketches have no infinities; this value stands for the NAN that some libraries return.
-const NOT_A_NUMBER=Math.fround(-9.99e37);
-const apis={pinMode:[2,2],digitalWrite:[2,2],digitalRead:[1,1],analogRead:[1,1],analogWrite:[2,2],millis:[0,0],micros:[0,0],delay:[1,1],delayMicroseconds:[1,1],map:[5,5],constrain:[3,3],min:[2,2],max:[2,2],abs:[1,1],round:[1,1],floor:[1,1],ceil:[1,1],sqrt:[1,1],pow:[2,2],sin:[1,1],cos:[1,1],tan:[1,1],tone:[2,3],noTone:[1,1],ledcAttach:[3,3],ledcWrite:[2,2],ledcSetup:[3,3],ledcAttachPin:[2,2],ledcWriteTone:[2,2],dacWrite:[2,2],attachInterrupt:[3,3],detachInterrupt:[1,1],digitalPinToInterrupt:[1,1],interrupts:[0,0],noInterrupts:[0,0],bitRead:[2,2],bit:[1,1],highByte:[1,1],lowByte:[1,1],isnan:[1,1],random:[1,2],randomSeed:[1,1],timerBegin:[1,3],timerAttachInterrupt:[2,3],timerAlarm:[4,4],timerAlarmWrite:[3,3],timerAlarmEnable:[1,1],timerAlarmDisable:[1,1],SPISettings:[0,3],__spi:[2,2],__drive:[2,2],__wait:[1,1],__until:[3,3]};
-// The methods of a serial port. The libraries reach any of them as __uart.method(port, …).
-const portMethods={begin:[1,4],end:[0,0],print:[1,2],println:[0,2],write:[1,1],available:[0,0],read:[0,0],peek:[0,0],flush:[0,0],setRX:[1,1],setTX:[1,1],wait:[1,1]},SOFTWARE=100;
-for(const [method,[low,high]]of Object.entries(portMethods))apis['__uart.'+method]=[low+1,high+1];
-const portCall=/^(?:Serial(\d?)|__uart)\.(\w+)$/,portName=port=>port>=SOFTWARE?'SoftwareSerial':'Serial'+(port||'');
-const timerApis={'TimerOne.h':{'Timer1.initialize':[0,1],'Timer1.attachInterrupt':[1,2],'Timer1.detachInterrupt':[0,0],'Timer1.setPeriod':[1,1],'Timer1.start':[0,0],'Timer1.stop':[0,0]},'MsTimer2.h':{'MsTimer2.set':[2,2],'MsTimer2.start':[0,0],'MsTimer2.stop':[0,0]}};
-const allApis={...apis,...Object.fromEntries(['','1','2','3'].flatMap(n=>Object.keys(portMethods).map(m=>['Serial'+n+'.'+m,portMethods[m]]))),...timerApis['TimerOne.h'],...timerApis['MsTimer2.h']},takesFunction=/^(attachInterrupt|timerAttachInterrupt|Timer1\.attachInterrupt|MsTimer2\.set)$/;
-function fail(message,line=1){const e=new Error(`${message} (línea ${line})`);e.line=line;throw e;}
-// Preprocessor directives inside comments are inert. Preserve newlines for diagnostics.
-function uncomment(source){let out='',i=0;while(i<source.length){const c=source[i];if(c==='"'||c==="'"){const q=c;out+=source[i++];let closed=false;while(i<source.length){const k=source[i++];out+=k;if(k==='\\'&&i<source.length)out+=source[i++];else if(k===q){closed=true;break;}}if(!closed)return out;continue;}if(source.startsWith('//',i)){while(i<source.length&&source[i]!=='\n'){out+=' ';i++;}continue;}if(source.startsWith('/*',i)){const end=source.indexOf('*/',i+2);if(end<0)fail('Comentario sin cerrar',(source.slice(0,i).match(/\n/g)||[]).length+1);while(i<end+2){out+=source[i]==='\n'?'\n':' ';i++;}continue;}out+=c;i++;}return out;}
-function preprocess(source,libraries=[],active=new Set(),loaded=new Set(),modules=new Set()){return uncomment(source).split('\n').map((s,i)=>{if(/^\s*#/.test(s)){const inc=s.match(/^\s*#include\s*[<"]([A-Za-z0-9_.-]+)[>"]\s*(?:\/\/.*)?$/);if(inc){if(inc[1]==='Arduino.h')return '';if(active.has(inc[1]))fail(`Inclusión circular: ${inc[1]}`,i+1);if(loaded.has(inc[1]))return '';const lib=libraries.find(l=>l.name===inc[1]);if(!lib&&Object.hasOwn(sketchLibraries,inc[1])){for(const n of [...sketchLibraries[inc[1]].needs||[],inc[1]])modules.add(n);return '';}if(!lib)fail(`Biblioteca no cargada: ${inc[1]}`,i+1);active.add(inc[1]);loaded.add(inc[1]);try{return preprocess(lib.source,libraries,active,loaded,modules);}catch(e){fail(`Biblioteca ${inc[1]}: ${e.message}`,i+1);}finally{active.delete(inc[1]);}}const m=s.match(/^\s*#define\s+([A-Za-z_]\w*)\s+(.+?)\s*$/);if(m)return `const auto ${m[1]} = ${m[2]};`;if(/^\s*#pragma\s+once\s*$/.test(s))return '';fail('Directiva no compatible; admite #include, #pragma once y #define de constantes',i+1);}return s;}).join('\n');}
-function tokenize(source){const a=[];let i=0,line=1;while(i<source.length){let c=source[i];if(/\s/.test(c)){if(c==='\n')line++;i++;continue;}if(source.startsWith('//',i)){while(i<source.length&&source[i]!=='\n')i++;continue;}if(source.startsWith('/*',i)){const end=source.indexOf('*/',i+2);if(end<0)fail('Comentario sin cerrar',line);line+=(source.slice(i,end+2).match(/\n/g)||[]).length;i=end+2;continue;}if(c==='"'||c==="'"){const startLine=line,quote=c;let v='';i++;let closed=false;while(i<source.length){c=source[i++];if(c===quote){closed=true;break;}if(c==='\n')fail('Cadena sin cerrar',startLine);if(c==='\\'){c=source[i++];const escapes={n:'\n',r:'\r',t:'\t','0':'\0','\\':'\\','"':'"',"'":"'"};if(!Object.hasOwn(escapes,c))fail('Escape de cadena no compatible',line);c=escapes[c];}v+=c;}if(!closed)fail('Cadena sin cerrar',startLine);if(quote==="'"&&v.length!==1)fail('Un char debe tener un carácter',startLine);a.push({kind:'literal',v:quote==="'"?v.charCodeAt(0):v,type:quote==="'"?'char':'string',line:startLine});continue;}const rest=source.slice(i);let m=rest.match(/^(?:0[xX][\da-fA-F]+|0[bB][01]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(?:[uUlLfF]+)?/);if(m){const raw=m[0],base=/^0[xXbB]/.test(raw),num=raw.replace(base?/[uUlL]+$/:/[uUlLfF]+$/,''),suffix=raw.slice(num.length),floating=!base&&(/[.eE]/.test(num)||/[fF]/.test(suffix));const v=Number(num);if(!Number.isFinite(v))fail('Número no finito',line);if(!floating&&v>4294967295)fail('Literal entero fuera del rango de 32 bits',line);const type=floating?(/[fF]/.test(suffix)?'float':'double'):/[uU]/.test(suffix)?(/[lL]/.test(suffix)||v>65535?'uint32_t':'unsigned_int'):/[lL]/.test(suffix)?'int32_t':v>2147483647?'uint32_t':base&&v>=32768&&v<=65535?'hex_int':'int';a.push({kind:'literal',v,type,line});i+=raw.length;continue;}m=rest.match(/^[A-Za-z_]\w*/);if(m){a.push({kind:'id',v:m[0],line});i+=m[0].length;continue;}const op=['::','<<=','>>=','++','--','+=','-=','*=','/=','%=','==','!=','<=','>=','&&','||','<<','>>','&=','|=','^='].find(x=>rest.startsWith(x))||c;if(!'{}()[];,?:.+-*/%=!~<>|&^'.includes(op[0]))fail(`Carácter no compatible: ${c}`,line);a.push({kind:'op',v:op==='::'?'.':op,line});i+=op.length;if(a.length>40000)fail('El sketch supera el límite de tokens',line);}a.push({v:'<eof>',line});return a;}
-const precedence={'=':1,'+=':1,'-=':1,'*=':1,'/=':1,'%=':1,'&=':1,'|=':1,'^=':1,'<<=':1,'>>=':1,'?':2,'||':3,'&&':4,'|':5,'^':6,'&':7,'==':8,'!=':8,'<':9,'>':9,'<=':9,'>=':9,'<<':10,'>>':10,'+':11,'-':11,'*':12,'/':12,'%':12};
-function parse(tokens,classes={},library=false){
- // These are types only in front of another name; a sketch may also use them for a variable.
- tokens.forEach((t,i)=>{if(t.kind==='id'&&Object.hasOwn(softTypes,t.v)&&tokens[i+1]?.kind==='id')t.v=softTypes[t.v];});
- let p=0,depth=0;const at=()=>tokens[p],take=()=>tokens[p++],is=v=>at().v===v,expect=v=>{if(!is(v))fail(`Se esperaba «${v}»; se encontró «${at().v}»`,at().line);return take();};
- const identifier=()=>{const t=take();if(t.kind!=='id'||types.has(t.v)||['__proto__','prototype','constructor'].includes(t.v))fail('Identificador no válido',t.line);return t;};
- function type(){let constant=false,fixed=false;while(QUALIFIERS.includes(at().v)){const q=take().v;if(q==='const')constant=true;else if(q==='static')fixed=true;}let t=take();if(!types.has(t.v))fail('Tipo no compatible',t.line);let name=aliases[t.v]||t.v;if(name==='unsigned'){name='unsigned_int';if(['int','long','short','char'].includes(at().v)){const s=take().v;name=s==='char'?'uint8_t':s==='short'?'uint16_t':s==='long'?'uint32_t':'unsigned_int';}}if(name==='long'&&is('long'))fail('long long no está implementado',at().line);let pointer=false;if(is('*')){take();pointer=true;if(name==='char'){name='string';constant=false;}}while(is('IRAM_ATTR')||is('ICACHE_RAM_ATTR'))take();return {type:name,constant,...(fixed?{fixed}:{}),...(pointer?{pointer}:{}),line:t.line};}
- function expression(min=1){if(++depth>100)fail('Expresión demasiado anidada',at().line);let t=take(),e;if(t.kind==='literal')e={kind:'literal',...t};else if(t.v==='('){if(types.has(at().v)&&at().v!=='void'&&at().v!=='auto'){const d=type();expect(')');e={kind:'cast',type:d.type,arg:expression(13),line:t.line};}else{e=expression();expect(')');}}else if(t.v==='&'){e=expression(13);}else if(['!','~','+','-','++','--'].includes(t.v)){e={kind:'unary',op:t.v,arg:expression(13),line:t.line};}else if(t.kind==='id'){e={kind:'var',name:t.v,line:t.line};if(is('.')){take();e.name+='.'+identifier().v;}}else fail('Se esperaba una expresión',t.line);
- while(true){if(is('(')){take();let args=[];if(!is(')')){do{args.push(expression());if(!is(','))break;take();}while(true);}expect(')');if(e.kind!=='var')fail('Sólo se pueden llamar funciones con nombre',t.line);e={kind:'call',name:e.name,args,line:t.line};continue;}if(is('[')){take();const index=expression();expect(']');if(e.kind!=='var')fail('Sólo arrays de una dimensión',t.line);e={kind:'index',name:e.name,index,line:t.line};continue;}if(is('++')||is('--')){e={kind:'unary',op:take().v,arg:e,post:true,line:t.line};continue;}const op=at().v,k=precedence[op];if(!k||k<min)break;take();if(op==='?'){const yes=expression();expect(':');e={kind:'conditional',condition:e,yes,no:expression(k),line:t.line};}else e={kind:k===1?'assign':'binary',op,left:e,right:expression(k===1?k:k+1),line:t.line};}depth--;return e;}
- // Objects of a library are the values given to their constructor.
- const isObject=()=>at().kind==='id'&&Object.hasOwn(classes,at().v)&&tokens[p+1].kind==='id',objects=Object.create(null);
- function object(){const kind=take(),n=identifier(),args=[];if(is('(')){take();if(!is(')'))do{args.push(expression());if(!is(','))break;take();}while(true);expect(')');}expect(';');objects[n.v]=kind.v;const zero={kind:'literal',v:0,type:'int',line:n.line},item=(name,init)=>({type:'int',constant:true,name,size:null,init,line:n.line}),extra=classes[kind.v].extra||0;return {kind:'declare',decls:kind.v==='SPISettings'?[item(n.v,{kind:'call',name:'SPISettings',args,line:n.line})]:[item(n.v,args[0]||zero),...Array.from({length:extra},(_,i)=>item(n.v+'__'+(i+1),args[i+1]||zero))],line:n.line};}
- function declaration(header=false){const d=type();let decls=[];do{const n=identifier();let size=null,init=null;if(is('[')){take();if(!is(']'))size=expression();expect(']');size=size||{kind:'literal',v:0,type:'int',line:n.line};}if(is('=')){take();if(is('{')){take();init=[];if(!is('}')){do{init.push(expression());if(!is(','))break;take();}while(!is('}'));}expect('}');}else init=expression();}if(d.pointer&&d.type!=='string'&&tokens[p-1]&&d.type!=='int')fail('Los punteros solo se admiten como parámetros',n.line);if(d.type==='void')fail('Una variable no puede ser void',n.line);decls.push({...d,name:n.v,size,init,line:n.line});if(!is(','))break;take();}while(true);if(!header)expect(';');return {kind:'declare',decls,line:d.line};}
- function statement(){if(++depth>100)fail('Bloques demasiado anidados',at().line);const t=at();let s;if(is('{')){take();const body=[];while(!is('}')){if(is('<eof>'))fail('Bloque sin cerrar',t.line);body.push(statement());}take();s={kind:'block',body,line:t.line};}else if(is('if')){take();expect('(');const condition=expression();expect(')');const yes=statement();let no=null;if(is('else')){take();no=statement();}s={kind:'if',condition,yes,no,line:t.line};}else if(is('while')){take();expect('(');const condition=expression();expect(')');s={kind:'while',condition,body:statement(),line:t.line};}else if(is('for')){take();expect('(');let init=null,condition=null,step=null;if(!is(';'))init=types.has(at().v)||QUALIFIERS.includes(at().v)?declaration(true):{kind:'expr',expr:expression(),line:t.line};expect(';');if(!is(';'))condition=expression();expect(';');if(!is(')'))step=expression();expect(')');s={kind:'for',init,condition,step,body:statement(),line:t.line};}else if(is('return')){take();const expr=is(';')?null:expression();expect(';');s={kind:'return',expr,line:t.line};}else if(is('break')||is('continue')){take();expect(';');s={kind:t.v,line:t.line};}else if(types.has(t.v)||QUALIFIERS.includes(t.v))s=declaration();else if(isObject())s=object();else if(is(';')){take();s={kind:'block',body:[],line:t.line};}else{s={kind:'expr',expr:expression(),line:t.line};expect(';');}depth--;return s;}
- const globals=[],functions=Object.create(null);while(!is('<eof>')){if(isObject()){globals.push(object());continue;}const mark=p,d=type(),n=identifier();if(is('(')){take();const params=[];if(is('void')&&tokens[p+1].v===')')take();else if(!is(')')){do{const td=type(),id=identifier();if(td.type==='void')fail('Parámetro void inválido',id.line);let array=!!td.pointer&&td.type!=='string';if(is('[')){take();if(!is(']'))expression();expect(']');array=true;}params.push({...td,name:id.v,...(array?{array}:{})});if(!is(','))break;take();}while(true);}expect(')');if(is(';'))fail('Prototipos de función no compatibles; escribí el cuerpo',n.line);if(Object.hasOwn(functions,n.v)||Object.hasOwn(apis,n.v)||!library&&/^__|__\d$/.test(n.v))fail('Función duplicada o reservada',n.line);functions[n.v]={...d,params,body:statement(),line:n.line};}else{p=mark;globals.push(declaration());}}
- if(library)return {globals,functions,objects};
- if(!functions.setup||!functions.loop||functions.setup.type!=='void'||functions.loop.type!=='void'||functions.setup.params.length||functions.loop.params.length)fail('El sketch necesita void setup() y void loop() sin parámetros');return {globals,functions,objects};}
-const constantsFor=b=>({HIGH:1,LOW:0,INPUT:0,OUTPUT:1,INPUT_PULLUP:2,DEC:10,HEX:16,OCT:8,BIN:2,LED_BUILTIN:b.ledPin,PI:Math.PI,TWO_PI:2*Math.PI,HALF_PI:Math.PI/2,true:1,false:0,...b.analogNames});
-// Names that a sketch may use for its own things: declaring them again replaces them.
-const looseConstants=(b,modules)=>({...Object.fromEntries((b.uarts||[]).map((_,n)=>['Serial'+(n||''),1])),SERIAL_8N1:6,LOW_LEVEL:0,CHANGE:1,FALLING:2,RISING:3,MSBFIRST:1,LSBFIRST:0,NAN:NOT_A_NUMBER,SPI_MODE0:0,SPI_MODE1:1,SPI_MODE2:2,SPI_MODE3:3,...Object.fromEntries([2,4,8,16,32,64,128].map(n=>['SPI_CLOCK_DIV'+n,n])),...(b.i2c?{SDA:b.i2c[0],SCL:b.i2c[1]}:{}),...(b.spi?{SS:b.spi[0],MOSI:b.spi[1],MISO:b.spi[2],SCK:b.spi[3]}:{}),...(b.pinNames||{}),__SDA:b.i2c?.[0]??-1,__SCL:b.i2c?.[1]??-1,__SS:b.spi?.[0]??-1,__MOSI:b.spi?.[1]??-1,__MISO:b.spi?.[2]??-1,__SCK:b.spi?.[3]??-1,__AVR:b.avr?1:0,__WIRE:b.avr?32:128,...Object.assign({},...modules.map(m=>sketchLibraries[m]?.constants))});
-function numericType(type,board,value=null){const avr=boardSpecs[board].avr;if(type==='int')return avr&&(!Number.isFinite(value)||value===null||value>=-32768&&value<=32767)?'int16_t':'int32_t';if(type==='hex_int')return avr?'uint16_t':'int32_t';if(type==='unsigned_int')return avr?'uint16_t':'uint32_t';if(type==='long')return 'int32_t';if(type==='short')return 'int16_t';if(type==='double'&&avr)return 'float';return type;}
-function compileAst(ast,board,extraApis={}){const functions=Object.create(null),usable={...apis,...extraApis};for(let n=0;n<boardSpecs[board].uarts.length;n++)for(const m in portMethods)if(m!=='wait')usable['Serial'+(n||'')+'.'+m]=portMethods[m];const known=new Set([...Object.keys(ast.functions),...Object.keys(usable)]);
- // Object.method(a) and overloaded functions keep their own names in the libraries.
- const resolve=e=>{let name=e.name,args=e.args;const dot=name.indexOf('.');if(dot>0&&(!Object.hasOwn(usable,name)||args.length===2&&/^Serial\d?\.write$/.test(name))){const base=name.slice(0,dot),kind=ast.objects?.[base],serial=/^Serial(\d?)$/.exec(base),number=v=>({kind:'literal',v,type:'int',line:e.line});if(serial&&!boardSpecs[board].uarts[+serial[1]])fail(`${boardSpecs[board].name} no tiene ${base}`,e.line);if(serial||kind==='SoftwareSerial'){
-   // A port is a number; one made with software takes it from its reception pin.
-   const method=name.slice(dot+1),pin={kind:'var',name:base,line:e.line},port=serial?number(+serial[1]):{kind:'binary',op:'+',left:number(SOFTWARE),right:pin,line:e.line};if(!serial&&method==='begin')args=[...args.slice(0,1),number(6),pin,{kind:'var',name:base+'__1',line:e.line}];args=[port,...args];name=!serial&&Object.hasOwn(portMethods,method)?'__uart.'+method:'Stream__'+method;if(name==='__uart.write'&&args.length===3)name='Stream__write';if(name.startsWith('__uart.'))return {...e,name,args,label:e.name};
-  }else if(kind){args=[{kind:'var',name:base,line:e.line},...Array.from({length:ast.classes?.[kind]?.extra||0},(_,i)=>({kind:'var',name:base+'__'+(i+1),line:e.line})),...args];name=kind+'__'+name.slice(dot+1);}else name=base+'__'+name.slice(dot+1);}for(const option of [name+'__'+args.length,name])if(Object.hasOwn(ast.functions,option))return {...e,name:option,args,label:e.name};return e;};for(const [name,f] of Object.entries({...ast.functions,__init:{params:[],type:'void',body:{kind:'block',body:ast.globals,line:1}}})){const code=[],loops=[];let level=0;const emit=(op,data={},line=1)=>(code.push({op,...data,...(data.type?{type:numericType(data.type,board,op==='push'?data.v:null)}:{}),line}),code.length-1),patch=(i,to)=>code[i].to=to;
- function ref(e){if(!['var','index'].includes(e.kind))fail('Destino de asignación inválido',e.line);if(e.kind==='index')expr(e.index);emit('ref',{name:e.name,indexed:e.kind==='index'},e.line);}
- function expr(e){const l=e.line;switch(e.kind){case 'literal':emit('push',{v:e.v,type:e.type},l);break;case 'var':ref(e);emit('get',{},l);break;case 'index':ref(e);emit('get',{},l);break;case 'cast':expr(e.arg);emit('cast',{type:e.type},l);break;case 'unary':if(e.op==='++'||e.op==='--'){ref(e.arg);emit('inc',{amount:e.op==='++'?1:-1,post:!!e.post},l);}else{expr(e.arg);emit('unary',{operator:e.op},l);}break;case 'assign':ref(e.left);if(e.op!=='='){emit('dup',{},l);emit('get',{},l);}expr(e.right);if(e.op!=='=')emit('binary',{operator:e.op.slice(0,-1)},l);emit('set',{},l);break;case 'binary':if(['&&','||'].includes(e.op)){expr(e.left);emit('bool',{},l);emit('dup',{},l);const j=emit(e.op==='&&'?'jfalse':'jtrue',{},l);emit('pop',{},l);expr(e.right);emit('bool',{},l);patch(j,code.length);}else{expr(e.left);expr(e.right);emit('binary',{operator:e.op},l);}break;case 'conditional':expr(e.condition);{const j=emit('jfalse',{},l);expr(e.yes);const end=emit('jump',{},l);patch(j,code.length);expr(e.no);patch(end,code.length);}break;case 'call':e=resolve(e);if(!known.has(e.name))fail(`Función o API no compatible: ${e.name}`,l);{const limits=(Object.hasOwn(usable,e.name)&&usable[e.name])||[ast.functions[e.name].params.length,ast.functions[e.name].params.length];if(e.args.length<limits[0]||e.args.length>limits[1])fail(`Cantidad de argumentos incorrecta en ${e.label||e.name}`,l);if(!boardSpecs[board].ledc&&/^(ledc|dacWrite)/.test(e.name))fail(`${e.name} sólo está disponible en ESP32`,l);}for(const a of e.args){if(a.kind==='var'&&takesFunction.test(e.name)&&Object.hasOwn(ast.functions,a.name))emit('push',{v:a.name,type:'string'},l);else if(a.kind==='var'&&Object.hasOwn(ast.functions,e.name)){emit('ref',{name:a.name,indexed:false},l);emit('getarg',{},l);}else expr(a);}emit('call',{name:e.name,count:e.args.length},l);break;default:fail('Expresión no compatible',l);}}
- function stmt(s){if(!s)return;const l=s.line;switch(s.kind){case 'block':if(name!=='__init'||level>0)emit('enter',{},l);level++;for(const child of s.body)stmt(child);level--;if(name!=='__init'||level>0)emit('leave',{},l);break;case 'declare':for(const d of s.decls){if(d.size){expr(d.size);if(Array.isArray(d.init)){for(const a of d.init)expr(a);}else if(d.init)fail('Inicializador de array debe usar {…}',d.line);emit('declareArray',{name:d.name,type:d.type,constant:d.constant,...(d.fixed?{fixed:name}:{}),count:Array.isArray(d.init)?d.init.length:0,global:name==='__init'&&level===1},d.line);}else{if(Array.isArray(d.init))fail('Inicializador de variable inválido',d.line);if(d.init)expr(d.init);else emit('push',{v:0,type:'int'},d.line);emit('declare',{name:d.name,type:d.type,constant:d.constant,...(d.fixed?{fixed:name}:{}),global:name==='__init'&&level===1},d.line);}}break;case 'expr':expr(s.expr);emit('pop',{},l);break;case 'if':expr(s.condition);{const j=emit('jfalse',{},l);stmt(s.yes);const end=emit('jump',{},l);patch(j,code.length);stmt(s.no);patch(end,code.length);}break;case 'while':case 'for':{emit('enter',{},l);level++;if(s.kind==='for')stmt(s.init);const start=code.length;if(s.condition)expr(s.condition);else emit('push',{v:1,type:'int'},l);const end=emit('jfalse',{},l),loop={breaks:[],continues:[],level};loops.push(loop);stmt(s.body);const step=code.length;if(s.step){expr(s.step);emit('pop',{},l);}emit('jump',{to:start},l);patch(end,code.length);for(const j of loop.breaks)patch(j,code.length);for(const j of loop.continues)patch(j,step);loops.pop();emit('leave',{},l);level--;break;}case 'break':case 'continue':{const loop=loops.at(-1);if(!loop)fail(`${s.kind} fuera de un bucle`,l);emit('unwind',{count:level-loop.level},l);loop[s.kind==='break'?'breaks':'continues'].push(emit('jump',{},l));break;}case 'return':if(s.expr)expr(s.expr);else emit('push',{v:0,type:'int'},l);emit('return',{},l);break;default:fail('Sentencia no compatible',l);}}
- stmt(f.body);emit('push',{v:0,type:'int'},f.line);emit('return',{},f.line);functions[name]={params:f.params.map(p=>({...p,type:numericType(p.type,board)})),type:numericType(f.type,board),code,...(f.library?{library:true}:{})};}return functions;}
-export function validateSketchLibraries(libraries=[]){if(!Array.isArray(libraries)||libraries.length>8)fail('Máximo 8 bibliotecas');let total=0;const names=new Set();for(const l of libraries){if(!l||typeof l.name!=='string'||! /^[A-Za-z0-9_.-]+\.h$/.test(l.name)||l.name==='Arduino.h'||names.has(l.name))fail('Nombre de biblioteca inválido o duplicado');if(typeof l.source!=='string'||l.source.length>32768)fail(`Biblioteca ${l.name}: máximo 32768 caracteres`);names.add(l.name);total+=l.source.length;}if(total>200000)fail('Bibliotecas demasiado grandes');return libraries;}
-export function compileSketch(source,board='arduino',options={}){if(!Object.hasOwn(boardSpecs,board))fail('Placa no compatible');if(typeof source!=='string'||source.length>100000)fail('El sketch debe tener hasta 100000 caracteres');const libraries=validateSketchLibraries(options.libraries||[]),used=new Set(),expanded=preprocess(source,libraries,new Set(),new Set(),used);const modules=[...used],classes=Object.assign({},...modules.map(m=>sketchLibraries[m].classes)),ast=parse(tokenize(expanded),classes);ast.classes=classes;
- const parts=modules.map(m=>sketchLibraries[m].source);if(coreFunctions.names.test(expanded))parts.push(coreFunctions.source);const serial=/\bSerial\d?\s*\.\s*begin|\bSoftwareSerial\b/.test(expanded);if(streamFunctions.names.test(expanded))parts.push(streamFunctions.source);
- if(modules.includes('SPI.h')&&!boardSpecs[board].spi)fail(`${boardSpecs[board].name}: los pines SPI no están disponibles`);if(modules.includes('Wire.h')&&!boardSpecs[board].i2c)fail(`${boardSpecs[board].name}: los pines I2C no están disponibles`);
- const own=[];for(const text of parts)if(text.trim()){const lib=parse(tokenize(text),{},true);own.push(...lib.globals);for(const [name,f]of Object.entries(lib.functions))if(!Object.hasOwn(ast.functions,name))ast.functions[name]={...f,library:true};}ast.globals=[...own,...ast.globals];
- const functions=compileAst(ast,board,Object.assign({},...modules.map(m=>timerApis[m])));let hash=2166136261;for(const c of expanded){hash^=c.charCodeAt(0);hash=Math.imul(hash,16777619);}return {board,source,identity:`${board}:${hash>>>0}:${expanded.length}${modules.length?':'+modules.join():''}`,functions,modules,serial,wired:parts.some(t=>t.trim()&&t!==streamFunctions.source)};}
+import {fail} from './sketch-parser.mjs';
+import {allApis,portCall,takesFunction,NOT_A_NUMBER,constantsFor,looseConstants,numericType,bytesOf} from './sketch-compiler.mjs';
+import {textOf,untilZero,putText,toInteger,toDecimal,inBase,textReaders,textWriters,format,fixedWidth} from './sketch-text.mjs';
+export {compileSketch,validateSketchLibraries} from './sketch-compiler.mjs';
+const MAX_ELEMENTS=4096,MAX_CELLS=16384,MAX_TEXT=8192;
+
+// ---- Values ----------------------------------------------------------------------------------------
 function scalar(value,type='int'){return {value,type};}
 const num=x=>typeof x==='object'&&x!==null&&Object.hasOwn(x,'value')?x.value:x;
 const isFloat=x=>['double','float'].includes(x?.type);
-function cast(value,type){value=num(value);if(type==='string')return String(value);if(typeof value==='string'){if(type==='char'&&value.length===1)value=value.charCodeAt(0);else fail('No se puede convertir una cadena a número');}if(!Number.isFinite(value))fail('Resultado numérico no finito');if(type==='bool')return value?1:0;if(type==='float'){const rounded=Math.fround(value);if(!Number.isFinite(rounded))fail('Resultado float fuera de rango');return rounded;}if(type==='double')return value;value=Math.trunc(value);if(['byte','uint8_t'].includes(type))return (value%256+256)%256;if(type==='uint16_t')return (value%65536+65536)%65536;if(type==='uint32_t')return value>>>0;if(type==='char'||type==='int8_t')return value<<24>>24;if(type==='short'||type==='int16_t')return value<<16>>16;return value|0;}
-function initial(compiled){const b=boardSpecs[compiled.board];return {identity:compiled.identity,board:compiled.board,time:0,sleepUntil:null,frames:[{fn:'__init',pc:0,scopes:[{}],base:0}],stack:[],globals:Object.fromEntries(Object.entries(constantsFor(b)).map(([name,value])=>[name,{value:cast(value,numericType(Number.isInteger(value)?'int':'double',compiled.board)),type:numericType(Number.isInteger(value)?'int':'double',compiled.board),constant:true}])),phase:'init',pins:Object.fromEntries(b.gpios.map(p=>[p,{mode:'INPUT',digital:0,pwm:null,tone:null}])),ledc:{},channels:{},serialOutput:'',serialQueue:[],serialInputConsumed:'',error:null,halted:false,steps:0,budgetExhausted:false};}
+const truth=v=>typeof v==='string'||!!v; // a text is a place in memory: it is never zero
+function cast(value,type){
+ if(type==='string'){const text=textOf(value);return text.length>MAX_TEXT?fail('El texto supera 8192 caracteres'):text;}
+ if(type==='cstring'){const v=num(value);return v===0||v===null?null:textOf(value);}
+ value=num(value);if(value===null)value=0;
+ if(type==='bool')return truth(value)?1:0;
+ if(typeof value==='string'){if(type==='char'&&value.length===1)value=value.charCodeAt(0);else fail('No se puede convertir una cadena a número');}
+ if(!Number.isFinite(value))fail('Resultado numérico no finito');
+ if(type==='float'){const rounded=Math.fround(value);if(!Number.isFinite(rounded))fail('Resultado float fuera de rango');return rounded;}
+ if(type==='double')return value;
+ value=Math.trunc(value);
+ switch(type){
+  case 'byte':case 'uint8_t':return (value%256+256)%256;
+  case 'uint16_t':return (value%65536+65536)%65536;case 'uint32_t':return value>>>0;
+  case 'char':case 'int8_t':return value<<24>>24;case 'short':case 'int16_t':return value<<16>>16;
+  case 'int64_t':return value;case 'uint64_t':return value<0?value+2**64:value;
+ }
+ return value|0;
+}
+function initial(compiled,env){
+ const b=boardSpecs[compiled.board],globals=Object.fromEntries(Object.entries(constantsFor(b)).map(([name,value])=>{const type=numericType(Number.isInteger(value)?'int':'double',compiled.board);return [name,{value:cast(value,type),type,constant:true}];}));
+ return {identity:compiled.identity,board:compiled.board,time:0,sleepUntil:null,frames:[{fn:'__init',pc:0,scopes:[{}],base:0}],stack:[],globals,phase:'init',pins:Object.fromEntries(b.gpios.map(p=>[p,{mode:'INPUT',digital:0,pwm:null,tone:null}])),ledc:{},channels:{},serialOutput:'',serialQueue:[],serialInputConsumed:'',error:null,halted:false,steps:0,budgetExhausted:false,...(env.eeprom?{eeprom:{...env.eeprom}}:{})};
+}
 // They stay out of the state of the program, which is copied on every step.
 const constantTables=new Map();
 function constantTable(board,modules){const key=board+':'+modules.join();let table=constantTables.get(key);if(!table){table=Object.create(null);for(const [name,value]of Object.entries(looseConstants(boardSpecs[board],modules))){const type=numericType(Number.isInteger(value)&&Math.abs(value)<2**31?'int':'float',board);table[name]={value:cast(value,type),type,constant:true};}constantTables.set(key,table);}return table;}
-// An alias names an array of a caller, or a static variable kept among the globals.
-function resolved(state,d){while(d.alias){const {name,frame}=d.alias;if(frame<0)d=state.globals[name];else{const scopes=state.frames[frame].scopes;let i=scopes.length-1;while(i>0&&!Object.hasOwn(scopes[i],name))i--;d=scopes[i][name];}}return d;}
-function place(state,name){const f=state.frames.at(-1);for(let i=f.scopes.length-1;i>=0;i--)if(Object.hasOwn(f.scopes[i],name))return [f.scopes[i][name],state.frames.length-1];if(Object.hasOwn(state.globals,name))return [state.globals[name],-1];const fixed=constantTable(state.board,state.identity.split(':').slice(3).join(':').split(',').filter(Boolean))[name];if(fixed)return [fixed,-1];fail(`Variable no declarada: ${name}`);}
-function lookup(state,name){return resolved(state,place(state,name)[0]);}
-function readRef(state,r){const d=lookup(state,r.name);if(r.index!==null){if(!Array.isArray(d.value))fail(`${r.name} no es un array`);if(!Number.isInteger(r.index)||r.index<0||r.index>=d.value.length)fail(`Índice fuera del array ${r.name}`);return scalar(d.value[r.index],d.type);}if(Array.isArray(d.value))fail('Un array necesita índice');return scalar(d.value,d.type);}
-function writeRef(state,r,v){const d=lookup(state,r.name);if(d.constant)fail(`No se puede modificar la constante ${r.name}`);readRef(state,r);const value=cast(v,d.type);if(r.index===null)d.value=value;else d.value[r.index]=value;return scalar(value,d.type);}
+// ---- Variables -------------------------------------------------------------------------------------
+const libraryNames=new Map();
+function modulesOf(identity){let list=libraryNames.get(identity);if(!list){list=identity.split(':').slice(3).join(':').split(',').filter(Boolean);if(libraryNames.size>64)libraryNames.clear();libraryNames.set(identity,list);}return list;}
+// The variables of the program itself, without following aliases: the way of nearly every access.
+function near(state,name){
+ const scopes=state.frames[state.frames.length-1].scopes;
+ for(let i=scopes.length-1;i>=0;i--)if(Object.hasOwn(scopes[i],name))return scopes[i][name];
+ return Object.hasOwn(state.globals,name)?state.globals[name]:null;
+}
+// The variable that a name stands for at this point of the program, and the frame that has it (−1, global).
+function place(state,name){
+ const f=state.frames.at(-1);
+ for(let i=f.scopes.length-1;i>=0;i--)if(Object.hasOwn(f.scopes[i],name))return [f.scopes[i][name],state.frames.length-1];
+ if(Object.hasOwn(state.globals,name))return [state.globals[name],-1];
+ const fixed=constantTable(state.board,modulesOf(state.identity))[name];if(fixed)return [fixed,-1];
+ fail(`Variable no declarada: ${name}`);
+}
+// An alias names a variable of a caller, a static one kept among the globals, or a part of an array: from an
+// element on (offset). Follows it to the end: the real variable, its name and frame, and the offset.
+function locate(state,name){
+ const [first,frame]=place(state,name);let d=first,where={name,frame},offset=null,flat=false,constant=first.constant===true;
+ while(d.alias){
+  const a=d.alias;if(a.offset!==undefined){offset=(offset??0)+a.offset;flat=true;}
+  where={name:a.name,frame:a.frame};
+  if(a.frame<0)d=state.globals[a.name];
+  else{const scopes=state.frames[a.frame].scopes;let i=scopes.length-1;while(i>0&&!Object.hasOwn(scopes[i],a.name))i--;d=scopes[i][a.name];}
+  constant||=d.constant===true;
+ }
+ return {d,where,offset,flat,constant,element:first.element===true};
+}
+// What a reference names: `at` is the place in the array or the text, null for the whole variable.
+function target(state,r){
+ const q=locate(state,r.name),{d}=q,list=d.value,out=()=>fail(`Índice fuera del array ${r.name}`);
+ if(!Array.isArray(list)){
+  if(typeof list==='string'){if(r.index!==null&&(!Number.isInteger(r.index)||r.index<0||r.index>list.length))fail(`Índice fuera del texto ${r.name}`);return {...q,at:r.index};}
+  if(r.index!==null&&!(r.index===0&&state.frames.length&&place(state,r.name)[0].alias))fail(`${r.name} no es un array`);
+  return {...q,at:null};
+ }
+ const columns=q.flat?0:d.columns||0;let at=q.offset,row=false;
+ if(r.index!==null){
+  if(!Number.isInteger(r.index)||r.index<0)out();
+  if(r.second!=null){if(!columns)fail(`${r.name} tiene una sola dimensión`);if(!Number.isInteger(r.second)||r.second<0||r.second>=columns)out();at=r.index*columns+r.second;}
+  else if(columns){at=r.index*columns;row=true;}else at=(q.offset??0)+r.index;
+  if(at>=list.length)out();
+ }else if(!q.element){row=q.offset!==null;}
+ return {...q,at,row,columns};
+}
+const wholeOf=t=>Array.isArray(t.d.value)&&(t.at===null||t.row);
+function readRef(state,r){
+ const v=near(state,r.name);
+ if(v!==null&&!v.alias){
+  if(r.index===null){if(typeof v.value==='number')return scalar(v.value,v.type);}
+  else if(!v.columns&&Array.isArray(v.value)&&r.index>=0&&r.index<v.value.length&&Number.isInteger(r.index))return scalar(v.value[r.index],v.type);
+ }
+ const t=target(state,r),{d,at}=t;
+ if(!Array.isArray(d.value))return at===null?scalar(d.value,d.type):scalar(at<d.value.length?d.value.charCodeAt(at)<<24>>24:0,'char');
+ if(!wholeOf(t))return scalar(d.value[at],d.type);
+ // An array of char reads as the text that it holds.
+ if(/^(char|byte|u?int8_t)$/.test(d.type)){const from=at??0;return {value:untilZero(t.columns&&t.row?d.value.slice(0,from+t.columns):d.value,from),type:'cstring',buffer:true};}
+ fail('Un array necesita índice');
+}
+function writeRef(state,r,v){
+ const q=near(state,r.name);
+ if(q!==null&&!q.alias&&q.constant!==true){
+  if(r.index===null){if(typeof q.value==='number')return scalar(q.value=cast(v,q.type),q.type);}
+  else if(!q.columns&&Array.isArray(q.value)&&r.index>=0&&r.index<q.value.length&&Number.isInteger(r.index))return scalar(q.value[r.index]=cast(v,q.type),q.type);
+ }
+ const t=target(state,r),{d,at}=t;if(t.constant)fail(`No se puede modificar la constante ${r.name}`);
+ if(Array.isArray(d.value)){if(wholeOf(t))fail(d.type==='char'?'Un array de char no se asigna: usá strcpy()':'Un array necesita índice');d.value[at]=cast(v,d.type);return scalar(d.value[at],d.type);}
+ if(at!==null&&typeof d.value==='string'){if(at>=d.value.length)fail(`Índice fuera del texto ${r.name}`);const c=cast(v,'char');d.value=d.value.slice(0,at)+String.fromCharCode(c&255)+d.value.slice(at+1);return scalar(c,'char');}
+ d.value=cast(v,d.type);return scalar(d.value,d.type);
+}
+// The array that an argument names, and where it starts. A lone variable is an array of one.
+function arrayOf(state,arg,name,reads=false){
+ if(arg?.type!=='array'&&arg?.type!=='reference')fail(`${name}: se esperaba un array`);
+ const a=arg.value,scopes=a.frame<0?null:state.frames[a.frame].scopes;let d;
+ if(scopes){let i=scopes.length-1;while(i>0&&!Object.hasOwn(scopes[i],a.name))i--;d=scopes[i][a.name];}else d=state.globals[a.name];
+ if(d.constant&&!reads)fail(`No se puede modificar la constante ${a.name}`);
+ return {d,offset:a.offset??0,list:Array.isArray(d.value)?d.value:null};
+}
+const cellsOf=state=>[state.globals,...state.frames.flatMap(f=>f.scopes)].reduce((n,scope)=>n+Object.values(scope).reduce((v,d)=>v+(Array.isArray(d.value)?d.value.length:1),0),0);
+
 // What a turn of loop() may do without leaving a trace. With the pins frozen at an instant, a turn that
 // changes nothing would repeat itself for ever, so one is enough.
-const reading=/^(digitalRead|analogRead|millis|micros|map|constrain|min|max|abs|round|floor|ceil|sqrt|pow|sin|cos|tan|isnan|bitRead|bit|highByte|lowByte|digitalPinToInterrupt)$|\.(available|peek)$/,writing=/^(digitalWrite|analogWrite|pinMode)$/;
+const reading=/^(digitalRead|analogRead|analogReadMilliVolts|millis|micros|map|constrain|min|max|abs|round|floor|ceil|trunc|sqrt|cbrt|hypot|pow|sq|exp|log|log2|log10|sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|fmod|radians|degrees|isnan|bitRead|bit|highByte|lowByte|makeWord|digitalPinToInterrupt|is[A-Z]\w*|toupper|tolower|String|F|strlen|strn?cmp|strcasecmp|strstr|strchr|atoi|atof|strtol|__format|__servoRead)$|\.(available|peek)$/,writing=/^(digitalWrite|analogWrite|pinMode)$/;
 function keeps(state,r,old){const [d,frame]=place(state,r.name),shared=d.alias?d.alias.frame<0:frame<0;return !shared||num(readRef(state,r))===old;}
 const pinState=q=>q&&[q.mode,q.digital,q.pwm?.duty,q.pwm?.frequency,q.tone,q.dac,q.uart];
+
+// ---- Arithmetic ------------------------------------------------------------------------------------
 function promotedType(value,board){const type=numericType(value?.type||'int',board);return ['byte','char','bool','uint8_t','int8_t','int16_t'].includes(type)||!boardSpecs[board].avr&&type==='uint16_t'?numericType('int',board):type;}
-function arithmeticType(a,b,board){const types=[promotedType(a,board),promotedType(b,board)];return types.includes('double')?'double':types.includes('float')?'float':types.includes('uint32_t')?'uint32_t':types.includes('int32_t')?'int32_t':types.includes('uint16_t')?'uint16_t':numericType('int',board);}
-function binary(op,a,b,board){let x=num(a),y=num(b);const floating=isFloat(a)||isFloat(b);let v,type=['<<','>>'].includes(op)?promotedType(a,board):arithmeticType(a,b,board);if(op==='+'&&(typeof x==='string'||typeof y==='string'))return scalar(String(x)+String(y),'string');if(typeof x!=='number'||typeof y!=='number')fail('Operación numérica con una cadena');if(floating&&['%','&','|','^','<<','>>'].includes(op))fail(`El operador ${op} necesita operandos enteros`);x=cast(x,type);y=cast(y,type);switch(op){case '+':v=x+y;break;case '-':v=x-y;break;case '*':v=floating?x*y:Math.imul(x,y);break;case '/':if(y===0)fail('División por cero');v=floating?x/y:Math.trunc(x/y);break;case '%':if(y===0)fail('División por cero');v=x%y;break;case '==':v=+(x===y);type='int';break;case '!=':v=+(x!==y);type='int';break;case '<':v=+(x<y);type='int';break;case '>':v=+(x>y);type='int';break;case '<=':v=+(x<=y);type='int';break;case '>=':v=+(x>=y);type='int';break;case '&':v=x&y;break;case '|':v=x|y;break;case '^':v=x^y;break;case '<<':v=x<<y;break;case '>>':v=a?.type==='uint32_t'?x>>>y:x>>y;break;default:fail(`Operador no compatible: ${op}`);}if(!Number.isFinite(v))fail('Resultado no finito');return scalar(cast(v,type),type);}
+function arithmeticType(a,b,board){const types=[promotedType(a,board),promotedType(b,board)];return ['double','float','uint64_t','int64_t','uint32_t','int32_t','uint16_t'].find(t=>types.includes(t))||numericType('int',board);}
+// Texts: + joins if one of them is a String. A char* is a place in memory, and adding a number moves it.
+function textual(op,a,b,notice){
+ const x=num(a),y=num(b),both=typeof x==='string'&&typeof y==='string';
+ if(op==='+'){
+  if(a.type==='string'||b.type==='string')return scalar(textOf(a)+textOf(b),'string');
+  if(both)fail('Dos textos entre comillas no se suman: convertí uno con String("…")');
+  const text=typeof x==='string'?x:y,moved=typeof x==='string'?b:a,by=num(moved);
+  if(isFloat(moved))fail('Un texto entre comillas no se suma con un decimal: convertilo con String("…")');
+  if(!a.buffer&&!b.buffer)notice('"texto" + número no une: corre el comienzo del texto. Usá String("texto") + número.');
+  return scalar(by>=0?text.slice(by):'','cstring');
+ }
+ if(op==='=='||op==='!='){
+  let same;
+  if(both){if((a.buffer||b.buffer)&&a.type!=='string'&&b.type!=='string'){notice('== entre textos de tipo char[] compara direcciones y da falso: usá strcmp().');same=false;}else same=x===y;}
+  else{const other=typeof x==='string'?y:x;if(other!==null&&other!==0)fail('Operación numérica con una cadena');same=false;}
+  return scalar(+(same===(op==='==')));
+ }
+ if(!both)fail('Operación numérica con una cadena');
+ switch(op){case '<':return scalar(+(x<y));case '>':return scalar(+(x>y));case '<=':return scalar(+(x<=y));case '>=':return scalar(+(x>=y));}
+ fail('Operación numérica con una cadena');
+}
+function wide(op,x,y,type){
+ const wrap=type==='uint64_t'?v=>Number(BigInt.asUintN(64,v)):v=>Number(BigInt.asIntN(64,v)),p=BigInt(Math.trunc(x)),q=BigInt(Math.trunc(y));
+ switch(op){case '+':return wrap(p+q);case '-':return wrap(p-q);case '*':return wrap(p*q);case '/':return wrap(p/q);case '%':return wrap(p%q);case '&':return wrap(p&q);case '|':return wrap(p|q);case '^':return wrap(p^q);case '<<':return wrap(p<<q);case '>>':return wrap(p>>q);}
+}
+// Two whole numbers of the same width, which is what nearly every operation has.
+function whole(op,x,y,type){
+ const fit=type==='int16_t'?v=>v<<16>>16:v=>v|0;
+ switch(op){
+  case '+':return scalar(fit(x+y),type);case '-':return scalar(fit(x-y),type);case '*':return scalar(fit(Math.imul(x,y)),type);
+  case '<':return scalar(x<y?1:0);case '>':return scalar(x>y?1:0);case '<=':return scalar(x<=y?1:0);case '>=':return scalar(x>=y?1:0);
+  case '==':return scalar(x===y?1:0);case '!=':return scalar(x!==y?1:0);case '&':return scalar(x&y,type);case '|':return scalar(x|y,type);case '^':return scalar(x^y,type);
+ }
+ return null;
+}
+function binary(op,a,b,board,notice=()=>{}){
+ let x=num(a),y=num(b);
+ if(a.type===b.type&&(a.type==='int32_t'||a.type==='int16_t'&&boardSpecs[board].avr)&&typeof x==='number'&&typeof y==='number'){const quick=whole(op,x,y,a.type);if(quick)return quick;}
+ if(typeof x==='string'||typeof y==='string')return textual(op,a,b,notice);
+ x??=0;y??=0;
+ const floating=isFloat(a)||isFloat(b);let v,type=['<<','>>'].includes(op)?promotedType(a,board):arithmeticType(a,b,board);
+ if(floating&&['%','&','|','^','<<','>>'].includes(op))fail(`El operador ${op} necesita operandos enteros`);
+ x=cast(x,type);y=cast(y,type);
+ if((op==='/'||op==='%')&&y===0)fail('División por cero');
+ if((type==='int64_t'||type==='uint64_t')&&!/[=<>]$/.test(op)||(type==='int64_t'||type==='uint64_t')&&(op==='<<'||op==='>>'))return scalar(wide(op,x,y,type),type);
+ switch(op){
+  case '+':v=x+y;break;case '-':v=x-y;break;case '*':v=floating?x*y:Math.imul(x,y);break;
+  case '/':v=floating?x/y:Math.trunc(x/y);break;case '%':v=x%y;break;
+  case '==':v=+(x===y);type='int';break;case '!=':v=+(x!==y);type='int';break;
+  case '<':v=+(x<y);type='int';break;case '>':v=+(x>y);type='int';break;case '<=':v=+(x<=y);type='int';break;case '>=':v=+(x>=y);type='int';break;
+  case '&':v=x&y;break;case '|':v=x|y;break;case '^':v=x^y;break;case '<<':v=x<<y;break;case '>>':v=a?.type==='uint32_t'?x>>>y:x>>y;break;
+  default:fail(`Operador no compatible: ${op}`);
+ }
+ if(!Number.isFinite(v))fail('Resultado no finito');
+ return scalar(cast(v,type),type);
+}
+
+// ---- Functions of the core -------------------------------------------------------------------------
+const mathNames={log:Math.log,log2:Math.log2,log10:Math.log10,exp:Math.exp,asin:Math.asin,acos:Math.acos,atan:Math.atan,atan2:Math.atan2,sinh:Math.sinh,cosh:Math.cosh,tanh:Math.tanh,cbrt:Math.cbrt,hypot:Math.hypot,trunc:Math.trunc,fmod:(x,y)=>x%y,radians:x=>x*Math.PI/180,degrees:x=>x*180/Math.PI};
+const charKinds={isDigit:/[0-9]/,isAlpha:/[A-Za-z]/,isAlphaNumeric:/[A-Za-z0-9]/,isSpace:/[ \t\n\v\f\r]/,isUpperCase:/[A-Z]/,isLowerCase:/[a-z]/,isPunct:/[!-/:-@[-`{-~]/,isPrintable:/[ -~]/,isHexadecimalDigit:/[0-9A-Fa-f]/};
+const analogReference=(s,b,env)=>{
+ if(!b.avr)return b.voltage;const supply=env.referenceVoltage??b.voltage;
+ return s.reference===3?(b.label==='MICRO'?2.56:1.1):s.reference===4?2.56:s.reference===0?env.arefVoltage??supply:supply;
+};
+function noticeIn(s,text){if(!(s.notices??=[]).includes(text)&&s.notices.length<8)s.notices.push(text);}
+// Mathematics, texts and settings. Returns null for the functions that are not here.
+function softApi(name,args,a,s,env,board,{voltage,output,pin}){
+ const b=boardSpecs[board],give=(v,type='int')=>scalar(cast(v,numericType(type,board)),numericType(type,board)),text=i=>typeof a[i]==='string'?a[i]:a[i]===null||a[i]===0?fail(`${name} recibió un texto nulo`):textOf(args[i]);
+ if(Object.hasOwn(mathNames,name)){
+  if(a.some(x=>typeof x!=='number'))fail(`${name} necesita argumentos numéricos finitos`);
+  const v=mathNames[name](...a);return scalar(Number.isFinite(v)?cast(v,numericType('double',board)):NOT_A_NUMBER,numericType('double',board));
+ }
+ if(Object.hasOwn(charKinds,name))return give(charKinds[name].test(String.fromCharCode(a[0]&255))?1:0);
+ const store=(i,value,room)=>{const {d,offset,list}=arrayOf(s,args[i],name);if(list)putText(list,offset,value,room);else d.value=value;return value;};
+ const kept=i=>{const q=arrayOf(s,args[i],name,true);return q.list?untilZero(q.list,q.offset):String(q.d.value??'');};
+ const written=(from,values)=>{try{return format(from,values,{avr:!!b.avr,notice:t=>noticeIn(s,t)});}catch(e){fail(e.message);}};
+ switch(name){
+  case 'sq':return binary('*',args[0],args[0],board);
+  case 'toupper':return give(String.fromCharCode(a[0]&255).toUpperCase().charCodeAt(0));case 'tolower':return give(String.fromCharCode(a[0]&255).toLowerCase().charCodeAt(0));
+  case 'F':return args[0];
+  case 'String':if(!args.length)return scalar('','string');return scalar(args.length===1?textOf(args[0]):isFloat(args[0])?a[0].toFixed(Math.max(0,Math.min(20,a[1]))):typeof a[0]==='number'?inBase(a[0],a[1]):textOf(args[0]),'string');
+  case 'strlen':return give(text(0).length,'unsigned_int');
+  case 'strcmp':case 'strncmp':case 'strcasecmp':{let x=text(0),y=text(1);if(name==='strncmp'){x=x.slice(0,a[2]);y=y.slice(0,a[2]);}if(name==='strcasecmp'){x=x.toLowerCase();y=y.toLowerCase();}return give(x<y?-1:x>y?1:0);}
+  case 'strcpy':return scalar(store(0,text(1)),'cstring');case 'strncpy':return scalar(store(0,text(1).slice(0,a[2]),a[2]+1),'cstring');
+  case 'strcat':return scalar(store(0,kept(0)+text(1)),'cstring');case 'strncat':return scalar(store(0,kept(0)+text(1).slice(0,a[2])),'cstring');
+  case 'strstr':{const i=text(0).indexOf(text(1));return scalar(i<0?null:text(0).slice(i),'cstring');}
+  case 'strchr':{const i=text(0).indexOf(String.fromCharCode(a[1]&255));return scalar(i<0?null:text(0).slice(i),'cstring');}
+  case 'strtok':{
+   if(args[0]?.type==='array'||args[0]?.type==='reference')s.pieces=kept(0);else if(typeof a[0]==='string')s.pieces=a[0];
+   const marks=text(1);let rest=s.pieces??'',i=0;while(i<rest.length&&marks.includes(rest[i]))i++;let j=i;while(j<rest.length&&!marks.includes(rest[j]))j++;
+   s.pieces=rest.slice(j+1);return scalar(i===j?null:rest.slice(i,j),'cstring');
+  }
+  case 'atoi':return give(toInteger(text(0)),'long');case 'atof':return give(toDecimal(text(0)),'double');
+  case 'strtol':{const v=parseInt(text(0),a[2]||10);return give(Number.isFinite(v)?v:0,'long');}
+  case '__format':return scalar(written(text(0),args.slice(1)),'string');
+  case 'sprintf':{const t=store(0,written(text(1),args.slice(2)));return give(t.length);}
+  case 'snprintf':{const t=store(0,written(text(2),args.slice(3)),a[1]);return give(t.length);}
+  case 'itoa':return scalar(store(1,inBase(a[0],a[2])),'cstring');case 'dtostrf':return scalar(store(3,fixedWidth(a[0],a[1],a[2])),'cstring');
+  case 'memset':case 'memcpy':{
+   const to=arrayOf(s,args[0],name),each=bytesOf(to.d.type,board),count=Math.ceil(a[2]/each);
+   if(!to.list){if(name==='memset')to.d.value=cast(a[1],to.d.type);return give(0);}
+   const from=name==='memcpy'?typeof a[1]==='string'?{list:[...a[1]+'\0'].map(c=>c.charCodeAt(0)),offset:0,d:{}}:arrayOf(s,args[1],name,true):null;
+   for(let i=0;i<count&&to.offset+i<to.list.length;i++)to.list[to.offset+i]=cast(from?(from.list?from.list[from.offset+i]??0:from.d.value):a[1],to.d.type);
+   return give(0);
+  }
+  case 'makeWord':return give((a[0]&255)*256+(a[1]&255),'uint16_t');
+  case 'yield':return give(0);
+  case 'digitalToggle':{const q=s.pins[pin()];output(pin());if(!q.uart){q.digital=q.digital?0:1;q.pwm=null;q.tone=null;delete q.dac;}return give(0);}
+  case 'analogReference':if(b.avr)s.reference=a[0];return give(0);
+  case 'analogReadResolution':if(!Number.isInteger(a[0])||a[0]<1||a[0]>16)fail('Resolución del ADC inválida');s.readBits=a[0];return give(0);
+  case 'analogWriteResolution':if(!Number.isInteger(a[0])||a[0]<1||a[0]>16)fail('Resolución de PWM inválida');s.writeTop=2**a[0]-1;return give(0);
+  case 'analogWriteRange':if(!(a[0]>=1&&a[0]<=65535))fail('Rango de PWM inválido');s.writeTop=Math.trunc(a[0]);return give(0);
+  case 'analogWriteFreq':if(!(a[0]>0&&a[0]<=1e7))fail('Frecuencia de PWM inválida');s.writeFrequency=a[0];return give(0);
+  case 'analogReadMilliVolts':{const p=pin();if(!b.analogPins.includes(p))fail(`Pin ${p} no soporta ADC`);return give(Math.round(Math.max(0,Math.min(b.voltage,voltage(p)))*1000),'uint32_t');}
+  case 'ledcDetach':{const q=s.pins[pin()];delete s.ledc[a[0]];q.pwm=null;q.digital=0;return give(1);}
+  // The first pulse comes a moment after attach(), and a new width takes effect with the next one.
+  case '__servo':{
+   const p=pin(),q=s.pins[p],width=a[1]/2e4;if(!width){if(q.pwm?.servo){q.pwm=null;q.digital=0;}return give(0);}
+   output(p);const old=q.pwm?.servo?q.pwm:null,start=old?old.start:s.time+5e-5;let before=old?.before;
+   if(old&&old.duty!==width&&s.time>=start)before={duty:s.time<(before?.until??0)?before.duty:old.duty,until:start+(Math.floor((s.time-start)*50+1e-9)+1)/50};
+   q.tone=null;delete q.dac;q.pwm={frequency:50,duty:width,servo:true,start,...(before?{before}:{})};return give(0);
+  }
+  case '__servoRead':return give(Math.round((s.pins[pin()].pwm?.duty??0)*2e4));
+ }
+ if(name.startsWith('EEPROM.'))return eeprom(name.slice(7),args,a,s,board);
+ return null;
+}
+// The memory that keeps its contents without supply. Only the bytes that were written take a place.
+const EEPROM_BYTES={arduino:1024,atmega328:1024,arduinomega:4096,arduinomicro:1024,attiny85:512};
+function eeprom(method,args,a,s,board){
+ const size=EEPROM_BYTES[board]||4096,cells=s.eeprom??={},give=(v,type='int')=>scalar(cast(v,numericType(type,board)),numericType(type,board));
+ const at=(k,n=1)=>{const i=a[k];if(!Number.isInteger(i)||i<0||i+n>size)fail(`Dirección fuera de la EEPROM de ${size} bytes`);return i;};
+ switch(method){
+  case 'read':return give(cells[at(0)]??255,'uint8_t');
+  case 'write':case 'update':cells[at(0)]=cast(a[1],'uint8_t');return give(0);
+  case 'length':return give(size,'uint16_t');case 'begin':case 'commit':case 'end':return give(1);
+ }
+ // get and put move the bytes of a variable of any type.
+ const q=arrayOf(s,args[1],`EEPROM.${method}`,method==='put'),type=q.d.type,each=bytesOf(type,board),list=q.list&&args[1].type==='array'?q.list:null,count=list?list.length-q.offset:1,base=at(0,each*count),view=new DataView(new ArrayBuffer(8));
+ if(!Number.isInteger(each)||type==='string'||type==='cstring')fail('EEPROM no guarda String: usá un array de char');
+ const real=type==='float'||type==='double'&&each===4,get=i=>{for(let k=0;k<each;k++)view.setUint8(k,cells[base+i*each+k]??255);const v=real?view.getFloat32(0,true):type==='double'?view.getFloat64(0,true):Number(each===8?view.getBigInt64(0,true):each===4?view.getUint32(0,true):each===2?view.getUint16(0,true):view.getUint8(0));return cast(Number.isFinite(v)?v:NOT_A_NUMBER,type);};
+ const put=(i,v)=>{if(real)view.setFloat32(0,v,true);else if(type==='double')view.setFloat64(0,v,true);else if(each===8)view.setBigInt64(0,BigInt(Math.trunc(v)),true);else view.setUint32(0,v>>>0,true);for(let k=0;k<each;k++)cells[base+i*each+k]=view.getUint8(k);};
+ for(let i=0;i<count;i++){
+  if(method==='put')put(i,list?list[q.offset+i]:q.list?q.list[q.offset]:q.d.value);
+  else{const v=get(i);if(list)list[q.offset+i]=v;else if(q.list)q.list[q.offset]=v;else q.d.value=v;}
+ }
+ return give(0);
+}
+
+// ---- Pins, time and ports --------------------------------------------------------------------------
 function pinNumber(board,value,analog=false){let p=num(value);if(!Number.isInteger(p))fail('El número de pin debe ser entero');if(analog&&!boardSpecs[board].analogPins.includes(p)&&boardSpecs[board].analogNames['A'+p]!==undefined)p=boardSpecs[board].analogNames['A'+p];if(!boardSpecs[board].gpios.includes(p))fail(`Pin ${p} no disponible en ${boardSpecs[board].name}`);return p;}
-function api(name,args,s,env,board){const b=boardSpecs[board],a=args.map(num);const p=()=>pinNumber(board,a[0]),output=pin=>{if(b.inputOnly.includes(pin))fail(`GPIO${pin} es sólo entrada`);s.pins[pin].mode='OUTPUT';};const voltage=pin=>{const v=typeof env.voltages==='function'?env.voltages(pin):env.voltages?.[pin];if(v!==undefined&&!Number.isFinite(v))fail(`Tensión no finita en pin ${pin}`);return v??(s.pins[pin].mode==='INPUT_PULLUP'?b.voltage:0);};let v=0,type=b.avr?'int16_t':'int32_t';if(!/^(Serial\d?|__uart)\.(print(ln)?|write)$/.test(name)&&!takesFunction.test(name)&&a.some(v=>typeof v!=='number'||!Number.isFinite(v)))fail(`${name} necesita argumentos numéricos finitos`);
+function api(name,args,s,env,board){const b=boardSpecs[board],a=args.map(num);const p=()=>pinNumber(board,a[0]),output=pin=>{if(b.inputOnly.includes(pin))fail(`GPIO${pin} es sólo entrada`);s.pins[pin].mode='OUTPUT';};const voltage=pin=>{const v=typeof env.voltages==='function'?env.voltages(pin):env.voltages?.[pin];if(v!==undefined&&!Number.isFinite(v))fail(`Tensión no finita en pin ${pin}`);return v??(s.pins[pin].mode==='INPUT_PULLUP'?b.voltage:0);};let v=0,type=b.avr?'int16_t':'int32_t';const soft=softApi(name,args,a,s,env,board,{voltage,output,pin:p});if(soft)return soft;if(!/^(Serial\d?|__uart)\.(print(ln)?|write)$/.test(name)&&!takesFunction.test(name)&&a.some(v=>typeof v!=='number'||!Number.isFinite(v)))fail(`${name} necesita argumentos numéricos finitos`);
  const line=portCall.exec(name);if(line){const software=name.startsWith('__uart'),port=software?a.shift():+line[1];if(software)args=args.slice(1);({v,type}=serialCall(line[2],port,args,a,s,env,board));if(line[2]==='wait'&&v>0){s.sleepUntil=s.time+v;s.waiting={port};v=0;}return scalar(cast(v,numericType(type,board)),numericType(type,board));}
- switch(name){case 'pinMode':{const pin=p();if(![0,1,2].includes(a[1]))fail('Modo de pin inválido');if(b.inputOnly.includes(pin)&&a[1]!==0)fail(`GPIO${pin} no soporta salida ni pull-up interno`);s.pins[pin].mode=['INPUT','OUTPUT','INPUT_PULLUP'][a[1]];delete s.pins[pin].uart;if(a[1]!==1){s.pins[pin].pwm=null;s.pins[pin].tone=null;delete s.pins[pin].dac;}break;}case 'digitalWrite':{const pin=p(),d=a[1]?1:0;if(b.inputOnly.includes(pin))fail(`GPIO${pin} no tiene salida ni pull-up`);const q=s.pins[pin];if(q.uart)break; // the port has the pin
+ switch(name){case 'pinMode':{const pin=p();if(!(b.avr?[0,1,2]:[0,1,2,3]).includes(a[1]))fail('Modo de pin inválido');if(b.inputOnly.includes(pin)&&a[1]!==0)fail(`GPIO${pin} no soporta salida ni pull-up interno`);s.pins[pin].mode=['INPUT','OUTPUT','INPUT_PULLUP','INPUT_PULLDOWN'][a[1]];delete s.pins[pin].uart;if(a[1]!==1){s.pins[pin].pwm=null;s.pins[pin].tone=null;delete s.pins[pin].dac;}break;}case 'digitalWrite':{const pin=p(),d=a[1]?1:0;if(b.inputOnly.includes(pin))fail(`GPIO${pin} no tiene salida ni pull-up`);const q=s.pins[pin];if(q.uart)break; // the port has the pin
 // Two changes of a pin take time: without it the pulse would not exist in the circuit.
-if(q.mode==='OUTPUT'&&q.digital!==d&&!q.pwm&&!q.tone){if(q.changed===s.time){s.sleepUntil=s.time+1e-6;s.repeat=true;break;}q.changed=s.time;}q.digital=d;q.pwm=null;q.tone=null;delete q.dac;if(q.mode!=='OUTPUT')q.mode=d?'INPUT_PULLUP':'INPUT';break;}case 'digitalRead':v=voltage(p())>=.5*b.voltage?1:0;break;case 'analogRead':{const pin=pinNumber(board,a[0],true);if(!b.analogPins.includes(pin))fail(`Pin ${pin} no soporta ADC`);const reference=b.avr?(env.referenceVoltage??b.voltage):b.voltage;if(!Number.isFinite(reference)||reference<=0)fail('Referencia ADC inválida');v=Math.round(Math.max(0,Math.min(reference,voltage(pin)))/reference*(2**b.adcBits-1));break;}case 'analogWrite':{const pin=p();output(pin);const q=s.pins[pin],d=Math.round(Math.max(0,Math.min(255,a[1])));q.tone=null;delete q.dac;if(!b.pwmPins.includes(pin)){q.pwm=null;q.digital=d>=128?1:0;}else{q.pwm={duty:d/255,frequency:b.fastPwm?.includes(pin)?980:b.pwmFrequency};q.digital=d>0?1:0;}break;}case 'millis':v=Math.floor(s.time*1000+1e-8)>>>0;type='uint32_t';break;case 'micros':v=Math.floor(s.time*1e6+1e-5)>>>0;type='uint32_t';break;case 'delay':case 'delayMicroseconds':if(name==='delay'&&s.frames.some(f=>f.interrupt))fail('delay() no funciona dentro de una interrupción');if(!Number.isFinite(a[0])||a[0]<0||a[0]>86400000)fail('Retardo fuera del rango permitido');s.sleepUntil=s.time+a[0]/(name==='delay'?1000:1e6);break;
+if(q.mode==='OUTPUT'&&q.digital!==d&&!q.pwm&&!q.tone){if(q.changed===s.time){s.sleepUntil=s.time+1e-6;s.repeat=true;break;}q.changed=s.time;}q.digital=d;q.pwm=null;q.tone=null;delete q.dac;if(q.mode!=='OUTPUT')q.mode=d?'INPUT_PULLUP':'INPUT';break;}case 'digitalRead':v=voltage(p())>=.5*b.voltage?1:0;break;case 'analogRead':{const pin=pinNumber(board,a[0],true);if(!b.analogPins.includes(pin))fail(`Pin ${pin} no soporta ADC`);const reference=analogReference(s,b,env);if(!Number.isFinite(reference)||reference<=0)fail('Referencia ADC inválida');v=Math.round(Math.max(0,Math.min(reference,voltage(pin)))/reference*(2**(s.readBits??b.adcBits)-1));break;}case 'analogWrite':{const pin=p();output(pin);const q=s.pins[pin],top=s.writeTop??255,d=Math.round(Math.max(0,Math.min(top,a[1])));q.tone=null;delete q.dac;if(!b.pwmPins.includes(pin)){q.pwm=null;q.digital=d>=(top+1)/2?1:0;}else{q.pwm={duty:d/top,frequency:s.writeFrequency??(b.fastPwm?.includes(pin)?980:b.pwmFrequency)};q.digital=d>0?1:0;}break;}case 'millis':v=Math.floor(s.time*1000+1e-8)>>>0;type='uint32_t';break;case 'micros':v=Math.floor(s.time*1e6+1e-5)>>>0;type='uint32_t';break;case 'delay':case 'delayMicroseconds':if(name==='delay'&&s.frames.some(f=>f.interrupt))fail('delay() no funciona dentro de una interrupción');if(!Number.isFinite(a[0])||a[0]<0||a[0]>86400000)fail('Retardo fuera del rango permitido');s.sleepUntil=s.time+a[0]/(name==='delay'?1000:1e6);break;
  case 'map':{type='int32_t';const m=a.map(v=>cast(v,type));if(m[2]===m[1])fail('map() tiene un rango de entrada nulo');v=Math.trunc((m[0]-m[1])*(m[4]-m[3])/(m[2]-m[1]))+m[3];break;}case 'constrain':if(a[1]>a[2])fail('constrain() necesita mínimo ≤ máximo');v=Math.max(a[1],Math.min(a[2],a[0]));type=args[0]?.type||'int';break;case 'min':case 'max':type=arithmeticType(args[0],args[1],board);v=Math[name](cast(a[0],type),cast(a[1],type));break;case 'abs':v=Math.abs(a[0]);type=args[0]?.type||'int';break;case 'round':case 'floor':case 'ceil':case 'sqrt':case 'pow':case 'sin':case 'cos':case 'tan':v=name==='round'?Math.sign(a[0])*Math.floor(Math.abs(a[0])+.5):Math[name](...a);type='double';break;
  case 'tone':{const pin=p();output(pin);if(!Number.isFinite(a[1])||a[1]<=0||a[1]>1e7)fail('Frecuencia de tono inválida');if(a.length===3&&(!Number.isFinite(a[2])||a[2]<0||a[2]>86400000))fail('Duración de tono inválida');s.pins[pin].pwm=null;delete s.pins[pin].dac;s.pins[pin].digital=0;s.pins[pin].tone={frequency:a[1],started:s.time,until:a.length===3?s.time+a[2]/1000:null};break;}case 'noTone':{const q=s.pins[p()];q.tone=null;q.digital=0;break;}
  case 'ledcSetup':if(!Number.isInteger(a[0])||a[0]<0||a[0]>15||a[1]<=0||a[1]>1e7||!Number.isInteger(a[2])||a[2]<1||a[2]>16)fail('Configuración LEDC inválida');s.channels[a[0]]={frequency:a[1],bits:a[2],pin:null};v=a[1];type='double';break;case 'ledcAttach':{const pin=p();output(pin);if(a[1]<=0||a[1]>1e7||!Number.isInteger(a[2])||a[2]<1||a[2]>16)fail('Configuración LEDC inválida');s.ledc[pin]={frequency:a[1],bits:a[2]};v=1;break;}case 'ledcAttachPin':{const pin=p();output(pin);const c=s.channels[a[1]];if(!c)fail('Canal LEDC no configurado');c.pin=pin;s.ledc[pin]={frequency:c.frequency,bits:c.bits};break;}case 'ledcWrite':{let pin=a[0],config=s.ledc[pin];if(!config){const c=s.channels[a[0]];if(c?.pin!==null&&c?.pin!==undefined){pin=c.pin;config=c;}}if(!config)fail('LEDC requiere ledcAttach o ledcSetup/ledcAttachPin');output(pin);s.pins[pin].pwm={duty:Math.max(0,Math.min(2**config.bits-1,a[1]))/(2**config.bits-1),frequency:config.frequency};s.pins[pin].tone=null;delete s.pins[pin].dac;v=1;break;}case 'ledcWriteTone':{const pin=p();output(pin);if(!s.ledc[pin]||a[1]<0||a[1]>1e7)fail('LEDC tono no configurado o inválido');s.pins[pin].tone=null;delete s.pins[pin].dac;s.pins[pin].digital=0;s.pins[pin].pwm=a[1]?{frequency:a[1],duty:.5}:null;v=a[1];type='double';break;}case 'dacWrite':{const pin=p();if(!b.dacPins.includes(pin))fail(`GPIO${pin} no tiene DAC`);output(pin);s.pins[pin].pwm=null;s.pins[pin].tone=null;s.pins[pin].dac=Math.round(Math.max(0,Math.min(255,a[1])))/255;break;}
@@ -114,7 +316,7 @@ if(q.mode==='OUTPUT'&&q.digital!==d&&!q.pwm&&!q.tone){if(q.changed===s.time){s.s
  default:fail(`API no compatible: ${name}`);}if(typeof v!=='string'&&!Number.isFinite(v))fail('La API produjo un valor no finito');return scalar(cast(v,numericType(type,board)),numericType(type,board));}
 function finishFrame(s,compiled,value){const f=s.frames.pop();s.stack.length=f.base;if(f.interrupt){s.sleepUntil=f.interrupt.sleepUntil;s.waiting=f.interrupt.waiting;return;}if(s.frames.length){s.stack.push(scalar(cast(value,compiled.functions[f.fn].type==='void'?'int':compiled.functions[f.fn].type),compiled.functions[f.fn].type==='void'?'int':compiled.functions[f.fn].type));return;}if(s.phase==='init'){s.phase='setup';s.frames.push({fn:'setup',pc:0,scopes:[{}],base:0});}else{s.phase='loop';s.frames.push({fn:'loop',pc:0,scopes:[{}],base:0});}}
 // The text that print() makes of its arguments.
-function printed(args,a){let text='';if(a.length){if(typeof a[0]==='string')text=a[0];else if(args[0]?.type==='char'&&a.length===1)text=String.fromCharCode(a[0]&255);else if(a.length===2){if(isFloat(args[0])){if(!Number.isInteger(a[1])||a[1]<0||a[1]>12)fail('Cantidad de decimales fuera de rango');text=a[0].toFixed(a[1]);}else{if(![2,8,10,16].includes(a[1]))fail('Base de impresión inválida');text=(a[1]===10?Math.trunc(a[0]):cast(a[0],'uint32_t')).toString(a[1]).toUpperCase();}}else text=isFloat(args[0])?a[0].toFixed(2):String(a[0]);if(isFloat(args[0])&&a[0]===NOT_A_NUMBER)text='nan';}return text;}
+function printed(args,a){let text='';if(a.length){if(a[0]===null)text='';else if(typeof a[0]==='string')text=a[0];else if(args[0]?.type==='char'&&a.length===1)text=String.fromCharCode(a[0]&255);else if(a.length===2){if(isFloat(args[0])){if(!Number.isInteger(a[1])||a[1]<0||a[1]>12)fail('Cantidad de decimales fuera de rango');text=a[0].toFixed(a[1]);}else{if(![2,8,10,16].includes(a[1]))fail('Base de impresión inválida');text=(a[1]===10?Math.trunc(a[0]):cast(a[0],'uint32_t')).toString(a[1]).toUpperCase();}}else text=isFloat(args[0])?a[0].toFixed(2):String(a[0]);if(isFloat(args[0])&&a[0]===NOT_A_NUMBER)text='nan';}return text;}
 // Serial is also the monitor of the program: what it prints shows there, and what is typed there is
 // read from it. A port whose pins are connected to something is a real line besides.
 function serialCall(method,port,args,a,s,env,board){
@@ -132,22 +334,173 @@ function serialCall(method,port,args,a,s,env,board){
   case 'wait':v=queue().length?0:a[0];type='double';break;
  }return {v,type};
 }
+
+// ---- The machine -----------------------------------------------------------------------------------
+// Constants never change: the copies share them. What a pin holds is always replaced whole, except for the
+// list of bytes of a serial line.
+function copyState(prior){
+ const {globals,pins,...rest}=prior,s=copyData(rest);s.globals={};s.pins={};
+ for(const k in globals)s.globals[k]=globals[k].constant?globals[k]:copyData(globals[k]);
+ for(const k in pins)s.pins[k]=pins[k].uart?copyData(pins[k]):{...pins[k]};
+ return s;
+}
+const lettersOf=type=>/^(char|byte|u?int8_t)$/.test(type);
+// The elements of a new array, from the values between its braces or the text between its quotes.
+function arrayFrom(ins,values,size,columns){
+ const wrong=()=>fail(`Array inválido: 1 a ${MAX_ELEMENTS} elementos e inicializador compatible`),zero=ins.type==='string'?'':ins.type==='cstring'?null:0,letters=lettersOf(ins.type),isWord=v=>letters&&typeof num(v)==='string';
+ if(!ins.two){
+  const word=values.length===1&&isWord(values[0])?num(values[0]):null;if(size===0)size=word===null?values.length:word.length+1;
+  if(!Number.isInteger(size)||size<1||size>MAX_ELEMENTS||(word===null?values.length:word.length)>size)wrong();
+  const list=new Array(size).fill(zero);if(word!==null)putText(list,0,word);else values.forEach((v,i)=>list[i]=cast(v,ins.type));return list;
+ }
+ const rows=ins.rows,most=rows?rows.length:Math.ceil(values.length/(columns||1));if(size===0)size=most;
+ if(!Number.isInteger(columns)||columns<1||!Number.isInteger(size)||size<1||size*columns>MAX_ELEMENTS||most>size)wrong();
+ const list=new Array(size*columns).fill(zero);let k=0;
+ if(rows)rows.forEach((n,row)=>{for(let j=0;j<n;j++){const v=values[k++];if(isWord(v)&&n===1){if(num(v).length>columns)wrong();putText(list,row*columns,num(v),columns);}else{if(j>=columns)wrong();list[row*columns+j]=cast(v,ins.type);}}});
+ else values.forEach((v,i)=>list[i]=cast(v,ins.type));
+ return list;
+}
+// Binds the arguments of a call to the names of the function.
+function bind(s,fn,args,label){
+ const scope={},wrong=text=>fail(`${label.replace(/__\d+$/,'').replace('__','.')}: ${text}`);
+ fn.params.forEach((p,i)=>{
+  const a=args[i],alias=a?.type==='array'||a?.type==='reference',word=p.type==='string'||p.type==='cstring';
+  if(alias){
+   if(p.array||p.reference||p.type==='cstring'&&a.type==='array'){scope[p.name]={alias:a.value,value:0,type:p.type,...(a.type==='reference'&&!p.array?{element:true}:{}),...(p.constant?{constant:true}:{})};return;}
+   if(!word)wrong('no acepta un array');
+   const q=arrayOf(s,a,label,true);scope[p.name]={value:q.list?untilZero(q.list,q.offset):cast(q.d.value,p.type),type:p.type,constant:p.constant};return;
+  }
+  if(p.array){const text=num(a);if(typeof text!=='string'||!lettersOf(p.type))wrong('se esperaba un array');scope[p.name]={value:text,type:'cstring',constant:p.constant};return;}
+  scope[p.name]={value:cast(a,p.type),type:p.type,constant:p.constant};
+ });
+ return scope;
+}
 /** Advance deterministic bytecode to time in seconds. Prior state is never mutated. */
-export function advanceSketch(compiled,prior=null,env={}){const target=env.time??0;if(!Number.isFinite(target)||target<0)fail('Tiempo de simulación inválido');
+export function advanceSketch(compiled,prior=null,env={}){
+ const until=env.time??0;if(!Number.isFinite(until)||until<0)fail('Tiempo de simulación inválido');
+ const same=prior&&prior.identity===compiled.identity;
  // Asleep, with nothing that could wake it before: the state is the same one.
- if(prior&&prior.identity===compiled.identity&&!prior.halted&&prior.sleepUntil!==null&&prior.sleepUntil>target+1e-12&&target+1e-12>=prior.time&&!prior.waiting&&!prior.watch&&!prior.listening&&!prior.timers&&!prior.pending?.length&&!prior.budgetExhausted&&!Object.values(prior.pins).some(p=>p.tone)&&(env.serialInput===undefined||String(env.serialInput)===prior.serialInputConsumed))return prior;
- const s=prior&&prior.identity===compiled.identity?copyData(prior):initial(compiled);if(target+1e-12<s.time)fail('El tiempo del microcontrolador no puede retroceder');if(s.halted)return s;if(prior&&s.budgetExhausted&&s.sleepUntil===null)s.time=target;const input=String(env.serialInput??s.serialInputConsumed);if(input!==s.serialInputConsumed){const added=input.startsWith(s.serialInputConsumed)&&input.length>=(s.serialInputLength??0)?input.slice(s.serialInputLength??s.serialInputConsumed.length):input;for(const c of added.slice(-4096))s.serialQueue.push(c.charCodeAt(0));s.serialQueue=s.serialQueue.slice(-4096);s.serialInputConsumed=input.slice(0,16384);s.serialInputLength=input.length;}// Pins are read once, with the levels of this instant.
- const level=pin=>{const v=typeof env.voltages==='function'?env.voltages(pin):env.voltages?.[pin];return v===undefined?s.pins[pin].mode==='INPUT_PULLUP':v>=.5*boardSpecs[compiled.board].voltage;};
- if(s.ports){receive(s,target,level);if(s.waiting?.port!==undefined&&(s.waiting.port===0?s.serialQueue:s.ports[s.waiting.port]?.queue||[]).length){s.time=Math.max(s.time,Math.min(target,s.sleepUntil));s.sleepUntil=null;s.waiting=null;}}
- if(s.waiting&&s.waiting.port===undefined&&level(s.waiting.pin)===!!s.waiting.level){s.time=Math.max(s.time,Math.min(target,s.sleepUntil));s.sleepUntil=null;s.waiting=null;}
+ if(same&&!prior.halted&&prior.sleepUntil!==null&&prior.sleepUntil>until+1e-12&&until+1e-12>=prior.time&&!prior.waiting&&!prior.watch&&!prior.listening&&!prior.timers&&!prior.pending?.length&&!prior.budgetExhausted&&!Object.values(prior.pins).some(p=>p.tone)&&(env.serialInput===undefined||String(env.serialInput)===prior.serialInputConsumed))return prior;
+ const s=same?copyState(prior):initial(compiled,env),board=compiled.board;
+ if(until+1e-12<s.time)fail('El tiempo del microcontrolador no puede retroceder');
+ if(s.halted)return s;
+ if(prior&&s.budgetExhausted&&s.sleepUntil===null)s.time=until;
+ const input=String(env.serialInput??s.serialInputConsumed);
+ if(input!==s.serialInputConsumed){
+  const added=input.startsWith(s.serialInputConsumed)&&input.length>=(s.serialInputLength??0)?input.slice(s.serialInputLength??s.serialInputConsumed.length):input;
+  for(const c of added.slice(-4096))s.serialQueue.push(c.charCodeAt(0));
+  s.serialQueue=s.serialQueue.slice(-4096);s.serialInputConsumed=input.slice(0,16384);s.serialInputLength=input.length;
+ }
+ // Pins are read once, with the levels of this instant.
+ const level=pin=>{const v=typeof env.voltages==='function'?env.voltages(pin):env.voltages?.[pin];return v===undefined?s.pins[pin].mode==='INPUT_PULLUP':v>=.5*boardSpecs[board].voltage;};
+ const wake=()=>{s.time=Math.max(s.time,Math.min(until,s.sleepUntil));s.sleepUntil=null;s.waiting=null;};
+ if(s.ports){receive(s,until,level);if(s.waiting?.port!==undefined&&(s.waiting.port===0?s.serialQueue:s.ports[s.waiting.port]?.queue||[]).length)wake();}
+ if(s.waiting&&s.waiting.port===undefined&&level(s.waiting.pin)===!!s.waiting.level)wake();
  // Like the hardware, each pin keeps one request while interrupts are off.
- if(s.watch) for(const [pin,w]of Object.entries(s.watch)){const now=level(pin);if(w.mode===0?!now:now!==w.last&&(w.mode===1||w.mode===3===now)&&!s.pending?.some(q=>q.pin===pin))(s.pending??=[]).push({pin,fn:w.fn});w.last=now;}
+ if(s.watch)for(const [pin,w]of Object.entries(s.watch)){const now=level(pin);if(w.mode===0?!now:now!==w.last&&(w.mode===1||w.mode===3===now)&&!s.pending?.some(q=>q.pin===pin))(s.pending??=[]).push({pin,fn:w.fn});w.last=now;}
  // An interrupt takes the place of the program between two instructions, or during a wait.
- const interrupt=(fn,at)=>{s.time=Math.max(s.time,Math.min(target,at));s.frames.push({fn,pc:0,scopes:[{}],base:s.stack.length,interrupt:{sleepUntil:s.sleepUntil,waiting:s.waiting??null}});s.sleepUntil=null;s.waiting=null;};
- const attend=()=>{if(s.masked||s.phase==='init'||s.frames.some(f=>f.interrupt))return;const until=s.sleepUntil===null?s.time:Math.min(target,s.sleepUntil);
-  let first=null;for(const t of Object.values(s.timers||{}))if(t.next!==null&&t.next<=until+1e-12&&(!first||t.next<first.next))first=t;
-  if(first){const at=first.next;first.next=first.once?null:at+Math.max(1,Math.floor((until-at)/first.period/1000))*first.period;interrupt(first.fn,at);return;}
-  if(s.pending?.length)interrupt(s.pending.shift().fn,until);};
- const budget=Math.max(1,Math.min(100000,Math.trunc(env.maxInstructions??4096)));s.budgetExhausted=false;let executed=0,lastLine=1,quiet=false,idle=false; // quiet: this turn began here and changed nothing
- try{while(executed<budget){if(s.timers||s.pending?.length)attend();if(s.sleepUntil!==null){if(s.sleepUntil>target+1e-12)break;s.time=Math.min(target,s.sleepUntil);s.sleepUntil=null;s.waiting=null;}const f=s.frames.at(-1),fn=compiled.functions[f.fn];let ins=fn.code[f.pc++];if(!ins)fail('Programa interno fuera de rango');if(!fn.library)lastLine=ins.line;executed++;const stack=s.stack,pop=()=>{if(!stack.length)fail('Pila interna vacía');return stack.pop();};switch(ins.op){case 'push':stack.push(scalar(cast(ins.v,ins.type),ins.type));break;case 'pop':pop();break;case 'dup':stack.push({...stack.at(-1)});break;case 'ref':stack.push({name:ins.name,index:ins.indexed?num(pop()):null});break;case 'get':stack.push(readRef(s,pop()));break;case 'getarg':{const r=pop(),[d,frame]=place(s,r.name),real=resolved(s,d);stack.push(Array.isArray(real.value)?{value:d.alias||{name:r.name,frame},type:'array'}:readRef(s,r));break;}case 'set':{const value=pop(),r=pop(),old=quiet?num(readRef(s,r)):0;stack.push(writeRef(s,r,value));if(quiet)quiet=keeps(s,r,old);break;}case 'inc':{const r=pop(),old=readRef(s,r),v=writeRef(s,r,scalar(num(old)+ins.amount,old.type));stack.push(ins.post?old:v);if(quiet)quiet=keeps(s,r,num(old));break;}case 'cast':stack.push(scalar(cast(pop(),ins.type),ins.type));break;case 'bool':stack.push(scalar(num(pop())?1:0));break;case 'unary':{const a=pop(),v=num(a);if(typeof v!=='number')fail('Operador numérico con una cadena');if(ins.operator==='~'&&isFloat(a))fail('El operador ~ necesita operandos enteros');const type=ins.operator==='!'?numericType('int',compiled.board):promotedType(a,compiled.board);stack.push(scalar(cast(ins.operator==='!'?+!v:ins.operator==='~'?~v:ins.operator==='-'?-v:v,type),type));break;}case 'binary':{const b=pop(),a=pop();stack.push(binary(ins.operator,a,b,compiled.board));break;}case 'jump':f.pc=ins.to;break;case 'jfalse':if(!num(pop()))f.pc=ins.to;break;case 'jtrue':if(num(pop()))f.pc=ins.to;break;case 'enter':f.scopes.push({});break;case 'leave':if(f.scopes.length<=1)fail('Ámbito interno inválido');f.scopes.pop();break;case 'unwind':f.scopes.splice(f.scopes.length-ins.count,ins.count);break;case 'declare':case 'declareArray':{let value;if(ins.op==='declareArray'){const values=stack.splice(stack.length-ins.count,ins.count).map(v=>cast(v,ins.type));let size=num(pop());if(size===0)size=values.length;if(!Number.isInteger(size)||size<1||size>1024||values.length>size)fail('Array inválido: 1 a 1024 elementos e inicializador compatible');value=Array.from({length:size},(_,i)=>values[i]??0);}else {const v=pop();if(ins.type==='auto')ins={...ins,type:v.type};value=cast(v,ins.type);}const scope=ins.global?s.globals:f.scopes.at(-1);const cells=[s.globals,...s.frames.flatMap(f=>f.scopes)].reduce((n,scope)=>n+Object.values(scope).reduce((v,d)=>v+(Array.isArray(d.value)?d.value.length:1),0),0);if(cells+(Array.isArray(value)?value.length:1)>16384)fail('El sketch supera 16384 variables/elementos activos');if(Object.hasOwn(scope,ins.name))fail(`Variable duplicada: ${ins.name}`);if(ins.fixed&&!ins.global){const key=`${ins.fixed} ${ins.name} ${ins.line}`;s.globals[key]??={value,type:ins.type,constant:ins.constant};scope[ins.name]={alias:{name:key,frame:-1},value:0};break;}scope[ins.name]={value,type:ins.type,constant:ins.constant};break;}case 'call':{const args=stack.splice(stack.length-ins.count,ins.count);if(Object.hasOwn(allApis,ins.name)&&!Object.hasOwn(compiled.functions,ins.name)){const pin=quiet&&writing.test(ins.name)?s.pins[num(args[0])]:null,before=pinState(pin),waiting=quiet&&ins.name.endsWith('.read')?s.serialQueue.length+Object.values(s.ports||{}).reduce((n,p)=>n+p.queue.length,0):1,result=api(ins.name,args,s,env,compiled.board);if(quiet&&!reading.test(ins.name))quiet=pin?s.sleepUntil===null&&pinState(pin).every((x,i)=>x===before[i]):waiting===0;if(s.repeat){s.repeat=false;stack.push(...args);f.pc--;}else stack.push(result);}else{if(s.frames.length>=32)fail('Recursión demasiado profunda (máximo 32 llamadas)');const targetFn=compiled.functions[ins.name],scope={};for(let i=0;i<targetFn.params.length;i++){const p=targetFn.params[i];if(p.array||args[i]?.type==='array'){if(!p.array||args[i]?.type!=='array')fail(`${ins.name.replace(/__\d$/,'').replace('__','.')}: ${p.array?'se esperaba un array':'no acepta un array'}`);scope[p.name]={alias:args[i].value,value:0};continue;}scope[p.name]={value:cast(args[i],p.type),type:p.type,constant:p.constant};}s.frames.push({fn:ins.name,pc:0,scopes:[scope],base:stack.length});}break;}case 'return':finishFrame(s,compiled,pop());if(s.frames.length===1&&s.frames[0].pc===0&&s.phase==='loop'){idle=quiet&&!s.timers&&!s.pending?.length;quiet=true;}break;default:fail('Instrucción interna no compatible');}if(stack.length>4096)fail('Pila del sketch demasiado grande');if(idle)break;}s.budgetExhausted=idle||executed>=budget;s.steps+=executed;if(s.budgetExhausted&&(s.sleepUntil===null||s.sleepUntil<=target)){s.time=target;s.sleepUntil=null;}for(const q of Object.values(s.pins))if(q.tone?.until!==null&&q.tone?.until!==undefined&&q.tone.until<=target)q.tone=null;
- }catch(e){s.error={message:e.message.replace(/ \(línea \d+\)$/,''),line:lastLine};s.halted=true;}return s;}
+ const interrupt=(fn,at)=>{s.time=Math.max(s.time,Math.min(until,at));s.frames.push({fn,pc:0,scopes:[{}],base:s.stack.length,interrupt:{sleepUntil:s.sleepUntil,waiting:s.waiting??null}});s.sleepUntil=null;s.waiting=null;};
+ const attend=()=>{
+  if(s.masked||s.phase==='init'||s.frames.some(f=>f.interrupt))return;
+  const limit=s.sleepUntil===null?s.time:Math.min(until,s.sleepUntil);
+  let first=null;for(const t of Object.values(s.timers||{}))if(t.next!==null&&t.next<=limit+1e-12&&(!first||t.next<first.next))first=t;
+  if(first){const at=first.next;first.next=first.once?null:at+Math.max(1,Math.floor((limit-at)/first.period/1000))*first.period;interrupt(first.fn,at);return;}
+  if(s.pending?.length)interrupt(s.pending.shift().fn,limit);
+ };
+ const notice=text=>noticeIn(s,text),stack=s.stack,pop=()=>{if(!stack.length)fail('Pila interna vacía');return stack.pop();},popMany=n=>stack.splice(stack.length-n,n);
+ const budget=Math.max(1,Math.min(100000,Math.trunc(env.maxInstructions??4096)));
+ // quiet: this turn of loop() began here and changed nothing so far.
+ let executed=0,lastLine=1,quiet=false,idle=false;s.budgetExhausted=false;
+ const store=(r,v)=>{const old=quiet?num(readRef(s,r)):0,result=writeRef(s,r,v);if(quiet)quiet=keeps(s,r,old);return result;};
+ function declare(f,ins,entry){
+  const scope=ins.global?s.globals:f.scopes.at(-1);
+  if(Object.hasOwn(scope,ins.name))fail(`Variable duplicada: ${ins.name}`);
+  if(ins.fixed&&!ins.global){const key=`${ins.fixed} ${ins.name} ${ins.line}`;s.globals[key]??=entry;scope[ins.name]={alias:{name:key,frame:-1},value:0};return;}
+  scope[ins.name]=entry;
+ }
+ function execute(ins,f){
+  switch(ins.op){
+   case 'push':stack.push(scalar(typeof ins.v==='string'?ins.v:cast(ins.v,ins.type),ins.type));break;
+   case 'pop':pop();break;
+   case 'dup':stack.push({...stack.at(-1)});break;
+   case 'ref':{const second=ins.indexed===2?num(pop()):null,index=ins.indexed?num(pop()):null;stack.push(second===null?{name:ins.name,index}:{name:ins.name,index,second});break;}
+   case 'get':stack.push(readRef(s,pop()));break;
+   // An argument: the value, or where it is for the functions that may change it.
+   case 'getarg':{
+    const r=pop();if(!ins.reference){const v=near(s,r.name);if(v!==null&&!v.alias&&!Array.isArray(v.value)){stack.push(readRef(s,r));break;}}
+    const t=target(s,r),whole=wholeOf(t);
+    if(whole||ins.reference&&(t.where.frame>=0||Object.hasOwn(s.globals,t.where.name)))stack.push({value:{...t.where,...(t.at!==null?{offset:t.at}:{})},type:whole?'array':'reference'});
+    else stack.push(readRef(s,r));break;
+   }
+   case 'set':{const v=pop(),r=pop();stack.push(store(r,v));break;}
+   case 'inc':{const r=pop(),old=readRef(s,r),v=store(r,scalar(num(old)+ins.amount,old.type));stack.push(ins.post?old:v);break;}
+   case 'cast':stack.push(scalar(cast(pop(),ins.type),ins.type));break;
+   case 'bool':stack.push(scalar(truth(num(pop()))?1:0));break;
+   case 'unary':{
+    const a=pop(),v=num(a);
+    if(ins.operator==='!'){stack.push(scalar(truth(v)?0:1,numericType('int',board)));break;}
+    if(typeof v!=='number')fail('Operador numérico con una cadena');
+    if(ins.operator==='~'&&isFloat(a))fail('El operador ~ necesita operandos enteros');
+    const type=promotedType(a,board);stack.push(scalar(cast(ins.operator==='~'?type.endsWith('64_t')?-v-1:~v:ins.operator==='-'?-v:v,type),type));break;
+   }
+   case 'binary':{const b=pop(),a=pop();stack.push(binary(ins.operator,a,b,board,notice));break;}
+   case 'text':{
+    const args=popMany(ins.count),object=pop(),x=num(object);if(typeof x!=='string')fail(`${ins.method}() necesita un String`);
+    const reader=textReaders[ins.method];
+    if(reader)stack.push(scalar(cast(reader[3](x,args,(to,text,room)=>{const q=arrayOf(s,to,ins.method);if(!q.list)fail(`${ins.method}: se esperaba un array`);putText(q.list,q.offset,text,room);quiet=false;}),numericType(reader[2],board)),numericType(reader[2],board)));
+    else stack.push(scalar(textWriters[ins.method][2](x,args),'string'));break;
+   }
+   case 'textset':{
+    const args=popMany(ins.count),r=pop(),x=num(readRef(s,r));if(typeof x!=='string')fail(`${ins.method}() necesita un String`);
+    store(r,scalar(textWriters[ins.method][2](x,args),'string'));stack.push(scalar(1));break;
+   }
+   case 'length':{const {d,offset,flat}=locate(s,ins.name),v=d.value;if(!Array.isArray(v)&&typeof v!=='string')fail(`${ins.name} no es un array`);stack.push(scalar(!flat&&d.columns?v.length/d.columns:v.length-(offset??0)));break;}
+   case 'sizeof':{const {d,offset,flat}=locate(s,ins.name),each=bytesOf(d.type,board),columns=flat?0:d.columns||0;stack.push(scalar(each*(Array.isArray(d.value)?ins.indexed===0?d.value.length-(offset??0):ins.indexed===1&&columns?columns:1:1),numericType('unsigned_int',board)));break;}
+   case 'jump':f.pc=ins.to;break;
+   case 'jfalse':if(!truth(num(pop())))f.pc=ins.to;break;
+   case 'jtrue':if(truth(num(pop())))f.pc=ins.to;break;
+   case 'enter':f.scopes.push({});break;
+   case 'leave':if(f.scopes.length<=1)fail('Ámbito interno inválido');f.scopes.pop();break;
+   case 'unwind':f.scopes.splice(f.scopes.length-ins.count,ins.count);break;
+   case 'declare':{const v=pop(),type=ins.type==='auto'?v.type:ins.type;declare(f,ins,{value:cast(v,type),type,constant:ins.constant});if(ins.global&&Object.keys(s.globals).length>MAX_CELLS)fail(`El sketch supera ${MAX_CELLS} variables/elementos activos`);break;}
+   case 'declareArray':{
+    const values=popMany(ins.count),columns=ins.two?num(pop()):0,size=num(pop()),list=arrayFrom(ins,values,size,columns);
+    if(cellsOf(s)+list.length>MAX_CELLS)fail(`El sketch supera ${MAX_CELLS} variables/elementos activos`);
+    declare(f,ins,{value:list,type:ins.type,constant:ins.constant,...(ins.two?{columns}:{})});break;
+   }
+   case 'declareRef':{const v=pop();declare(f,{...ins,fixed:null},v.type==='array'||v.type==='reference'?{alias:v.value,value:0,...(v.type==='reference'?{element:true}:{}),...(ins.constant?{constant:true}:{})}:{value:v.value,type:v.type,constant:ins.constant});break;}
+   case 'call':{
+    const args=popMany(ins.count);
+    if(!Object.hasOwn(compiled.functions,ins.name)){
+     if(!Object.hasOwn(allApis,ins.name))fail(`Función o API no compatible: ${ins.name}`);
+     const pin=quiet&&writing.test(ins.name)?s.pins[num(args[0])]:null,before=pinState(pin),waiting=quiet&&ins.name.endsWith('.read')?s.serialQueue.length+Object.values(s.ports||{}).reduce((n,p)=>n+p.queue.length,0):1,result=api(ins.name,args,s,env,board);
+     if(quiet&&!reading.test(ins.name))quiet=pin?s.sleepUntil===null&&pinState(pin).every((x,i)=>x===before[i]):waiting===0;
+     if(s.repeat){s.repeat=false;stack.push(...args);f.pc--;}else stack.push(result);
+     break;
+    }
+    if(s.frames.length>=32)fail('Recursión demasiado profunda (máximo 32 llamadas)');
+    const scope=bind(s,compiled.functions[ins.name],args,ins.name);s.frames.push({fn:ins.name,pc:0,scopes:[scope],base:stack.length});break;
+   }
+   case 'return':
+    finishFrame(s,compiled,pop());
+    if(s.frames.length===1&&s.frames[0].pc===0&&s.phase==='loop'){idle=quiet&&!s.timers&&!s.pending?.length;quiet=true;}
+    break;
+   default:fail('Instrucción interna no compatible');
+  }
+ }
+ let name=null,fn=null;
+ try{
+  while(executed<budget&&!idle){
+   if(s.timers||s.pending?.length)attend();
+   if(s.sleepUntil!==null){if(s.sleepUntil>until+1e-12)break;s.time=Math.min(until,s.sleepUntil);s.sleepUntil=null;s.waiting=null;}
+   const f=s.frames[s.frames.length-1];if(f.fn!==name){name=f.fn;fn=compiled.functions[name];}
+   const ins=fn.code[f.pc++];if(!ins)fail('Programa interno fuera de rango');
+   if(!fn.library)lastLine=ins.line;executed++;execute(ins,f);
+   if(stack.length>4096)fail('Pila del sketch demasiado grande');
+  }
+  s.budgetExhausted=idle||executed>=budget;s.steps+=executed;
+  if(s.budgetExhausted&&(s.sleepUntil===null||s.sleepUntil<=until)){s.time=until;s.sleepUntil=null;}
+  for(const q of Object.values(s.pins))if(q.tone?.until!==null&&q.tone?.until!==undefined&&q.tone.until<=until)q.tone=null;
+ }catch(e){s.error={message:e.message.replace(/ \(línea \d+\)$/,''),line:lastLine};s.halted=true;}
+ return s;
+}

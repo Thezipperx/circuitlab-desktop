@@ -212,11 +212,41 @@ float DHT__readTemperature(int p, int model) {
 float DHT__readTemperature__3(int p, int model, bool f) { float t = DHT__readTemperature(p, model); return f && !isnan(t) ? t * 1.8 + 32 : t; }
 `},
 'SoftwareSerial.h':{classes:{SoftwareSerial:{extra:1}},source:''},
+'EEPROM.h':{classes:{},source:''},
+// A servo keeps its pin, its pulse and the limits of attach(); the pulse itself comes out by hardware.
+'Servo.h':{classes:{Servo:{state:true,first:-1,extra:3}},source:`
+int Servo__attach(int &pin, int &us, int &low, int &high, int p, int a = 544, int b = 2400) { pin = p; low = a; high = b; if (!us) us = 1500; __servo(p, us); return 1; }
+void Servo__writeMicroseconds(int &pin, int &us, int &low, int &high, int v) { if (!high) { low = 544; high = 2400; } us = constrain(v, low, high); if (pin >= 0) __servo(pin, us); }
+void Servo__write(int &pin, int &us, int &low, int &high, int v) {
+  if (!high) { low = 544; high = 2400; }
+  Servo__writeMicroseconds(pin, us, low, high, v < 544 ? map(constrain(v, 0, 180), 0, 180, low, high) : v);
+}
+int Servo__readMicroseconds(int &pin, int &us, int &low, int &high) { return us; }
+int Servo__read(int &pin, int &us, int &low, int &high) { return high ? map(us + 1, low, high, 0, 180) : 90; }
+bool Servo__attached(int &pin, int &us, int &low, int &high) { return pin >= 0; }
+void Servo__detach(int &pin, int &us, int &low, int &high) { if (pin >= 0) __servo(pin, 0); pin = -1; }
+void Servo__setPeriodHertz(int &pin, int &us, int &low, int &high, int f) { }
+`},
+'ESP32Servo.h':{needs:['Servo.h'],classes:{Servo:{state:true,first:-1,extra:3}},source:''},
+// Two or four wires, in the order of the Arduino library. step() returns when the motor got there.
+'Stepper.h':{classes:{Stepper:{state:true,extra:6,types:['int','int','int','int','int','int','long']}},source:`
+void Stepper__setSpeed(int &turn, int &a, int &b, int &c, int &d, int &at, int32_t &wait, long rpm) { wait = 60000000L / turn / rpm; }
+void Stepper__out(int p, int v) { digitalWrite(p, v); pinMode(p, OUTPUT); }
+void Stepper__step(int &turn, int &a, int &b, int &c, int &d, int &at, int32_t &wait, int n) {
+  int left = abs(n), way = n > 0 ? 1 : 3;
+  while (left > 0) {
+    delayMicroseconds(wait);
+    at = (at + way) & 3; left--;
+    if (c || d) { Stepper__out(a, at == 0 || at == 3); Stepper__out(b, at == 1 || at == 2); Stepper__out(c, at == 0 || at == 1); Stepper__out(d, at == 2 || at == 3); }
+    else { Stepper__out(a, at == 1 || at == 2); Stepper__out(b, at == 0 || at == 1); }
+  }
+}
+`},
 'TimerOne.h':{classes:{},source:''},
 'MsTimer2.h':{classes:{},source:''},
 };
 // Reading numbers and blocks from a serial port, with the waiting time of setTimeout().
-export const streamFunctions={names:/\.\s*(parseInt|parseFloat|readBytes|readBytesUntil|setTimeout|write)\s*\(/,source:`
+export const streamFunctions={names:/\.\s*(parseInt|parseFloat|readBytes|readBytesUntil|readString|readStringUntil|find|setTimeout|write)\s*\(/,source:`
 uint32_t Stream__limit = 1000;
 void Stream__setTimeout(int s, uint32_t t) { Stream__limit = t; }
 int Stream__next(int s) { if (!__uart.available(s)) __uart.wait(s, Stream__limit * 0.001); return __uart.peek(s); }
@@ -248,6 +278,21 @@ int Stream__readBytes(int s, uint8_t *b, int n) {
 int Stream__readBytesUntil(int s, int end, uint8_t *b, int n) {
   for (int k = 0; k < n; k++) { int c = Stream__next(s); if (c < 0) return k; __uart.read(s); if (c == end) return k; b[k] = c; }
   return n;
+}
+String Stream__readString(int s) {
+  String r;
+  while (Stream__next(s) >= 0) r += (char)__uart.read(s);
+  return r;
+}
+String Stream__readStringUntil(int s, char end) {
+  String r;
+  for (int c = Stream__next(s); c >= 0; c = Stream__next(s)) { __uart.read(s); if (c == end) return r; r += (char)c; }
+  return r;
+}
+bool Stream__find(int s, const char *text) {
+  int n = strlen(text), k = 0;
+  while (k < n) { int c = Stream__next(s); if (c < 0) return false; __uart.read(s); k = c == text[k] ? k + 1 : c == text[0] ? 1 : 0; }
+  return true;
 }
 int Stream__write(int s, uint8_t *b, int n) { for (int k = 0; k < n; k++) __uart.write(s, b[k]); return n; }
 `};
