@@ -89,3 +89,18 @@ test('a junction with a large series resistance still blocks: JFET current sourc
   for(const ref of ['R2','R4'])assert.ok(Math.abs(r.readings[ref].voltage-1000*expected)<.002,semiconductors+' '+ref+' '+r.readings[ref].voltage);
  }
 });
+test('a crystal keeps its frequency and its losses, and an oscillator starts with it',()=>{
+ // Ring down on a load capacitor: f = fs·√(1 + Cm/(C0+CL)), and the amplitude falls with 2L/R.
+ const X={motionalCapacitance:5e-12,seriesResistance:100,parallelCapacitance:5e-11},N=Array.from({length:12},(_,i)=>'N'+i);
+ const p=circuit(c('crystal','X1',1e5,['A','GND'],X),c('capacitor','C1',2.35e-10,['A','GND'],{ic:5}),c('resistor','R1',1e9,['A','GND'])),r=transient(p,2e-3,2000),i=r.topology.cp.C1[0],f=1e5*Math.sqrt(1+5/285);
+ // Amplitude and phase against the exact frequency, in windows of twenty cycles.
+ const fit=from=>{const q=r.series.filter(s=>s.time>=from&&s.time<from+20/f),mean=q.reduce((a,s)=>a+s.nodes[i],0)/q.length;let re=0,im=0;for(const s of q){const w=2*Math.PI*f*s.time;re+=(s.nodes[i]-mean)*Math.cos(w);im-=(s.nodes[i]-mean)*Math.sin(w);}return {phase:Math.atan2(im,re),size:Math.hypot(re,im)/q.length};};
+ const one=fit(2e-4),two=fit(1.7e-3),turn=((two.phase-one.phase+5*Math.PI)%(2*Math.PI)-Math.PI)/(2*Math.PI*1.5e-3),tau=1.5e-3/Math.log(one.size/two.size),inductance=1/((2*Math.PI*1e5)**2*5e-12);
+ assert.ok(Math.abs(turn)<20,'Hz off '+turn);assert.ok(Math.abs(tau/(2*inductance/100)-1)<.1,'tau '+tau);
+ // Pierce oscillator with a JFET: from rest to the 5 V of a counter.
+ for(const steps of [250,2000]){
+  const q=circuit(c('dc','V12',12,['V12','GND']),c('jfet','Q1',-2,['OD','OG','OS']),c('resistor','R2',3300,['V12','OD']),c('resistor','R3',220,['OS','GND']),c('capacitor','C4',1e-7,['OS','GND']),c('resistor','R4',1e6,['OG','GND']),c('crystal','X1',1e5,['OD','OG'],X),c('capacitor','C5',4.7e-10,['OG','GND']),c('capacitor','C6',4.7e-10,['OD','GND']),
+   c('capacitor','C7',2.2e-10,['OD','OB']),c('resistor','R5',1e5,['VCC','OB']),c('resistor','R6',1e5,['OB','GND']),c('hc14','U2',5,['OB','VCC','GND','CK']),c('cd4040','U3',5,['CK','GND','VCC','GND',...N]));
+  const z=transient(q,2.5e-3,steps,{semiconductors:'physical'}),v=z.readings.U3.pinVoltages,count=N.reduce((s,_,k)=>s+(v[4+k]>2.5?2**k:0),0);assert.ok(count>170&&count<215,steps+': '+count);
+ }
+});
