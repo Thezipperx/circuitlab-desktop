@@ -90,7 +90,7 @@ test('lo que se cancela deja de contestarse, y el avance se cuenta mientras dura
  }finally{await a.close();await d.close();}
 });
 test('si la persona corta el acceso, el asistente lo sabe en vez de abrir otra ventana',async()=>{
- const d=await desktop(),a=assistant(d.profileRoot,{env:{CIRCUITLAB_APP:path.resolve('no-existe.exe')}});
+ const d=await desktop(),a=assistant(d.profileRoot,{env:{CIRCUITLAB_APP:path.resolve('no-existe.exe'),DISPLAY:process.env.DISPLAY||':0'}});
  try{
   assert.ok(!(await a.call('circuitlab_run',{command:'app.info'})).result.isError);await d.automation.stop({refuse:true});
   const refused=(await a.call('circuitlab_run',{command:'app.info'})).result;assert.equal(refused.isError,true);assert.match(refused.content[0].text,/cortó el acceso.*Conectar un asistente/);

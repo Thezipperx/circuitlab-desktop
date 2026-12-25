@@ -1,12 +1,12 @@
 # Automatización y asistentes de IA
 
-CircuitLab Studio se puede manejar con comandos además de con el mouse, ya sea desde un asistente como Claude, desde un guion o desde otro programa. Cada comando hace lo mismo que un control de la interfaz y usa el mismo código. En la lista, cada comando indica qué control es o qué le falta a la interfaz.
+CircuitLab Studio se puede manejar con comandos además de con el mouse, ya sea desde un asistente como Claude o Codex, desde un guion o desde otro programa. Un comando usa el mismo código que la interfaz, y en la lista del final cada uno indica qué control hace lo mismo.
 
-La automatización está apagada por defecto. Se enciende al iniciar CircuitLab Studio con una de estas opciones.
+La automatización está apagada por defecto. Se enciende sola cuando un asistente configurado la necesita, o al iniciar CircuitLab Studio con una de estas opciones.
 
 | Opción | Para qué |
 |---|---|
-| `--mcp` | Servidor MCP para Claude u otro asistente, por la entrada y salida estándar |
+| `--mcp` | Servidor MCP para Claude, Codex u otro asistente, por la entrada y salida estándar |
 | `--automation` | Servidor local para comandos en vivo, con token |
 | `--automation-port=9900` | El mismo servidor, en un puerto fijo |
 | `--automation-script=plan.json` | Ejecuta una lista de comandos, guarda el resultado y cierra |
@@ -14,55 +14,101 @@ La automatización está apagada por defecto. Se enciende al iniciar CircuitLab 
 | `--hidden` | Trabaja sin mostrar la ventana |
 | `--user-data-dir=carpeta` | Usa otro perfil, por ejemplo para pruebas |
 
-## Conectar Claude u otro asistente (MCP)
+## Conectar un asistente (MCP)
 
-En **Ayuda → Conectar un asistente (MCP)…**, CircuitLab Studio muestra la configuración exacta para esta instalación y la copia al portapapeles. Tiene esta forma:
+En **Ayuda → Conectar un asistente (MCP)…** elegí el tuyo —Claude Code, Claude de escritorio, Codex, VS Code u otro— y copiá lo que muestra. Ya viene con la ruta de esta instalación. La próxima vez que uses el asistente se conecta solo: si CircuitLab Studio está abierto usa esa ventana, y si no, la abre.
 
-```json
-{
-  "mcpServers": {
-    "circuitlab": {
-      "command": "C:\\Users\\…\\Programs\\CircuitLab Studio\\CircuitLab Studio.exe",
-      "args": ["C:\\Users\\…\\Programs\\CircuitLab Studio\\resources\\app.asar.unpacked\\desktop\\mcp.cjs"],
-      "env": { "ELECTRON_RUN_AS_NODE": "1" }
-    }
-  }
-}
-```
+Lo que se copia depende de cómo esté instalado:
 
-También funciona la forma corta `"command": "…\\CircuitLab Studio.exe", "args": ["--mcp"]`. Esa forma deja una línea vacía al comienzo de la salida, que la mayoría de los clientes descarta con un aviso en su registro.
+| Instalación | Servidor |
+|---|---|
+| Windows, con el instalador | El programa instalado, con `ELECTRON_RUN_AS_NODE=1` y la ruta de `mcp.cjs` |
+| Windows, portátil | `node` y una copia del servidor en tu perfil. Hace falta Node.js 18 o posterior: el portátil se extrae en una carpeta temporal y no puede atender por sí solo. Si movés el archivo, copiá la configuración otra vez |
+| Linux, `.deb` | `/usr/bin/circuitlab-studio --mcp` |
+| Linux, AppImage | La ruta del AppImage, con `--mcp` |
 
-El asistente recibe cinco herramientas:
+El servidor también entiende estas variables de entorno:
 
-- `circuitlab_commands`: lista los comandos con sus parámetros. Con `detail: true` agrega el control de la interfaz de cada uno.
+| Variable | Para qué |
+|---|---|
+| `CIRCUITLAB_HIDDEN=1` | El asistente trabaja en una ventana que no se ve, y se cierra cuando se va |
+| `CIRCUITLAB_PROFILE=carpeta` | Usa otro perfil, para que trabaje aparte de tu ventana |
+| `CIRCUITLAB_APP=programa` | Qué programa abrir, si el servidor corre con Node |
+
+### Qué ve la persona
+
+Mientras hay un asistente, la barra de estado lo dice y muestra qué está haciendo. Con un clic ahí se le corta el acceso; en ese caso, el asistente recibe un mensaje que lo explica y no abre otra ventana. Todo lo que cambia en el circuito se puede deshacer con Ctrl+Z, y el circuito que estaba abierto queda en Proyectos. Un archivo que ya existe no se reemplaza si no lo pide expresamente.
+
+### Qué recibe el asistente
+
+- `circuitlab_build`: arma y dibuja un circuito a partir de sus partes y de la red de cada terminal, sin coordenadas.
+- `circuitlab_simulate`: lo simula en la ventana y responde las medidas de cada señal, qué partes se dañaron y cuáles están exigidas de más.
+- `circuitlab_capture`: devuelve una imagen de la ventana, del esquema a un tamaño legible, de unas partes o de un panel.
+- `circuitlab_commands`: lista los comandos; con `prefix`, agrega sus parámetros.
 - `circuitlab_run`: ejecuta un comando.
-- `circuitlab_batch`: ejecuta varios en orden y responde solo cuántos corrió y cuáles fallaron. Con `details: true` devuelve cada resultado.
-- `circuitlab_script`: ejecuta un plan guardado en un archivo `.json`, con el formato de `--automation-script`, y responde igual que la anterior.
-- `circuitlab_capture`: devuelve una imagen de la ventana, para ver el esquema o el osciloscopio.
+- `circuitlab_batch`: ejecuta varios en orden y responde cuántos corrió y cuáles fallaron. Con `details: true` devuelve cada resultado.
+- `circuitlab_script`: ejecuta un plan guardado en un archivo `.json`, con el formato de los guiones.
 
-Si CircuitLab Studio está abierto, el asistente usa esa ventana y aparece un aviso. Si no está abierto, lo abre.
+También ofrece tres pedidos listos (diseñar un circuito, revisar el abierto y explicarlo) y dos recursos: el circuito abierto en palabras y la lista de comandos.
+
+El servidor habla la revisión 2026-07-28 de MCP y las anteriores hasta 2024-11-05: cada asistente usa la suya. Un pedido se puede cancelar, y eso corta el cálculo en la ventana. Los que piden avance lo reciben mientras dura. Una simulación que pasa de 45 segundos contesta que sigue, y `simulation.result` la espera.
 
 ### Cuidar los tokens
 
-Las respuestas del MCP están pensadas para gastar poco:
+- **Medidas en vez de muestras:** una simulación responde mínimo, máximo, media, eficaz, valor final, frecuencia y ciclo útil. Las muestras vienen solo con `points`, y `from` y `to` eligen el tramo.
+- **JSON compacto, con tope:** cada respuesta tiene como máximo unos 10.000 tokens. Si algo es más largo, se recortan las listas más grandes y la respuesta lo avisa.
+- **Pedir solo lo necesario:** casi todo acepta `refs`, `signals` o `limit`.
+- **Secuencias largas en un plan:** conviene escribirlo en un archivo con un programa corto y ejecutarlo con `circuitlab_script`.
 
-- **JSON compacto, con tope:** cada respuesta tiene como máximo unos 10.000 tokens. Si algo es más largo, se recorta la lista más grande y la respuesta lo avisa.
-- **Pedir solo lo necesario:** `schematic.parts` y `schematic.netlist` aceptan `refs` y `limit`; `simulation.run` acepta `signals`, `refs` y `points`.
-- **Imágenes aparte:** una captura va por `circuitlab_capture`, no como texto en base64.
-- **Secuencias largas en un plan:** conviene escribir el plan en un archivo con un programa corto y ejecutarlo con `circuitlab_script`.
+## Armar un circuito con palabras
+
+`project.build` y `circuitlab_build` reciben las partes con la red de cada terminal. El dibujo se hace solo.
+
+```json
+{
+  "name": "Filtro",
+  "parts": [
+    { "ref": "V1", "type": "ac", "value": 1, "frequency": 1000, "pins": ["IN", "GND"] },
+    { "ref": "R1", "type": "resistor", "value": "4k7", "pins": ["IN", "OUT"] },
+    { "ref": "C1", "type": "capacitor", "value": "100n", "pins": ["OUT", "GND"] },
+    { "ref": "Q1", "type": "npn", "part": "2N3904", "pins": { "B": "OUT", "C": "VCC", "E": "SALIDA" } }
+  ]
+}
+```
+
+- `pins` es una lista en el orden de los terminales, o un objeto por nombre o número. `library.search` da los tipos con sus terminales.
+- `GND` es la tierra. Las demás redes llevan el nombre que se les dé; las que empiezan con `_` no llevan etiqueta.
+- Los valores se escriben con número o con prefijo: `4700`, `"4k7"`, `"100n"`.
+- `part` pone un modelo comercial, `ratings` cambia los límites y `sheet` reparte un circuito grande en hojas.
+
+`project.describe` devuelve el circuito abierto en ese mismo formato. Para cambiarlo están `schematic.set`, `add`, `connect`, `disconnect`, `remove`, `move` y `rename`: lo que ya estaba dibujado no se mueve, y si un cable no tiene por dónde pasar, el comando lo dice y no cambia nada.
+
+## Señales
+
+| Señal | Qué mide |
+|---|---|
+| `V(OUT)` | Tensión de la red OUT contra GND |
+| `V(U1.OUT)` | Tensión de un terminal |
+| `V(A,B)` | Tensión entre dos redes o terminales |
+| `V(R1)`, `I(R1)`, `P(R1)` | Caída, corriente y potencia de una parte |
+| `I(Q1.C)` | Corriente que entra por un terminal |
+
+`schematic.signals` da la lista del circuito abierto, junto con las fuentes que sirven de estímulo y los parámetros que se pueden barrer.
 
 ## Servidor local
 
-Con `--automation`, CircuitLab Studio escucha solo en `127.0.0.1` y escribe la dirección y un token en `automation.json`, dentro de su perfil (`%APPDATA%\CircuitLab Desktop`). Rechaza los pedidos sin ese token y los que vienen de páginas web. El archivo se borra al cerrar.
+Con `--automation`, CircuitLab Studio escucha solo en `127.0.0.1` y escribe la dirección y un token en `automation.json`, dentro de su perfil: `%APPDATA%\CircuitLab Desktop` en Windows y `~/.config/CircuitLab Desktop` en Linux. Rechaza los pedidos sin ese token y los que vienen de páginas web. El archivo se borra al cerrar.
 
-- `GET /commands`: la lista de comandos.
-- `POST /run` con `{"command": "simulation.run", "args": {}}`: ejecuta uno.
+- `POST /run` con `{"command": "simulation.run", "args": {}}`: ejecuta uno. Si el que lo pidió cuelga, se cancela.
 - `POST /batch` con `{"commands": [ … ], "continueOnError": false}`: ejecuta varios y se detiene en el primer error.
+- `GET /commands`: la lista de comandos.
+- `GET /health` y `GET /status`: qué está haciendo; el segundo agrega cuánto avanzó el cálculo. Contestan aunque haya otro pedido en curso.
+- `POST /quit`: cierra la ventana, solo si es una oculta. Una ventana oculta también se cierra después de 30 minutos sin pedidos.
 
-Cada respuesta es `{"ok": true, "result": …}` o `{"ok": false, "error": "…"}`.
+Los pedidos se atienden de a uno, en orden, salvo `simulation.cancel`, `app.info` y `help`, que contestan enseguida. Cada respuesta es `{"ok": true, "result": …}` o `{"ok": false, "error": "…"}`.
 
 ```bash
-curl -s -H "Authorization: Bearer TOKEN" -H "Content-Type: application/json" -d "{\"command\":\"app.info\"}" http://127.0.0.1:PUERTO/run
+curl -s -H "Authorization: Bearer TOKEN" -d '{"command":"app.info"}' http://127.0.0.1:PUERTO/run
 ```
 
 ## Guiones
@@ -71,11 +117,11 @@ Un guion es una lista de comandos en JSON:
 
 ```json
 [
-  { "command": "file.openKicad", "args": { "path": "C:/proyectos/fuente/fuente.kicad_sch" } },
+  { "command": "file.open", "args": { "path": "C:/proyectos/fuente/fuente.kicad_sch" } },
   { "command": "schematic.check" },
   { "command": "schematic.set", "args": { "ref": "R1", "values": { "value": "4k7" } } },
-  { "command": "simulation.run", "args": { "duration": 0.02, "signals": ["V(OUT)"], "points": 50 } },
-  { "command": "view.capture", "args": { "path": "C:/proyectos/fuente/captura.png" } }
+  { "command": "simulation.run", "args": { "duration": "20m", "signals": ["V(OUT)"] } },
+  { "command": "file.export", "args": { "path": "C:/proyectos/fuente/esquema.png" } }
 ]
 ```
 
@@ -85,9 +131,13 @@ Un guion es una lista de comandos en JSON:
 
 El código de salida es 0 si todos los pasos salieron bien.
 
-## Señales
+## Comprobar que todo funciona
 
-`simulation.run` y `simulation.analyze` nombran las señales como el panel de análisis: `V(OUT)` es la tensión de la red OUT, `V(R1)` la caída en R1 e `I(R1)` su corriente. `schematic.signals` da la lista del circuito abierto, junto con las fuentes que sirven de estímulo y los parámetros que se pueden barrer. Los valores se escriben con número o con prefijo, por ejemplo `"4k7"`.
+`qa/automation/asistente.mjs` usa el programa como lo haría un asistente, desde armar un circuito hasta programar una placa, y revisa cada respuesta. Sirve para cualquier instalación:
+
+```bash
+node qa/automation/asistente.mjs --salida=prueba -- circuitlab-studio --mcp
+```
 
 ## Comandos
 
@@ -97,36 +147,31 @@ El código de salida es 0 si todos los pasos salieron bien.
 
 | Comando | Qué hace | Control de la interfaz | Parámetros |
 |---|---|---|---|
-| `file.openKicad` | Abre un esquema de KiCad desde su ruta, con todas sus hojas, para simularlo. | Archivo → Abrir esquema de KiCad | `path`: ruta del .kicad_sch o .kicad_pro |
-
-### Vista
-
-| Comando | Qué hace | Control de la interfaz | Parámetros |
-|---|---|---|---|
-| `view.capture` | Captura la ventana como PNG: la guarda en path o la devuelve en base64. | — | `path`: ruta .png · opcional |
-| `view.refresh` | Espera a que la pantalla muestre el estado actual. | Se actualiza solo al editar | — |
-
-### Ayuda
-
-| Comando | Qué hace | Control de la interfaz | Parámetros |
-|---|---|---|---|
-| `help` | Lista los comandos con sus parámetros y el control de la interfaz que hace lo mismo. | Ayuda | `name`: texto · opcional, un comando |
-
-### Estado
-
-| Comando | Qué hace | Control de la interfaz | Parámetros |
-|---|---|---|---|
-| `app.info` | Estado: proyecto abierto, cantidad de partes y resultado de la última simulación. | Barra de estado | — |
+| `file.open` | Abre un archivo desde su ruta: un proyecto .circuitlab o .json, un esquema de KiCad con todas sus hojas, o una netlist SPICE. El circuito que estaba abierto queda en Proyectos. | Archivo → Abrir | `path`: ruta completa del .circuitlab, .json, .kicad_sch, .kicad_pro, .cir, .sp o .net |
+| `file.openKicad` | Abre un esquema de KiCad desde su ruta, con todas sus hojas. Es lo mismo que file.open. | Archivo → Abrir esquema de KiCad | `path`: ruta completa del .kicad_sch o .kicad_pro |
+| `file.save` | Guarda el circuito abierto en un archivo .circuitlab. Sin path, en el archivo que ya tiene. | Archivo → Guardar y Guardar como | `path`: ruta completa del .circuitlab · opcional si ya tiene archivo<br>`overwrite`: true reemplaza otro archivo que ya exista · opcional |
+| `file.export` | Exporta a un archivo según su extensión: .png y .svg (el esquema), .pdf (plano con lista de materiales), .csv (materiales o mediciones) y .cir (netlist SPICE). | Exportar | `path`: ruta completa con su extensión<br>`what`: en .csv: materiales \| mediciones · por defecto mediciones<br>`refs`: en imágenes, solo estas partes · opcional<br>`sheet`: en imágenes, una hoja · opcional<br>`width`: en .png, píxeles de ancho · opcional<br>`signals`: en las mediciones, qué señales · opcional<br>`overwrite`: true reemplaza un archivo que ya exista · opcional |
 
 ### Proyecto
 
 | Comando | Qué hace | Control de la interfaz | Parámetros |
 |---|---|---|---|
-| `project.importKicad` | Abre un esquema de KiCad ya leído. La hoja principal va primero. | Archivo → Abrir esquema de KiCad | `bundle`: {name, sheets:[{name,text}]} |
-| `project.get` | Devuelve el circuito abierto en el formato JSON de CircuitLab Studio. | Exportar → Archivo | — |
+| `project.new` | Empieza un circuito vacío. El que estaba abierto queda en Proyectos. | Archivo → Nuevo circuito | `name`: nombre · opcional |
+| `project.build` | Arma y dibuja un circuito a partir de sus partes y de la red de cada terminal. Ubica las partes y traza los cables solo. | —<br>*Sin control:* La interfaz arma el circuito a mano, pieza por pieza. | `name`: nombre<br>`parts`: [{ref, type, value, pins, part?, sheet?, …}]. pins: la red de cada terminal, como lista en orden (["IN","OUT"]) o por nombre ({"B":"X","C":"VCC"}). GND es la tierra; una red que empieza con _ no lleva etiqueta. value acepta 4700 o "4k7". part pone un modelo comercial y sheet reparte en hojas. Los tipos y sus terminales están en library.search<br>`description`: texto · opcional<br>`simulation`: {duration, steps, …} · opcional |
+| `project.describe` | El circuito abierto en palabras: cada parte con su valor y la red de cada terminal, en el formato de project.build. | Esquema | `refs`: lista de referencias · opcional |
+| `project.get` | Devuelve el circuito abierto en el formato JSON de CircuitLab Studio, con el dibujo. Es largo: para leer el circuito conviene project.describe. | Exportar → Archivo | — |
 | `project.load` | Abre un circuito en el formato JSON de CircuitLab Studio, por ejemplo uno armado por un programa. | Archivo → Abrir | `project`: {version:1, id, name, components, wires} |
-| `project.examples` | Lista los circuitos de ejemplo. | Ejemplos | — |
-| `project.example` | Abre un circuito de ejemplo. | Ejemplos | `id`: identificador de project.examples |
+| `project.importKicad` | Abre un esquema de KiCad ya leído. La hoja principal va primero. Para abrirlo desde su archivo, file.open. | Archivo → Abrir esquema de KiCad | `bundle`: {name, sheets:[{name,text}]} |
+| `project.importSpice` | Abre un circuito a partir del texto de una netlist SPICE, y lo dibuja. | Proyectos → Importar netlist SPICE | `text`: la netlist<br>`name`: nombre · opcional |
+| `project.examples` | Busca entre los circuitos de ejemplo, incluidos los grandes. | Ejemplos | `text`: palabras, como "buck" o "555 led" · opcional<br>`category`: categoría · opcional<br>`limit`: cantidad · por defecto 25 |
+| `project.example` | Abre un circuito de ejemplo, también los grandes. | Ejemplos | `id`: identificador de project.examples |
+
+### Biblioteca
+
+| Comando | Qué hace | Control de la interfaz | Parámetros |
+|---|---|---|---|
+| `library.search` | Busca tipos de componente por nombre o función, con sus terminales en orden. | Panel Componentes | `text`: palabras, como "comparador" o "74hc595"<br>`category`: Pasivos, Fuentes, Semiconductores, Analógicos, Control, Digitales, Instrumentos, Microcontroladores, Electromecánica, Sensores, Válvulas, Conversores, Memorias, Otros · opcional<br>`limit`: cantidad · por defecto 20 |
+| `library.describe` | Todo lo que hace falta para usar un tipo: terminales, propiedades con sus límites y piezas comerciales. | Panel Componentes → Detalles | `type`: tipo, o lista de tipos |
 
 ### Esquema
 
@@ -134,19 +179,69 @@ El código de salida es 0 si todos los pasos salieron bien.
 |---|---|---|---|
 | `schematic.parts` | Partes del esquema con su tipo, su valor y si tienen modelo de simulación. | Esquema y panel Propiedades | `refs`: lista de referencias · opcional<br>`limit`: cantidad máxima · opcional |
 | `schematic.properties` | Propiedades de una parte que se pueden cambiar con schematic.set. | Panel Propiedades | `ref`: referencia |
-| `schematic.set` | Cambia valores de una parte. Se puede deshacer. | Panel Propiedades | `ref`: referencia<br>`values`: {propiedad: valor}, por ejemplo {"value":"4k7"} |
+| `schematic.set` | Cambia valores de una parte, su pieza comercial (part) o sus límites (ratings). Con parts, los de varias a la vez. Se puede deshacer. | Panel Propiedades | `ref`: referencia<br>`values`: {propiedad: valor}, por ejemplo {"value":"4k7"} o {"part":"2N3904"}<br>`parts`: {referencia: {propiedad: valor}, …} · en lugar de ref y values |
+| `schematic.add` | Agrega partes al circuito abierto, junto a lo que conectan, y traza sus cables. Se puede deshacer. | Panel Componentes y herramienta Conectar | `parts`: como en project.build. En pins, una red puede ser un nombre o un terminal que ya está, como "R1.2". Con at:[x,y] se fija el lugar; type "note" con text agrega una nota |
+| `schematic.connect` | Une terminales con un cable, o con una red si se da net. Se puede deshacer. | Herramienta Conectar (W) | `pins`: lista de terminales, como ["R1.2","U1.OUT"]<br>`net`: nombre de red o terminal · opcional |
+| `schematic.disconnect` | Suelta terminales de su red; lo demás de la red sigue unido. Se puede deshacer. | Eliminar un cable (Supr) | `pins`: lista de terminales, como ["R1.2"] |
+| `schematic.remove` | Quita partes con los cables que solo iban a ellas. Se puede deshacer. | Eliminar (Supr) | `refs`: lista de referencias |
+| `schematic.move` | Mueve o gira una parte con sus cables. Se puede deshacer. | Arrastrar en el esquema · Rotar (R) · Espejar | `ref`: referencia<br>`x`: posición · opcional<br>`y`: posición · opcional<br>`rotation`: 0, 90, 180 o 270 · opcional<br>`mirror`: true o false · opcional |
+| `schematic.rename` | Cambia la referencia de una parte. Se puede deshacer. | Panel Propiedades → Referencia | `ref`: referencia<br>`to`: referencia nueva |
 | `schematic.netlist` | Redes del esquema con los terminales que une cada una. | Resaltar una red con un clic en su cable | `refs`: solo redes que tocan estas partes · opcional<br>`limit`: cantidad máxima de redes · opcional |
 | `schematic.cable` | Convierte cables del dibujo en cables reales, con su resistencia, o los vuelve ideales. Se puede deshacer. | Panel Propiedades de un cable | `wires`: números de cable, como los nombra la interfaz · por defecto todos<br>`length`: metros<br>`section`: mm²<br>`kind`: 0 suelto, 1 trenzado, 2 blindado · opcional<br>`fast`: true agrega inductancia y capacidad · opcional<br>`ideal`: true los vuelve ideales · opcional |
 | `schematic.check` | Revisa el circuito: terminales sueltos, falta de GND y partes sin modelo. | Pestaña Problemas | — |
 | `schematic.signals` | Señales que se pueden medir, fuentes que sirven de estímulo y parámetros que se pueden barrer. | Análisis → Señales | — |
+| `schematic.materials` | Lista de materiales: piezas iguales juntas, con su valor y sus referencias. | Lista de materiales | `format`: lista \| csv · por defecto lista |
 | `schematic.spice` | Devuelve el circuito como netlist SPICE. | Exportar → Netlist SPICE | — |
+
+### Deshacer
+
+| Comando | Qué hace | Control de la interfaz | Parámetros |
+|---|---|---|---|
+| `edit.undo` | Deshace los últimos cambios. | Edición → Deshacer (Ctrl+Z) | `steps`: cantidad · por defecto 1 |
+| `edit.redo` | Rehace lo deshecho. | Edición → Rehacer (Ctrl+Y) | `steps`: cantidad · por defecto 1 |
 
 ### Simulación
 
 | Comando | Qué hace | Control de la interfaz | Parámetros |
 |---|---|---|---|
-| `simulation.run` | Simula el circuito y devuelve las señales pedidas y la medición final de cada parte. Usa las opciones de cálculo del proyecto. | Simular (F5) y Osciloscopio | `mode`: transient \| dc · por defecto transient<br>`duration`: segundos<br>`steps`: cantidad de muestras, 2 a 4000<br>`signals`: lista de señales, como V(SALIDA) o I(R1) · opcional<br>`refs`: partes a medir · opcional, por defecto todas<br>`points`: muestras a devolver por señal · por defecto 100 |
+| `simulation.run` | Simula el circuito en la ventana y mide las señales: mínimo, máximo, media, eficaz, final y frecuencia. Las deja en el osciloscopio. | Simular (F5) y Osciloscopio | `mode`: transient \| dc · por defecto transient<br>`duration`: segundos, como 0.005 o "5m" · por defecto, la del proyecto<br>`steps`: muestras como mínimo, 2 a 2000 · opcional<br>`signals`: señales a medir: V(OUT), V(U1.OUT), V(A,B), V(R1), I(R1), P(R1) · por defecto, las del osciloscopio<br>`refs`: partes a medir · opcional<br>`points`: muestras de cada señal · por defecto ninguna, solo sus medidas<br>`from`: inicio del tramo a medir, en segundos · opcional<br>`to`: fin del tramo · opcional<br>`wait`: segundos que se espera la respuesta · por defecto 45; si el cálculo sigue, se pide con simulation.result |
+| `simulation.result` | Mide otra vez sobre la última simulación, sin repetirla: otras señales, otro tramo o más puntos. Si hay un cálculo en curso, lo espera. | Osciloscopio y Mediciones | `signals`: señales a medir: V(OUT), V(U1.OUT), V(A,B), V(R1), I(R1), P(R1) · por defecto, las del osciloscopio<br>`refs`: partes a medir · opcional<br>`points`: muestras de cada señal · por defecto ninguna, solo sus medidas<br>`from`: inicio del tramo a medir, en segundos · opcional<br>`to`: fin del tramo · opcional<br>`wait`: segundos que se espera · por defecto 45 |
+| `simulation.table` | Las muestras de la última simulación como tabla CSV. Es larga: para guardarla en un archivo, file.export. | Osciloscopio → Guardar estas señales (CSV) | `signals`: señales · por defecto, las del osciloscopio<br>`format`: csv |
+| `simulation.cancel` | Corta el cálculo en curso. | Cancelar, en el avance del cálculo | — |
+| `simulation.live` | Pone el circuito a andar en vivo, o lo pausa. La ventana lo muestra mientras avanza. | Simular, con Reproducción en vivo | `on`: true o false |
 | `simulation.parts` | Recomienda piezas reales: simula el circuito, mide lo que soporta cada componente y dice qué tiene que tener el que se compre. | Pestaña Componentes reales → Analizar el circuito | `refs`: partes que interesan · opcional, por defecto todas<br>`duration`: segundos · opcional |
-| `simulation.analyze` | Corre un análisis: punto de operación, AC, barrido DC, ruido, Fourier, sensibilidad, barrido de parámetro, Monte Carlo o Thévenin. | Análisis (Ctrl+Shift+A) | `type`: op \| ac \| dc \| noise \| fourier \| sensitivity \| parameter \| montecarlo \| thevenin<br>`source`: referencia de la fuente de estímulo (ac, noise)<br>`start`: inicio<br>`stop`: fin<br>`points`: puntos<br>`signals`: señales a medir<br>`target`: parámetro a barrer, como R1.value (dc, parameter)<br>`values`: lista de valores (parameter)<br>`analysis`: análisis interno {type, …} (parameter, montecarlo)<br>`fundamental`: Hz (fourier)<br>`runs`: corridas (montecarlo)<br>`positive`: red (thevenin)<br>`negative`: red · opcional (thevenin)<br>`exclude`: referencia de la carga a quitar · opcional (thevenin) |
+| `simulation.analyze` | Corre un análisis y lo muestra en su pestaña: punto de operación, AC, barrido DC, ruido, Fourier, sensibilidad, barrido de parámetro, Monte Carlo o Thévenin. | Análisis (Ctrl+Shift+A) | `type`: op \| ac \| dc \| noise \| fourier \| sensitivity \| parameter \| montecarlo \| thevenin<br>`source`: referencia de la fuente de estímulo (ac, noise)<br>`start`: inicio<br>`stop`: fin<br>`points`: puntos · por defecto 60<br>`signals`: señales a medir, V(OUT), V(R1) o I(R1)<br>`target`: parámetro a barrer, como R1.value (dc, parameter)<br>`values`: lista de valores (parameter)<br>`analysis`: análisis interno {type, …} (parameter, montecarlo)<br>`fundamental`: Hz (fourier)<br>`runs`: corridas (montecarlo)<br>`positive`: red (thevenin)<br>`negative`: red · opcional (thevenin)<br>`exclude`: referencia de la carga a quitar · opcional (thevenin) |
+
+### Programas de las placas
+
+| Comando | Qué hace | Control de la interfaz | Parámetros |
+|---|---|---|---|
+| `firmware.load` | Lee un sketch de Arduino desde un archivo, lo comprueba y lo carga en una placa. | Código → Programar | `ref`: referencia de la placa<br>`path`: ruta completa del .ino, .c, .cpp o .txt |
+| `firmware.get` | Devuelve el programa de una placa y lo que recibe por el puerto serie. | Código | `ref`: referencia de la placa |
+| `firmware.set` | Comprueba un sketch de Arduino y lo carga en una placa. Si tiene un error, dice en qué línea y no cambia nada. | Código → Programar | `ref`: referencia de la placa<br>`source`: el sketch<br>`serialInput`: texto que recibirá por el puerto serie · opcional |
+| `firmware.serial` | Lo que la placa escribió por el puerto serie en la última simulación, y si su programa se detuvo por un error. | Código → Monitor serie | `ref`: referencia de la placa<br>`last`: últimos caracteres · por defecto 2000 |
+
+### Vista
+
+| Comando | Qué hace | Control de la interfaz | Parámetros |
+|---|---|---|---|
+| `view.capture` | Imagen PNG de la ventana, del esquema o de un panel. El esquema se dibuja al tamaño pedido, sea cual sea el zoom. La guarda en path o la devuelve en base64. | —<br>*Sin control:* La interfaz no tiene un botón para capturar la ventana. | `area`: ventana \| esquema \| osciloscopio \| analisis \| componentes \| mediciones \| problemas · por defecto ventana<br>`refs`: del esquema, solo estas partes y lo que las rodea · opcional<br>`sheet`: del esquema, una hoja · opcional<br>`width`: del esquema, píxeles de ancho · por defecto 1400<br>`path`: ruta completa .png · opcional<br>`overwrite`: true reemplaza un archivo que ya exista · opcional |
+| `view.refresh` | Espera a que la pantalla muestre el estado actual. | Se actualiza solo al editar | — |
+| `view.show` | Muestra a la persona una parte del esquema, una hoja o un panel. | Encuadrar, pestañas de hojas y panel inferior | `refs`: partes a centrar y resaltar · opcional<br>`sheet`: nombre de hoja, o "todas" · opcional<br>`panel`: osciloscopio \| analisis \| componentes \| mediciones \| problemas \| registro · opcional<br>`all`: true encuadra todo el esquema · opcional |
+| `view.picture` | Imagen del esquema, o de algunas partes con lo que las rodea, en PNG base64. Para verla o guardarla, view.capture. | Exportar → Imagen | `refs`: partes · opcional<br>`sheet`: nombre de hoja · opcional<br>`width`: píxeles · por defecto 1400<br>`format`: png o svg |
+| `view.print` | Prepara el plano con rótulo y lista de materiales para imprimirlo o exportarlo. | Exportar → Plano en PDF | — |
+| `view.region` | Dónde está un panel en la ventana, en píxeles. | —<br>*Sin control:* Sirve a view.capture para recortar la ventana. | `panel`: osciloscopio \| analisis \| componentes \| mediciones \| problemas \| registro |
+
+### Estado
+
+| Comando | Qué hace | Control de la interfaz | Parámetros |
+|---|---|---|---|
+| `app.info` | Estado: proyecto abierto, cantidad de partes, última simulación y cálculo en curso. | Barra de estado | — |
+
+### Ayuda
+
+| Comando | Qué hace | Control de la interfaz | Parámetros |
+|---|---|---|---|
+| `help` | Lista los comandos con sus parámetros y el control de la interfaz que hace lo mismo. | Ayuda | `name`: un comando · opcional |
 
 <!-- comandos:fin -->
