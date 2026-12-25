@@ -22,7 +22,9 @@ try{
   const window_=x('search','--onlyvisible','--name','CircuitLab Studio').split('\n').at(-1);x('windowactivate','--sync',window_);await wait(500);
   x('key','alt+a');await wait(700);shot('2-menu');x('key','Escape');x('key','Escape');await wait(300);
   await ask('schematic.set',{ref:'R1',values:{value:1234}});x('windowactivate','--sync',window_);x('key','ctrl+shift+s');await wait(2500);shot('3-guardar');
-  const target=path.join(folder,'sin extension');x('key','ctrl+a');x('type','--delay','25',target);await wait(400);x('key','Return');
+  const target=path.join(folder,'sin extension');x('key','ctrl+a');x('type','--delay','25',target);await wait(600);
+  // The first one only closes the suggestions of the dialog.
+  for(let n=0;n<3&&!fs.existsSync(target+'.circuitlab');n++){x('key','Return');await wait(900);}
   check('lo guardado sin extensión queda como .circuitlab',await until(()=>fs.existsSync(target+'.circuitlab'),10000),fs.readdirSync(folder).join(', '));await wait(500);shot('4-guardado');
   if(fs.existsSync(target+'.circuitlab'))check('con el cambio adentro',JSON.parse(fs.readFileSync(target+'.circuitlab','utf8')).components.find(c=>c.ref==='R1').value===1234);
   x('windowactivate','--sync',window_);x('key','ctrl+q');check('Ctrl+Q cierra la ventana',await until(()=>closed!==null,10000),'sigue abierta');

@@ -27,6 +27,8 @@ Lo que se copia depende de cómo esté instalado:
 | Linux, `.deb` | `/usr/bin/circuitlab-studio --mcp` |
 | Linux, AppImage | La ruta del AppImage, con `--mcp` |
 
+En Windows también funciona `"CircuitLab Studio.exe" --mcp`. Esa forma deja una línea vacía al comienzo de la salida, que la mayoría de los asistentes descarta con un aviso en su registro.
+
 El servidor también entiende estas variables de entorno:
 
 | Variable | Para qué |
@@ -225,10 +227,10 @@ node qa/automation/asistente.mjs --salida=prueba -- circuitlab-studio --mcp
 
 | Comando | Qué hace | Control de la interfaz | Parámetros |
 |---|---|---|---|
-| `view.capture` | Imagen PNG de la ventana, del esquema o de un panel. El esquema se dibuja al tamaño pedido, sea cual sea el zoom. La guarda en path o la devuelve en base64. | —<br>*Sin control:* La interfaz no tiene un botón para capturar la ventana. | `area`: ventana \| esquema \| osciloscopio \| analisis \| componentes \| mediciones \| problemas · por defecto ventana<br>`refs`: del esquema, solo estas partes y lo que las rodea · opcional<br>`sheet`: del esquema, una hoja · opcional<br>`width`: del esquema, píxeles de ancho · por defecto 1400<br>`path`: ruta completa .png · opcional<br>`overwrite`: true reemplaza un archivo que ya exista · opcional |
+| `view.capture` | Imagen PNG de la ventana, del esquema o de un panel. El esquema se dibuja al tamaño pedido, sea cual sea el zoom. La guarda en path o la devuelve en base64. | —<br>*Sin control:* La interfaz no tiene un botón para capturar la ventana. | `area`: ventana \| esquema \| osciloscopio \| analisis \| componentes \| mediciones \| problemas · por defecto ventana<br>`refs`: del esquema, solo estas partes y lo que las rodea · opcional<br>`sheet`: del esquema, una hoja · opcional<br>`width`: del esquema, píxeles de ancho · por defecto entre 1400 y 2000, según lo que haga falta para leerlo<br>`path`: ruta completa .png · opcional<br>`overwrite`: true reemplaza un archivo que ya exista · opcional |
 | `view.refresh` | Espera a que la pantalla muestre el estado actual. | Se actualiza solo al editar | — |
 | `view.show` | Muestra a la persona una parte del esquema, una hoja o un panel. | Encuadrar, pestañas de hojas y panel inferior | `refs`: partes a centrar y resaltar · opcional<br>`sheet`: nombre de hoja, o "todas" · opcional<br>`panel`: osciloscopio \| analisis \| componentes \| mediciones \| problemas \| registro · opcional<br>`all`: true encuadra todo el esquema · opcional |
-| `view.picture` | Imagen del esquema, o de algunas partes con lo que las rodea, en PNG base64. Para verla o guardarla, view.capture. | Exportar → Imagen | `refs`: partes · opcional<br>`sheet`: nombre de hoja · opcional<br>`width`: píxeles · por defecto 1400<br>`format`: png o svg |
+| `view.picture` | Imagen del esquema, o de algunas partes con lo que las rodea, en PNG base64. Para verla o guardarla, view.capture. | Exportar → Imagen | `refs`: partes · opcional<br>`sheet`: nombre de hoja · opcional<br>`width`: píxeles · por defecto entre 1400 y 2000, según lo que haga falta para leerlo<br>`format`: png o svg |
 | `view.print` | Prepara el plano con rótulo y lista de materiales para imprimirlo o exportarlo. | Exportar → Plano en PDF | — |
 | `view.region` | Dónde está un panel en la ventana, en píxeles. | —<br>*Sin control:* Sirve a view.capture para recortar la ventana. | `panel`: osciloscopio \| analisis \| componentes \| mediciones \| problemas \| registro |
 

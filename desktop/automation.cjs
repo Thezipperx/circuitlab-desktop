@@ -54,14 +54,21 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
     // A window out of sight only draws when it is asked for a picture, and then hands over the frame that it had. So it is
     // asked until the page has drawn twice since the last change: the next picture is the current one.
     const web = page(), pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+    // Some desktops, such as those on Wayland, do not draw a window that is out of sight, and then no picture comes.
+    let late;
+    const undrawn = new Promise((_, reject) => { late = setTimeout(() => reject(Error('El sistema no está dibujando la ventana, porque está oculta o minimizada. Pedí area "esquema", que se dibuja aparte.')), 12000); });
+    undrawn.catch(() => {});
+    const shoot = rect => Promise.race([web.capturePage(rect), undrawn]);
     let drawn = false;
     web.executeJavaScript('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))', true).catch(() => {}).then(() => { drawn = true; });
-    for (let tries = 0; tries < 20 && !drawn; tries++) { web.invalidate(); await web.capturePage(); await pause(40); }
-    web.invalidate();
-    await web.capturePage();
-    await pause(80);
-    const image = await web.capturePage(rect);
-    return { png: image.toPNG().toString('base64'), ...image.getSize() };
+    try {
+      for (let tries = 0; tries < 20 && !drawn; tries++) { web.invalidate(); await shoot(); await pause(40); }
+      web.invalidate();
+      await shoot();
+      await pause(80);
+      const image = await shoot(rect);
+      return { png: image.toPNG().toString('base64'), ...image.getSize() };
+    } finally { clearTimeout(late); }
   };
   const AREAS = { ventana: null, esquema: 'esquema', osciloscopio: 'osciloscopio', analisis: 'analisis', componentes: 'componentes', mediciones: 'mediciones', problemas: 'problemas' };
   // Commands that also touch files, so they live here and not in the page.
@@ -124,7 +131,7 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
     'view.capture': {
       summary: 'Imagen PNG de la ventana, del esquema o de un panel. El esquema se dibuja al tamaño pedido, sea cual sea el zoom. La guarda en path o la devuelve en base64.',
       ui: null, gap: 'La interfaz no tiene un botón para capturar la ventana.',
-      params: { area: Object.keys(AREAS).join(' | ') + ' · por defecto ventana', refs: 'del esquema, solo estas partes y lo que las rodea · opcional', sheet: 'del esquema, una hoja · opcional', width: 'del esquema, píxeles de ancho · por defecto 1400', path: 'ruta completa .png · opcional', overwrite: 'true reemplaza un archivo que ya exista · opcional' },
+      params: { area: Object.keys(AREAS).join(' | ') + ' · por defecto ventana', refs: 'del esquema, solo estas partes y lo que las rodea · opcional', sheet: 'del esquema, una hoja · opcional', width: 'del esquema, píxeles de ancho · por defecto entre 1400 y 2000, según lo que haga falta para leerlo', path: 'ruta completa .png · opcional', overwrite: 'true reemplaza un archivo que ya exista · opcional' },
       run: async ({ area, refs, sheet, width, path: value, overwrite = false } = {}) => {
         const wanted = String(area ?? (refs || sheet !== undefined ? 'esquema' : 'ventana')).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
         if (!Object.hasOwn(AREAS, wanted)) throw Error(`area debe ser ${Object.keys(AREAS).join(', ')}.`);
@@ -171,6 +178,8 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
   const progress = async () => { let timer; try { return await Promise.race([page().executeJavaScript('globalThis.circuitlab?.status?.()', true), new Promise(resolve => { timer = setTimeout(() => resolve(null), 1500); })]); } catch { return null; } finally { clearTimeout(timer); } };
 
   let server = null, stopServer = null, hidden = false, idle = null;
+  // Which assistants have used the window, and when: several may share one.
+  const clients = new Map();
   /** Someone is looking at the window: from now on, only they close it. */
   function shown() { hidden = false; clearTimeout(idle); }
   async function serve(port = 0, options = {}) {
@@ -189,6 +198,7 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
         if (request.headers.origin || !/^(127\.0\.0\.1|localhost):\d+$/.test(request.headers.host || '')) return send(403, { ok: false, error: 'No se aceptan pedidos de páginas web.' });
         if (!authorized(request.headers.authorization)) return send(401, { ok: false, error: 'Falta el token de automation.json.' });
         wake();
+        const client = String(request.headers['x-circuitlab-client'] || '').slice(0, 64); if (client) clients.set(client, Date.now());
         if (request.method === 'GET') {
           if (request.url === '/health') return send(200, { ok: true, result: { version: app.getVersion(), pid: process.pid, hidden, ...state() } });
           if (request.url === '/status') return send(200, { ok: true, result: { ...state(), simulation: await progress() } });
@@ -205,6 +215,8 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
         if (request.url === '/quit') {
           // A person's window is theirs to close.
           if (!hidden) return send(409, { ok: false, error: 'La ventana está a la vista: la cierra quien la usa.' });
+          clients.delete(client);
+          if ([...clients.values()].some(seen => Date.now() - seen < IDLE_LIMIT)) return send(409, { ok: false, error: 'Otro asistente está usando la ventana.' });
           send(200, { ok: true }); setTimeout(quit, 50); return;
         }
         let body;
@@ -224,7 +236,8 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
     server.requestTimeout = 0;
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
     const info = { url: `http://127.0.0.1:${server.address().port}`, token, pid: process.pid, version: app.getVersion(), started: new Date().toISOString() };
-    await atomicWrite(file, JSON.stringify(info, null, 2));
+    // Whoever reads it can drive the program, so on a shared machine it is only for its owner.
+    await atomicWrite(file, JSON.stringify(info, null, 2), { mode: 0o600 });
     wake();
     // Sent away by the person, an assistant finds it written instead of waiting for a window that will not come.
     stopServer = async ({ refuse = false } = {}) => { if (!server) return; const closing = server; server = null; clearTimeout(idle); closing.close(); closing.closeAllConnections?.(); await (refuse ? atomicWrite(file, JSON.stringify({ refused: true, pid: process.pid })) : fs.rm(file, { force: true })).catch(() => {}); };

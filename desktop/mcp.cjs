@@ -11,12 +11,14 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
 const { createProtocol } = require('./mcp-protocol.cjs');
 
 const { env } = process;
 const configRoot = env.APPDATA || (process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support') : env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'));
 const profile = env.CIRCUITLAB_PROFILE ? path.resolve(env.CIRCUITLAB_PROFILE) : path.join(configRoot, 'CircuitLab Desktop');
 const hidden = /^(1|true|si|sí|yes)$/i.test(env.CIRCUITLAB_HIDDEN || '');
+const client = randomUUID();
 const send = message => process.stdout.write(JSON.stringify(message) + '\n');
 const log = text => process.stderr.write('[circuitlab-mcp] ' + text + '\n');
 
@@ -35,7 +37,7 @@ const running = pid => { try { process.kill(pid, 0); return true; } catch (failu
 function call(info, route, body, { signal, timeout } = {}) {
   return new Promise((resolve, reject) => {
     const content = body === undefined ? null : Buffer.from(JSON.stringify(body));
-    const request = http.request(info.url + route, { method: content ? 'POST' : 'GET', signal, headers: { authorization: 'Bearer ' + info.token, ...(content ? { 'content-type': 'application/json', 'content-length': content.length } : {}) } }, response => {
+    const request = http.request(info.url + route, { method: content ? 'POST' : 'GET', signal, headers: { authorization: 'Bearer ' + info.token, 'x-circuitlab-client': client, ...(content ? { 'content-type': 'application/json', 'content-length': content.length } : {}) } }, response => {
       const chunks = [];
       response.on('data', chunk => chunks.push(chunk));
       response.on('error', reject);
@@ -64,7 +66,9 @@ async function launch() {
   const dev = /^electron(\.exe)?$/i.test(path.basename(process.execPath)), node = /^node(\.exe)?$/i.test(path.basename(process.execPath));
   const program = env.CIRCUITLAB_APP || (node ? null : own);
   if (!program) throw Error('Este servidor corre con Node, que no puede abrir la ventana: abrí CircuitLab Studio con --automation, o indicá el programa en CIRCUITLAB_APP.');
-  const args = [...(dev && !env.CIRCUITLAB_APP ? [path.join(__dirname, '..')] : []), '--automation', ...(env.CIRCUITLAB_PROFILE ? ['--user-data-dir=' + profile] : []), ...(hidden ? ['--hidden'] : [])];
+  const args = [...(dev && !env.CIRCUITLAB_APP ? [path.join(__dirname, '..')] : []), '--automation', ...(env.CIRCUITLAB_PROFILE ? ['--user-data-dir=' + profile] : []), ...(hidden ? ['--hidden'] : []),
+    // Wayland never draws a window that is out of sight, so there would be no pictures of it. X11 does.
+    ...(hidden && process.platform === 'linux' && env.DISPLAY ? ['--ozone-platform=x11'] : [])];
   const stale = endpoint();
   log('abriendo CircuitLab Studio con la automatización activa');
   let failure = null;
@@ -108,7 +112,7 @@ const tools = [
     inputSchema: { type: 'object', properties: { signals: { type: 'array', items: { type: 'string' }, description: 'Default: those on the oscilloscope.' }, mode: { type: 'string', enum: ['transient', 'dc'] }, duration: { type: ['number', 'string'], description: 'Seconds, or text such as "5m".' }, steps: { type: 'integer' }, from: { type: ['number', 'string'], description: 'Start of the stretch to measure, e.g. to skip the start-up.' }, to: { type: ['number', 'string'] }, refs: { type: 'array', items: { type: 'string' }, description: 'Parts whose voltage, current and power you want.' }, points: { type: 'integer', description: 'Samples per signal. Default none: only the measures.' }, wait: { type: 'number', description: 'Seconds to wait. Default 45.' } }, additionalProperties: false } },
   { name: 'circuitlab_capture', title: 'Ver la ventana', annotations: { title: 'Ver la ventana', readOnlyHint: true, ...local },
     description: 'Returns a picture: the whole window (default), the schematic drawn at a readable size, or a panel. With refs, only those parts of the schematic and what surrounds them.',
-    inputSchema: { type: 'object', properties: { area: { type: 'string', enum: ['ventana', 'esquema', 'osciloscopio', 'analisis', 'componentes', 'mediciones', 'problemas'] }, refs: { type: 'array', items: { type: 'string' } }, sheet: { type: 'string' }, width: { type: 'integer', description: 'Pixels, for the schematic. Default 1400.' } }, additionalProperties: false } },
+    inputSchema: { type: 'object', properties: { area: { type: 'string', enum: ['ventana', 'esquema', 'osciloscopio', 'analisis', 'componentes', 'mediciones', 'problemas'] }, refs: { type: 'array', items: { type: 'string' } }, sheet: { type: 'string' }, width: { type: 'integer', description: 'Pixels, for the schematic. Default 1400 to 2000, whatever makes it readable.' } }, additionalProperties: false } },
   { name: 'circuitlab_commands', title: 'Listar comandos', annotations: { title: 'Listar comandos', readOnlyHint: true, ...local },
     description: 'Lists every CircuitLab Studio command. With prefix, e.g. "schematic." or "simulation.run", it adds their parameters. detail:true adds the interface control that does the same (ui) or what the interface lacks (gap).',
     inputSchema: { type: 'object', properties: { prefix: { type: 'string' }, detail: { type: 'boolean' } }, additionalProperties: false } },

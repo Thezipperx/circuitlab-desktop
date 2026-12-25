@@ -24,7 +24,7 @@ smoke() { # nombre, orden…
 }
 assistant() { # nombre, orden…
   local name=$1; shift; note "un asistente con $name"
-  timeout 240 node qa/automation/asistente.mjs --salida="$out/asistente-$name" --perfil="$(mktemp -d)" -- "$@" || fail "el asistente con $name"
+  timeout 240 node qa/automation/asistente.mjs ${MODO:-} --salida="$out/asistente-$name" --perfil="$(mktemp -d)" -- "$@" || fail "el asistente con $name"
 }
 files() { # nombre, orden…
   local name=$1; shift; note "archivos con $name"
@@ -52,8 +52,11 @@ if command -v weston >/dev/null; then
   note "Wayland"; [ -d "${XDG_RUNTIME_DIR:-}" ] && [ -w "${XDG_RUNTIME_DIR:-}" ] || { XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"; export XDG_RUNTIME_DIR; }
   weston --backend=headless --socket=wl-prueba --width=1600 --height=1000 --idle-time=0 > "$out/weston.txt" 2>&1 & sleep 3
   if [ -S "$XDG_RUNTIME_DIR/wl-prueba" ]; then
-    unset DISPLAY; export WAYLAND_DISPLAY=wl-prueba XDG_SESSION_TYPE=wayland
-    smoke wayland circuitlab-studio; assistant wayland circuitlab-studio --mcp
+    export WAYLAND_DISPLAY=wl-prueba XDG_SESSION_TYPE=wayland
+    smoke wayland circuitlab-studio
+    # Oculta, como la abre un asistente en un escritorio que también atiende programas de X; y a la vista, sin X.
+    assistant wayland-oculta circuitlab-studio --mcp
+    unset DISPLAY; MODO=--visible assistant wayland-visible circuitlab-studio --mcp
   else echo "weston no arrancó: $(tail -3 "$out/weston.txt")"; fi
 fi
 exit $bad

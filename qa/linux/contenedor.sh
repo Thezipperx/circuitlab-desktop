@@ -2,6 +2,9 @@
 # Prueba los paquetes en otra distribución, dentro de un contenedor: bash qa/linux/contenedor.sh debian:13
 set -eu
 if [ "${DENTRO:-}" != 1 ]; then
+  # El límite que Ubuntu pone a los espacios de usuario también alcanza a los contenedores; estas distribuciones no lo tienen.
+  sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0 || true
+  chmod +x release/*.AppImage
   node=$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")
   exec docker run --rm --privileged -e DENTRO=1 -v "$PWD:/w" -v "$node:/node:ro" -w /w "$1" bash qa/linux/contenedor.sh
 fi

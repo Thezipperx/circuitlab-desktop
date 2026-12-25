@@ -48,3 +48,15 @@ test('the page may write to the clipboard, and nothing else that needs a permiss
   assert.match(main, /setPermissionRequestHandler\(\(web, permission, callback\) => callback\(mayCopy\(web, permission\)\)\)/);
   assert.match(main, /setPermissionCheckHandler\(\(web, permission\) => mayCopy\(web, permission\)\)/);
 });
+
+test('saving keeps the permissions of a file and the link to it', { skip: process.platform === 'win32' && 'Windows has neither' }, async () => {
+  const { symlink, stat, lstat, chmod, readFile: read } = await import('node:fs/promises');
+  const folder = await mkdtemp(path.join(tmpdir(), 'clab-permisos-')), file = path.join(folder, 'a.circuitlab'), link = path.join(folder, 'enlace.circuitlab');
+  const before = process.umask(0o022);
+  try {
+    await atomicWrite(file, 'uno'); assert.equal((await stat(file)).mode & 0o777, 0o644);
+    await chmod(file, 0o664); await symlink(file, link); await atomicWrite(link, 'dos');
+    assert.equal(await read(file, 'utf8'), 'dos'); assert.equal((await stat(file)).mode & 0o777, 0o664); assert.ok((await lstat(link)).isSymbolicLink());
+    await atomicWrite(path.join(folder, 'token'), 'x', { mode: 0o600 }); assert.equal((await stat(path.join(folder, 'token'))).mode & 0o777, 0o600);
+  } finally { process.umask(before); await rm(folder, { recursive: true, force: true }); }
+});

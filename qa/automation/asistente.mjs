@@ -61,7 +61,7 @@ check('un cálculo largo contesta antes de terminar',await call('circuitlab_simu
 
 // ---- the farewell -------------------------------------------------------------------------------------------
 const window_=(()=>{try{return JSON.parse(fs.readFileSync(path.join(profile,'automation.json'),'utf8')).pid;}catch{return 0;}})(),alive=()=>{try{process.kill(window_,0);return true;}catch{return false;}};
-const code=await new Promise(resolve=>{child.once('exit',resolve);child.stdin.end();});for(let n=0;n<40&&!visible&&alive();n++)await new Promise(r=>setTimeout(r,250));
+if(child.exitCode!==null){console.log('✖ el servidor se había cerrado');process.exit(1);}const code=await new Promise(resolve=>{child.once('exit',resolve);child.stdin.end();});for(let n=0;n<40&&!visible&&alive();n++)await new Promise(r=>setTimeout(r,250));
 if(blank){bad++;console.log(`✖ ${blank} líneas vacías en la salida del servidor`);}
 if(!visible&&alive()){bad++;console.log('✖ la ventana oculta quedó abierta');}
 console.log(`${bad?bad+' fallas':'Todo bien'} · el servidor salió con ${code} · ${Math.round((performance.now()-began)/1000)} s · imágenes en ${out}`);process.exit(bad||code?1:0);

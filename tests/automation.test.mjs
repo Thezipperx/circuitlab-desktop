@@ -161,6 +161,19 @@ test('una ventana oculta que la persona abre pasa a ser suya: ya no se cierra so
  const d=await desktop({options:{hidden:true}});assert.equal((await d.ask('/health')).result.hidden,true);d.automation.shown();
  assert.equal((await d.ask('/health')).result.hidden,false);assert.equal((await d.ask('/quit',{body:{}})).status,409);await new Promise(r=>setTimeout(r,90));assert.equal(d.quits(),0);await d.close();
 });
+test('una ventana oculta que usan dos asistentes no se cierra porque se vaya uno',async()=>{
+ const d=await desktop({options:{hidden:true}}),as=name=>({headers:{'x-circuitlab-client':name}});await d.ask('/health',as('a'));await d.ask('/health',as('b'));
+ assert.equal((await d.ask('/quit',{body:{},...as('a')})).status,409);await new Promise(r=>setTimeout(r,80));assert.equal(d.quits(),0);assert.equal((await d.ask('/quit',{body:{},...as('b')})).status,200);await new Promise(r=>setTimeout(r,90));assert.equal(d.quits(),1);await d.close();
+});
+test('el token queda solo para su dueño',{skip:process.platform==='win32'&&'en Windows lo protege la carpeta del perfil'},async()=>{
+ const d=await desktop();assert.equal(fs.statSync(path.join(d.profileRoot,'automation.json')).mode&0o777,0o600);await d.close();
+});
+test('un asistente del navegador recibe los mismos comandos',async()=>{
+ const {offerTools}=await import('../dist/automation.mjs'),{state}=editor('rc'),tools=new Map();offerTools({registerTool:(tool,{signal})=>{assert.ok(signal);tools.set(tool.name,tool);}});offerTools(undefined);offerTools({});
+ assert.ok((await tools.get('circuitlab_commands').execute({name:'simulation.run'})).params.duration);assert.equal((await tools.get('circuitlab_run').execute({command:'app.info'})).project.parts,3);
+ assert.equal((await tools.get('circuitlab_build').execute({parts:[{ref:'V1',type:'dc',value:5,pins:['A','GND']},{ref:'R1',type:'resistor',value:'1k',pins:['A','GND']}]})).parts,2);assert.equal(state.project.components.filter(c=>c.type==='resistor').length,1);
+ assert.equal((await tools.get('circuitlab_simulate').execute({mode:'dc',signals:['V(A)']})).signals[0].value,5);await assert.rejects(tools.get('circuitlab_run').execute({command:'nada'}),/No existe el comando/);
+});
 test('una ventana oculta la cierra quien la abrió, y el acceso cortado queda dicho',async()=>{
  const d=await desktop({options:{hidden:true}});assert.equal((await d.ask('/quit',{body:{}})).ok,true);await new Promise(r=>setTimeout(r,90));assert.equal(d.quits(),1);
  await d.automation.stop({refuse:true});assert.equal(JSON.parse(fs.readFileSync(path.join(d.profileRoot,'automation.json'),'utf8')).refused,true);await assert.rejects(d.ask('/health'));await d.close();

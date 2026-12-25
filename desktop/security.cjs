@@ -97,11 +97,16 @@ async function readProjectFile(filePath) {
   } finally { await handle.close(); }
 }
 
-async function atomicWrite(filePath, content) {
+/** Writes a file whole or not at all. One that was there keeps its permissions, and a link to it stays a link; a new one
+ * gets those of any file, unless `mode` says otherwise. */
+async function atomicWrite(chosenPath, content, { mode } = {}) {
+  const filePath = await fs.realpath(chosenPath).catch(() => chosenPath);
+  const kept = mode ?? await fs.stat(filePath).then(found => found.mode & 0o777, () => undefined);
   const temporary = path.join(path.dirname(filePath), '.' + path.basename(filePath) + '.' + randomUUID() + '.tmp');
   let handle;
   try {
-    handle = await fs.open(temporary, 'wx', 0o600);
+    handle = await fs.open(temporary, 'wx', kept ?? 0o666);
+    if (kept !== undefined && process.platform !== 'win32') await handle.chmod(kept);
     await handle.writeFile(content);
     await handle.sync();
     await handle.close();

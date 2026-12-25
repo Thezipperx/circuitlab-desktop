@@ -406,6 +406,8 @@ async function runSmoke() {
     mainWindow.setContentSize(1440, 900);
     const result = await mainWindow.webContents.executeJavaScript(`(async () => {
       const info = await window.circuitlabDesktop.getInfo();
+      // The panels are drawn a moment after what makes them change: a button is waited for, not taken for granted.
+      const press = async selector => { for (let n = 0; n < 300; n++) { const found = document.querySelector(selector); if (found) return found.click(); await new Promise(resolve => setTimeout(resolve, 30)); } throw Error('No apareció ' + selector); };
       const { loadExample } = await import('./examples.mjs');
       const project = loadExample('rc');
       const started = performance.now();
@@ -434,8 +436,8 @@ async function runSmoke() {
       document.getElementById('fit-btn').click();
       await new Promise(resolve => setTimeout(resolve, 350));
       for (const animation of document.getAnimations()) { try { animation.finish(); } catch {} }
-      document.getElementById('analysis-open').click();
-      document.querySelector('.analysis-run').click();
+      await press('#analysis-open');
+      await press('.analysis-run');
       const analysis = await new Promise(resolve => {
         const deadline = performance.now()+15000;
         const poll = () => {
@@ -449,14 +451,12 @@ async function runSmoke() {
       // The signals of the oscilloscope, as they are chosen with the mouse and the keyboard.
       const chips = () => [...document.querySelectorAll('.scope-chips [data-chip]')].map(b => b.textContent).join('|'), until = test => new Promise((resolve, reject) => { const deadline = performance.now()+8000, poll = () => test() ? resolve() : performance.now()>deadline ? reject(Error('El osciloscopio no respondió: '+chips())) : setTimeout(poll, 30); poll(); });
       const signals = [chips()];
-      document.querySelector('.scope-add').click(); await until(() => !document.querySelector('.scope-editor').hidden);
+      await press('.scope-add'); await until(() => !document.querySelector('.scope-editor').hidden);
       const search = document.querySelector('.scope-search'); search.value = 'r1'; search.dispatchEvent(new Event('input', {bubbles:true}));
       search.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true})); await until(() => /CR1/.test(chips()));
-      // What can be measured of it is drawn a moment later.
-      await until(() => document.querySelector('.scope-quantities [data-quantity=current]'));
-      document.querySelector('.scope-quantities [data-quantity=current]').click(); await until(() => /CR1corriente/.test(chips()));
+      await press('.scope-quantities [data-quantity=current]'); await until(() => /CR1corriente/.test(chips()));
       signals.push(chips());
-      document.querySelector('.scope-editor .scope-remove').click(); await until(() => !/CR1/.test(chips()));
+      await press('.scope-editor .scope-remove'); await until(() => !/CR1/.test(chips()));
       signals.push(chips());
       return { signals, analysis, info, bridge: Object.keys(window.circuitlabDesktop), nodeUnavailable: typeof window.require === 'undefined' && typeof window.process === 'undefined', components: document.querySelectorAll('#component-layer .component').length, libraryItems: document.querySelectorAll('#component-list button').length, simulation, simulationMs: workerMs, visibleSimulation:document.getElementById('scope-status').textContent, scopePaths:document.querySelectorAll('#scope path').length, title: document.title, url: location.href };
     })()`);
@@ -503,7 +503,7 @@ async function runSmoke() {
     await shoot(screenshots.dark1440);
     const ok = result.nodeUnavailable && /Corte superior/.test(result.analysis) && result.signals[1] === result.signals[0] + '|CR1corriente' && result.signals[2] === result.signals[0] && result.selectAll > 0 && result.components > 0 && result.simulation.samples > 1 && result.visibleSimulation === 'SIMULADO' && result.scopePaths > 0 && result.nativeFileRoundTrip && compactLayout.library && compactLayout.properties && smokeErrors.length === 0;
     await finishSmoke({ ok, ...result, screenshot: screenshotPath, screenshots, compactLayout, darkStyles, errors: smokeErrors });
-  } catch (error) { await finishSmoke({ ok: false, error: error.message, errors: smokeErrors }); }
+  } catch (error) { await finishSmoke({ ok: false, error: error.message, stack: error.stack, errors: smokeErrors }); }
 }
 
 async function finishSmoke(result) {
