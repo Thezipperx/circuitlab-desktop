@@ -67,7 +67,7 @@ export function buildKnown(component,context){
   d.next.shift=shift;digital(14,g,s,!!(shift&128),powered);digital(15,g,s,!(shift&128),powered);d.voltage={p:14,n:g};d.currentPin=s;d.meta={powered,shift,code:shift,clock:combined,parallelLoad:!hi(11,g,s),implicitSupply:false};break;
  }
  case 'hc14':{
-  const s=1,g=2,frozen=d.sampleV,v=frozen||d.v,sg=i=>v[i]||0,rail=Math.max(0,sg(s)-sg(g)),powered=rail>0;if(frozen||hold)steady=frozen?2:1;input([0],g);consume(s,g,powered);let high=d.prior.high===undefined?true:!!d.prior.high;const value=sg(0)-sg(g);
+  const s=1,g=2,frozen=d.sampleV,v=frozen||d.v,sg=i=>v[i]||0,rail=Math.max(0,sg(s)-sg(g)),powered=d.saw(s,g,0);if(frozen||hold)steady=frozen?2:1;input([0],g);consume(s,g,powered);let high=d.prior.high===undefined?true:!!d.prior.high;const value=sg(0)-sg(g);
   // Evaluate hysteresis against the frozen pre-switch solution. Otherwise
   // feedback through an RC network can undo the switching decision during
   // Newton while the prior state still belongs to the previous sample.
