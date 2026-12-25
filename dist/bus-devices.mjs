@@ -1,7 +1,8 @@
 // Converters, memories, sensors and port expanders that talk over SPI, I2C, 1-Wire or their
 // own pulse trains. Every bit travels as a voltage on the pins: the parts sample the lines
 // that the circuit gives them and answer by driving their own terminals.
-import {Device,complete} from './device-core.mjs';
+import {answer,complete} from './device-core.mjs';
+import {sameData} from './values.mjs';
 import {lcdDefinitions,lcdPins,lcdCatalog,lcdParts} from './character-lcd.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false,options=null)=>({label,value,unit,min,max,integer,...(options?{options}:{})});
@@ -60,7 +61,6 @@ export const busCatalog=[
  spec('mpu6050','MPU6050 · acelerómetro y giróscopo','Sensores',25,'°C'),spec('hcsr04','HC-SR04 · distancia por ultrasonido','Sensores',50,'cm'),
  spec('rtc','DS3231 · reloj de tiempo real','Digitales',25,'°C'),spec('pcf8574','PCF8574 · expansor de 8 pines I2C','Digitales',5,'V nominal'),spec('mcp23017','MCP23017 · expansor de 16 pines I2C','Digitales',5,'V nominal'),
 ];
-export const memoryTypes=['i2ceeprom','spimemory','parmemory'];
 export const busTypes=Object.keys(busPins);
 export const busLabels={mcp3008:'MCP3008',ads1115:'ADS1115',hx711:'HX711',mcp4922:'MCP4922',mcp4725:'MCP4725',i2ceeprom:'24LC256',spimemory:'25LC256',parmemory:'62256',ds18b20:'DS18B20',dht:'DHT',i2ctemp:'LM75',si7021:'Si7021',rtc:'RTC',mpu6050:'MPU6050',pcf8574:'PCF8574',mcp23017:'MCP23017',hcsr04:'HC-SR04'};
 const known=new Map();
@@ -189,7 +189,7 @@ const parts={
     next(n){const k=n-s.from;if(!s.from||k<5)return null;if(k===5)return 0;const place=bits-1-(k-6);return place>=0?s.code>>place&1:0;}});
   },
   drive(d,c,s){for(let i=0;i<8;i++)d.input(i,15,1e9);d.resistor(9,10,33000);d.resistor(10,15,1);tri(d,12,15,8,s.out,100);},meta:s=>({code:s.code??0,channel:s.channel??0})},
- mcp4922:{rails:[0,5],lines:[1,2,3,4,10],
+ mcp4922:{analog:true,rails:[0,5],lines:[1,2,3,4,10],
   step(c,s,line){
    spiSlave(s,line,1,2,3,{end(n){if(n===16)s.held={...s.held,[s.shift>>15]:s.shift&16383};}});
    if(!line.now(4)&&s.held)s.shown={...s.shown,...s.held};
@@ -201,7 +201,7 @@ const parts={
     write(byte){const k=s.index++;if(k===0){s.fast=byte<64;s.first=byte;return;}if(s.fast){if(k%2===1)s.code=(s.first&15)*256+byte;else s.first=byte;}else if((k-1)%2===0)s.high=byte;else s.code=s.high*16+(byte>>4);},
     read(){const code=s.code??2048;return [192,code>>4,(code&15)<<4,code>>8,code&255][s.index++%5];}});
   },
-  drive(d,c,s){pull(2,1)(d,c,s);const ratio=(s.code??2048)/4096,g=1/c.outputResistance,i=d.branch(5,1,g);d.coupled(5,1,0,1,-g*ratio);const net=i-g*ratio*d.diff(0,1);if(net<0){d.coupled(0,1,0,1,g*ratio);d.coupled(0,1,5,1,-g);}},meta:s=>({code:s.code??2048})},
+  drive(d,c,s){pull(2,1)(d,c,s);const ratio=(s.code??2048)/4096,g=1/c.outputResistance;d.branch(5,1,g);d.coupled(5,1,0,1,-g*ratio);if(d.decide(()=>g*(d.diff(5,1)-0)-g*ratio*d.diff(0,1)<0)){d.coupled(0,1,0,1,g*ratio);d.coupled(0,1,5,1,-g);}},meta:s=>({code:s.code??2048})},
  ads1115:{rails:[5,6],lines:[7,8],
   step(c,s,line,at,time){
    s.follows=(s.follows||[0,1,2,3]).filter((k,_,l)=>l.length===1||Math.abs(at(4)-at([6,5,7,8][k]))<.5);const address=0x48+(s.follows[0]??0);
@@ -329,11 +329,23 @@ export function nextBusEvent(c,prior,from){
  for(const t of list)if(Number.isFinite(t)&&t>from+1e-12&&t<best)best=t;return best;
 }
 const solved=new WeakMap();
+// Parts that only answer to their lines: while none of these moves, a state that did not change once does not
+// change again.
+const answering=new Set(['mcp3008','mcp4725','parmemory','i2ctemp','mpu6050','pcf8574','mcp23017']),resting=new WeakMap();
+function answered(p,component,c,d,vs,g){
+ const {prior}=d;if(!d.saw(vs,g,1.7))return {};
+ const before=prior.levels||{},levels={};let moved=false;for(const i of p.lines){levels[i]=d.sawSpan(i,g,vs,before[i]?.4:.6);if(levels[i]!==before[i])moved=true;}
+ if(!moved&&resting.get(component)===prior)return prior;
+ const s={...prior},line={now:i=>levels[i],before:i=>before[i],rise:i=>before[i]===false&&levels[i],fall:i=>before[i]===true&&!levels[i]};
+ if(s.bus)s.bus={...s.bus};p.step(c,s,line,i=>(d.sampleV||d.v)[i]||0);s.levels=levels;
+ if(moved||!sameData(s,prior))return s;resting.set(component,prior);return prior;
+}
 export function buildBus(component,context){
  const p=parts[component.type];if(!p)return null;
- const c=complete(component,defaults),d=new Device(c,context),[vs,g]=p.rails,{prior}=d,rail=d.diff(vs,g),powered=rail>1.7;
- let s=prior;
- if(!d.dc&&!d.holdSequential){
+ const c=complete(component,defaults),d=answer(c,context),[vs,g]=p.rails,{prior}=d,powered=d.over(vs,g,1.7);
+ let s=prior;const still=answering.has(component.type);
+ if(still){if(!d.dc&&!d.holdSequential)s=answered(p,component,c,d,vs,g);}
+ else if(!d.dc&&!d.holdSequential){
   // The levels of one instant give one new state, however many times the solver asks.
   const v=d.sampleV||d.v,old=solved.get(component);
   if(old&&old.prior===prior&&old.time===d.time&&old.v.length===v.length&&old.v.every((x,i)=>x===v[i]))s=old.s;
@@ -350,7 +362,8 @@ export function buildBus(component,context){
  }
  d.next=s;
  busPins[c.type].forEach((_,i)=>{if(i!==g)d.input(i,g,1e9);});
- d.consume(vs,g,c.quiescentCurrent,powered);if(powered){p.drive(d,c,s,i=>d.diff(i,g)>rail/2);}
- d.voltage={p:vs,n:g};d.currentPin=vs;d.meta={powered,...(p.meta?.(s,c,d.time||0)||{})};
- return d.describe();
+ d.consume(vs,g,c.quiescentCurrent,powered);if(powered){p.drive(d,c,s,i=>d.overSpan(i,g,vs,.5));}
+ d.voltage={p:vs,n:g};d.currentPin=vs;d.meta={powered,...(p.meta?.(s,c,still?0:d.time||0)||{})};
+ // Its state comes from the frozen levels, and it drives its terminals as that state says.
+ return d.describe(p.analog?0:2);
 }

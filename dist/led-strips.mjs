@@ -1,4 +1,4 @@
-import {Device} from './device-core.mjs';
+import {answer,remember} from './device-core.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false)=>({label,value,unit,min,max,integer});
 const CELL_NS=1250,PRE_NS=300000,TAIL_NS=1250,TOL=2e-9;
@@ -40,11 +40,9 @@ const sampled=(d,p,n)=>{const v=d.holdSequential?(d.acceptedV||d.v):(d.sampleV||
 function driver(d,pin,supply,ground,level,enabled,resistance){if(!enabled){d.input(pin,ground);return;}d.resistor(pin,level?supply:ground,resistance);}
 
 function rgb(d){
- const count=d.c.ledCount,groups=count/3,channelCurrents=[],brightness=[],keys=['red','green','blue'];
- keys.forEach((key,index)=>{const voltage=d.diff(0,index+1),threshold=3*d.c[key+'ForwardVoltage'],resistance=d.c[key+'Resistance']/groups;const current=d.diode(0,index+1,threshold,resistance);channelCurrents.push(Math.max(0,current));brightness.push(Math.max(0,Math.min(1,current/(groups*.02))));});
- const color=brightness.map(level=>Math.round(255*level));
- d.voltage={p:0,n:1};d.currentPin=0;
- d.meta={ledCount:count,segments:groups,pixelColors:Array.from({length:count},()=>color.slice()),channelCurrents,totalCurrent:channelCurrents.reduce((a,b)=>a+b,0),brightness,powered:channelCurrents.some(i=>i>1e-9),active:brightness.some(Boolean),nominalVoltage:12,lengthMeters:count/60};
+ const {c}=d,count=c.ledCount,groups=count/3,currents=[d.diode(0,1,3*c.redForwardVoltage,c.redResistance/groups),d.diode(0,2,3*c.greenForwardVoltage,c.greenResistance/groups),d.diode(0,3,3*c.blueForwardVoltage,c.blueResistance/groups)];
+ d.voltage={p:0,n:1};d.currentPin=0;if(d.brief){d.partial=true;return;}
+ d.show=()=>{const channelCurrents=currents.map(i=>Math.max(0,i)),brightness=currents.map(i=>Math.max(0,Math.min(1,i/(groups*.02)))),color=brightness.map(level=>Math.round(255*level));return {ledCount:count,segments:groups,pixelColors:Array.from({length:count},()=>color.slice()),channelCurrents,totalCurrent:channelCurrents.reduce((a,b)=>a+b,0),brightness,powered:channelCurrents.some(i=>i>1e-9),active:brightness.some(Boolean),nominalVoltage:12,lengthMeters:count/60};};
 }
 function wheel(position){const p=position%256;if(p<85)return [255-p*3,p*3,0];if(p<170)return [0,255-(p-85)*3,(p-85)*3];return [(p-170)*3,0,255-(p-170)*3];}
 function controllerPixel(c,frame,index){const p={...defaults('wscontroller'),...c},color=[p.red,p.green,p.blue];return p.pattern===1?(index===frame%p.ledCount?color:[0,0,0]):p.pattern===2?wheel((Math.floor(index*256/p.ledCount)+frame*8)%256):color;}
@@ -124,4 +122,5 @@ function receiver(d,context){
  const pixelColors=latched.map(pixel=>pixel.map((value,j)=>Math.round(value*channelScale[j])));
  d.meta={powered:d.dc?rail>=(ws1?4.5:3.7):active,supplyValid,supplyRange,supplyVoltage:rail,ledCount:c.ledCount,pixelCount:count,pixelColors:ws1?pixelColors.flatMap(pixel=>[pixel,pixel,pixel]):pixelColors,latchedPixelColors:s.latchedPixelColors,channelCurrents,idleCurrent:actualIdle,totalCurrent:total,frames:s.frames,bitsReceived:s.bitsReceived,receivedPixels:s.receivedPixels,frameValid:s.frameValid,lastFrameTime:s.lastFrameTime,protocolError:s.error,dataLevel:level,doutEnabled:forward,bitOrder:profile.bitOrder,dcProtocolStopped:!!d.dc,warnings};
 }
-export function buildLedStrip(c,context){if(!types.has(c.type))return null;validateStripParameters(c);const d=new Device({value:['rgbstrip','ws2811'].includes(c.type)?12:5,...defaults(c.type),...c},context);if(c.type==='rgbstrip')rgb(d);else if(c.type==='wscontroller')controller(d);else receiver(d,context);return d.describe();}
+const parametersOf=c=>remember(c,'strip',()=>{validateStripParameters(c);return {value:['rgbstrip','ws2811'].includes(c.type)?12:5,...defaults(c.type),...c};});
+export function buildLedStrip(c,context){if(!types.has(c.type))return null;const d=answer(parametersOf(c),context);if(c.type==='rgbstrip')rgb(d);else if(c.type==='wscontroller')controller(d);else receiver(d,context);return d.describe();}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {makeComponent,pins,byType,catalog} from '../dist/catalog.mjs';
 import {validateProject,validateProperty} from '../dist/project.mjs';
 import {buildLedStrip,controllerDataLevel,controllerPixelColors,nextProtocolEventTime,protocolFrameActive} from '../dist/led-strips.mjs';
-import {descriptorCurrents} from '../dist/device-core.mjs';
+import {descriptorCurrents} from './reference-laws.mjs';
 import {simulate} from '../dist/engine.mjs';
 const near=(a,b,t=1e-8)=>assert.ok(Math.abs(a-b)<=t,`${a} != ${b}; tolerance ${t}`);
 function network(){const p={version:1,id:'led-network',name:'LED electrical test',components:[],wires:[]},nets=new Map();const add=(type,names,value,extra={})=>{const j=p.components.length,c=makeComponent(type,1000+j*10000,1000+j*10000,p.components);Object.assign(c,extra);if(value!==undefined)c.value=value;p.components.push(c);pins(c).forEach((point,i)=>{const name=names[i];if(name===null)return;if(!nets.has(name))nets.set(name,-1000-nets.size*100);const x=c.x+(point.x<c.x?-1:1)*(300+i*20),y=nets.get(name);p.wires.push({id:'w'+j+'_'+i,points:[point,{x,y:point.y},{x,y},{x:-1000,y}]});});return c;};return {p,add};}

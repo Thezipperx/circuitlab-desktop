@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {simulate,checkCircuit} from '../dist/engine.mjs';
 import {buildKnown,knownCatalog} from '../dist/known-components.mjs';
-import {descriptorCurrents} from '../dist/device-core.mjs';
+import {descriptorCurrents} from './reference-laws.mjs';
 import {validateProject} from '../dist/project.mjs';
 import {makeComponent,pins} from '../dist/catalog.mjs';
 function network(name='R7 integrated regression'){

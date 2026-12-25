@@ -21,3 +21,5 @@ export function buildExtended(c,context){
  for(const build of families){const model=build(c,context);if(model){familyOf.set(c.type,build);return model;}}
  return null;
 }
+/** The builder of a type, once it has been used; before that, the one that finds it. */
+export const builderOf=type=>familyOf.get(type)||buildExtended;

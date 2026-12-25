@@ -2,7 +2,7 @@
 // JavaScript. The state of a program is plain data, and each advance works on a copy of it.
 import {boardSpecs} from './mcu-board.mjs';
 import {copyData} from './values.mjs';
-import {beginPort,endPort,sendBytes,listenPorts,receive,finished} from './serial-line.mjs';
+import {beginPort,endPort,sendBytes,receive,quietPorts,finished} from './serial-line.mjs';
 import {fail} from './sketch-parser.mjs';
 import {allApis,portCall,takesFunction,NOT_A_NUMBER,constantsFor,looseConstants,numericType,bytesOf} from './sketch-compiler.mjs';
 import {textOf,untilZero,putText,toInteger,toDecimal,inBase,textReaders,textWriters,format,fixedWidth} from './sketch-text.mjs';
@@ -377,12 +377,24 @@ function bind(s,fn,args,label){
  });
  return scope;
 }
+// Whether a program that sleeps gets to an instant without anything happening to it.
+function undisturbed(prior,until,level){
+ if(prior.halted||prior.budgetExhausted||prior.sleepUntil===null||!(prior.sleepUntil>until+1e-12)||!(until+1e-12>=prior.time)||prior.pending?.length)return false;
+ for(const pin in prior.pins)if(prior.pins[pin].tone)return false;
+ for(const t in prior.timers)if(prior.timers[t].next!==null&&prior.timers[t].next<=until+1e-12)return false;
+ // A port that only sends is looked at when the program runs again.
+ if(prior.ports&&(prior.listening||prior.waiting||prior.watch||prior.timers)&&!quietPorts(prior,until,level))return false;
+ const {waiting}=prior;if(waiting&&(waiting.port===undefined?level(waiting.pin)===!!waiting.level:(waiting.port===0?prior.serialQueue:prior.ports?.[waiting.port]?.queue||[]).length))return false;
+ for(const pin in prior.watch){const w=prior.watch[pin],now=level(pin);if(now!==w.last||w.mode===0&&!now)return false;}
+ return true;
+}
 /** Advance deterministic bytecode to time in seconds. Prior state is never mutated. */
 export function advanceSketch(compiled,prior=null,env={}){
  const until=env.time??0;if(!Number.isFinite(until)||until<0)fail('Tiempo de simulación inválido');
  const same=prior&&prior.identity===compiled.identity;
- // Asleep, with nothing that could wake it before: the state is the same one.
- if(same&&!prior.halted&&prior.sleepUntil!==null&&prior.sleepUntil>until+1e-12&&until+1e-12>=prior.time&&!prior.waiting&&!prior.watch&&!prior.listening&&!prior.timers&&!prior.pending?.length&&!prior.budgetExhausted&&!Object.values(prior.pins).some(p=>p.tone)&&(env.serialInput===undefined||String(env.serialInput)===prior.serialInputConsumed))return prior;
+ // Asleep, with nothing that wakes it before nor anything to note down: the state is the same one.
+ const read=(pin,mode)=>{const v=typeof env.voltages==='function'?env.voltages(pin):env.voltages?.[pin];return v===undefined?mode==='INPUT_PULLUP':v>=.5*boardSpecs[compiled.board].voltage;};
+ if(same&&(env.serialInput===undefined||String(env.serialInput)===prior.serialInputConsumed)&&undisturbed(prior,until,pin=>read(pin,prior.pins[pin].mode)))return prior;
  const s=same?copyState(prior):initial(compiled,env),board=compiled.board;
  if(until+1e-12<s.time)fail('El tiempo del microcontrolador no puede retroceder');
  if(s.halted)return s;
@@ -394,7 +406,7 @@ export function advanceSketch(compiled,prior=null,env={}){
   s.serialQueue=s.serialQueue.slice(-4096);s.serialInputConsumed=input.slice(0,16384);s.serialInputLength=input.length;
  }
  // Pins are read once, with the levels of this instant.
- const level=pin=>{const v=typeof env.voltages==='function'?env.voltages(pin):env.voltages?.[pin];return v===undefined?s.pins[pin].mode==='INPUT_PULLUP':v>=.5*boardSpecs[board].voltage;};
+ const level=pin=>read(pin,s.pins[pin].mode);
  const wake=()=>{s.time=Math.max(s.time,Math.min(until,s.sleepUntil));s.sleepUntil=null;s.waiting=null;};
  if(s.ports){receive(s,until,level);if(s.waiting?.port!==undefined&&(s.waiting.port===0?s.serialQueue:s.ports[s.waiting.port]?.queue||[]).length)wake();}
  if(s.waiting&&s.waiting.port===undefined&&level(s.waiting.pin)===!!s.waiting.level)wake();

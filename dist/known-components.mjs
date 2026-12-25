@@ -1,4 +1,4 @@
-import {Device,complete} from './device-core.mjs';
+import {answer,complete} from './device-core.mjs';
 const pin=(x,y,name)=>({x,y,name});
 const chip=(left,right)=>[...left.map((n,i)=>pin(-60,(i-(left.length-1)/2)*20,n)),...right.map((n,i)=>pin(60,(i-(right.length-1)/2)*20,n))];
 export const knownPins={
@@ -31,53 +31,59 @@ const defaults=type=>Object.fromEntries(Object.entries(knownDefinitions[type].fi
 function controlled(d,out,ground,supply,target,gainPin=null,gain=0,resistance=d.c.outputResistance){
  const g=1/resistance,offset=target-(gainPin===null?0:gain*d.diff(gainPin,ground));
  d.branch(out,ground,g,offset);if(gainPin!==null&&gain)d.coupled(out,ground,gainPin,ground,-g*gain);
- if(d.diff(out,ground)<target){d.current(supply,ground,g*offset);if(gainPin!==null&&gain)d.coupled(supply,ground,gainPin,ground,g*gain);d.coupled(supply,ground,out,ground,-g);}
+ if(d.under(out,ground,target)){d.current(supply,ground,g*offset);if(gainPin!==null&&gain)d.coupled(supply,ground,gainPin,ground,g*gain);d.coupled(supply,ground,out,ground,-g);}
 }
 const byte=value=>Number.isInteger(value)?value&255:0;
 export function buildKnown(component,context){
  if(!Object.hasOwn(knownDefinitions,component.type))return null;
- const c=complete(component,defaults),d=new Device(c,context),sample=context.sampleV||context.v,sg=i=>i<0?0:sample[i]||0;
- const sd=(a,b)=>sg(a)-sg(b),hi=(a,b,rail)=>rail>0&&sd(a,b)>rail/2,hold=!!context.holdSequential;
+ const c=complete(component,defaults),d=answer(c,context),hold=!!context.holdSequential;let steady=0;
+ // The levels of the inputs come from the solution frozen before this instant.
+ const hi=(p,g,s)=>d.saw(s,g,0)&&d.sawRail(p,g,s,.5);
  const input=(ps,g)=>ps.forEach(p=>d.input(p,g));
- const digital=(p,g,s,bit,enabled=true)=>{const rail=Math.max(0,d.diff(s,g));if(!enabled||rail<=0)d.input(p,g);else controlled(d,p,g,s,bit?rail:0,s,bit?1:0);};
+ const digital=(p,g,s,bit,enabled=true)=>{
+  if(!enabled||!d.over(s,g,0)){d.input(p,g);return;}
+  const G=1/c.outputResistance;d.branch(p,g,G);
+  if(bit){d.coupled(p,g,s,g,-G);if(d.underRail(p,g,s,1)){d.coupled(s,g,s,g,G);d.coupled(s,g,p,g,-G);}}
+  else if(d.under(p,g,0))d.coupled(s,g,p,g,-G);
+ };
  const consume=(s,g,powered)=>{d.input(s,g);d.consume(s,g,c.quiescentCurrent||0,powered);};
  const edge=(key,level,powered)=>{d.next[key]=hold?d.prior[key]:level;return !hold&&!d.dc&&powered&&d.prior.powered!==false&&d.prior[key]===false&&level;};
  switch(c.type){
  case 'cd4017':{
-  const s=3,g=4,rail=Math.max(0,sd(s,g)),powered=rail>0,clock=hi(0,g,rail),inhibit=hi(1,g,rail),reset=hi(2,g,rail);input([0,1,2],g);consume(s,g,powered);
+  const s=3,g=4,powered=d.saw(s,g,0),clock=hi(0,g,s),inhibit=hi(1,g,s),reset=hi(2,g,s);steady=2;input([0,1,2],g);consume(s,g,powered);
   const rising=edge('clock',clock,powered),falling=!hold&&!d.dc&&powered&&d.prior.powered!==false&&d.prior.inhibit===true&&!inhibit;d.next.inhibit=hold?d.prior.inhibit:inhibit;if(!hold)d.next.powered=powered;
   let count=Number.isInteger(d.prior.count)?((d.prior.count%10)+10)%10:0;if(!hold){if(!powered||reset)count=0;else if((rising&&!inhibit)||(falling&&clock))count=(count+1)%10;}d.next.count=count;
   for(let i=0;i<10;i++)digital(5+i,g,s,powered&&i===count);digital(15,g,s,powered&&count<5);d.voltage={p:5,n:g};d.currentPin=s;d.meta={powered,count,clock,inhibit,reset,carry:powered&&count<5,implicitSupply:false};break;
  }
  case 'hc595':{
-  const s=5,g=6,rail=Math.max(0,sd(s,g)),powered=rail>0;input([0,1,2,3,4],g);consume(s,g,powered);
-  const shiftEdge=edge('clock',hi(1,g,rail),powered),latchEdge=edge('latchClock',hi(2,g,rail),powered);if(!hold)d.next.powered=powered;let shift=byte(d.prior.shift),latched=byte(d.prior.latched);
-  if(!hold){if(!powered){shift=0;latched=0;}else {if(latchEdge)latched=shift;if(!hi(3,g,rail))shift=0;else if(shiftEdge)shift=((shift<<1)|(hi(0,g,rail)?1:0))&255;}}
-  d.next.shift=shift;d.next.latched=latched;const enabled=powered&&!hi(4,g,rail);for(let i=0;i<8;i++)digital(7+i,g,s,!!(latched&(1<<i)),enabled);digital(15,g,s,!!(shift&128),powered);d.voltage={p:7,n:g};d.currentPin=s;d.meta={powered,code:latched,shift,latched,enabled,implicitSupply:false};break;
+  const s=5,g=6,powered=d.saw(s,g,0);steady=2;input([0,1,2,3,4],g);consume(s,g,powered);
+  const shiftEdge=edge('clock',hi(1,g,s),powered),latchEdge=edge('latchClock',hi(2,g,s),powered);if(!hold)d.next.powered=powered;let shift=byte(d.prior.shift),latched=byte(d.prior.latched);
+  if(!hold){if(!powered){shift=0;latched=0;}else {if(latchEdge)latched=shift;if(!hi(3,g,s))shift=0;else if(shiftEdge)shift=((shift<<1)|(hi(0,g,s)?1:0))&255;}}
+  d.next.shift=shift;d.next.latched=latched;const enabled=powered&&!hi(4,g,s);for(let i=0;i<8;i++)digital(7+i,g,s,!!(latched&(1<<i)),enabled);digital(15,g,s,!!(shift&128),powered);d.voltage={p:7,n:g};d.currentPin=s;d.meta={powered,code:latched,shift,latched,enabled,implicitSupply:false};break;
  }
  case 'hc165':{
-  const s=12,g=13,rail=Math.max(0,sd(s,g)),powered=rail>0;input(Array.from({length:12},(_,i)=>i),g);consume(s,g,powered);const combined=hi(9,g,rail)||hi(10,g,rail),rising=edge('clock',combined,powered);if(!hold)d.next.powered=powered;let shift=byte(d.prior.shift);
-  if(!hold){if(!powered)shift=0;else if(!hi(11,g,rail))shift=Array.from({length:8},(_,i)=>hi(i,g,rail)?1<<i:0).reduce((a,b)=>a+b,0);else if(rising)shift=((shift<<1)|(hi(8,g,rail)?1:0))&255;}
-  d.next.shift=shift;digital(14,g,s,!!(shift&128),powered);digital(15,g,s,!(shift&128),powered);d.voltage={p:14,n:g};d.currentPin=s;d.meta={powered,shift,code:shift,clock:combined,parallelLoad:!hi(11,g,rail),implicitSupply:false};break;
+  const s=12,g=13,powered=d.saw(s,g,0);steady=2;input(Array.from({length:12},(_,i)=>i),g);consume(s,g,powered);const combined=hi(9,g,s)||hi(10,g,s),rising=edge('clock',combined,powered);if(!hold)d.next.powered=powered;let shift=byte(d.prior.shift);
+  if(!hold){if(!powered)shift=0;else if(!hi(11,g,s))shift=Array.from({length:8},(_,i)=>hi(i,g,s)?1<<i:0).reduce((a,b)=>a+b,0);else if(rising)shift=((shift<<1)|(hi(8,g,s)?1:0))&255;}
+  d.next.shift=shift;digital(14,g,s,!!(shift&128),powered);digital(15,g,s,!(shift&128),powered);d.voltage={p:14,n:g};d.currentPin=s;d.meta={powered,shift,code:shift,clock:combined,parallelLoad:!hi(11,g,s),implicitSupply:false};break;
  }
  case 'hc14':{
-  const s=1,g=2,rail=Math.max(0,sd(s,g)),powered=rail>0;input([0],g);consume(s,g,powered);let high=d.prior.high===undefined?true:!!d.prior.high;const value=sd(0,g);
+  const s=1,g=2,frozen=d.sampleV,v=frozen||d.v,sg=i=>v[i]||0,rail=Math.max(0,sg(s)-sg(g)),powered=d.saw(s,g,0);if(frozen||hold)steady=frozen?2:1;input([0],g);consume(s,g,powered);let high=d.prior.high===undefined?true:!!d.prior.high;const value=sg(0)-sg(g);
   // Evaluate hysteresis against the frozen pre-switch solution. Otherwise
   // feedback through an RC network can undo the switching decision during
   // Newton while the prior state still belongs to the previous sample.
   const tolerance=8*Number.EPSILON*Math.max(rail,Math.abs(sg(0)),Math.abs(sg(g)));if(!hold){if(!powered)high=false;else if(value>=rail*c.highThreshold-tolerance)high=false;else if(value<=rail*c.lowThreshold+tolerance)high=true;d.next.high=high;}digital(3,g,s,high,powered);d.voltage={p:3,n:g};d.currentPin=s;d.meta={powered,active:high,lowerThreshold:rail*c.lowThreshold,upperThreshold:rail*c.highThreshold,implicitSupply:false};break;
  }
  case 'lm317':{
-  const inputVoltage=d.diff(0,2),drop=Math.max(0,inputVoltage-c.dropout),target=Math.min(c.value,drop),limited=drop<c.value;
-  controlled(d,1,2,0,target,limited&&drop>0?0:null,limited&&drop>0?1:0);const adjustment=c.adjustCurrent*target/c.value;if(limited&&target>0){d.branch(0,2,c.adjustCurrent/c.value,c.dropout);}else if(adjustment>0)d.current(0,2,adjustment);d.voltage={p:1,n:2};d.currentPin=0;d.meta={regulated:!limited,adjustVoltage:d.at(2),inputVoltage:d.at(0),outputVoltage:d.at(1),referenceVoltage:d.diff(1,2),adjustCurrent:adjustment,implicitSupply:false};break;
+  const drop=Math.max(0,d.diff(0,2)-c.dropout),target=Math.min(c.value,drop),limited=d.decide(()=>Math.max(0,d.diff(0,2)-c.dropout)<c.value);if(!limited)steady=2;
+  controlled(d,1,2,0,target,limited&&drop>0?0:null,limited&&drop>0?1:0);const adjustment=c.adjustCurrent*target/c.value;if(limited&&target>0){d.branch(0,2,c.adjustCurrent/c.value,c.dropout);}else if(adjustment>0)d.current(0,2,adjustment);d.voltage={p:1,n:2};d.currentPin=0;d.show=()=>({regulated:!limited,adjustVoltage:d.at(2),inputVoltage:d.at(0),outputVoltage:d.at(1),referenceVoltage:d.diff(1,2),adjustCurrent:adjustment,implicitSupply:false});break;
  }
  case 'lm35':{
   const s=0,g=1,rail=Math.max(0,d.diff(s,g)),powered=rail>0;d.input(s,g);if(c.quiescentCurrent>0)d.resistor(s,g,5/c.quiescentCurrent);const requested=c.value*c.temperature,target=Math.min(requested,Math.max(0,rail-.2)),clipped=target<requested&&target>0;
   controlled(d,2,g,s,target,clipped?s:null,clipped?1:0);d.voltage={p:2,n:g};d.currentPin=s;d.meta={powered,supplyValid:rail>=4,temperature:c.temperature,outputVoltage:d.diff(2,g),implicitSupply:false};break;
  }
  case 'l293d':{
-  const g=8,s=7,logic=6,rail=Math.max(0,d.diff(s,g)),logicRail=Math.max(0,sd(logic,g)),powered=logicRail>0&&rail>0;input([0,1,2,3,4,5],g);d.input(logic,g);if(c.quiescentCurrent>0)d.resistor(logic,g,5/c.quiescentCurrent);d.input(s,g);const enables=[powered&&hi(2,g,logicRail),powered&&hi(5,g,logicRail)],saturation=Math.min(c.saturationVoltage,rail/2);
-  for(let i=0;i<4;i++){const out=9+i,bit=hi(i<2?i:i+1,g,logicRail),enabled=enables[i<2?0:1];if(enabled){const target=bit?rail-saturation:saturation,gain=rail<2*c.saturationVoltage?.5:bit?1:0;controlled(d,out,g,s,target,gain?s:null,gain);}else d.input(out,g);d.diode(g,out,.7,.5);d.diode(out,s,.7,.5);}
+  const g=8,s=7,logic=6,rail=Math.max(0,d.diff(s,g)),v=d.sampleV||d.v,logicRail=Math.max(0,(v[logic]||0)-(v[g]||0)),powered=logicRail>0&&rail>0;input([0,1,2,3,4,5],g);d.input(logic,g);if(c.quiescentCurrent>0)d.resistor(logic,g,5/c.quiescentCurrent);d.input(s,g);const enables=[powered&&hi(2,g,logic),powered&&hi(5,g,logic)],saturation=Math.min(c.saturationVoltage,rail/2);
+  for(let i=0;i<4;i++){const out=9+i,bit=hi(i<2?i:i+1,g,logic),enabled=enables[i<2?0:1];if(enabled){const target=bit?rail-saturation:saturation,gain=rail<2*c.saturationVoltage?.5:bit?1:0;controlled(d,out,g,s,target,gain?s:null,gain);}else d.input(out,g);d.diode(g,out,.7,.5);d.diode(out,s,.7,.5);}
   d.voltage={p:9,n:10};d.currentPin=s;d.meta={powered,supplyValid:logicRail>=4.5&&rail>=4.5,enables,motorVoltage:rail,implicitSupply:false};break;
  }
  case 'uln2003':{
@@ -88,8 +94,8 @@ export function buildKnown(component,context){
    // remains passive; this Jacobian is only a Newton iteration aid.
    if(on&&available>0){const sum=limit+available,current=available*limit/sum,go=(limit/sum)**2/c.onResistance,gi=(available/sum)**2*c.currentGain/c.inputResistance;d.branch(out,g,go,c.saturationVoltage);d.coupled(out,g,i,g,gi);d.current(out,g,current-go*(d.diff(out,g)-c.saturationVoltage)-gi*d.diff(i,g));collectorCurrents.push(current);}
    else {d.input(out,g,1e10);collectorCurrents.push(0);}d.diode(out,com,.7,.5);
-  }d.voltage={p:8,n:g};d.currentPin=8;d.meta={active:active.some(Boolean),channels:active,collectorCurrents,implicitSupply:false};break;
+  }d.voltage={p:8,n:g};d.currentPin=8;if(d.brief){d.partial=true;break;}d.meta={active:active.some(Boolean),channels:active,collectorCurrents,implicitSupply:false};break;
  }
  }
- return d.describe();
+ return d.describe(steady);
 }

@@ -1,18 +1,19 @@
-import {Device,complete} from './device-core.mjs';
+import {answer,complete} from './device-core.mjs';
 import {modelDefaults} from './model-definitions.mjs';
 
 const types=new Set(['dff','counter','mux','display','seven','adc','dac']);
 const digitMasks=[0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f];
 const code4=value=>Number.isInteger(value)?Math.max(0,Math.min(15,value)):0;
 const nominal=d=>Number.isFinite(d.c.value)?Math.max(0,d.c.value):5;
-const high=(d,pin,ground,rail)=>rail>0&&d.diff(pin,ground)>rail/2;
+// These have an implicit supply, always the same: only their inputs count.
+const high=(d,pin,ground,rail)=>rail>0&&d.over(pin,ground,rail/2);
 const bits=code=>Array.from({length:4},(_,i)=>!!(code&(1<<i)));
 const readCode=(d,pins,ground,rail)=>pins.reduce((code,pin,i)=>code+(high(d,pin,ground,rail)?1<<i:0),0);
 const input=(d,pins,ground)=>pins.forEach(pin=>d.input(pin,ground));
 // Sample all synchronous inputs from the common pre-event network solution.
 // Physical output voltages/conductances continue to use the Newton candidate.
 const sampledDiff=(d,p,n)=>{const v=d.sampleV||d.v;return (p<0?0:v[p]||0)-(n<0?0:v[n]||0);};
-const sampledHigh=(d,p,n,rail)=>rail>0&&sampledDiff(d,p,n)>rail/2;
+const sampledHigh=(d,p,n,rail)=>rail>0&&d.saw(p,n,rail/2);
 
 // An unpowered explicit-supply output is high impedance, with finite leakage.
 function output(d,pin,ground,value,powered,supply=null,control=null){
@@ -61,7 +62,7 @@ function counter(d){
  const state=bits(count);
  state.forEach((bit,i)=>output(d,4+i,ground,bit?rail:0,powered));
  d.voltage={p:4,n:ground};d.currentPin=4;
- d.meta={powered,implicitSupply:true,supplyVoltage:rail,count,code:count,bits:state,clock:edge.level,risingEdge:edge.rising,reset,enabled};
+ d.meta={powered,implicitSupply:true,supplyVoltage:rail,count,code:count,bits:state,clock:edge.level,risingEdge:edge.rising,reset,enabled};d.steady=2;
 }
 
 function mux(d){
@@ -70,18 +71,18 @@ function mux(d){
  const selected=readCode(d,[4,5],ground,rail),enabled=powered&&!high(d,7,ground,rail),bit=enabled&&high(d,selected,ground,rail);
  output(d,6,ground,bit?rail:0,powered);
  d.voltage={p:6,n:ground};d.currentPin=6;
- d.meta={powered,implicitSupply:true,supplyVoltage:rail,selected,enabled,output:bit,outputVoltage:bit?rail:0};
+ d.meta={powered,implicitSupply:true,supplyVoltage:rail,selected,enabled,output:bit,outputVoltage:bit?rail:0};d.steady=2;
 }
 
 function display(d){
- const ground=-1,threshold=d.c.forwardVoltage,resistance=d.c.segmentResistance,segmentCurrents=[];
+ const ground=-1,threshold=d.c.forwardVoltage,resistance=d.c.segmentResistance,segmentCurrents=[];d.voltage={p:0,n:ground};d.currentPin=0;
+ if(d.brief){for(let pin=0;pin<8;pin++)d.diode(pin,ground,threshold,resistance);d.partial=true;return;}
  for(let pin=0;pin<8;pin++){
   d.diode(pin,ground,threshold,resistance);
   segmentCurrents.push(Math.max(0,(d.diff(pin,ground)-threshold)/resistance));
  }
  const brightness=segmentCurrents.map(current=>Math.min(1,current/.01)),segments=segmentCurrents.map(current=>current>0);
  const mask=segments.slice(0,7).reduce((mask,on,i)=>mask+(on?1<<i:0),0),digit=digitMasks.indexOf(mask);
- d.voltage={p:0,n:ground};d.currentPin=0;
  d.meta={powered:true,passive:true,active:segments.some(Boolean),segments,brightness,segmentCurrents,totalCurrent:segmentCurrents.reduce((sum,current)=>sum+current,0),maxBrightness:Math.max(...brightness),digit:digit<0?null:digit,forwardVoltage:threshold,segmentResistance:resistance};
 }
 
@@ -93,7 +94,7 @@ function seven(d){
  const segments=Array.from({length:7},(_,i)=>!!(mask&(1<<i)));
  segments.forEach((on,i)=>output(d,6+i,ground,on?rail:0,powered));
  d.voltage={p:6,n:ground};d.currentPin=6;
- d.meta={powered,implicitSupply:true,supplyVoltage:rail,code,validBCD:code<10,blanked,lampTest,segments};
+ d.meta={powered,implicitSupply:true,supplyVoltage:rail,code,validBCD:code<10,blanked,lampTest,segments};d.steady=2;
 }
 
 function adc(d){
@@ -105,7 +106,7 @@ function adc(d){
  const state=bits(code);
  state.forEach((bit,i)=>output(d,4+i,ground,bit?rail:0,powered));
  d.voltage={p:0,n:ground};d.currentPin=0;
- d.meta={powered,implicitSupply:true,supplyVoltage:rail,code,bits:state,clock:edge.level,risingEdge:edge.rising,inputVoltage:value,referenceVoltage:reference,referenceValid,overrange:referenceValid&&(value<0||value>reference),converted:powered&&edge.rising&&referenceValid};
+ d.meta={powered,implicitSupply:true,supplyVoltage:rail,code,bits:state,clock:edge.level,risingEdge:edge.rising,inputVoltage:value,referenceVoltage:reference,referenceValid,overrange:referenceValid&&(value<0||value>reference),converted:powered&&edge.rising&&referenceValid};d.steady=d.frozen?2:1;
 }
 
 function dac(d){
@@ -114,14 +115,14 @@ function dac(d){
  const code=powered?readCode(d,[0,1,2,3],ground,rail):0,requested=code*reference/15,value=powered?Math.max(0,Math.min(rail,requested)):0;
  const control=requested>=rail?{pin:supply,gain:1}:{pin:5,gain:requested>0?code/15:0};
  output(d,4,ground,value,powered,supply,control);
- d.voltage={p:4,n:ground};d.currentPin=supply;
+ d.voltage={p:4,n:ground};d.currentPin=supply;if(d.brief){d.partial=true;return;}
  d.meta={powered,implicitSupply:false,supplyVoltage:rail,code,bits:bits(code),referenceVoltage:reference,referenceValid:reference>0,outputVoltage:value,clipped:powered&&(requested<0||requested>rail)};
 }
 
 const models={dff,counter,mux,display,seven,adc,dac};
 export function buildDigital(c,context){
  if(!types.has(c.type))return null;
- const device=new Device(complete(c,modelDefaults),context);
+ const device=answer(complete(c,modelDefaults),context);
  models[c.type](device);
- return device.describe();
+ return device.describe(device.steady);
 }

@@ -56,7 +56,7 @@ const bit=(line,from)=>{let v=0;for(let k=0;k<8;k++)if(line.now(from+k))v+=2**k;
 const meta=(s,c)=>{const l=s.lcd||wakeLcd(),view=lcdView(l,c);return {screen:view.rows,dots:l.dots,cursor:view.cursor,underline:!!l.cursor,blinking:!!l.blink,contrast:s.contrast??1,light:s.light??0,lines:lcdText(view.rows)};};
 const near=v=>Math.round(Math.max(0,Math.min(1,v))*20)/20;
 export const lcdParts=(i2cSlave,pull)=>({
- lcd1602:{rails:[1,0],lines:[3,4,5,8,9,10,11,12,13,14,15],
+ lcd1602:{analog:true,rails:[1,0],lines:[3,4,5,8,9,10,11,12,13,14,15],
   step(c,s,line,at){
    s.lcd??=wakeLcd();s.contrast=near((at(1)-at(2)-2)/1.5);s.light=near((at(6)-at(7)-2.6)/1.8);
    if(line.fall(5)&&!line.now(4))s.lcd=clockLcd(s.lcd,line.now(3),bit(line,8));

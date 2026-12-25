@@ -4,10 +4,9 @@
 // non-linear circuit once its operating region stops changing, restamp the same
 // matrix on every step: those solves only substitute.
 //
-// A circuit matrix is mostly zeros. The values stay in full arrays, a list tells which entries were
-// ever stamped and one bit per entry tells where the factors have something, so nothing walks the
-// whole table. Small matrices are eliminated in the order of the drawing with the largest pivot,
-// exactly as a dense elimination does.
+// A circuit matrix is mostly zeros. Each entry ever stamped has a place in a short list, and nothing walks
+// the whole table. Small matrices are eliminated in the order of the drawing with the largest pivot, exactly
+// as a dense elimination does.
 //
 // Eliminating a node links all its neighbours, and in the order of the drawing a large circuit ends
 // up nearly full. From ORDERED_SIZE unknowns on, those with fewer neighbours go first, and one
@@ -48,143 +47,222 @@ export function eliminationOrder(pattern,size,words){
  return order;
 }
 
+// The elimination of one pattern, as a program. For each unknown it says which factors compete for the
+// pivot and, for the one that wins, what to subtract from what. A circuit goes through very few sequences
+// of pivots: each one is written the first time that it comes up, and from then on it is only read. The
+// arithmetic, and its order, are those of the elimination of the whole table.
+//
+// `code` holds two kinds of blocks. A choice: how many candidates, and for each one its factor and the
+// address of its step, or 0 if it never won. A step: the factor of the pivot, how many columns and rows it
+// touches, the address of the next choice, the factors of its columns, and for each row its factor followed
+// by those that change. After the last step comes the block that solves with the factors.
+const LONGEST=4e6;
+class Elimination{
+ constructor(size,pattern,order,positionOf,keep){
+  this.size=size;this.words=size+31>>5;this.order=order;this.positionOf=positionOf;this.keep=keep;
+  this.pattern=pattern; // in the places of the elimination, one bit per entry
+  this.where=new Int32Array(size*size); // the factor of each cell, from 1 on
+  this.cells=[0]; // and the cell of each factor
+  this.code=new Int32Array(1024);
+  this.rowBits=new Int32Array(pattern.length);this.columnBits=new Int32Array(pattern.length);this.pending=new Int32Array(this.words);
+  this.rowAt=new Int32Array(size);this.placeOf=new Int32Array(size); // row at each place, and the other way round
+  this.trail=new Int32Array(size); // the choices of the present elimination
+  this.taken=new Int32Array(size); // those that the pattern above has been through
+  this.depth=0;this.stuck=-1;
+  for(let i=0;i<size;i++)for(let w=0;w<this.words;w++)for(let bits=pattern[i*this.words+w];bits!==0;bits&=bits-1)this.factorOf(i,(w<<5)+lowest(bits));
+  this.forget();
+ }
+ forget(){this.used=1;this.rewind();this.start=this.choice(0);}
+ factorOf(row,column){const at=row*this.size+column;let f=this.where[at];if(f===0){f=this.where[at]=this.cells.length;this.cells.push(at);}return f;}
+ put(value){if(this.used===this.code.length){const longer=new Int32Array(this.used*2);longer.set(this.code);this.code=longer;}this.code[this.used++]=value;}
+ rewind(){
+  const {size,words,pattern,rowBits,columnBits,pending,rowAt,placeOf}=this;this.depth=0;rowBits.set(pattern);columnBits.fill(0);
+  for(let i=0;i<size;i++){rowAt[i]=placeOf[i]=i;for(let w=0;w<words;w++)for(let bits=pattern[i*words+w];bits!==0;bits&=bits-1)columnBits[((w<<5)+lowest(bits))*words+(i>>5)]|=1<<(i&31);}
+  pending.fill(-1);if(size&31)pending[words-1]=(1<<(size&31))-1;
+ }
+ // Rows are not moved: their places are. Candidates go by place, as if they had been.
+ choice(k){
+  const {size,words,columnBits,pending,rowAt,placeOf,where}=this,at=this.used,held=rowAt[k],rows=[];
+  for(let w=0;w<words;w++)for(let bits=columnBits[k*words+w]&pending[w];bits!==0;bits&=bits-1){const i=(w<<5)+lowest(bits);if(i!==held)rows.push(i);}
+  rows.sort((a,b)=>placeOf[a]-placeOf[b]);
+  this.put(rows.length+1);this.put(where[held*size+k]);this.put(0);for(const i of rows){this.put(where[i*size+k]);this.put(0);}
+  return at;
+ }
+ // Takes the pivot of unknown `k` in the pattern. Returns its row, its columns and the rows below.
+ take(k,pick){
+  const {size,words,rowBits,columnBits,pending,rowAt,placeOf}=this,pivot=this.cells[this.code[pick]]/size|0,held=rowAt[k],place=placeOf[pivot],columns=[],rows=[];
+  rowAt[k]=pivot;rowAt[place]=held;placeOf[pivot]=k;placeOf[held]=place;pending[pivot>>5]&=~(1<<(pivot&31));
+  const top=pivot*words,first=k>>5;
+  for(let w=first;w<words;w++){let bits=rowBits[top+w];if(w===first)bits&=(k&31)===31?0:-1<<(k&31)+1;for(;bits!==0;bits&=bits-1)columns.push((w<<5)+lowest(bits));}
+  for(let w=0;w<words;w++)for(let bits=columnBits[k*words+w]&pending[w];bits!==0;bits&=bits-1){
+   const low=bits&-bits,i=(w<<5)+lowest(bits),own=i*words;rows.push(i);
+   // The row gains the entries of the pivot row that it did not have.
+   for(let v=first;v<words;v++){
+    let fresh=rowBits[top+v]&~rowBits[own+v];if(v===first)fresh&=-1<<(k&31);if(fresh===0)continue;rowBits[own+v]|=fresh;
+    for(;fresh!==0;fresh&=fresh-1)columnBits[((v<<5)+lowest(fresh))*words+w]|=low;
+   }
+  }
+  this.taken[k]=pick;this.depth=k+1;return {pivot,columns,rows};
+ }
+ // Writes the step of a pivot that had not come up after those before it.
+ extend(k,pick){
+  const {trail,taken}=this;let known=this.depth===k;for(let m=0;known&&m<k;m++)known=taken[m]===trail[m];
+  if(!known){this.rewind();for(let m=0;m<k;m++)this.take(m,trail[m]);}
+  const {pivot,columns,rows}=this.take(k,pick),at=this.used;
+  this.put(this.code[pick]);this.put(columns.length);this.put(rows.length);this.put(0);for(const j of columns)this.put(this.factorOf(pivot,j));
+  for(const i of rows){this.put(this.factorOf(i,k));for(const j of columns)this.put(this.factorOf(i,j));}
+  const next=k+1<this.size?this.choice(k+1):this.solution();this.code[at+3]=next;this.code[pick+1]=at;return at;
+ }
+ // For each place, forwards: the unknown of its row, how many factors come before the diagonal, and each one
+ // with its column. Then backwards, those after the diagonal, the diagonal and the unknown of the place.
+ solution(){
+  const {size,words,rowBits,rowAt,where,order}=this,at=this.used;
+  const list=(i,from,to)=>{const row=rowAt[i],found=[];for(let w=0;w<words;w++)for(let bits=rowBits[row*words+w];bits!==0;bits&=bits-1){const j=(w<<5)+lowest(bits);if(j>=from&&j<to)found.push(where[row*size+j],j);}this.put(found.length/2);for(const v of found)this.put(v);};
+  for(let i=0;i<size;i++){this.put(order[rowAt[i]]);list(i,0,i);}
+  for(let i=size-1;i>=0;i--){list(i,i+1,size);this.put(where[rowAt[i]*size+i]);this.put(order[i]);}
+  return at;
+ }
+ /** Turns `factors`, with the matrix loaded, into its factors. Returns the address of the block that solves, or 0
+  * if there is no pivot for the unknown `stuck`. */
+ run(factors){
+  if(this.used>LONGEST)this.forget();
+  const {size,keep,trail}=this;let code=this.code,at=this.start;
+  for(let k=0;k<size;k++){
+   const first=at+1,end=first+2*code[at],diagonal=Math.abs(factors[code[first]]);let best=diagonal,pick=first;
+   for(let c=first+2;c<end;c+=2){const value=Math.abs(factors[code[c]]);if(value>best){best=value;pick=c;}}
+   if(!(best>=PIVOT_FLOOR)){this.stuck=this.order[k];return 0;}
+   // The pivot stays on the diagonal while it is at least `keep` times the largest candidate.
+   if(diagonal>=keep*best)pick=first;
+   trail[k]=pick;let step=code[pick+1];if(step===0){step=this.extend(k,pick);code=this.code;}
+   const pivot=factors[code[step]],columns=code[step+1],rows=code[step+2],from=step+4,to=from+columns;at=to;
+   for(let r=0;r<rows;r++){
+    const own=code[at++],value=factors[own];if(value===0){at+=columns;continue;}
+    const factor=value/pivot;factors[own]=factor;
+    for(let c=from;c<to;c++)factors[code[at++]]-=factor*factors[code[c]];
+   }
+   at=code[step+3];
+  }
+  return at;
+ }
+}
+
+// What was worked out for a pattern serves the next simulations of the same circuit: in a live picture there
+// are several per second. The pattern of a digital circuit grows as its outputs change, so there are several.
+const PLANS=32,plans=[];
+const sameBits=(a,b)=>{for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;return true;};
+function planOf(size,pattern){
+ const at=plans.findIndex(p=>p.size===size&&sameBits(p.pattern,pattern));let plan=plans[at];
+ if(plan)plans.splice(at,1);else plan={size,pattern,sorted:null,plain:null};
+ plans.unshift(plan);if(plans.length>PLANS)plans.pop();return plan;
+}
+function eliminationOf(plan,sorted){
+ const {size,pattern}=plan,words=size+31>>5,kept=sorted?plan.sorted:plan.plain;if(kept)return kept;
+ const order=sorted?eliminationOrder(pattern,size,words):Int32Array.from({length:size},(_,i)=>i),positionOf=new Int32Array(size),placed=new Int32Array(pattern.length);for(let i=0;i<size;i++)positionOf[order[i]]=i;
+ for(let row=0;row<size;row++)for(let w=0;w<words;w++)for(let bits=pattern[row*words+w];bits!==0;bits&=bits-1){const j=positionOf[(w<<5)+lowest(bits)];placed[positionOf[row]*words+(j>>5)]|=1<<(j&31);}
+ return plan[sorted?'sorted':'plain']=new Elimination(size,placed,order,positionOf,sorted?KEEP_DIAGONAL:1);
+}
+
 export class LinearSolver {
  constructor(size){
   this.size=size;
-  this.words=size+31>>5;
-  this.values=new Float64Array(size*size);
-  this.snapshot=new Float64Array(size*size);
-  this.lu=new Float64Array(size*size);
-  this.known=new Uint8Array(size*size);
-  this.entries=[]; // row*size+column of every entry stamped so far
-  this.rowBits=new Int32Array(size*this.words);
-  this.columnBits=new Int32Array(size*this.words);
-  this.pending=new Int32Array(this.words);
-  this.rowAt=new Int32Array(size); // row of the matrix at each place of the elimination
-  this.placeOf=new Int32Array(size);
-  this.columns=new Int32Array(size);
-  this.work=new Float64Array(size);
-  this.plain=Int32Array.from({length:size},(_,i)=>i);
-  this.sorted=size>=ORDERED_SIZE?{entries:-1,order:this.plain,positionOf:this.plain}:null;
-  this.order=this.positionOf=this.plain; // unknown at each place, and the other way round
+  this.slots=new Int32Array(size*size); // place of each cell in the list, from 1 on; 0 if nothing was ever stamped there
+  this.cells=[0]; // row*size+column of each place
+  this.values=new Float64Array(size*size+1); // the first one takes what falls on the reference
+  this.snapshot=new Float64Array(size*size+1);
+  this.factors=new Float64Array(size*size+1);
+  this.work=new Float64Array(size);this.rest=new Float64Array(size);this.correction=new Float64Array(size);
+  this.high=new Float64Array(size);this.low=new Float64Array(size);
+  this.rowStart=new Int32Array(size+1);this.rowSlots=this.rowColumns=null;
+  this.arranged=-1;this.sorted=this.plain=this.elimination=null;this.solving=0;this.filled=0;
+  this.refined=size>=ORDERED_SIZE;
   this.valid=false;
   this.factorizations=0;
   this.reuses=0;
  }
- clear(){const {values,entries}=this;for(let e=0;e<entries.length;e++)values[entries[e]]=0;}
- add(row,column,value){
-  const at=row*this.size+column;
-  if(this.known[at]===0){this.known[at]=1;this.entries.push(at);}
-  this.values[at]+=value;
+ /** The place of a cell in `values`. What is outside the matrix, as the reference, shares place 0. */
+ slot(row,column){
+  const {size}=this;if(!(row>=0&&row<size&&column>=0&&column<size))return 0;
+  const at=row*size+column;let slot=this.slots[at];if(slot===0){slot=this.slots[at]=this.cells.length;this.cells.push(at);}return slot;
  }
+ clear(){this.values.fill(0,0,this.cells.length);}
+ add(row,column,value){this.values[this.slot(row,column)]+=value;}
  // The matrix as an array of rows, for the small-signal analyses.
- matrix(){return Array.from({length:this.size},(_,i)=>this.values.slice(i*this.size,(i+1)*this.size));}
+ matrix(){const {size,cells,values}=this,rows=Array.from({length:size},()=>new Float64Array(size));for(let e=1;e<cells.length;e++)rows[cells[e]/size|0][cells[e]%size]=values[e];return rows;}
  load(A){
   this.clear();const {size}=this;
   for(let i=0;i<size;i++){const row=A[i];for(let j=0;j<size;j++)if(row[j]!==0)this.add(i,j,row[j]);}
  }
  sameMatrix(){
   if(!this.valid)return false;
-  const {values,snapshot,entries}=this;
-  for(let e=0;e<entries.length;e++)if(values[entries[e]]!==snapshot[entries[e]])return false;
+  const {values,snapshot}=this,count=this.cells.length;
+  for(let e=1;e<count;e++)if(values[e]!==snapshot[e])return false;
   return true;
  }
+ // The entries by row, in the order in which they appeared, and the elimination of their pattern.
+ arrange(){
+  const {size,cells,rowStart}=this,words=size+31>>5,count=cells.length,pattern=new Int32Array(size*words);rowStart.fill(0);
+  for(let e=1;e<count;e++){const row=cells[e]/size|0,column=cells[e]-row*size;rowStart[row+1]++;pattern[row*words+(column>>5)]|=1<<(column&31);}
+  for(let i=0;i<size;i++)rowStart[i+1]+=rowStart[i];
+  const next=rowStart.slice();this.rowSlots=new Int32Array(count-1);this.rowColumns=new Int32Array(count-1);
+  for(let e=1;e<count;e++){const row=cells[e]/size|0,at=next[row]++;this.rowSlots[at]=e;this.rowColumns[at]=cells[e]-row*size;}
+  this.plan=planOf(size,pattern);this.sorted=this.plain=null;this.arranged=count;
+ }
+ // Where each entry goes among the factors.
+ program(sorted){
+  const {size,cells}=this,elimination=eliminationOf(this.plan,sorted),{where,positionOf}=elimination,target=new Int32Array(cells.length);
+  for(let e=1;e<cells.length;e++){const row=cells[e]/size|0;target[e]=where[positionOf[row]*size+positionOf[cells[e]-row*size]];}
+  return {elimination,target};
+ }
  factor(){
-  const {size,sorted,entries}=this;this.valid=false;
-  if(sorted){
-   if(sorted.entries!==entries.length){
-    const {words}=this,pattern=new Int32Array(size*words);for(const at of entries){const i=Math.floor(at/size),j=at-i*size;pattern[i*words+(j>>5)]|=1<<(j&31);}
-    sorted.order=eliminationOrder(pattern,size,words);sorted.positionOf=new Int32Array(size);for(let i=0;i<size;i++)sorted.positionOf[sorted.order[i]]=i;sorted.entries=entries.length;
-   }
-   try{this.eliminate(sorted.order,sorted.positionOf,KEEP_DIAGONAL);return;}catch(error){if(!(error instanceof SingularMatrixError))throw error;}
-   // The plain order decides, and names the same unknown as always.
-  }
-  this.eliminate(this.plain,this.plain,1);
+  this.valid=false;if(this.arranged!==this.cells.length)this.arrange();
+  if(this.refined&&this.eliminate(this.sorted??=this.program(true)))return;
+  // The plain order decides, and names the same unknown as always.
+  if(!this.eliminate(this.plain??=this.program(false)))throw new SingularMatrixError(this.plain.elimination.stuck);
  }
- // The pivot stays on the diagonal while it is at least `keep` times the largest candidate.
- eliminate(order,positionOf,keep){
-  const {size,words,values,snapshot,lu,entries,rowBits,columnBits,pending,rowAt,placeOf,columns}=this;
-  for(let i=0;i<size;i++)for(let w=0;w<words;w++)for(let bits=rowBits[i*words+w];bits!==0;bits&=bits-1)lu[i*size+(w<<5)+lowest(bits)]=0;
-  rowBits.fill(0);columnBits.fill(0);this.order=order;this.positionOf=positionOf;
-  for(let e=0;e<entries.length;e++){
-   const at=entries[e],value=values[at];snapshot[at]=value;if(value===0)continue;
-   const row=at/size|0,i=positionOf[row],j=positionOf[at-row*size];
-   lu[i*size+j]=value;rowBits[i*words+(j>>5)]|=1<<(j&31);columnBits[j*words+(i>>5)]|=1<<(i&31);
-  }
-  for(let i=0;i<size;i++)rowAt[i]=placeOf[i]=i;
-  pending.fill(-1);if(size&31)pending[words-1]=(1<<(size&31))-1;
-  for(let k=0;k<size;k++){
-   // Rows are not moved: their places are. Equal candidates go by place, as if they had been.
-   const column=k*words,diagonalSize=Math.abs(lu[rowAt[k]*size+k]);let pivot=rowAt[k],place=k,best=diagonalSize;
-   for(let w=0;w<words;w++)for(let bits=columnBits[column+w]&pending[w];bits!==0;bits&=bits-1){
-    const i=(w<<5)+lowest(bits),value=Math.abs(lu[i*size+k]);
-    if(value>best||value===best&&placeOf[i]<place){best=value;pivot=i;place=placeOf[i];}
-   }
-   if(!(best>=PIVOT_FLOOR))throw new SingularMatrixError(order[k]);
-   if(place!==k&&keep<1&&diagonalSize>=keep*best){pivot=rowAt[k];place=k;}
-   if(place!==k){const held=rowAt[k];rowAt[k]=pivot;rowAt[place]=held;placeOf[pivot]=k;placeOf[held]=place;}
-   pending[pivot>>5]&=~(1<<(pivot&31));
-   const top=pivot*size,topBits=pivot*words,diagonal=lu[top+k];let filled=0;
-   for(let w=k>>5;w<words;w++){
-    let bits=rowBits[topBits+w];if(w===k>>5)bits&=(k&31)===31?0:-1<<(k&31)+1;
-    for(;bits!==0;bits&=bits-1){const j=(w<<5)+lowest(bits);if(lu[top+j]!==0)columns[filled++]=j;}
-   }
-   for(let w=0;w<words;w++)for(let bits=columnBits[column+w]&pending[w];bits!==0;bits&=bits-1){
-    const low=bits&-bits,i=(w<<5)+lowest(bits),row=i*size,own=i*words;
-    if(lu[row+k]===0)continue;
-    const factor=lu[row+k]/diagonal;lu[row+k]=factor;
-    for(let m=0;m<filled;m++){const j=columns[m];lu[row+j]-=factor*lu[top+j];}
-    // The row gains the entries of the pivot row that it did not have.
-    for(let v=k>>5;v<words;v++){
-     let fresh=rowBits[topBits+v]&~rowBits[own+v];if(v===k>>5)fresh&=-1<<(k&31);if(fresh===0)continue;rowBits[own+v]|=fresh;
-     for(;fresh!==0;fresh&=fresh-1)columnBits[((v<<5)+lowest(fresh))*words+w]|=low;
-    }
-   }
-  }
-  this.valid=true;
-  this.factorizations++;
+ eliminate({elimination,target}){
+  // The program may find new factors on its way: those of another pattern must not be there.
+  const {values,snapshot,factors}=this,count=target.length;factors.fill(0,0,Math.max(this.filled,elimination.cells.length));
+  for(let e=1;e<count;e++){const value=values[e];snapshot[e]=value;factors[target[e]]=value;}
+  const solving=elimination.run(factors);this.filled=elimination.cells.length;if(solving===0)return false;
+  this.solving=solving;this.elimination=elimination;this.valid=true;this.factorizations++;return true;
  }
- // Solve with the stored factors. Returns a new array.
- substitute(b){
-  const {size,words,lu,rowBits,rowAt,work,order}=this;
+ /** Solves with the stored factors. */
+ substitute(b,x=new Array(this.size)){
+  const {size,work,factors,elimination:{code}}=this;let at=this.solving;
   for(let i=0;i<size;i++){
-   const row=rowAt[i],from=row*size,own=row*words,last=i>>5;let value=b[order[row]];
-   for(let w=0;w<=last;w++){
-    let bits=rowBits[own+w];if(w===last)bits&=(1<<(i&31))-1;
-    for(;bits!==0;bits&=bits-1){const j=(w<<5)+lowest(bits);value-=lu[from+j]*work[j];}
-   }
+   let value=b[code[at]];const end=at+2+2*code[at+1];
+   for(at+=2;at<end;at+=2)value-=factors[code[at]]*work[code[at+1]];
    work[i]=value;
   }
-  const x=new Array(size).fill(0);
   for(let i=size-1;i>=0;i--){
-   const row=rowAt[i],from=row*size,own=row*words,first=i>>5;let value=work[i];
-   for(let w=first;w<words;w++){
-    let bits=rowBits[own+w];if(w===first)bits&=(i&31)===31?0:-1<<(i&31)+1;
-    for(;bits!==0;bits&=bits-1){const j=(w<<5)+lowest(bits);value-=lu[from+j]*work[j];}
-   }
-   work[i]=value/lu[from+i];x[order[i]]=work[i];
+   let value=work[i];const end=at+1+2*code[at];
+   for(at++;at<end;at+=2)value-=factors[code[at]]*work[code[at+1]];
+   x[code[at+1]]=work[i]=value/factors[code[at]];at+=2;
   }
   return x;
  }
  // b - A x with twice the digits: the terms cancel almost completely, and the rest is what matters.
  residual(b,x){
-  const {size,values,entries}=this,sum=Float64Array.from(b),carry=new Float64Array(size);
-  for(let e=0;e<entries.length;e++){
-   const at=entries[e],a=values[at];if(a===0)continue;
-   const i=at/size|0,y=x[at-i*size],product=a*y;
-   let t=SPLIT*a;const ah=t-(t-a),al=a-ah;t=SPLIT*y;const yh=t-(t-y),yl=y-yh,lost=ah*yh-product+ah*yl+al*yh+al*yl;
-   const before=sum[i],after=before-product,moved=after-before;
-   carry[i]+=before-(after-moved)-(product+moved)-lost;sum[i]=after;
+  const {size,values,rowStart,rowSlots,rowColumns,high,low,rest}=this;
+  for(let j=0;j<size;j++){const y=x[j],t=SPLIT*y,h=t-(t-y);high[j]=h;low[j]=y-h;}
+  let e=0;
+  for(let i=0;i<size;i++){
+   let sum=b[i],carry=0;
+   for(const end=rowStart[i+1];e<end;e++){
+    const a=values[rowSlots[e]];if(a===0)continue;
+    const j=rowColumns[e],product=a*x[j],t=SPLIT*a,ah=t-(t-a),al=a-ah,yh=high[j],yl=low[j],lost=ah*yh-product+ah*yl+al*yh+al*yl;
+    const after=sum-product,moved=after-sum;carry+=sum-(after-moved)-(product+moved)-lost;sum=after;
+   }
+   rest[i]=sum+carry;
   }
-  for(let i=0;i<size;i++)sum[i]+=carry[i];
-  return sum;
+  return rest;
  }
- // Solve what was stamped.
- solveStamped(b){
+ /** Solves what was stamped. */
+ solveStamped(b,x=new Array(this.size)){
   if(this.sameMatrix())this.reuses++;else this.factor();
-  const x=this.substitute(b);
-  if(this.sorted){const correction=this.substitute(this.residual(b,x));for(let i=0;i<x.length;i++)if(Number.isFinite(correction[i]))x[i]+=correction[i];}
-  for(let i=0;i<x.length;i++)if(!Number.isFinite(x[i])||Math.abs(x[i])>1e12)throw new OutOfRangeError();
+  const {size}=this;this.substitute(b,x);
+  if(this.refined){const correction=this.substitute(this.residual(b,x),this.correction);for(let i=0;i<size;i++){const more=correction[i];if(more-more===0)x[i]+=more;}} // unless it is not finite
+  for(let i=0;i<size;i++)if(!(Math.abs(x[i])<=1e12))throw new OutOfRangeError();
   return x;
  }
  // A is an array of row-like arrays. It is never modified.

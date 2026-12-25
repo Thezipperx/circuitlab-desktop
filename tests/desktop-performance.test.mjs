@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {appendTrace} from '../dist/live.mjs';
 import {simulate} from '../dist/engine.mjs';
 import {loadExample} from '../dist/examples.mjs';
-import {advanceThermal,ratingsOf} from '../dist/ratings.mjs';
+import {ratingsOf} from '../dist/ratings.mjs';
+import {advanceThermal} from './reference-laws.mjs';
 import {CurrentFlowView} from '../dist/current-flow.mjs';
 
 function referenceAppend(previous,incoming,span,maxPoints=96000){

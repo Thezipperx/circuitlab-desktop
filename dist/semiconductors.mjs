@@ -57,13 +57,29 @@ export function diodeEvaluate(voltage,model){
  return {current:current+GMIN*voltage,conductance:conductance+GMIN};
 }
 
-// A junction that conducts keeps a charge, `transit` times its current, and does not block until it is
-// gone: that is what makes a rectifier slow. With dQ/dt = transit·(alpha·i + beta) the same closed form
-// gives the current of the junction, and the terminals carry both.
-export function chargedDiode(voltage,model,transit,{alpha,beta}){
+// The same law for many parts at once, and that of a junction that keeps a charge: `transit` times its current.
+// It does not block until the charge is gone, which is what makes a rectifier slow. With dQ/dt = transit·(alpha·i +
+// beta) the same closed form gives the current of the junction, and the terminals carry both.
+//
+// What does not change from one voltage to the next is worked out beforehand and kept in a stretch of `laws` that
+// starts at `at`; the answer goes to `out`: current, conductance and, with charge, the current of the junction.
+export const LAW=12;
+export function setLaw(laws,at,{saturation,nvt,rs}){
+ const scale=nvt/rs;laws[at]=scale;laws[at+1]=Math.log(saturation/scale);laws[at+2]=saturation*rs;laws[at+3]=nvt;laws[at+4]=rs;laws[at+5]=saturation;
+}
+export function diodeInto(out,laws,at,voltage){
+ const w=wrightOmega(laws[at+1]+(voltage+laws[at+2])/laws[at+3]);
+ out[0]=laws[at]*w-laws[at+5]+GMIN*voltage;out[1]=w/(laws[at+4]*(1+w))+GMIN;
+}
+/** The charge of a junction in a step: alpha and beta are those of the integration formula. */
+export function setCharge(laws,at,transit,alpha,beta){
  // Next to an edge the step is tiny and both terms are huge: the leakage stays out of the product.
- const grow=1+alpha*transit,held=beta*transit,{current,conductance}=junctionLaw(voltage-model.rs*held,model,model.rs*grow);
- return {current:current*grow+held+GMIN*voltage,conductance:conductance*grow+GMIN,junction:current};
+ const grow=1+alpha*transit,longer=laws[at+4]*grow,scale=laws[at+3]/longer;
+ laws[at+6]=scale;laws[at+7]=Math.log(laws[at+5]/scale);laws[at+8]=laws[at+5]*longer;laws[at+9]=longer;laws[at+10]=grow;laws[at+11]=beta*transit;
+}
+export function chargedInto(out,laws,at,voltage){
+ const grow=laws[at+10],held=laws[at+11],w=wrightOmega(laws[at+7]+(voltage-laws[at+4]*held+laws[at+8])/laws[at+3]),junction=laws[at+6]*w-laws[at+5];
+ out[0]=junction*grow+held+GMIN*voltage;out[1]=w/(laws[at+9]*(1+w))*grow+GMIN;out[2]=junction;
 }
 
 // The core of a coil stores a flux in proportion to the current up to a point; past it, the coil is worth a

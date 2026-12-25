@@ -45,6 +45,14 @@ export function nextArrival(s){
  for(const p of Object.values(s.ports||{}))if(p.frame)next=Math.min(next,p.frame.at+(FRAME-.5)/p.baud);
  return next;
 }
+// Whether reading the lines at a time would leave everything as it is.
+export function quietPorts(s,time,level){
+ for(const port in s.ports){
+  const p=s.ports[port];if(p.tx!==null){const line=s.pins[p.tx].uart;if(line?.frames.length&&line.frames[0].at+FRAME*line.bit<time-1e-9)return false;}
+  if(p.rx!==null&&(p.frame||level(p.rx)!==p.last))return false;
+ }
+ return true;
+}
 // Reads the lines up to a time. The level only changes at this instant: before it, it was the last one.
 export function receive(s,time,level){
  for(const port in s.ports){

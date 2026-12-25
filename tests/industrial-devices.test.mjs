@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {makeComponent,pins} from '../dist/catalog.mjs';
 import {buildIndustrial,industrialCatalog,industrialPins} from '../dist/industrial-devices.mjs';
 import {buildElectromechanical} from '../dist/electromechanical-devices.mjs';
-import {descriptorCurrents} from '../dist/device-core.mjs';
+import {descriptorCurrents} from './reference-laws.mjs';
 import {loadExample} from '../dist/examples.mjs';
 import {industrialStarterExample} from '../dist/industrial-examples.mjs';
 import {simulate,checkCircuit} from '../dist/engine.mjs';

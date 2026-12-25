@@ -39,8 +39,8 @@ test('a change in the circuit does not wait for a long calculation that lost its
 test('the worker reports a long run several times before its result, and not a short one',{timeout:60000},async()=>{
  const url=new URL('../dist/simulation-worker.mjs',import.meta.url).href,run=message=>new Promise((done,fail)=>{const w=new Worker(`const {parentPort}=require('node:worker_threads');globalThis.self={postMessage:m=>parentPort.postMessage(m)};import(${JSON.stringify(url)}).then(()=>{parentPort.on('message',data=>self.onmessage({data}));parentPort.postMessage('listo');});`,{eval:true}),got=[];w.on('error',fail);w.on('message',m=>{if(m==='listo'){w.postMessage(message);return;}got.push(m);if(m.result||m.error){w.terminate();done(got);}});});
  const quick=await run({id:1,progress:true,project:circuit(),options:{mode:'transient',duration:.01,steps:50}});assert.equal(quick.length,1);assert.ok(quick[0].result);
- const amp=JSON.parse(fs.readFileSync(new URL('../dist/circuitos/amplificador-de-audio.circuitlab',import.meta.url),'utf8')),long=await run({id:2,progress:true,project:amp,options:{...amp.simulation,duration:.02,steps:700}});
- assert.ok(long.length>3,String(long.length));assert.ok(long.at(-1).result);assert.ok(long.slice(0,-1).every((m,i)=>m.id===2&&m.duration===.02&&m.progress<1&&(i===0||m.progress>long[i-1].progress)));
+ const amp=JSON.parse(fs.readFileSync(new URL('../dist/circuitos/amplificador-de-audio.circuitlab',import.meta.url),'utf8')),long=await run({id:2,progress:true,project:amp,options:{...amp.simulation,duration:.08,steps:2800}});
+ assert.ok(long.length>3,String(long.length));assert.ok(long.at(-1).result);assert.ok(long.slice(0,-1).every((m,i)=>m.id===2&&m.duration===.08&&m.progress<1&&(i===0||m.progress>long[i-1].progress)));
 });
 test('a chosen duration is kept beside a fast source; only the default one adapts to it',async()=>{
  const {samplingPlan}=await import('../dist/sampling.mjs'),open=name=>JSON.parse(fs.readFileSync(new URL('../dist/circuitos/'+name,import.meta.url),'utf8'));

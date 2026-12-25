@@ -1,6 +1,6 @@
 // Parts that cross an isolation barrier or turn current into movement or a trigger: digital
 // isolators, logic optocouplers, stepper motors and unijunction transistors.
-import {Device,complete,floored} from './device-core.mjs';
+import {answer,complete,floored} from './device-core.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false,options=null)=>({label,value,unit,min,max,integer,...(options?{options}:{})});
 const pin=(x,y,name)=>({x,y,name});
@@ -39,18 +39,18 @@ const pushPull=(d,out,ground,supply,high,resistance)=>{const g=1/resistance;if(h
 
 export function buildCoupled(component,context){
  if(!Object.hasOwn(coupledDefinitions,component.type))return null;
- const c=complete(component,defaults),d=new Device(c,floored(context)),{prior,dc,dt}=d;
+ const c=complete(component,defaults),d=answer(c,floored(context)),{prior,dc}=d,dt=c.type==='digiso'?0:d.dt;
  switch(c.type){
  case 'digiso':{
-  const sides=[[0,1,2],[3,4,5]],live=sides.map(([s,g])=>d.diff(s,g)>1.5),channels=(c.elements||[['i',6,7,0],['i',8,9,1]]).filter(e=>e[0]==='i');
+  const sides=[[0,1,2],[3,4,5]],live=sides.map(([s,g])=>d.over(s,g,1.5)),channels=(c.elements||[['i',6,7,0],['i',8,9,1]]).filter(e=>e[0]==='i');
   sides.forEach(([s,g,e],k)=>{d.input(s,g);d.resistor(e,s,1e6);d.input(g,-1,1e12);d.consume(s,g,c.quiescentCurrent,live[k]);});
   const levels=channels.map(([,from,to,way])=>{
-   const [s,g]=sides[way?1:0],[os,og,oe]=sides[way?0:1],high=live[way?1:0]?d.diff(from,g)>d.diff(s,g)/2:!!c.defaultLevel;
+   const [s,g]=sides[way?1:0],[os,og,oe]=sides[way?0:1],high=live[way?1:0]?d.overSpan(from,g,s,.5):!!c.defaultLevel;
    d.input(from,g);
-   if(!live[way?0:1]||d.diff(oe,og)<d.diff(os,og)/2){d.input(to,og);return null;}
+   if(!live[way?0:1]||d.underSpan(oe,og,os,.5)){d.input(to,og);return null;}
    pushPull(d,to,og,os,high,c.outputResistance);return high;
   });
-  const [,,to,way]=channels[0];d.voltage={p:to,n:sides[way?0:1][1]};d.currentPin=to;d.meta={powered:live.every(Boolean),outputs:levels};break;
+  const [,,to,way]=channels[0];d.voltage={p:to,n:sides[way?0:1][1]};d.currentPin=to;d.meta={powered:live.every(Boolean),outputs:levels};return d.describe(2);
  }
  case 'logicopto':{
   const [anode,cathode,vcc,en,out,ground]=[0,1,2,3,4,5],i=d.diode(anode,cathode,c.forwardVoltage,15),drive=dc?i:prior.input??i,lit=drive>=c.value*(prior.lit?c.hysteresis:1),powered=d.diff(vcc,ground)>2;
@@ -74,21 +74,21 @@ export function buildCoupled(component,context){
   const slope=[-k*Math.sin(teeth*angle),k*Math.cos(teeth*angle)],store=dc?0:c.inductance/dt,g=1/(c.windingResistance+store);let loss=0;
   const currents=windings.map(([p,n,phase,sign],j)=>{const i=d.branch(p,n,g,sign*speed*slope[phase]-store*old[j]);loss+=i*i*c.windingResistance;return i;});
   d.input(half?1:0,-1,1e11);d.input(half?4:2,-1,1e11);
-  d.next={currents,angle,speed};d.voltage={p:0,n:1};d.currentPin=0;
+  d.next={currents,angle,speed};d.voltage={p:0,n:1};d.currentPin=0;d.steady=1;
   const steps=angle*c.value/(2*Math.PI);d.meta={active:Math.abs(speed)>1e-3,rotationAngle:angle,angle:angle*180/Math.PI,steps,rpm:speed*30/Math.PI,torque:push(angle),phaseCurrents:before,dissipatedPower:loss};break;
  }
  case 'ujt':{
   const [e,b2,b1]=[0,1,2],on=dc?false:prior.on?prior.current>c.valleyCurrent:prior.ready===true,upper=c.interbaseResistance*(1-c.value),lower=c.interbaseResistance*c.value;
   let i;
-  if(on){d.resistor(b2,b1,upper);i=d.branch(e,b1,d.diff(e,b1)>c.onVoltage?1/c.onResistance:1e-9,d.diff(e,b1)>c.onVoltage?c.onVoltage:0);}
+  if(on){const past=d.over(e,b1,c.onVoltage);d.resistor(b2,b1,upper);i=d.branch(e,b1,past?1/c.onResistance:1e-9,past?c.onVoltage:0);}
   else{d.resistor(b2,b1,upper+lower);i=d.branch(e,b1,1e-9);}
-  d.next={on,current:i,restart:on||!!prior.on||(!on&&prior.ready===true),ready:!on&&d.diff(e,b1)>=c.value*d.diff(b2,b1)+.6&&d.diff(b2,b1)>1};d.voltage={p:e,n:b1};d.currentPin=e;d.meta={active:on,emitterCurrent:i};break;
+  d.next={on,current:i,restart:on||!!prior.on||(!on&&prior.ready===true),ready:!on&&d.diff(e,b1)>=c.value*d.diff(b2,b1)+.6&&d.diff(b2,b1)>1};d.voltage={p:e,n:b1};d.currentPin=e;d.meta={active:on,emitterCurrent:i};d.steady=1;break;
  }
  default:{ // put
-  const [a,g,k]=[0,1,2],on=dc?false:prior.on?prior.current>c.valleyCurrent:prior.ready===true,v=d.diff(a,k),i=on?d.branch(a,k,v>c.onVoltage?1/c.onResistance:1e-9,v>c.onVoltage?c.onVoltage:0):d.branch(a,k,1e-9);
+  const [a,g,k]=[0,1,2],on=dc?false:prior.on?prior.current>c.valleyCurrent:prior.ready===true,v=d.diff(a,k),past=on&&d.over(a,k,c.onVoltage),i=on?d.branch(a,k,past?1/c.onResistance:1e-9,past?c.onVoltage:0):d.branch(a,k,1e-9);
   if(on)d.resistor(g,k,20);else d.input(g,k,1e10);
-  d.next={on,current:i,restart:on||!!prior.on||(!on&&prior.ready===true),ready:!on&&d.diff(a,g)>=c.value&&v>c.onVoltage};d.voltage={p:a,n:k};d.currentPin=a;d.meta={active:on,anodeCurrent:i};
+  d.next={on,current:i,restart:on||!!prior.on||(!on&&prior.ready===true),ready:!on&&d.diff(a,g)>=c.value&&v>c.onVoltage};d.voltage={p:a,n:k};d.currentPin=a;d.meta={active:on,anodeCurrent:i};d.steady=1;
  }
  }
- return d.describe();
+ return d.describe(d.steady);
 }

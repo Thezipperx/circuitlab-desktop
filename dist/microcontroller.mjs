@@ -1,4 +1,4 @@
-import {Device,remember} from './device-core.mjs';
+import {answer,remember} from './device-core.mjs';
 import {compileSketch,advanceSketch} from './sketch-runtime.mjs';
 import {boardSpecs,boardPins,defaultSketches} from './mcu-board.mjs';
 import {lineLevel,nextLineEdge,nextArrival} from './serial-line.mjs';
@@ -44,29 +44,43 @@ export function nextMicrocontrollerEventTime(c,prior={},after,dc=false){
 export const usesBus=(c,attached)=>{try{const p=program(c),b=boardSpecs[c.type];return p.wired||p.serial&&(p.modules.includes('SoftwareSerial.h')||/Serial\d\s*\.\s*(begin\s*\([^;]*,|set[RT]X)/.test(p.source)||b.uarts.some(pins=>pins.some(pin=>pin!==null&&attached?.[b.gpioToTerminal[pin]])));}catch{return false;}};
 // The solver asks several times for the same instant, always with the same frozen levels.
 const advanced=new WeakMap();
-function advanceOnce(c,compiled,runtime,env,sample){const old=advanced.get(c);if(old&&runtime&&old.runtime===runtime&&old.compiled===compiled&&old.time===env.time&&old.input===env.serialInput&&old.sample.length===sample.length&&old.sample.every((v,i)=>v===sample[i]))return old.result;const result=advanceSketch(compiled,runtime,env);if(runtime)advanced.set(c,{runtime,compiled,time:env.time,input:env.serialInput,sample:sample.slice(),result});return result;}
+function advanceOnce(c,compiled,runtime,sample,time,input,environment){const old=advanced.get(c);if(old&&runtime&&old.runtime===runtime&&old.compiled===compiled&&old.time===time&&old.input===input&&old.sample.length===sample.length&&old.sample.every((v,i)=>v===sample[i]))return old.result;const result=advanceSketch(compiled,runtime,{time,serialInput:input,...environment()});if(runtime)advanced.set(c,{runtime,compiled,time,input,sample:sample.slice(),result});return result;}
+// What each type of board has always: its GPIO with their terminals, and the pins that only leak.
+const layouts=new Map();
+function layoutOf(type){
+ let layout=layouts.get(type);if(layout)return layout;
+ const b=boardSpecs[type],list=boardPins[type],own=[b.supplyTerminal,b.resetTerminal,b.regulator?.input,b.regulator?.output,...b.groundPins];
+ layouts.set(type,layout={aref:list.findIndex(p=>p.name==='AREF'),gpio:Object.entries(b.gpioToTerminal),idle:list.filter(p=>p.gpio===null&&!own.includes(p.index)).map(p=>p.index)});return layout;
+}
 export function buildMicrocontroller(c,context){
- const b=boardSpecs[c.type];if(!b)return null;const aref=boardPins[c.type].findIndex(p=>p.name==='AREF'),d=new Device(c,context),g=b.groundTerminal,s=b.supplyTerminal,r=b.resetTerminal,sample=context.holdSequential?(context.acceptedV||context.v):(context.sampleV||context.v),at=i=>sample[i]||0,rail=Math.max(0,d.diff(s,g)),supply=at(s)-at(g),powered=supply>b.voltage*.5,reset=at(r)-at(g)<supply*.3;
- const nominal=b.voltage,resistance=c.outputResistance||b.resistance,prior=context.prior||{},compiled=program(c);
+ const b=boardSpecs[c.type];if(!b)return null;
+ const {aref,gpio,idle}=layoutOf(c.type),d=answer(c,context),g=b.groundTerminal,s=b.supplyTerminal,r=b.resetTerminal,held=context.holdSequential,frozen=held?context.acceptedV:context.sampleV,sample=frozen||context.v,at=i=>sample[i]||0,supply=at(s)-at(g),powered=supply>b.voltage*.5,reset=at(r)-at(g)<supply*.3;
+ const resistance=c.outputResistance||b.resistance,prior=context.prior||{},compiled=program(c),{dc}=context;
  d.input(s,g);d.resistor(r,s,10000);d.input(r,g);for(const ground of b.groundPins)if(ground!==g)d.resistor(ground,g,.001);
  // The UNO exposes its onboard 3.3 V regulator; the Dev Module exposes 5 V
  // feeding the 3.3 V rail. All regulators draw their delivered pin current.
- if(b.regulator?.output!==undefined){const high=rail>=3.3,ratio=high?0:1,target=high?3.3:rail,G=1/5;d.branch(1,g,G,high?3.3:0);if(ratio)d.coupled(1,g,s,g,-G);if(d.diff(1,g)<target){d.current(s,g,G*(high?3.3:0));if(ratio)d.coupled(s,g,s,g,G);d.coupled(s,g,1,g,-G);}}
- for(const p of boardPins[c.type])if(p.gpio===null&&![s,r,b.regulator?.input,b.regulator?.output,...b.groundPins].includes(p.index))d.input(p.index,g);
+ if(b.regulator?.output!==undefined){const high=!d.under(s,g,3.3),G=1/5;d.branch(1,g,G,high?3.3:0);if(!high)d.coupled(1,g,s,g,-G);if(high?d.under(1,g,3.3):d.underRail(1,g,s,1)){d.current(s,g,G*(high?3.3:0));if(!high)d.coupled(s,g,s,g,G);d.coupled(s,g,1,g,-G);}}
+ for(const pin of idle)d.input(pin,g);
  for(const linked of b.linked||[])d.resistor(linked,s,.1);
- if(b.regulator?.input!==undefined){const vin=b.regulator.input;d.input(vin,g);if(d.diff(vin,g)>1){const high=d.diff(vin,g)>=4.3,G=1/1,target=high?3.3:Math.max(0,d.diff(vin,g)-1);if(target>0){d.branch(s,g,G,high?3.3:-1);if(!high)d.coupled(s,g,vin,g,-G);if(d.diff(s,g)<target){d.current(vin,g,G*(high?3.3:-1));if(!high)d.coupled(vin,g,vin,g,G);d.coupled(vin,g,s,g,-G);}}}}
+ if(b.regulator?.input!==undefined){const vin=b.regulator.input;d.input(vin,g);if(d.over(vin,g,1)){const high=!d.under(vin,g,4.3),G=1/1;d.branch(s,g,G,high?3.3:-1);if(!high)d.coupled(s,g,vin,g,-G);if(high?d.under(s,g,3.3):d.decide(()=>d.diff(s,g)<d.diff(vin,g)-1)){d.current(vin,g,G*(high?3.3:-1));if(!high)d.coupled(vin,g,vin,g,G);d.coupled(vin,g,s,g,-G);}}}
  let runtime=prior.runtime||null,bootTime=prior.bootTime??context.time;
  const enabled=powered&&!reset;
- if(!context.holdSequential){if(!enabled){runtime=null;bootTime=context.time;}else if(!context.dc){if(prior.powered!==true||prior.reset===true||runtime?.identity!==compiled.identity||prior.programRevision!==(c.programRevision||0)){runtime=null;bootTime=context.time;}const voltages=Object.fromEntries(Object.entries(b.gpioToTerminal).map(([pin,terminal])=>[pin,at(terminal)-at(g)]));runtime=advanceOnce(c,compiled,runtime,{time:Math.max(0,context.time-bootTime),voltages,attached:pin=>context.attached?.[b.gpioToTerminal[pin]]===true,serialInput:c.serialInput||'',referenceVoltage:supply,...(aref>=0?{arefVoltage:at(aref)-at(g)}:{}),...(prior.eeprom?{eeprom:prior.eeprom}:{}),maxInstructions:4096},sample);}else runtime=null;}
+ if(!held){
+  if(!enabled){runtime=null;bootTime=context.time;}
+  else if(!dc){
+   if(prior.powered!==true||prior.reset===true||runtime?.identity!==compiled.identity||prior.programRevision!==(c.programRevision||0)){runtime=null;bootTime=context.time;}
+   runtime=advanceOnce(c,compiled,runtime,sample,Math.max(0,context.time-bootTime),c.serialInput||'',()=>({voltages:pin=>{const terminal=b.gpioToTerminal[pin];return terminal===undefined?undefined:at(terminal)-at(g);},attached:pin=>context.attached?.[b.gpioToTerminal[pin]]===true,referenceVoltage:supply,...(aref>=0?{arefVoltage:at(aref)-at(g)}:{}),...(prior.eeprom?{eeprom:prior.eeprom}:{}),maxInstructions:4096}));
+  }else runtime=null;
+ }
  // A DC analysis is an electrical operating point: firmware time does not run.
- const active=enabled&&runtime&&!runtime.error&&!runtime.halted;
- const warnings=context.dc?['El análisis DC no ejecuta firmware; elegí Transitorio para avanzar el programa.']:[];
- for(const [gpio,terminal]of Object.entries(b.gpioToTerminal)){
-  const pin=active?runtime.pins?.[gpio]:null;
+ const active=enabled&&runtime&&!runtime.error&&!runtime.halted,pins=active?runtime.pins:null,now=Math.max(0,context.time-bootTime),G=1/resistance;
+ const warnings=dc?['El análisis DC no ejecuta firmware; elegí Transitorio para avanzar el programa.']:[];
+ for(let k=0;k<gpio.length;k++){
+  const [name,terminal]=gpio[k],pin=pins?.[name];
   if(pin?.mode==='OUTPUT'){
-   const level=gpioLevel(pin,Math.max(0,context.time-bootTime)),G=1/resistance;
+   const level=gpioLevel(pin,now);
    d.branch(terminal,g,G);d.coupled(terminal,g,s,g,-G*level);
-   if(d.diff(terminal,g)<rail*level){d.coupled(s,g,s,g,G*level);d.coupled(s,g,terminal,g,-G);}
+   if(d.underRail(terminal,g,s,level)){d.coupled(s,g,s,g,G*level);d.coupled(s,g,terminal,g,-G);}
    if(!context.followsEdges&&(pin.pwm?.frequency||pin.tone?.frequency)&&context.dt*(pin.pwm?.frequency||pin.tone?.frequency)>1/16)warnings.push('PWM/tono: reducí el paso a 1/16 del período o menos para representar los pulsos sin aliasing.');
   }else{d.input(terminal,g);if(pin?.mode==='INPUT_PULLUP')d.resistor(terminal,s,30000);if(pin?.mode==='INPUT_PULLDOWN')d.resistor(terminal,g,45000);}
  }
@@ -79,6 +93,8 @@ export function buildMicrocontroller(c,context){
  // The EEPROM outlives a reset and a cut of the supply.
  const eeprom=runtime?.eeprom??prior.eeprom;
  d.next={powered,reset,bootTime,runtime,programRevision:c.programRevision||0,...(eeprom?{eeprom}:{})};d.voltage={p:s,n:g};d.currentPin=s;
- d.meta={powered,reset,board:b.name,running:!!active&&!runtime?.halted,uptime:runtime?.time||0,serialOutput:runtime?.serialOutput||'',runtimeError,pins:runtime?.pins||{},budgetExhausted:runtime?.budgetExhausted||false,led:!!(active&&runtime.pins?.[b.ledPin]&&gpioLevel(runtime.pins[b.ledPin],Math.max(0,context.time-bootTime))),warnings:[...new Set(warnings)],dcFirmwareStopped:!!context.dc};
- return d.describe();
+ if(warnings.length||runtimeError)d.notes=[...warnings,runtimeError];
+ d.show=()=>({powered,reset,board:b.name,running:!!active&&!runtime?.halted,uptime:runtime?.time||0,serialOutput:runtime?.serialOutput||'',runtimeError,pins:runtime?.pins||{},budgetExhausted:runtime?.budgetExhausted||false,led:!!(active&&runtime.pins?.[b.ledPin]&&gpioLevel(runtime.pins[b.ledPin],now)),warnings:[...new Set(warnings)],dcFirmwareStopped:!!dc});
+ // Its decisions come from the frozen levels, and what enters the equations changes only at a threshold.
+ return d.describe(frozen?2:0);
 }

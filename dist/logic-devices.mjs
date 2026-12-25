@@ -1,7 +1,7 @@
 // Logic families 74xx and CD4000 written as one table: each row says what a chip does with
 // its input levels and, for sequential ones, how its state moves. Every part has explicit
 // supply terminals. `pads` are the standard package pins: inputs, VCC, GND, outputs.
-import {Device,complete} from './device-core.mjs';
+import {answer,complete} from './device-core.mjs';
 import {poweredOutput} from './supply-devices.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false)=>({label,value,unit,min,max,integer});
@@ -192,30 +192,29 @@ function stepped(r,state,levels,before,rise,fall){
 }
 export function buildLogic(component,context){
  if(!Object.hasOwn(rows,component.type))return null;
- const r=rows[component.type],c=complete(component,defaults),d=new Device(c,context),n=r.inputs.length,s=n,g=n+1,first=n+2,{prior,dc}=d;
- const rail=Math.max(0,d.diff(s,g)),powered=rail>.5,live=Array.from({length:n},(_,k)=>d.diff(k,g)>rail/2);
+ const r=rows[component.type],c=complete(component,defaults),d=answer(c,context),n=r.inputs.length,s=n,g=n+1,first=n+2,{prior,dc}=d;
+ const powered=d.over(s,g,.5),live=Array.from({length:n},(_,k)=>d.overRail(k,g,s,.5));
  let state=prior.state||0,discharging=prior.discharging||false;
  // State moves on the solution frozen before this instant, so that chained parts see the
  // levels their neighbours had before the edge.
  if((r.step||r.timing)&&!d.holdSequential){
-  const v=d.sampleV||d.v,at=i=>(v[i]||0)-(v[g]||0),span=at(s),levels=Array.from({length:n},(_,k)=>at(k)>span/2),before=prior.levels||[];
+  const on=d.saw(s,g,.5),levels=Array.from({length:n},(_,k)=>d.sawSpan(k,g,s,.5)),before=prior.levels||[];
   const rise=k=>!dc&&before[k]===false&&levels[k],fall=k=>!dc&&before[k]===true&&!levels[k];
-  if(!(span>.5)){state=0;discharging=false;}
+  if(!on){state=0;discharging=false;}
   else if(r.timing){
-   const charge=at(r.timing.pin);
    if(r.reset(levels)){state=0;discharging=false;}
    else if((!r.once||!state)&&r.trigger(levels,rise,fall)){state=1;discharging=true;}
-   else if(discharging&&charge<span*DISCHARGED)discharging=false;
-   else if(state&&!discharging&&charge>span*r.timing.threshold)state=0;
+   else if(discharging&&d.sawBelowSpan(r.timing.pin,g,s,DISCHARGED))discharging=false;
+   else if(state&&!discharging&&d.sawSpan(r.timing.pin,g,s,r.timing.threshold))state=0;
   }else state=stepped(r,state,levels,before,rise,fall);
-  d.next={state,levels:span>.5?levels:[],...(r.timing?{discharging,restart:discharging||!!prior.discharging}:{})};
+  d.next={state,levels:on?levels:[],...(r.timing?{discharging,restart:discharging||!!prior.discharging}:{})};
  }
  for(let k=0;k<n;k++)d.input(k,g);
  d.input(s,g);
  d.consume(s,g,c.quiescentCurrent,powered);
  // The step that ends the discharge still belongs to it.
  if(r.timing&&(discharging||prior.discharging))d.resistor(r.timing.pin,g,DISCHARGE);
- const out=powered?r.rule(live,state,r.readsOutputs?r.outputs.map((_,k)=>d.diff(first+k,g)>rail/2):null):z(r.outputs.length);
+ const out=powered?r.rule(live,state,r.readsOutputs?r.outputs.map((_,k)=>d.overRail(first+k,g,s,.5)):null):z(r.outputs.length);
  out.forEach((level,k)=>{
   if(level===null)d.input(first+k,g);
   else if(r.open){if(level)d.input(first+k,g,1e9);else d.resistor(first+k,g,c.outputResistance);}
@@ -223,8 +222,8 @@ export function buildLogic(component,context){
  });
  // Terminals beyond the outputs are ground inside the package.
  for(let k=first+r.outputs.length;k<d.v.length;k++)d.resistor(k,g,1);
- d.voltage={p:first,n:g};d.currentPin=s;d.meta={powered,implicitSupply:false,supplyVoltage:rail,outputs:out,...(r.step?{count:state}:{})};
- return d.describe();
+ d.voltage={p:first,n:g};d.currentPin=s;d.show=()=>({powered,implicitSupply:false,supplyVoltage:Math.max(0,d.diff(s,g)),outputs:out,...(r.step?{count:state}:{})});
+ return d.describe(2);
 }
 // Levels at the initial instant, so that the first edge is not lost.
 export function seedLogic(component,level){
