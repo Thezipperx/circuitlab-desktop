@@ -42,7 +42,7 @@ test('LM35: 0–150°C con traducción de referencia, carga finita y corriente d
  assert.equal(run('lm35',[3.3,0,0]).meta.supplyValid,false);
 });
 test('LM317: referencia diferencial, dropout, IADJ y conservación de corriente sin GND implícito',()=>{
- for(const adj of [0,3,8])for(const input of [adj+1,adj+2.5,adj+9]){const ref=Math.min(1.25,Math.max(0,input-adj-2)),out=adj+ref-.0005,v=[input,out,adj],d=run('lm317',v),i=descriptorCurrents(d,v);near(target(d,1,v),ref);near(i.reduce((a,b)=>a+b),0);if(ref>0){near(i[0],.01+.00005*ref/1.25);near(i[2],-.00005*ref/1.25);}assert.equal(d.meta.regulated,input-adj>=3.25);}
+ for(const adj of [0,3,8])for(const input of [adj+1,adj+2.5,adj+9]){const ref=Math.min(1.25,Math.max(0,input-adj-2)),ro=.004,out=adj+ref-.01*ro,v=[input,out,adj],d=run('lm317',v,{},{component:{outputResistance:ro}}),i=descriptorCurrents(d,v);near(target(d,1,v),ref);near(i.reduce((a,b)=>a+b),0);if(ref>0){near(i[0],.01+.00005*ref/1.25);near(i[2],-.00005*ref/1.25);}assert.equal(d.meta.regulated,input-adj>=3.25);}
 });
 test('L293D: tabla de ambos puentes, enables, doble rail y energía terminal',()=>{
  for(let mask=0;mask<16;mask++)for(let enable=0;enable<4;enable++){const v=[mask&1?5:0,mask&2?5:0,enable&1?5:0,mask&4?5:0,mask&8?5:0,enable&2?5:0,5,12,0,...Array(4).fill(0)],d=run('l293d',v);for(let i=0;i<4;i++){const g=d.branches.find(b=>b.p===9+i)?.g;near(g,enable&(i<2?1:2)?.5:1e-9);if(enable&(i<2?1:2)){const cur=descriptorCurrents(d,v)[9+i],expect=mask&(1<<i)?10.8:1.2;near(-cur/.5,expect);}}near(descriptorCurrents(d,v).reduce((a,b)=>a+b),0);}

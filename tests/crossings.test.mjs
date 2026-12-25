@@ -64,3 +64,12 @@ test('with more edges than fit, the capture keeps none instead of a part',()=>{
  const parts=[ref(.37),saw({frequency:20000}),...comparators.comparator,...filter],short=run(circuit(...parts),.001,40,{captureEvents:true,compactCapture:true});assert.ok(short.series.some(s=>s.edge));
  const long=run(circuit(...parts),.15,300,{captureEvents:true,compactCapture:true});assert.equal(long.series.length,301);assert.ok(!long.series.some(s=>s.event));
 });
+test('an RC oscillator made with gates keeps its frequency whatever the samples per cycle',()=>{
+ // Crossing the threshold pushes the input far away: that is not the jump of another chip.
+ const a=400/30800,tau=30800*1.5e-9,start=(2.5-5*a)/(1-a),period=2*tau*Math.log((5+start)/(5-start)),N=Array.from({length:12},(_,i)=>'N'+i);
+ for(const perCycle of [2.3,6.6,10]){
+  const p=circuit(c('cd4060','U1',5,['OSC','GND','VCC','GND','PN','PH','','','','','','','','','','']),c('resistor','R1',270000,['OSC','OX']),c('resistor','R2',30000,['PN','OX']),c('capacitor','C1',1.5e-9,['PH','OX']),c('cd4040','U2',5,['PH','GND','VCC','GND',...N]));
+  const duration=.05,r=simulate(p,{mode:'transient',duration,steps:Math.round(duration/period*perCycle),timestep:'adaptive'}),v=r.readings.U2.pinVoltages,count=N.reduce((s,_,i)=>s+(v[4+i]>2.5?2**i:0),0);
+  assert.ok(Math.abs(count-duration/period)<3,`${perCycle}: ${count} de ${duration/period}`);
+ }
+});

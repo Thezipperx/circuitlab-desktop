@@ -1,6 +1,6 @@
 # Circuitos de ejemplo grandes
 
-Diez proyectos para exigir el simulador. Se abren con Archivo → Abrir y se calculan con el botón Simular. Necesitan la versión 0.28.0 o una posterior: con las anteriores algunos no llegan al final o dan resultados equivocados.
+Dieciséis proyectos para exigir el simulador. Se abren con Archivo → Abrir y se calculan con el botón Simular. Necesitan la versión 0.29.0 o una posterior: con las anteriores algunos no llegan al final o dan resultados equivocados.
 
 | Archivo | Qué exige | Componentes | Captura | Tiempo de cálculo |
 |---|---|---|---|---|
@@ -14,6 +14,12 @@ Diez proyectos para exigir el simulador. Se abren con Archivo → Abrir y se cal
 | `control-de-potencia-ca` | Tiristores, disparadores y contactores | 81 | 100 ms | 10 s |
 | `mesa-posicionadora` | Motores, sensores y memoria | 65 | 100 ms | 15 s |
 | `amplificador-clase-d` | PWM con comparadores y realimentación | 78 | 3 ms | 30 s |
+| `anillo-de-seis-placas` | Seis microcontroladores y puertos serie | 38 | 90 ms | 10 s |
+| `emisora-y-receptor-am` | Resonador, radiofrecuencia y válvulas | 63 | 8 ms | 45 s |
+| `adquisidor-de-16-canales` | Sensores, multiplexores y siete fuentes | 102 | 9 ms | 25 s |
+| `multiplicador-serie` | Aritmética secuencial y enlace serie | 60 | 5,2 ms | 10 s |
+| `banco-de-contadores` | Veinte tipos de contadores en cascada | 90 | 30 ms | 30 s |
+| `bus-de-datos` | Tres estados, registros y selectores | 105 | 7,5 ms | 10 s |
 
 Mientras calcula, una barra muestra el avance y permite cancelar. Usá la captura única que ya viene elegida: el modo en vivo no alcanza el tiempo real con estos circuitos. Los componentes son modelos genéricos, así que sirven para estudiar, no para construir.
 
@@ -231,3 +237,106 @@ El programa lee todo, guarda un registro en la memoria y mueve los dos ejes 36 p
 Con 0,8 V de entrada a 1 kHz entrega 15,9 V de pico, unos 16 W, con 0,5 % de distorsión y 94 % de rendimiento.
 
 **Para probar:** bajá **RL1** a 2 Ω: la protección corta la salida a los 125 µs.
+
+---
+
+# Anillo de seis placas por puerto serie
+
+| Hoja | Etapa |
+|---|---|
+| 1 | Fuentes de 12 V, 5 V y 3,3 V |
+| 2 | ATmega328P: sonda DS18B20, DHT22 y potenciómetro |
+| 3 | ESP8266: sensor de luz |
+| 4 | Blue Pill: LED RGB |
+| 5 | ESP32-C3: relé que invierte un actuador lineal y tensión de la batería |
+| 6 | ESP32-S3: llave de modo |
+| 7 | Arduino Micro: muestra todo y cierra el anillo |
+
+La placa 1 mide y manda un mensaje. Cada placa controla la suma, agrega su dato y lo pasa a la siguiente a 115 200 baudios. El monitor serie de **U6** muestra todas las mediciones y el de **U1**, la vuelta completa en 13,6 ms. El osciloscopio muestra la línea serie entre las dos primeras y el actuador.
+
+**Para probar:** cambiá la velocidad en el programa de **U3**. La vuelta no termina y **U4** avisa que no entiende las tramas.
+
+---
+
+# Emisora y receptor de AM con válvulas
+
+| Hoja | Etapa |
+|---|---|
+| 1 | Alta tensión con dos diodos de vacío |
+| 2 | Oscilador con JFET y resonador cerámico de 100 kHz |
+| 3 | Modulador con CD4053 y antena |
+| 4 | Receptor sintonizado y detector |
+| 5 | Audio con LM386 |
+| 6 | Audio con triodo y pentodo |
+
+El oscilador arranca solo en medio milisegundo y queda en 101 kHz. El audio de 1 kHz llega a los dos parlantes. Al principio se ve el transitorio del transformador de salida.
+
+**Para probar:** poné **X1** en 95 kHz. La emisora queda fuera de sintonía y el audio cae unas veinte veces.
+
+---
+
+# Adquisidor analógico de 16 canales
+
+| Hoja | Etapa |
+|---|---|
+| 1 | Fuentes de ±12 V y 5 V, e inversor ICL7660 |
+| 2 y 3 | Elevador de 24 V con UC3842 y elevador integrado de 9 V |
+| 4 | Puente de galgas con amplificador de instrumentación y PT100 |
+| 5 | Fuentes de corriente con JFET y MOSFET de empobrecimiento |
+| 6 | Lazo de 4 a 20 mA leído de tres maneras |
+| 7 y 8 | Multiplexores CD4052, CD4053 y CD4067 |
+| 9 | Retención, conversor de 4 bits y su salida analógica |
+
+Los 16 canales pasan de a uno cada 0,5 ms. Todos quedan a menos de 0,25 % del valor calculado.
+
+**Para probar:** cambiá **R11**, la galga, de 353,5 Ω a 357 Ω. El canal 0 pasa de 1,24 V a 2,47 V.
+
+---
+
+# Multiplicador secuencial de 8 bits con enlace serie
+
+| Hoja | Etapa |
+|---|---|
+| 1 | Reloj de 100 kHz y secuencia de cuatro etapas |
+| 2 | Dos generadores pseudoaleatorios para los operandos |
+| 3 y 4 | Control, sumador y registros |
+| 5 | Envío y recepción en serie del producto |
+| 6 | Comparación, paridad y alarma |
+
+Multiplica sumando y desplazando, un bit por vez, y manda el resultado por un cable. **D1** se enciende si lo recibido no coincide.
+
+**Para probar:** borrá el cable que llega a la pata SER de **U39**: la alarma se enciende.
+
+---
+
+# Banco de contadores en cascada
+
+| Hoja | Etapa |
+|---|---|
+| 1 | Oscilador RC con CD4060 y cambio de sentido cada 128 pulsos |
+| 2 y 3 | Binarios que suben y reversibles |
+| 4 y 5 | Décadas reversibles, que suben, y displays |
+| 6 | Divisores con flip-flops JK y contador Johnson |
+| 7 | Decodificadores y display de ánodo común |
+| 8 | Comparación y alarma |
+
+Sirve para ver las formas de encadenar contadores: por acarreo, por flanco y con dos relojes.
+
+**Para probar:** poné **R2** en 15 kΩ: el reloj pasa de 10 a 20 kHz.
+
+---
+
+# Bus de datos de tres estados
+
+| Hoja | Etapa |
+|---|---|
+| 1 | Reloj y decodificador de 16 estados |
+| 2 y 3 | Doce chips que escriben en el mismo bus |
+| 4 | Cuatro registros y un transceptor |
+| 5 | Memoria 74HC670 y puertos de salida |
+| 6 y 7 | Cinco multiplexores y ocho decodificadores que hacen lo mismo |
+| 8 | Salida en serie por un optoacoplador y alarma |
+
+En cada estado escribe un solo chip. **D1** se enciende si un multiplexor no coincide con los demás.
+
+**Para probar:** borrá el cable de la pata 1C0 de **U45**: la alarma se enciende.

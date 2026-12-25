@@ -1,11 +1,12 @@
 import {Device,remember} from './device-core.mjs';
 import {compileSketch,advanceSketch} from './sketch-runtime.mjs';
 import {boardSpecs,boardPins,defaultSketches} from './mcu-board.mjs';
+import {lineLevel,nextLineEdge,nextArrival} from './serial-line.mjs';
 const compiledCache=new Map();
 const program=c=>remember(c,'program',()=>compiled(c));
 function compiled(c){const source=c.firmware??defaultSketches[c.type],key=c.type+':'+source+':'+JSON.stringify(c.libraries||[]);if(compiledCache.has(key))return compiledCache.get(key);const p=compileSketch(source,c.type,{libraries:c.libraries||[]});compiledCache.set(key,p);if(compiledCache.size>32)compiledCache.delete(compiledCache.keys().next().value);return p;}
 function periodicLevel(time,frequency,duty){const cycles=time*frequency,whole=Math.round(cycles),tolerance=4*Number.EPSILON*Math.max(1,Math.abs(cycles)),phase=Math.abs(cycles-whole)<=tolerance?0:cycles-Math.floor(cycles);return phase<duty-tolerance?1:0;}
-export function gpioLevel(pin,time){if(pin.dac!==null&&pin.dac!==undefined)return pin.dac;if(pin.tone){const t=pin.tone;if(t.until!==null&&t.until!==undefined&&time>=t.until)return 0;return periodicLevel(time-(t.started||0),t.frequency,.5);}if(pin.pwm){const {duty,frequency}=pin.pwm;return duty<=0?0:duty>=1?1:periodicLevel(time,frequency,duty);}return pin.digital?1:0;}
+export function gpioLevel(pin,time){if(pin.uart)return lineLevel(pin.uart,time);if(pin.dac!==null&&pin.dac!==undefined)return pin.dac;if(pin.tone){const t=pin.tone;if(t.until!==null&&t.until!==undefined&&time>=t.until)return 0;return periodicLevel(time-(t.started||0),t.frequency,.5);}if(pin.pwm){const {duty,frequency}=pin.pwm;return duty<=0?0:duty>=1?1:periodicLevel(time,frequency,duty);}return pin.digital?1:0;}
 // Preserve GPIO transitions at explicit waits and hardware PWM/tone edges.
 // Busy loops still use the bounded interpreter budget: CPU instructions do not
 // imply physical AVR/Xtensa cycle timings in this educational runtime.
@@ -27,14 +28,20 @@ export function nextMicrocontrollerEventTime(c,prior={},after,dc=false){
   const elapsed=after-bootTime-start,cycle=Math.floor(elapsed*frequency),fall=bootTime+start+(cycle+duty)/frequency,rise=bootTime+start+(cycle+1)/frequency;
   return fall>after+epsilon?fall:rise>after+epsilon?rise:bootTime+start+(cycle+2)/frequency;
  };
+ if(runtime.listening){const at=bootTime+nextArrival(runtime);if(at<Infinity)next=Math.min(next,at>after+epsilon?at:after+1e-9);}
  for(const pin of Object.values(runtime.pins||{}))if(pin.mode==='OUTPUT'){
+  if(pin.uart){
+   // Who listens notices an edge one step later, and the program may have made it just now.
+   if(nextLineEdge(pin.uart,after-bootTime-5e-10)<=after-bootTime+epsilon)next=Math.min(next,after+1e-9);
+   next=Math.min(next,bootTime+nextLineEdge(pin.uart,after-bootTime+epsilon));continue;
+  }
   if(pin.tone){const tone=pin.tone,until=tone.until===null||tone.until===undefined?Infinity:bootTime+tone.until;if(until>after+epsilon)next=Math.min(next,until,periodic(tone.frequency,.5,tone.started||0));}
   else if(pin.pwm)next=Math.min(next,periodic(pin.pwm.frequency,pin.pwm.duty));
  }
  return next;
 }
 // Whether the sketch moves lines faster than the output samples.
-export const usesBus=c=>{try{return program(c).wired;}catch{return false;}};
+export const usesBus=(c,attached)=>{try{const p=program(c),b=boardSpecs[c.type];return p.wired||p.serial&&(p.modules.includes('SoftwareSerial.h')||/Serial\d\s*\.\s*(begin\s*\([^;]*,|set[RT]X)/.test(p.source)||b.uarts.some(pins=>pins.some(pin=>pin!==null&&attached?.[b.gpioToTerminal[pin]])));}catch{return false;}};
 // The solver asks several times for the same instant, always with the same frozen levels.
 const advanced=new WeakMap();
 function advanceOnce(c,compiled,runtime,env,sample){const old=advanced.get(c);if(old&&runtime&&old.runtime===runtime&&old.compiled===compiled&&old.time===env.time&&old.input===env.serialInput&&old.sample.length===sample.length&&old.sample.every((v,i)=>v===sample[i]))return old.result;const result=advanceSketch(compiled,runtime,env);if(runtime)advanced.set(c,{runtime,compiled,time:env.time,input:env.serialInput,sample:sample.slice(),result});return result;}
@@ -50,7 +57,7 @@ export function buildMicrocontroller(c,context){
  if(b.regulator?.input!==undefined){const vin=b.regulator.input;d.input(vin,g);if(d.diff(vin,g)>1){const high=d.diff(vin,g)>=4.3,G=1/1,target=high?3.3:Math.max(0,d.diff(vin,g)-1);if(target>0){d.branch(s,g,G,high?3.3:-1);if(!high)d.coupled(s,g,vin,g,-G);if(d.diff(s,g)<target){d.current(vin,g,G*(high?3.3:-1));if(!high)d.coupled(vin,g,vin,g,G);d.coupled(vin,g,s,g,-G);}}}}
  let runtime=prior.runtime||null,bootTime=prior.bootTime??context.time;
  const enabled=powered&&!reset;
- if(!context.holdSequential){if(!enabled){runtime=null;bootTime=context.time;}else if(!context.dc){if(prior.powered!==true||prior.reset===true||runtime?.identity!==compiled.identity||prior.programRevision!==(c.programRevision||0)){runtime=null;bootTime=context.time;}const voltages=Object.fromEntries(Object.entries(b.gpioToTerminal).map(([pin,terminal])=>[pin,at(terminal)-at(g)]));runtime=advanceOnce(c,compiled,runtime,{time:Math.max(0,context.time-bootTime),voltages,serialInput:c.serialInput||'',referenceVoltage:supply,maxInstructions:4096},sample);}else runtime=null;}
+ if(!context.holdSequential){if(!enabled){runtime=null;bootTime=context.time;}else if(!context.dc){if(prior.powered!==true||prior.reset===true||runtime?.identity!==compiled.identity||prior.programRevision!==(c.programRevision||0)){runtime=null;bootTime=context.time;}const voltages=Object.fromEntries(Object.entries(b.gpioToTerminal).map(([pin,terminal])=>[pin,at(terminal)-at(g)]));runtime=advanceOnce(c,compiled,runtime,{time:Math.max(0,context.time-bootTime),voltages,attached:pin=>context.attached?.[b.gpioToTerminal[pin]]===true,serialInput:c.serialInput||'',referenceVoltage:supply,maxInstructions:4096},sample);}else runtime=null;}
  // A DC analysis is an electrical operating point: firmware time does not run.
  const active=enabled&&runtime&&!runtime.error&&!runtime.halted;
  const warnings=context.dc?['El análisis DC no ejecuta firmware; elegí Transitorio para avanzar el programa.']:[];
@@ -63,6 +70,7 @@ export function buildMicrocontroller(c,context){
    if(!context.followsEdges&&(pin.pwm?.frequency||pin.tone?.frequency)&&context.dt*(pin.pwm?.frequency||pin.tone?.frequency)>1/16)warnings.push('PWM/tono: reducí el paso a 1/16 del período o menos para representar los pulsos sin aliasing.');
   }else{d.input(terminal,g);if(pin?.mode==='INPUT_PULLUP')d.resistor(terminal,s,30000);}
  }
+ if(active&&runtime.ports)for(const [port,line]of Object.entries(runtime.ports))if(line.broken>2&&line.broken>line.received/10)warnings.push((port<100?'Serial'+(port==='0'?'':port):'SoftwareSerial')+': llegan tramas que no se entienden. Revisá que los dos lados usen la misma velocidad y compartan GND.');
  // A program error releases GPIO, but retains a visible diagnostic and circuit
  // measurements. It never executes arbitrary host code or silently advances.
  const runtimeError=runtime?.error?`Línea ${runtime.error.line}: ${runtime.error.message}`:null;

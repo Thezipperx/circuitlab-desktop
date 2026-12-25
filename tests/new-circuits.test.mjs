@@ -67,11 +67,40 @@ test('phase control with a zero crossing detector, a board and an optotriac fire
  const fired=[200,1000].map(steps=>{const r=transient(p,.05,steps,{captureEvents:true}),s=r.series;for(let i=1;i<s.length;i++)if(s[i].time>.03&&Math.abs(s[i].readings.RL.voltage)>50)return s[i].time-.03;return NaN;});
  for(const t of fired)assert.ok(Math.abs(t-.00482)<2e-5,String(fired));
 });
-test('the five new circuits of ejemplos/ open and start',async()=>{
+test('the newer circuits of ejemplos/ open and start',async()=>{
  const fs=await import('node:fs'),{validateProject}=await import('../dist/project.mjs');
- for(const [name,pages]of [['sintetizador-pll',7],['cargador-solar',5],['control-de-potencia-ca',7],['mesa-posicionadora',7],['amplificador-clase-d',8]]){
+ for(const [name,pages]of [['sintetizador-pll',7],['cargador-solar',5],['control-de-potencia-ca',7],['mesa-posicionadora',7],['amplificador-clase-d',8],['multiplicador-serie',6],['banco-de-contadores',8],['bus-de-datos',8],['adquisidor-de-16-canales',9],['emisora-y-receptor-am',6],['anillo-de-seis-placas',7]]){
   const p=validateProject(JSON.parse(fs.readFileSync(new URL('../ejemplos/'+name+'.circuitlab',import.meta.url),'utf8'))),s=p.simulation;assert.equal(p.pages.length,pages,name);
   const part=60,r=transient(p,s.duration/part,Math.round(s.steps/part),{semiconductors:'physical',captureEvents:true});assert.ok(p.components.every(q=>!r.readings[q.id]?.effect?.failed),name);
   for(const channel of [s.channelA,s.channelB])assert.ok(p.components.some(q=>q.ref===channel||q.id===channel),name+' '+channel);
+ }
+});
+test('a chain of clocked parts settles at once, not one sample per stage',()=>{
+ const stages=8,p=circuit(c('clock','CK',5,['CK','GND'],{frequency:1000}),...Array.from({length:stages},(_,k)=>c('hc73','U'+k,5,['VCC',k?'Q'+(k-1):'CK','VCC','VCC','VCC','GND','Q'+k,''])));
+ const r=transient(p,.26,2080),value=s=>Array.from({length:stages},(_,k)=>s.readings['U'+k].pinVoltages?.[6]>2.5?2**k:0).reduce((a,b)=>a+b,0);
+ // The clock falls at the middle of each cycle; the count is right in every sample but the one on the edge.
+ for(const s of r.series){const cycles=s.time*1000+.5,near=Math.abs(cycles-Math.round(cycles));if(near>.05)assert.equal(value(s),Math.floor(cycles)%256,String(s.time));}
+});
+test('a junction with a large series resistance still blocks: JFET current sources match the square law',()=>{
+ // I = IDSS(1 − I·R/VP)² with IDSS = 5 mA, VP = 2 V and R = 1 kΩ.
+ const expected=(6-Math.sqrt(11))/2.5/1000;
+ for(const semiconductors of ['ideal','physical']){
+  const r=transient(circuit(c('jfet','Q1',-2,['VCC','O1','S1']),c('resistor','R1',1000,['S1','O1']),c('resistor','R2',1000,['O1','GND']),c('pjfet','Q2',2,['O2','VCC','S2']),c('resistor','R3',1000,['VCC','S2']),c('resistor','R4',1000,['O2','GND'])),1e-3,20,{semiconductors});
+  for(const ref of ['R2','R4'])assert.ok(Math.abs(r.readings[ref].voltage-1000*expected)<.002,semiconductors+' '+ref+' '+r.readings[ref].voltage);
+ }
+});
+test('a crystal keeps its frequency and its losses, and an oscillator starts with it',()=>{
+ // Ring down on a load capacitor: f = fs·√(1 + Cm/(C0+CL)), and the amplitude falls with 2L/R.
+ const X={motionalCapacitance:5e-12,seriesResistance:100,parallelCapacitance:5e-11},N=Array.from({length:12},(_,i)=>'N'+i);
+ const p=circuit(c('crystal','X1',1e5,['A','GND'],X),c('capacitor','C1',2.35e-10,['A','GND'],{ic:5}),c('resistor','R1',1e9,['A','GND'])),r=transient(p,2e-3,2000),i=r.topology.cp.C1[0],f=1e5*Math.sqrt(1+5/285);
+ // Amplitude and phase against the exact frequency, in windows of twenty cycles.
+ const fit=from=>{const q=r.series.filter(s=>s.time>=from&&s.time<from+20/f),mean=q.reduce((a,s)=>a+s.nodes[i],0)/q.length;let re=0,im=0;for(const s of q){const w=2*Math.PI*f*s.time;re+=(s.nodes[i]-mean)*Math.cos(w);im-=(s.nodes[i]-mean)*Math.sin(w);}return {phase:Math.atan2(im,re),size:Math.hypot(re,im)/q.length};};
+ const one=fit(2e-4),two=fit(1.7e-3),turn=((two.phase-one.phase+5*Math.PI)%(2*Math.PI)-Math.PI)/(2*Math.PI*1.5e-3),tau=1.5e-3/Math.log(one.size/two.size),inductance=1/((2*Math.PI*1e5)**2*5e-12);
+ assert.ok(Math.abs(turn)<20,'Hz off '+turn);assert.ok(Math.abs(tau/(2*inductance/100)-1)<.1,'tau '+tau);
+ // Pierce oscillator with a JFET: from rest to the 5 V of a counter.
+ for(const steps of [250,2000]){
+  const q=circuit(c('dc','V12',12,['V12','GND']),c('jfet','Q1',-2,['OD','OG','OS']),c('resistor','R2',3300,['V12','OD']),c('resistor','R3',220,['OS','GND']),c('capacitor','C4',1e-7,['OS','GND']),c('resistor','R4',1e6,['OG','GND']),c('crystal','X1',1e5,['OD','OG'],X),c('capacitor','C5',4.7e-10,['OG','GND']),c('capacitor','C6',4.7e-10,['OD','GND']),
+   c('capacitor','C7',2.2e-10,['OD','OB']),c('resistor','R5',1e5,['VCC','OB']),c('resistor','R6',1e5,['OB','GND']),c('hc14','U2',5,['OB','VCC','GND','CK']),c('cd4040','U3',5,['CK','GND','VCC','GND',...N]));
+  const z=transient(q,2.5e-3,steps,{semiconductors:'physical'}),v=z.readings.U3.pinVoltages,count=N.reduce((s,_,k)=>s+(v[4+k]>2.5?2**k:0),0);assert.ok(count>170&&count<215,steps+': '+count);
  }
 });

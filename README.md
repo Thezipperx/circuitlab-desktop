@@ -1,15 +1,15 @@
-# CircuitLab Studio 0.28.0
+# CircuitLab Studio 0.29.0
 
-Aplicación de escritorio para Windows de 64 bits para dibujar y simular circuitos analógicos, digitales y de potencia, que también abre esquemas de KiCad: 319 componentes con partes comerciales, osciloscopio de cuatro canales, análisis AC, ruido, Fourier, barridos, Monte Carlo y peor caso, 350 ejemplos, programación de Arduino, ESP32, ESP8266, Raspberry Pi Pico y STM32 con interrupciones, SPI, I2C y 1-Wire, tiras WS2811/WS2812 y electromecánica. Novedades y límites: [MEJORAS-0.28.md](MEJORAS-0.28.md).
+Aplicación de escritorio para Windows de 64 bits para dibujar y simular circuitos analógicos, digitales y de potencia, que también abre esquemas de KiCad: 319 componentes con partes comerciales, osciloscopio de cuatro canales, análisis AC, ruido, Fourier, barridos, Monte Carlo y peor caso, 350 ejemplos, programación de Arduino, ESP32, ESP8266, Raspberry Pi Pico y STM32 con interrupciones, puerto serie, SPI, I2C y 1-Wire, tiras WS2811/WS2812 y electromecánica. Novedades y límites: [MEJORAS-0.29.md](MEJORAS-0.29.md).
 
 ## Circuitos grandes de ejemplo
 
-La carpeta [ejemplos](ejemplos/LEEME.md) tiene diez proyectos completos: una fuente conmutada de 240 W, un variador trifásico, una computadora de 8 bits, una estación de medición, un amplificador de audio, un sintetizador PLL, un cargador solar, un tablero de control de CA, una mesa posicionadora y un amplificador clase D.
+La carpeta [ejemplos](ejemplos/LEEME.md) tiene dieciséis proyectos completos, entre ellos una fuente conmutada de 240 W, un variador trifásico, una computadora de 8 bits, un sintetizador PLL, un cargador solar, una emisora de AM y un anillo de seis placas que se hablan por sus puertos serie.
 
 ## Abrir la aplicación
 
-- **Instalador:** `release/CircuitLab-0.28.0-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
-- **Sin instalación:** `release/CircuitLab-0.28.0-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
+- **Instalador:** `release/CircuitLab-0.29.0-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
+- **Sin instalación:** `release/CircuitLab-0.29.0-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
 
 Ambas variantes incluyen todo lo necesario: no requieren Node.js, terminal, navegador ni un servidor en ejecución. Diseñar y simular funciona sin conexión. Consultar índices de placas o importar una biblioteca desde una URL sí requiere Internet. 
 
