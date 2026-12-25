@@ -340,10 +340,11 @@ function serialCall(method,port,args,a,s,env,board){
 // Constants never change: the copies share them. What a pin holds is always replaced whole, except for the
 // list of bytes of a serial line.
 function copyState(prior){
- const {globals,pins,...rest}=prior,s=copyData(rest);s.globals={};s.pins={};
- for(const k in globals)s.globals[k]=globals[k].constant?globals[k]:copyData(globals[k]);
- for(const k in pins)s.pins[k]=pins[k].uart?copyData(pins[k]):{...pins[k]};
- return s;
+ // Separating the two maps with a rest pattern leaves objects that are slow to walk: this runs once per step.
+ const s={},globals={},pins={};for(const k in prior)s[k]=k==='globals'||k==='pins'?null:copyData(prior[k]);
+ for(const k in prior.globals){const g=prior.globals[k];globals[k]=g.constant?g:copyData(g);}
+ for(const k in prior.pins){const p=prior.pins[k];pins[k]=p.uart?copyData(p):{...p};}
+ s.globals=globals;s.pins=pins;return s;
 }
 const lettersOf=type=>/^(char|byte|u?int8_t)$/.test(type);
 // The elements of a new array, from the values between its braces or the text between its quotes.
