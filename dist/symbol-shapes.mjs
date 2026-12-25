@@ -54,6 +54,21 @@ export function gateBody(type,single=gateKinds[type]==='buffer'){
  return tint(single?'M-25 -28L25 0L-25 28Z':kind==='and'?'M-25 -32H0A32 32 0 0 1 0 32H-25Z':'M-28 -32Q4 -32 30 0Q4 32 -28 32Q-5 0 -28 -32Z')+(kind==='xor'?line('M-36 -32Q-13 0 -36 32'):'')+(inverted.has(type)?circle(5,right+5,0):'')+line(`M${right+(inverted.has(type)?10:0)} 0H50`);
 }
 
+// ---- Relays -------------------------------------------------------------------------------------------
+// The coil is a box crossed by a stroke, with its wires on the long sides, and each changeover contact turns
+// between the one where it rests (NC) and the one to which the coil takes it (NO): [pivot, NC, NO].
+const relayContacts={relay:[[-16,-45,16,-60,-30]],relay2:[[4,-20,28,-30,-10],[4,20,28,10,30]],relaylatch:[[0,-20,26,-30,-10],[0,40,26,30,50]]};
+const coil=(x,y,w,h)=>box(x-w/2,y-h/2,w,h,1)+line(`M${x-w/2} ${y+h/2}L${x+w/2} ${y-h/2}`),letterAt=(label,x,y,size)=>text(label,x,y,size,level);
+const closedRelay=reading=>reading?.meta?.closed===true;
+/** The arms of the contacts of a relay, from the pivot to the edge of the contact they touch. */
+export function relayArms(type,closed){
+ return (relayContacts[type]||[]).map(([x,y,x1,rest,work])=>{const goal=closed?work:rest,l=Math.hypot(x1-x,goal-y),k=(l-2.7)/l;return `M${x} ${y}L${n(x+(x1-x)*k)} ${n(y+(goal-y)*k)}`;}).join('');
+}
+const relayArm=(x,[px,py,x1,rest,work],closed)=>py+(x-px)/(x1-px)*((closed?work:rest)-py);
+const poles=(type,reading)=>line(relayArms(type,closedRelay(reading)))+relayContacts[type].map(([x,y,x1,rest,work])=>dot(x,y)+contact(x1,rest)+contact(x1,work)).join('');
+// What joins the arms, so that they move together.
+const link=(type,x,reading)=>dashed('M'+relayContacts[type].map(p=>x+' '+n(relayArm(x,p,closedRelay(reading)))).join('L'));
+
 // ---- Drawings: type → markup, or a function of the component and its reading ----------------------------
 export const shapes={
  // Passive
@@ -126,7 +141,9 @@ export const shapes={
  dpdt:c=>{const on=Number(c.value)>=1;return dashed('M-2 -30V30')+[-30,30].map(y=>line(`M-50 ${y}H-20M20 ${y-10}H50M20 ${y+10}H50M-20 ${y}L17 ${on?y+9:y-9}`)+dot(-20,y)+contact(20,y-10)+contact(20,y+10)).join('');},
  limitswitch:c=>{const pressed=c.value===1;return line(`M-50 0H-20M20 -20H50M20 20H50M0 -35V${pressed?6:-11}M-7 -35H7M-20 0L17 ${pressed?18:-18}`)+dot(-20,0)+contact(20,-20)+contact(20,20)+text('NC',39,-26,8)+text('NO',39,33,8);},
  dip:c=>box(-30,-35,60,70)+[-20,0,20].map((y,i)=>line(`M-50 ${y}H-15M18 ${y}H50M-15 ${y}L${c.value&1<<i?`13 ${y}`:`12 ${y-10}`}`)+dot(-15,y)+contact(15,y)).join(''),
- relay:(c,reading)=>{const closed=reading?.meta?.closed;return line('M-50 0H-26M26 0H50M-50 -60H-22M20 -60H50M20 -30H50')+line('M-26 0a6.5 6.5 0 0 0 13 0a6.5 6.5 0 0 0 13 0a6.5 6.5 0 0 0 13 0a6.5 6.5 0 0 0 13 0')+dashed(`M0 -4V${closed?-43:-58}`)+line(`M-22 -60L${closed?'16 -31.5':'16 -60'}`)+dot(-22,-60)+contact(18,-60)+contact(18,-30)+text('NC',38,-50,8)+text('NO',38,-20,8);},
+ relay:(c,reading)=>box(-30,-76,60,100,3)+line('M-50 0H-10M10 0H50')+coil(0,0,20,30)+dashed(`M0 -15V${n(relayArm(0,relayContacts.relay[0],closedRelay(reading)))}`)+poles('relay',reading)+line('M-50 -60H-23V-45H-16M18.7 -60H50M18.7 -30H50')+text('COM',-40.5,-65.5,7.5)+text('NC',40.5,-65,8)+text('NO',40.5,-35,8)+text('A1',-40.5,-5,8)+text('A2',40.5,-5,8),
+ relay2:(c,reading)=>box(-49,-46,98,92,3)+line('M-60 -30H-25V-8M-25 8V30H-60')+coil(-25,0,24,16)+line('M-60 -10H-43V-20H-28.5a3.5 3.5 0 0 1 7 0H4M-60 10H-43V20H-28.5a3.5 3.5 0 0 1 7 0H4M30.7 -30H60M30.7 -10H60M30.7 10H60M30.7 30H60')+dashed('M-13 0H16')+link('relay2',16,reading)+poles('relay2',reading)+text('A1',-37,-34,8)+text('A2',-37,41,8)+text('COM',-7,-25,7)+text('COM',-7,31,7)+text('NC',41,-34,8)+text('NO',41,-14,8)+text('NC',41,6,8)+text('NO',41,26,8),
+ relaylatch:(c,reading)=>box(-49,-62,98,124,3)+line('M-60 -30H-44V-48H-28V-39M-28 -25V-10H-60M-60 10H-28V25M-28 39V48H-44V30H-60')+box(-41,-39,26,14,1)+box(-41,25,26,14,1)+letterAt('S',-28,-28.2,10)+letterAt('R',-28,35.8,10)+dashed('M-15 -32H-11V32H-15M-11 0H14')+link('relaylatch',14,reading)+poles('relaylatch',reading)+line('M60 -50H-5V-20H0M60 10H-5V40H0M28.7 -30H60M28.7 -10H60M28.7 30H60M28.7 50H60')+plus(-54,-36,2.6)+plus(-54,4,2.6)+text('COM',37,-54,7.5)+text('NC',39,-34,8)+text('NO',39,-14,8)+text('COM',37,6,7.5)+text('NC',39,26,8)+text('NO',39,46,8),
  contactor:(c,reading)=>{
   const closed=reading?.meta?.closed===true;
   return box(-44,-95,88,196,3)+dashed('M0 -70V94')+line('M-60 -80H-22M22 -80H60')+box(-22,-89,44,18)+text('KM',0,-77,9)+text('A1',-33,-84,8)+text('A2',33,-84,8)+[[-40,false,'1L1','2T1'],[-10,false,'3L2','4T2'],[20,false,'5L3','6T3'],[60,false,'13','14'],[90,true,'21','22']].map(([y,nc,left,right])=>{const on=nc?!closed:closed;return line(`M-60 ${y}H-17M19 ${y}H60M-17 ${y}L16 ${on?y:y-11}`)+dot(-17,y)+contact(17,y)+text(left,-32,y-4,8)+text(right,33,y-4,8);}).join('');

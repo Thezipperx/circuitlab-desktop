@@ -5,6 +5,7 @@ import {extraPins,chipTypes} from '../dist/pin-layouts.mjs';
 import {chipLayout,pinLabelBox,symbolBounds,netFlag} from '../dist/symbol-layout.mjs';
 import {componentBounds,labelLayout} from '../dist/labels.mjs';
 import {symbol,turnClass} from '../dist/symbols.mjs';
+import {relayArms} from '../dist/symbol-shapes.mjs';
 import {loadExample} from '../dist/examples.mjs';
 import {validateProject} from '../dist/project.mjs';
 import {simulate} from '../dist/engine.mjs';
@@ -127,5 +128,22 @@ test('External annotations avoid complete tall chip bodies and titles, including
  for(const type of ['arduino','esp32','cd4017','hc595','hc165','lm317','hc14'])for(const rotation of [0,90,180,270]){
   const c={...makeComponent(type,350,350),rotation},p={components:[c],wires:[]},label=labelLayout(p)[c.id];
   assert.equal(overlap(label,componentBounds(c)),false,`${type}/${rotation}`);
+ }
+});
+test('the arms of a relay rest on NC, go to NO, and what joins them moves with them',()=>{
+ const ends=d=>[...d.matchAll(/M([-\d.]+) ([-\d.]+)L([-\d.]+) ([-\d.]+)/g)].map(m=>m.slice(1).map(Number));
+ for(const type of ['relay','relay2','relaylatch']){
+  const c={...makeComponent(type,0,0,[]),x:0,y:0,rotation:0},of=name=>extraPins[type].filter(p=>p.name.startsWith(name)),rest=ends(relayArms(type,false)),work=ends(relayArms(type,true));
+  assert.equal(rest.length,of('COM').length,type);
+  rest.forEach((arm,i)=>{
+   assert.deepEqual(arm.slice(0,2),work[i].slice(0,2),'the pivot does not move');
+   assert.ok(Math.abs(arm[3]-of('NC')[i].y)<3&&Math.abs(work[i][3]-of('NO')[i].y)<3,`${type} ${arm} ${work[i]}`);
+  });
+  for(const closed of [false,true]){
+   const drawn=symbol(c,{meta:{closed}}),dashed=[...drawn.matchAll(/<path d="([^"]+)" stroke-dasharray/g)].map(m=>m[1]).join(' '),arms=closed?work:rest;
+   // The dashed line reaches every arm at some point between its ends.
+   const points=[...dashed.matchAll(/([ML])(-?[\d.]+) (-?[\d.]+)/g)].map(m=>[+m[2],+m[3]]).concat([...dashed.matchAll(/M(-?[\d.]+) -?[\d.]+V(-?[\d.]+)/g)].map(m=>[+m[1],+m[2]]));
+   for(const [x0,y0,x1,y1]of arms)assert.ok(points.some(([x,y])=>x>x0&&x<x1&&Math.abs(y-(y0+(x-x0)/(x1-x0)*(y1-y0)))<.6),`${type} ${closed} ${dashed}`);
+  }
  }
 });
