@@ -59,7 +59,7 @@ El relé, el de dos polos y el biestable se dibujan como en un plano: bobina rec
 
 ## Comprobación
 
-Las simulaciones de los ejemplos anteriores dan lo mismo que en la 0.30.0. Las piezas sugeridas se pusieron en todos los ejemplos y se volvió a simular: ninguna se daña.
+Las simulaciones de los ejemplos anteriores dan lo mismo que en la 0.30.0. Los dieciséis circuitos grandes llegan al final. Las piezas sugeridas se pusieron en todos los ejemplos y en cuatro de los grandes de potencia, y se volvió a simular: ninguna se daña.
 
 ## Límites
 
