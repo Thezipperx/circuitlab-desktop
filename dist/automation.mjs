@@ -54,8 +54,8 @@ define('project.importKicad',{summary:'Abre un esquema de KiCad ya leído. La ho
   const summary=await page().kicad.importBundle(bundle),p=current();
   return {project:p.name,components:p.components.length,pages:p.pages?.length||1,...summary};
  }});
-define('project.get',{summary:'Devuelve el circuito abierto en el formato JSON de CircuitLab.',ui:'Exportar → Archivo',run:()=>JSON.parse(JSON.stringify(current()))});
-define('project.load',{summary:'Abre un circuito en el formato JSON de CircuitLab, por ejemplo uno armado por un programa.',ui:'Archivo → Abrir',params:{project:'{version:1, id, name, components, wires}'},
+define('project.get',{summary:'Devuelve el circuito abierto en el formato JSON de CircuitLab Studio.',ui:'Exportar → Archivo',run:()=>JSON.parse(JSON.stringify(current()))});
+define('project.load',{summary:'Abre un circuito en el formato JSON de CircuitLab Studio, por ejemplo uno armado por un programa.',ui:'Archivo → Abrir',params:{project:'{version:1, id, name, components, wires}'},
  run:({project}={})=>{const p=validateProject(project);page().load(p);return {project:p.name,components:p.components.length,wires:p.wires.length};}});
 define('project.examples',{summary:'Lista los circuitos de ejemplo.',ui:'Ejemplos',run:()=>examples.map(({id,name,description})=>({id,name,description}))});
 define('project.example',{summary:'Abre un circuito de ejemplo.',ui:'Ejemplos',params:{id:'identificador de project.examples'},

@@ -8,7 +8,7 @@ const { APP_URL, PROJECT_LIMIT, MIME_TYPES, CONTENT_SECURITY_POLICY, isAppURL,
   isAllowedExternalURL, insideDirectory, assetPath, safeFilename, exportOptions, readProjectFile, atomicWrite } = require('./security.cjs');
 const { createAutomation } = require('./automation.cjs');
 
-// --mcp: an assistant talks to CircuitLab over stdin and stdout. The window process cannot
+// --mcp: an assistant talks to CircuitLab Studio over stdin and stdout. The window process cannot
 // read a pipe on Windows, so the same executable starts again as plain Node with the same
 // streams, runs the MCP server and this process leaves with its exit code.
 const mcpScript = () => { const file = path.join(__dirname, 'mcp.cjs'), unpacked = file.replace(/app\.asar([\\/])/, 'app.asar.unpacked$1'); return unpacked !== file && require('node:fs').existsSync(unpacked) ? unpacked : file; };
@@ -26,8 +26,11 @@ const distRoot = path.resolve(__dirname, '..', 'dist');
 const chosenProfile = app.commandLine.getSwitchValue('user-data-dir');
 const profileRoot = smokePath ? path.join(path.dirname(smokePath), '.smoke-profile') : chosenProfile ? path.resolve(chosenProfile) : path.join(app.getPath('appData'), 'CircuitLab Desktop');
 app.setPath('userData', profileRoot);
-app.setAppUserModelId('ar.circuitlab.desktop');
-app.setName('CircuitLab');
+// The taskbar takes the icon and the name from the shortcut that has this same identifier: one of its own keeps
+// an old installation from lending it theirs.
+const appId = 'ar.circuitlab.studio';
+app.setAppUserModelId(appId);
+app.setName('CircuitLab Studio');
 protocol.registerSchemesAsPrivileged([{ scheme: 'circuitlab', privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } }]);
 
 // Automation is opt-in: --automation opens a local server, --automation-script runs a
@@ -45,7 +48,7 @@ let mainWindow = null;
 let ready = false;
 let activePath = null;
 let pendingKicad = (process.argv.slice(1).find(value => /\.kicad_(pro|sch)$/i.test(value) && !value.startsWith('-')) || '') || null;
-let documentState = { name: 'CircuitLab', dirty: false };
+let documentState = { name: 'CircuitLab Studio', dirty: false };
 let closePending = false;
 let closeDialog = false;
 let allowClose = false;
@@ -59,7 +62,7 @@ const projectValidation = import(pathToFileURL(path.join(distRoot, 'project.mjs'
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', (_event, argv) => {
-    // An assistant starting CircuitLab with --automation while it is open gets this window.
+    // An assistant starting CircuitLab Studio with --automation while it is open gets this window.
     if (argv.includes('--automation') && !automationStarted) void startAutomation({ announce: true });
     if (!mainWindow) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -68,7 +71,7 @@ else {
   });
   app.whenReady().then(start).catch(async error => {
     if (smokePath) await finishSmoke({ ok: false, error: error.message });
-    else { dialog.showErrorBox('CircuitLab no pudo iniciarse', error.message); app.exit(1); }
+    else { dialog.showErrorBox('CircuitLab Studio no pudo iniciarse', error.message); app.exit(1); }
   });
 }
 
@@ -81,7 +84,7 @@ function trustedSender(event) {
 
 function handle(channel, action) {
   ipcMain.handle(channel, (event, value) => {
-    if (!trustedSender(event)) throw Error('La solicitud no proviene de CircuitLab.');
+    if (!trustedSender(event)) throw Error('La solicitud no proviene de CircuitLab Studio.');
     return action(value);
   });
 }
@@ -138,7 +141,7 @@ function updateTitle() {
 }
 
 function installIPC() {
-  handle('circuitlab:get-info', () => ({ name: 'CircuitLab', version: app.getVersion(), platform: process.platform, packaged: app.isPackaged }));
+  handle('circuitlab:get-info', () => ({ name: 'CircuitLab Studio', version: app.getVersion(), platform: process.platform, packaged: app.isPackaged }));
   handle('circuitlab:ready', () => { ready = true; readyResolve(); return true; });
   handle('circuitlab:set-document', value => {
     if (!value || typeof value !== 'object' || typeof value.name !== 'string' || value.name.length > 200 || typeof value.dirty !== 'boolean') throw Error('Estado de proyecto inválido.');
@@ -152,7 +155,7 @@ function installIPC() {
     return true;
   });
   handle('circuitlab:open-project', () => withDialog(async () => {
-    const result = await dialog.showOpenDialog(mainWindow, { title: 'Abrir circuito', properties: ['openFile'], filters: [{ name: 'Proyectos de CircuitLab', extensions: ['circuitlab', 'json'] }] });
+    const result = await dialog.showOpenDialog(mainWindow, { title: 'Abrir circuito', properties: ['openFile'], filters: [{ name: 'Proyectos de CircuitLab Studio', extensions: ['circuitlab', 'json'] }] });
     if (result.canceled || !result.filePaths[0]) return null;
     const filePath = result.filePaths[0];
     const content = await validateProjectContent(await readProjectFile(filePath));
@@ -166,7 +169,7 @@ function installIPC() {
     if (!target || value.saveAs) {
       let filename = safeFilename(value.suggestedName, 'circuito.circuitlab');
       if (!/\.(circuitlab|json)$/i.test(filename)) filename += '.circuitlab';
-      const selected = await dialog.showSaveDialog(mainWindow, { title: value.saveAs ? 'Guardar circuito como' : 'Guardar circuito', defaultPath: target || path.join(app.getPath('documents'), filename), filters: [{ name: 'Proyecto de CircuitLab', extensions: ['circuitlab'] }, { name: 'Proyecto JSON', extensions: ['json'] }], properties: ['showOverwriteConfirmation', 'createDirectory'] });
+      const selected = await dialog.showSaveDialog(mainWindow, { title: value.saveAs ? 'Guardar circuito como' : 'Guardar circuito', defaultPath: target || path.join(app.getPath('documents'), filename), filters: [{ name: 'Proyecto de CircuitLab Studio', extensions: ['circuitlab'] }, { name: 'Proyecto JSON', extensions: ['json'] }], properties: ['showOverwriteConfirmation', 'createDirectory'] });
       if (selected.canceled || !selected.filePath) return null;
       target = selected.filePath;
     }
@@ -198,12 +201,12 @@ function installIPC() {
   }));
 }
 
-// What an assistant such as Claude needs in its configuration to drive this CircuitLab.
+// What an assistant such as Claude needs in its configuration to drive this CircuitLab Studio.
 async function showAssistantSetup() {
   // The executable runs the server as plain Node: nothing but the protocol reaches stdout.
   const config = { mcpServers: { circuitlab: { command: process.execPath, args: [mcpScript()], env: { ELECTRON_RUN_AS_NODE: '1' } } } };
   const text = JSON.stringify(config, null, 2);
-  const { response } = await dialog.showMessageBox(mainWindow, { type: 'info', title: 'Conectar un asistente', message: 'Configuración MCP para Claude u otro asistente', detail: text + '\n\nPegala en la configuración de servidores MCP del asistente. Al usarla, CircuitLab se abre (o se conecta a esta ventana) y el asistente maneja el editor con los mismos comandos que la interfaz.', buttons: ['Copiar configuración', 'Cerrar'], defaultId: 0, cancelId: 1, noLink: true });
+  const { response } = await dialog.showMessageBox(mainWindow, { type: 'info', title: 'Conectar un asistente', message: 'Configuración MCP para Claude u otro asistente', detail: text + '\n\nPegala en la configuración de servidores MCP del asistente. Al usarla, CircuitLab Studio se abre (o se conecta a esta ventana) y el asistente maneja el editor con los mismos comandos que la interfaz.', buttons: ['Copiar configuración', 'Cerrar'], defaultId: 0, cancelId: 1, noLink: true });
   if (response === 0) clipboard.writeText(text);
 }
 
@@ -214,7 +217,7 @@ function installMenu() {
     { label: '&Edición', submenu: [item('Deshacer', 'undo', 'CmdOrCtrl+Z'), item('Rehacer', 'redo', 'CmdOrCtrl+Y'), { type: 'separator' }, item('Cortar', 'cut', 'CmdOrCtrl+X'), item('Copiar', 'copy', 'CmdOrCtrl+C'), item('Pegar', 'paste', 'CmdOrCtrl+V'), item('Seleccionar todo', 'selectAll', 'CmdOrCtrl+A')] },
     { label: '&Ver', submenu: [item('Buscar comandos', 'palette', 'CmdOrCtrl+K'), { type: 'separator' }, item('Osciloscopio', 'scope', 'CmdOrCtrl+Shift+O'), item('Análisis', 'analysis', 'CmdOrCtrl+Shift+A'), { type: 'separator' }, { role: 'resetZoom', label: 'Tamaño normal de la interfaz' }, { role: 'zoomIn', label: 'Aumentar interfaz' }, { role: 'zoomOut', label: 'Reducir interfaz' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Pantalla completa' }] },
     { label: '&Simulación', submenu: [item('Iniciar / pausar', 'simulate', 'F5')] },
-    { label: 'A&yuda', submenu: [item('Guía de CircuitLab', 'help', 'F1'), item('Circuitos de ejemplo', 'examples'), { type: 'separator' }, { label: 'Conectar un asistente (MCP)…', click: () => void showAssistantSetup() }, { type: 'separator' }, { label: 'Acerca de CircuitLab', click: () => dialog.showMessageBox(mainWindow, { type: 'info', title: 'CircuitLab', message: 'CircuitLab · Escritorio', detail: 'Versión ' + app.getVersion() + '\nDiseñá, simulá y explorá tus circuitos sin conexión.\nBasado en CircuitLab 0.15.5.', buttons: ['Cerrar'] }) }] },
+    { label: 'A&yuda', submenu: [item('Guía de CircuitLab Studio', 'help', 'F1'), item('Circuitos de ejemplo', 'examples'), { type: 'separator' }, { label: 'Conectar un asistente (MCP)…', click: () => void showAssistantSetup() }, { type: 'separator' }, { label: 'Acerca de CircuitLab Studio', click: () => dialog.showMessageBox(mainWindow, { type: 'info', title: 'CircuitLab Studio', message: 'CircuitLab Studio', detail: 'Versión ' + app.getVersion() + '\nDiseñá, simulá y explorá tus circuitos sin conexión.', buttons: ['Cerrar'] }) }] },
   ]));
 }
 
@@ -274,7 +277,7 @@ async function confirmClose(event) {
   if (closeDialog || closePending || dialogBusy) return;
   closeDialog = true;
   try {
-    const result = await dialog.showMessageBox(mainWindow, { type: 'question', title: 'Guardar los cambios', message: '¿Querés guardar los cambios en «' + documentState.name + '»?', detail: 'Podés guardarlos en un archivo antes de cerrar CircuitLab.', buttons: ['Guardar', 'No guardar', 'Cancelar'], defaultId: 0, cancelId: 2, noLink: true });
+    const result = await dialog.showMessageBox(mainWindow, { type: 'question', title: 'Guardar los cambios', message: '¿Querés guardar los cambios en «' + documentState.name + '»?', detail: 'Podés guardarlos en un archivo antes de cerrar CircuitLab Studio.', buttons: ['Guardar', 'No guardar', 'Cancelar'], defaultId: 0, cancelId: 2, noLink: true });
     if (result.response === 1) { allowClose = true; mainWindow.close(); }
     else if (result.response === 0 && ready) { closePending = true; mainWindow.webContents.send('circuitlab:command', 'save-and-close'); }
   } finally { closeDialog = false; }
@@ -316,13 +319,15 @@ async function start() {
   const area = screen.getPrimaryDisplay().workArea;
   mainWindow = new BrowserWindow({
     ...bounds, minWidth: Math.min(1040, area.width), minHeight: Math.min(680, area.height),
-    title: 'CircuitLab', backgroundColor: '#f5f6f8', show: false,
+    title: 'CircuitLab Studio', backgroundColor: '#f5f6f8', show: false,
     icon: path.join(distRoot, 'icon-512.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true,
       nodeIntegration: false, nodeIntegrationInWorker: false, webSecurity: true,
       spellcheck: false, devTools: !app.isPackaged || Boolean(smokePath),
       navigateOnDragDrop: false, backgroundThrottling: !smokePath && !automationScript && !automationServer },
   });
+  // The portable runs from a temporary folder: what is pinned to the taskbar has to be the file that was opened.
+  if (process.platform === 'win32' && app.isPackaged) mainWindow.setAppDetails({ appId, appIconPath: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath, appIconIndex: 0, relaunchCommand: '"' + (process.env.PORTABLE_EXECUTABLE_FILE || process.execPath) + '"', relaunchDisplayName: 'CircuitLab Studio' });
   protectWindow(mainWindow);
   mainWindow.on('close', confirmClose);
   mainWindow.on('resize', queueBounds);
@@ -352,7 +357,7 @@ async function startAutomation({ announce = false } = {}) {
     const port = Number(switchValue('automation-port')) || 0;
     const info = await automation.serve(port);
     console.error('Automatización en ' + info.url + ' · token en ' + path.join(profileRoot, 'automation.json'));
-    if (announce) void mainWindow?.webContents.executeJavaScript("globalThis.circuitlabKicad?.toast('Un asistente se conectó: la automatización está activa hasta cerrar CircuitLab.')").catch(() => {});
+    if (announce) void mainWindow?.webContents.executeJavaScript("globalThis.circuitlabKicad?.toast('Un asistente se conectó: la automatización está activa hasta cerrar CircuitLab Studio.')").catch(() => {});
   } catch (error) {
     console.error('Automatización: ' + error.message);
     if (automationScript) { allowClose = true; app.exit(2); }

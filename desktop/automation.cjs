@@ -1,5 +1,5 @@
 'use strict';
-// The automation channel: an assistant or a script drives CircuitLab with the same
+// The automation channel: an assistant or a script drives CircuitLab Studio with the same
 // commands the interface uses (dist/automation.mjs). It stays off unless the app starts
 // with --automation, a server on this machine that asks for the token written in the
 // profile, or with --automation-script, which runs a list of commands and quits.
@@ -15,7 +15,7 @@ function createAutomation({ app, window, ready, readKicadBundle, atomicWrite, pr
   let queue = Promise.resolve();
   const renderer = async (command, args) => {
     const web = window()?.webContents;
-    if (!web || web.isDestroyed()) throw Error('La ventana de CircuitLab no está abierta.');
+    if (!web || web.isDestroyed()) throw Error('La ventana de CircuitLab Studio no está abierta.');
     const reply = await web.executeJavaScript(`globalThis.circuitlab.run(${JSON.stringify(String(command))},${JSON.stringify(args ?? {})})`, true);
     if (!reply || !reply.ok) throw Error(reply?.error || 'El comando falló.');
     return reply.result;

@@ -1,8 +1,8 @@
 # Automatización y asistentes de IA
 
-CircuitLab se puede manejar con comandos además de con el mouse, ya sea desde un asistente como Claude, desde un guion o desde otro programa. Cada comando hace lo mismo que un control de la interfaz y usa el mismo código. En la lista, cada comando indica qué control es o qué le falta a la interfaz.
+CircuitLab Studio se puede manejar con comandos además de con el mouse, ya sea desde un asistente como Claude, desde un guion o desde otro programa. Cada comando hace lo mismo que un control de la interfaz y usa el mismo código. En la lista, cada comando indica qué control es o qué le falta a la interfaz.
 
-La automatización está apagada por defecto. Se enciende al iniciar CircuitLab con una de estas opciones.
+La automatización está apagada por defecto. Se enciende al iniciar CircuitLab Studio con una de estas opciones.
 
 | Opción | Para qué |
 |---|---|
@@ -16,21 +16,21 @@ La automatización está apagada por defecto. Se enciende al iniciar CircuitLab 
 
 ## Conectar Claude u otro asistente (MCP)
 
-En **Ayuda → Conectar un asistente (MCP)…**, CircuitLab muestra la configuración exacta para esta instalación y la copia al portapapeles. Tiene esta forma:
+En **Ayuda → Conectar un asistente (MCP)…**, CircuitLab Studio muestra la configuración exacta para esta instalación y la copia al portapapeles. Tiene esta forma:
 
 ```json
 {
   "mcpServers": {
     "circuitlab": {
-      "command": "C:\\Users\\…\\Programs\\CircuitLab\\CircuitLab.exe",
-      "args": ["C:\\Users\\…\\Programs\\CircuitLab\\resources\\app.asar.unpacked\\desktop\\mcp.cjs"],
+      "command": "C:\\Users\\…\\Programs\\CircuitLab Studio\\CircuitLab Studio.exe",
+      "args": ["C:\\Users\\…\\Programs\\CircuitLab Studio\\resources\\app.asar.unpacked\\desktop\\mcp.cjs"],
       "env": { "ELECTRON_RUN_AS_NODE": "1" }
     }
   }
 }
 ```
 
-También funciona la forma corta `"command": "…\\CircuitLab.exe", "args": ["--mcp"]`. Esa forma deja una línea vacía al comienzo de la salida, que la mayoría de los clientes descarta con un aviso en su registro.
+También funciona la forma corta `"command": "…\\CircuitLab Studio.exe", "args": ["--mcp"]`. Esa forma deja una línea vacía al comienzo de la salida, que la mayoría de los clientes descarta con un aviso en su registro.
 
 El asistente recibe cinco herramientas:
 
@@ -40,7 +40,7 @@ El asistente recibe cinco herramientas:
 - `circuitlab_script`: ejecuta un plan guardado en un archivo `.json`, con el formato de `--automation-script`, y responde igual que la anterior.
 - `circuitlab_capture`: devuelve una imagen de la ventana, para ver el esquema o el osciloscopio.
 
-Si CircuitLab está abierto, el asistente usa esa ventana y aparece un aviso. Si no está abierto, lo abre.
+Si CircuitLab Studio está abierto, el asistente usa esa ventana y aparece un aviso. Si no está abierto, lo abre.
 
 ### Cuidar los tokens
 
@@ -53,7 +53,7 @@ Las respuestas del MCP están pensadas para gastar poco:
 
 ## Servidor local
 
-Con `--automation`, CircuitLab escucha solo en `127.0.0.1` y escribe la dirección y un token en `automation.json`, dentro de su perfil (`%APPDATA%\CircuitLab Desktop`). Rechaza los pedidos sin ese token y los que vienen de páginas web. El archivo se borra al cerrar.
+Con `--automation`, CircuitLab Studio escucha solo en `127.0.0.1` y escribe la dirección y un token en `automation.json`, dentro de su perfil (`%APPDATA%\CircuitLab Desktop`). Rechaza los pedidos sin ese token y los que vienen de páginas web. El archivo se borra al cerrar.
 
 - `GET /commands`: la lista de comandos.
 - `POST /run` con `{"command": "simulation.run", "args": {}}`: ejecuta uno.
@@ -80,7 +80,7 @@ Un guion es una lista de comandos en JSON:
 ```
 
 ```bash
-CircuitLab.exe --automation-script=plan.json --automation-out=resultado.json --hidden
+"CircuitLab Studio.exe" --automation-script=plan.json --automation-out=resultado.json --hidden
 ```
 
 El código de salida es 0 si todos los pasos salieron bien.
@@ -123,8 +123,8 @@ El código de salida es 0 si todos los pasos salieron bien.
 | Comando | Qué hace | Control de la interfaz | Parámetros |
 |---|---|---|---|
 | `project.importKicad` | Abre un esquema de KiCad ya leído. La hoja principal va primero. | Archivo → Abrir esquema de KiCad | `bundle`: {name, sheets:[{name,text}]} |
-| `project.get` | Devuelve el circuito abierto en el formato JSON de CircuitLab. | Exportar → Archivo | — |
-| `project.load` | Abre un circuito en el formato JSON de CircuitLab, por ejemplo uno armado por un programa. | Archivo → Abrir | `project`: {version:1, id, name, components, wires} |
+| `project.get` | Devuelve el circuito abierto en el formato JSON de CircuitLab Studio. | Exportar → Archivo | — |
+| `project.load` | Abre un circuito en el formato JSON de CircuitLab Studio, por ejemplo uno armado por un programa. | Archivo → Abrir | `project`: {version:1, id, name, components, wires} |
 | `project.examples` | Lista los circuitos de ejemplo. | Ejemplos | — |
 | `project.example` | Abre un circuito de ejemplo. | Ejemplos | `id`: identificador de project.examples |
 

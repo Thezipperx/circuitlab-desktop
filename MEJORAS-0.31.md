@@ -1,4 +1,11 @@
-# CircuitLab Studio 0.31.0
+# CircuitLab Studio 0.31
+
+## 0.31.1 · Nombre e icono
+
+- La aplicación se llama **CircuitLab Studio** en todos lados: ejecutable, instalador, acceso directo, barra de tareas, menús y mensajes.
+- La barra de tareas mostraba el icono verde si quedaba instalada una versión vieja. Ahora la aplicación tiene su propio identificador y muestra siempre el azul.
+- Instalarla reemplaza a la versión anterior. Los circuitos y las preferencias se conservan.
+- El ejecutable pasa a ser `CircuitLab Studio.exe`: si un asistente lo abre por MCP, hay que copiar de nuevo la configuración desde Ayuda.
 
 ## Cuando una pieza no alcanza
 

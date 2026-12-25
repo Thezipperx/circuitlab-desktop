@@ -1,7 +1,7 @@
 'use strict';
 // MCP server for assistants such as Claude: it speaks the Model Context Protocol on stdin and
-// stdout and drives a CircuitLab window through its automation channel, opening one with
-// automation on if none is listening. It runs as plain Node: `CircuitLab.exe --mcp` relaunches
+// stdout and drives a CircuitLab Studio window through its automation channel, opening one with
+// automation on if none is listening. It runs as plain Node: `CircuitLab Studio.exe --mcp` relaunches
 // itself this way, or an assistant runs this file with ELECTRON_RUN_AS_NODE=1.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -19,7 +19,7 @@ for (const dir of [path.join(__dirname, '..'), path.join(__dirname.replace(/app\
   try { version = require(path.join(dir, 'package.json')).version; break; } catch {}
 }
 
-// ---- the CircuitLab window ---------------------------------------------------------------
+// ---- the CircuitLab Studio window ---------------------------------------------------------------
 function endpoint() {
   try { const info = JSON.parse(fs.readFileSync(path.join(profile, 'automation.json'), 'utf8')); return info.url && info.token ? info : null; } catch { return null; }
 }
@@ -35,13 +35,13 @@ async function connection() {
   return launching;
 }
 async function launch() {
-  // Without ELECTRON_RUN_AS_NODE the same executable is CircuitLab with its window. If one is
+  // Without ELECTRON_RUN_AS_NODE the same executable is CircuitLab Studio with its window. If one is
   // already open, the new start hands it the --automation switch and leaves.
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
   const dev = /^electron(\.exe)?$/i.test(path.basename(process.execPath));
   const args = [...(dev ? [path.join(__dirname, '..')] : []), '--automation', ...(process.env.CIRCUITLAB_PROFILE ? ['--user-data-dir=' + profile] : []), ...(process.env.CIRCUITLAB_HIDDEN ? ['--hidden'] : [])];
   const stale = endpoint();
-  log('abriendo CircuitLab con la automatización activa');
+  log('abriendo CircuitLab Studio con la automatización activa');
   spawn(process.execPath, args, { detached: true, stdio: 'ignore', env, windowsHide: false }).unref();
   const until = Date.now() + 90000;
   while (Date.now() < until) {
@@ -50,20 +50,20 @@ async function launch() {
     if (!info || (stale && info.token === stale.token)) continue;
     try { await call(info, '/commands'); return info; } catch {}
   }
-  throw Error('CircuitLab no abrió su canal de automatización. Abrilo a mano y volvé a intentar.');
+  throw Error('CircuitLab Studio no abrió su canal de automatización. Abrilo a mano y volvé a intentar.');
 }
 
 // ---- tools -------------------------------------------------------------------------------
 const tools = [
-  { name: 'circuitlab_commands', description: 'Lists the CircuitLab commands with what each does and its parameters. Call it first. detail:true adds the interface control that does the same (ui) or what the interface lacks (gap).',
+  { name: 'circuitlab_commands', description: 'Lists the CircuitLab Studio commands with what each does and its parameters. Call it first. detail:true adds the interface control that does the same (ui) or what the interface lacks (gap).',
     inputSchema: { type: 'object', properties: { prefix: { type: 'string', description: 'Only commands starting with this, e.g. "simulation." or "file."' }, detail: { type: 'boolean' } } } },
-  { name: 'circuitlab_run', description: 'Runs one CircuitLab command, e.g. {"command":"file.openKicad","args":{"path":"C:/proj/amp.kicad_sch"}} or {"command":"simulation.run","args":{"signals":["V(OUT)"]}}. Changes go to the open circuit and the person can undo them.',
+  { name: 'circuitlab_run', description: 'Runs one CircuitLab Studio command, e.g. {"command":"file.openKicad","args":{"path":"C:/proj/amp.kicad_sch"}} or {"command":"simulation.run","args":{"signals":["V(OUT)"]}}. Changes go to the open circuit and the person can undo them.',
     inputSchema: { type: 'object', properties: { command: { type: 'string' }, args: { type: 'object' } }, required: ['command'] } },
   { name: 'circuitlab_batch', description: 'Runs several commands in order, e.g. several schematic.set and simulation.run steps, and answers only how many ran and which failed. details:true also returns every result. Stops at the first error unless continueOnError is true.',
     inputSchema: { type: 'object', properties: { commands: { type: 'array', items: { type: 'object', properties: { command: { type: 'string' }, args: { type: 'object' } }, required: ['command'] } }, continueOnError: { type: 'boolean' }, details: { type: 'boolean' } }, required: ['commands'] } },
   { name: 'circuitlab_script', description: 'Runs a plan saved in a .json file: a list of {command, args}, or {commands:[…], continueOnError}, the format of --automation-script. Best for long sequences: write the file with a short program instead of listing every step here. Answers like circuitlab_batch.',
     inputSchema: { type: 'object', properties: { path: { type: 'string' }, continueOnError: { type: 'boolean' }, details: { type: 'boolean' } }, required: ['path'] } },
-  { name: 'circuitlab_capture', description: 'Returns a picture of the CircuitLab window as it is now, to look at the schematic or the oscilloscope.',
+  { name: 'circuitlab_capture', description: 'Returns a picture of the CircuitLab Studio window as it is now, to look at the schematic or the oscilloscope.',
     inputSchema: { type: 'object', properties: {} } },
 ];
 // Answers are compact JSON and stay under about 10 000 tokens: past that, the longest list is
@@ -140,7 +140,7 @@ async function runTool(name, args = {}) {
 }
 
 // ---- protocol ----------------------------------------------------------------------------
-const instructions = 'CircuitLab is a circuit simulator that also opens KiCad schematics. Start with circuitlab_commands. ' +
+const instructions = 'CircuitLab Studio is a circuit simulator that also opens KiCad schematics. Start with circuitlab_commands. ' +
   'file.openKicad opens a KiCad schematic by path; project.load opens a circuit given as JSON; schematic.* reads it and changes values; ' +
   'simulation.run simulates it and simulation.analyze runs AC, DC sweep, noise and other analyses; circuitlab_capture shows the window. ' +
   'Answers are kept short: narrow lists with refs, signals, points or limit, and for long sequences of steps write a .json plan and run it with circuitlab_script.';
