@@ -115,7 +115,7 @@ function dac(d){
  const code=powered?readCode(d,[0,1,2,3],ground,rail):0,requested=code*reference/15,value=powered?Math.max(0,Math.min(rail,requested)):0;
  const control=requested>=rail?{pin:supply,gain:1}:{pin:5,gain:requested>0?code/15:0};
  output(d,4,ground,value,powered,supply,control);
- d.voltage={p:4,n:ground};d.currentPin=supply;
+ d.voltage={p:4,n:ground};d.currentPin=supply;if(d.brief){d.partial=true;return;}
  d.meta={powered,implicitSupply:false,supplyVoltage:rail,code,bits:bits(code),referenceVoltage:reference,referenceValid:reference>0,outputVoltage:value,clipped:powered&&(requested<0||requested>rail)};
 }
 

@@ -27,10 +27,12 @@ function checkKCL(result){
  }
 }
 
+// What a model answers, whatever way it keeps it.
+const answered=({branches,currents,couplings,next,meta,voltage,currentPin})=>({branches,currents,couplings,next,meta,voltage,currentPin});
 test('all seven analog descriptors are pure, finite and conserve terminal current',()=>{
  for(const [type,v]of [['jfet',[5,-1,0]],['scr',[5,0,2]],['triac',[-5,0,-2]],['bridge',[5,3.6,0,0]],['optocoupler',[1.3,0,3,0]],['regulator',[9,5,0]],['555',[0,0,4.5,5,5,3,0,10/3]]]){
   const c=makeComponent(type,0,0),prior=Object.freeze({high:true,on:true,mainCurrent:.1,trigger:0,threshold:0,control:10/3}),ctx={v,prior,dt:1e-5,time:.1,dc:false};
-  const a=buildAnalog(c,ctx),b=buildAnalog(c,ctx);assert.deepEqual(a,b);assert.deepEqual(prior,{high:true,on:true,mainCurrent:.1,trigger:0,threshold:0,control:10/3});const currents=descriptorCurrents(a,v);assert.ok(currents.every(Number.isFinite));near(currents.reduce((a,b)=>a+b,0),0);
+  const a=buildAnalog(c,ctx),b=buildAnalog(c,ctx);assert.deepEqual(answered(a),answered(b));assert.deepEqual(prior,{high:true,on:true,mainCurrent:.1,trigger:0,threshold:0,control:10/3});const currents=descriptorCurrents(a,v);assert.ok(currents.every(Number.isFinite));near(currents.reduce((a,b)=>a+b,0),0);
  }
  assert.equal(buildAnalog({type:'resistor'},{}),null);
 });

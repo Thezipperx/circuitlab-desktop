@@ -10,6 +10,11 @@ export function remember(component,key,make){
  const kept=settled.get(component);if(!kept)return make();
  let value=kept.get(key);if(value===undefined)kept.set(key,value=make());return value;
 }
+/** The same for what also depends on a number, such as the temperature or the step: the last one is kept. */
+export function rememberAt(component,key,at,make){
+ const kept=settled.get(component);if(!kept)return make();
+ let known=kept.get(key);if(known===undefined||known.at!==at)kept.set(key,known={at,value:make()});return known.value;
+}
 export const complete=(component,defaults)=>remember(component,'complete',()=>({...defaults(component.type),...component}));
 
 export const NOTHING=Object.freeze({});

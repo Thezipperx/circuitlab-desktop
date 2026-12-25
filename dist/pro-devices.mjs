@@ -1,6 +1,6 @@
 // Protection, optoelectronic, power and behavioural devices, plus sequential
 // logic. All of them use the Norton descriptors of device-core.
-import {answer,complete} from './device-core.mjs';
+import {answer,complete,remember,rememberAt} from './device-core.mjs';
 import {diodeEvaluate} from './semiconductors.mjs';
 import {thermalVoltage} from './semiconductors.mjs';
 import {cachedExpression} from './expression.mjs';
@@ -86,6 +86,10 @@ function risingClock(d,pin,ground,rail){
  return rising;
 }
 
+// A source by formula: its two inputs and the clock. What is not a number counts as zero.
+const SIGNALS=['v1','v2','t'],signals={v1:0,v2:0,t:0};
+const formula=(fn,v1,v2)=>{signals.v1=v1;signals.v2=v2;const y=fn(signals);return Number.isFinite(y)?y:0;};
+
 export function buildPro(component,context){
  if(!types.has(component.type))return null;
  const c=complete(component,defaults),d=answer(c,context),{prior,dc}=d,rail=Number.isFinite(c.value)&&c.value>0?c.value:5;
@@ -102,7 +106,7 @@ export function buildPro(component,context){
    d.meta={charge,emf};return d.describe(1);
   }
   case 'solarcell':{
-   const cells=Math.max(1,c.openVoltage/.6),nvt=1.3*cells*thermalVoltage(context.temperature??27),photo=c.value*c.irradiance/1000,model={saturation:c.value/Math.expm1(c.openVoltage/nvt),nvt,rs:c.seriesResistance},v=d.diff(0,1),
+   const model=rememberAt(component,'junction',context.temperature??27,()=>{const cells=Math.max(1,c.openVoltage/.6),nvt=1.3*cells*thermalVoltage(context.temperature??27);return {saturation:c.value/Math.expm1(c.openVoltage/nvt),nvt,rs:c.seriesResistance};}),photo=c.value*c.irradiance/1000,v=d.diff(0,1),
     // The resistance is on the way out: seen from the terminals, the photocurrent lifts the junction by its drop.
     e=diodeEvaluate(v+photo*c.seriesResistance,model);
    d.branch(0,1,e.conductance,v-e.current/e.conductance);d.current(0,1,-photo);
@@ -173,7 +177,9 @@ export function buildPro(component,context){
    d.voltage={p:out,n:-1};d.currentPin=out;d.meta={gain:c.value};break;
   }
   case 'bsource':{
-   const fn=cachedExpression(c.expression,['v1','v2','t']),t=d.time||0,v1=d.diff(0,3),v2=d.diff(1,3),value=(a,b)=>{const y=fn({v1:a,v2:b,t});return Number.isFinite(y)?y:0;},f=value(v1,v2),h=1e-4*(1+Math.abs(v1)+Math.abs(v2)),g1=(value(v1+h,v2)-value(v1-h,v2))/(2*h),g2=(value(v1,v2+h)-value(v1,v2-h))/(2*h);
+   // One that does not look at the clock, or at one of its inputs, does not change with it.
+   const fn=remember(component,'formula',()=>cachedExpression(c.expression,SIGNALS)),{uses}=fn,v1=d.diff(0,3),v2=d.diff(1,3);signals.t=uses.has('t')?d.time||0:0;
+   const f=formula(fn,v1,v2),h=1e-4*(1+Math.abs(v1)+Math.abs(v2)),g1=uses.has('v1')?(formula(fn,v1+h,v2)-formula(fn,v1-h,v2))/(2*h):0,g2=uses.has('v2')?(formula(fn,v1,v2+h)-formula(fn,v1,v2-h))/(2*h):0;
    d.input(0,3);d.input(1,3);
    d.branch(2,3,LOW_IMPEDANCE,f-g1*v1-g2*v2);
    if(g1)d.coupled(2,3,0,3,-LOW_IMPEDANCE*g1);

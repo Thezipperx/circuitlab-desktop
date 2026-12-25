@@ -98,7 +98,7 @@ export function buildController(component,context){
   if(!fresh&&prior.high&&was(cs,ground)>=limit(was(comp,ground)))offAt=Math.min(offAt,time);
   const high=!dc&&time<offAt-1e-6*period,phase=(time-start)*f;
   d.branch(rc,ground,.01,phase<.96?1.1+1.7*phase/.96:2.8-1.7*(phase-.96)/.04);
-  totem(d,out,ground,vcc,high,c.outputResistance);
+  totem(d,out,ground,vcc,high,c.outputResistance);if(d.brief){d.partial=true;break;}
   // The current ramp is nearly straight: its slope tells when it will reach the limit.
   const now=d.diff(cs,ground),top=limit(d.diff(comp,ground));let next=offAt;
   if(high){next=ends;if(now>=top)next=time;else if(prior.high&&!fresh&&now>prior.sense)next=Math.min(ends,time+(top-now)/(now-prior.sense)*dt);}
@@ -123,6 +123,7 @@ export function buildController(component,context){
   const threshold=(a,b)=>Math.max(.03,(a-.7)/3,(b+.12)/3),onAt=!fresh&&prior.high?prior.onAt:start+period*threshold(was(comp,ground),was(dtc,ground)),high=!dc&&time>=onAt-1e-6*period&&onAt<start+.999*period,both=d.diff(oc,ground)<2;
   d.branch(ct,ground,.01,3*(time-start)*f);
   [[c1,e1],[c2,e2]].forEach(([a,b],k)=>{const v=d.diff(a,b);d.branch(a,b,high&&(both||cycle%2===k)&&v>.4?1/c.switchResistance:1e-9,high&&(both||cycle%2===k)&&v>.4?.4:0);});
+  if(d.brief){d.partial=true;break;}
   d.next={on,cycle,high,amps:dc?undefined:amps.map(a=>a.held),onAt:high?onAt:start+period*threshold(d.diff(comp,ground),d.diff(dtc,ground))};
   if(d.next.onAt<=time&&!high)d.next.onAt=time+1e-6*period;
   d.meta={powered:true,active:high,dutyCycle:Math.max(0,1-(onAt-start)*f)*(both?1:.5),switchingFrequency:both?f:f/2};break;
@@ -139,6 +140,7 @@ export function buildController(component,context){
   const share=(a,b)=>Math.max(0,Math.min(1,(Math.min(a,b)-.9)/2.4)),ends=(a,b)=>start+.96*period*share(a,b),offAt=stopped?start:fresh?ends(was(comp,ground),was(ss,ground)):prior.high===false&&time>start?start:prior.offAt,high=!dc&&time<offAt-1e-6*period;
   d.branch(ct,ground,.01,.9+2.4*Math.min(1,(time-start)*f/.96));
   totem(d,outa,ground,vc,high&&cycle%2===0,c.outputResistance);totem(d,outb,ground,vc,high&&cycle%2===1,c.outputResistance);
+  if(d.brief){d.partial=true;break;}
   d.next={on,cycle,high,offAt:high?Math.max(time,ends(d.diff(comp,ground),d.diff(ss,ground))):start};
   d.meta={powered:true,active:high,dutyCycle:.48*share(was(comp,ground),was(ss,ground)),switchingFrequency:f/2};break;
  }
@@ -161,7 +163,7 @@ export function buildController(component,context){
   // The drain capacitance empties through the switch at turn-on; the limit ignores that instant.
   let offAt=fresh?skip||width<.01?start:ends:prior.high&&!prior.seen?ends:prior.offAt;
   const seen=time-start>.02*period;if(!fresh&&prior.high&&prior.seen&&prior.current>=c.value)offAt=Math.min(offAt,time);
-  const high=time<offAt-1e-6*period,i=d.branch(drain,source,high?1/c.switchResistance:1e-9);let next=offAt;
+  const high=time<offAt-1e-6*period,i=d.branch(drain,source,high?1/c.switchResistance:1e-9);if(d.brief){d.partial=true;break;}let next=offAt;
   if(high){next=ends;if(!seen)next=Math.min(ends,start+.021*period);else if(i>=c.value)next=time;else if(prior.high&&prior.seen&&!fresh&&i>prior.current)next=Math.min(ends,time+(c.value-i)/(i-prior.current)*dt);}
   // A slow average of the control current stands for the internal filter.
   const blend=1-Math.exp(-dt*2*Math.PI*7000);
