@@ -1,6 +1,6 @@
 # Circuitos de ejemplo grandes
 
-Dieciséis proyectos para exigir el simulador. Se abren con Archivo → Abrir y se calculan con el botón Simular. Necesitan la versión 0.29.0 o una posterior: con las anteriores algunos no llegan al final o dan resultados equivocados.
+Dieciséis proyectos para exigir el simulador. Se abren desde **Ejemplos → Circuitos grandes** y se calculan con el botón Simular. Sus archivos están en la carpeta [dist/circuitos](../dist/circuitos/) y también se abren con Archivo → Abrir. Necesitan la versión 0.29.0 o una posterior: con las anteriores algunos no llegan al final o dan resultados equivocados.
 
 | Archivo | Qué exige | Componentes | Captura | Tiempo de cálculo |
 |---|---|---|---|---|
@@ -27,7 +27,7 @@ Mientras calcula, una barra muestra el avance y permite cancelar. Usá la captur
 
 # Fuente conmutada de 240 W
 
-`fuente-conmutada-240w.circuitlab` se abre con Archivo → Abrir. Tiene 134 componentes en nueve hojas y necesita la versión 0.24.1 o una posterior.
+Tiene 134 componentes en nueve hojas.
 
 | Hoja | Etapa |
 |---|---|
