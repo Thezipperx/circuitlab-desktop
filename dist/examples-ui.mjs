@@ -27,7 +27,7 @@ export class ExamplesWindow{
  }
  fill(){
   const list=findExamples(this.element('example-search').value,this.category),grid=this.element('example-grid');
-  grid.innerHTML=list.map(e=>`<button class="example-card" data-open-example="${esc(e.id)}"><span class="example-picture" data-picture="${esc(e.id)}"></span><b>${esc(e.name)}</b><span class="example-text">${esc(e.description)}</span><small>${esc(e.category)}${e.large?' · calcula en unos '+esc(e.time):e.available===false?' · solo esquema':''}</small></button>`).join('')||'<p class="empty">Ningún ejemplo tiene esas palabras. Probá con el nombre de un componente.</p>';
+  grid.innerHTML=list.map(e=>`<button class="example-card" data-open-example="${esc(e.id)}"><span class="example-picture" data-picture="${esc(e.id)}"></span><b>${esc(e.name)}</b><span class="example-text">${esc(e.description)}</span><small>${esc(e.category)}${e.large?' · en vivo; completo, en unos '+esc(e.time):e.available===false?' · solo esquema':''}</small></button>`).join('')||'<p class="empty">Ningún ejemplo tiene esas palabras. Probá con el nombre de un componente.</p>';
   this.element('dialog-content').scrollTop=0;
   for(const spot of grid.querySelectorAll('[data-picture]'))if(this.watcher)this.watcher.observe(spot);
  }

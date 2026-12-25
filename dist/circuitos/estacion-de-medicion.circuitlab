@@ -10460,7 +10460,7 @@
   "integration": "gear2",
   "semiconductors": "physical",
   "initialConditions": "zero",
-  "playback": "single",
+  "playback": "live",
   "duration": 0.025,
   "steps": 500,
   "mode": "transient",

@@ -1,6 +1,7 @@
 import {simulate} from './engine.mjs';
 import {runAnalysis} from './analysis.mjs';
 import {adviseCircuit} from './part-advice.mjs';
+import {packSeries} from './packed-series.mjs';
 // Whoever asks for it hears how far a long calculation is, a few times per second.
 const FIRST_REPORT=500,EVERY=200;
 self.onmessage=({data})=>{try{
@@ -8,5 +9,14 @@ self.onmessage=({data})=>{try{
  let next=performance.now()+FIRST_REPORT;
  const onProgress=(progress,time,duration)=>{const now=performance.now();if(now<next||progress>=1)return;next=now+EVERY;self.postMessage({id:data.id,progress,time,duration});};
  if(data.kind==='advice'){self.postMessage({id:data.id,advice:adviseCircuit(data.project,simulate(data.project,{...data.options,onProgress}))});return;}
- const result=simulate(data.project,data.progress?{...data.options,onProgress}:data.options);delete result.topology.index;self.postMessage({id:data.id,result});
+ const started=performance.now(),run=options=>simulate(data.project,data.progress?{...options,onProgress}:options);
+ let result;try{result=run(data.options);}catch(error){
+  // A live picture does not stop for a step that was too long: the same stretch again, with shorter ones.
+  if(!data.options.displaySpan||!/no converge/.test(error.message))throw error;
+  result=run({...data.options,steps:Math.min(64000,data.options.steps*8)});
+ }
+ const spent=()=>performance.now()-started;delete result.topology.index;
+ // Few rows are not worth packing.
+ if(!data.packed||result.mode==='dc'||result.series.length<8){self.postMessage({id:data.id,spent:spent(),result});return;}
+ const {packed,transfer}=packSeries(result.series);self.postMessage({id:data.id,spent:spent(),result:{...result,series:packed}},transfer);
 }catch(error){self.postMessage({id:data.id,error:error.message,components:error.components||[]});}};

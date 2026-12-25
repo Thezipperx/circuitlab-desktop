@@ -1,4 +1,5 @@
 import {topology} from './engine.mjs';
+import {nodeAt} from './packed-series.mjs';
 import {pins,pinKey as key} from './catalog.mjs';
 const on=(p,a,b)=>(a.x===b.x&&p.x===a.x&&p.y>=Math.min(a.y,b.y)&&p.y<=Math.max(a.y,b.y))||(a.y===b.y&&p.y===a.y&&p.x>=Math.min(a.x,b.x)&&p.x<=Math.max(a.x,b.x));
 const views=new WeakMap();
@@ -47,5 +48,5 @@ function compatibleTopology(view,result){
 export function signalValues(signal,project,result,series=result?.series||[]){
  if(!result)return null;const view=netView(project);if(!view||!compatibleTopology(view,result))return null;
  const p=anchorNode(signal.positive,view),n=anchorNode(signal.negative,view);if(p===null||n===null)return null;
- const values=series.map(s=>(p<0?0:s.nodes?.[p])-(n<0?0:s.nodes?.[n]));return values.every(Number.isFinite)?values:null;
+ const values=series.map(s=>nodeAt(s,p)-nodeAt(s,n));return values.every(Number.isFinite)?values:null;
 }
