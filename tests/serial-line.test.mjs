@@ -46,3 +46,9 @@ test('a port with nobody on the line leaves its pins alone and takes no time',()
  assert.ok(text(busy,'U1').length<100);
  assert.throws(()=>compileSketch('void setup() { Serial1.begin(9600); }\nvoid loop() {}','arduino'),/no tiene Serial1/);
 });
+test('a loop that only waits does not spend its instructions, and misses nothing',()=>{
+ // The same program with and without something that keeps it busy has to do the same.
+ const body=extra=>`int last = 0, count = 0; unsigned long t = 0;\nvoid setup() { pinMode(8, OUTPUT); Serial.begin(9600); }\nvoid loop() { ${extra} int now = digitalRead(2); if (now != last) { last = now; count++; digitalWrite(8, now); } if (millis() - t >= 5) { t = millis(); Serial.print(count); Serial.print(" "); } }`;
+ const out=['','static int turns = 0; turns++;'].map(extra=>text(run([c('clock','CK',5,['K','GND'],{frequency:400}),board('arduino','U1',{2:'K'},body(extra))],{duration:.03,steps:600}),'U1'));
+ assert.equal(out[0],out[1]);assert.match(out[0],/^\d+ \d+ \d+ \d+ \d+/);
+});

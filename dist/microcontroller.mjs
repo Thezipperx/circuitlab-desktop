@@ -30,7 +30,11 @@ export function nextMicrocontrollerEventTime(c,prior={},after,dc=false){
  };
  if(runtime.listening){const at=bootTime+nextArrival(runtime);if(at<Infinity)next=Math.min(next,at>after+epsilon?at:after+1e-9);}
  for(const pin of Object.values(runtime.pins||{}))if(pin.mode==='OUTPUT'){
-  if(pin.uart){next=Math.min(next,bootTime+nextLineEdge(pin.uart,after-bootTime+epsilon));continue;}
+  if(pin.uart){
+   // Who listens notices an edge one step later, and the program may have made it just now.
+   if(nextLineEdge(pin.uart,after-bootTime-5e-10)<=after-bootTime+epsilon)next=Math.min(next,after+1e-9);
+   next=Math.min(next,bootTime+nextLineEdge(pin.uart,after-bootTime+epsilon));continue;
+  }
   if(pin.tone){const tone=pin.tone,until=tone.until===null||tone.until===undefined?Infinity:bootTime+tone.until;if(until>after+epsilon)next=Math.min(next,until,periodic(tone.frequency,.5,tone.started||0));}
   else if(pin.pwm)next=Math.min(next,periodic(pin.pwm.frequency,pin.pwm.duty));
  }
