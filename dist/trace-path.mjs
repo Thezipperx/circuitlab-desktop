@@ -21,7 +21,8 @@ export function tracePath(times,values,dx,dy,{linear=false}={}){
  if(linear)return d+times.slice(1).map((_,j)=>'L'+point(j+1)).join('');
  const slopes=times.slice(1).map((t,i)=>(values[i+1]-values[i])/(t-times[i])),m=times.map((_,i)=>{
   if(i===0)return slopes[0];if(i===times.length-1)return slopes.at(-1);
-  const a=slopes[i-1],b=slopes[i];if(a*b<=0)return 0;
+  // Two samples of the same instant have no slope between them, nor do they lend one to their neighbours.
+  const a=slopes[i-1],b=slopes[i];if(!Number.isFinite(a)||!Number.isFinite(b)||a*b<=0)return 0;
   const h0=times[i]-times[i-1],h1=times[i+1]-times[i],w0=2*h1+h0,w1=h1+2*h0;
   return (w0+w1)/(w0/a+w1/b);
  });

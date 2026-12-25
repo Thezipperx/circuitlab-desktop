@@ -11,7 +11,7 @@ import {samplingPlan} from '../dist/sampling.mjs';
 import {liveRate} from '../dist/live.mjs';
 import {loadExample} from '../dist/examples.mjs';
 import {ampacity,cableModel,cableSections,cableLabel,idealWires,validateCable,withCables} from '../dist/cables.mjs';
-import {cableFields,cableDrawing,editCable,readLength,lengthText} from '../dist/cable-ui.mjs';
+import {cableFields,cableReadings,cableDrawing,editCable,readLength,lengthText} from '../dist/cable-ui.mjs';
 import {disturbance,disturbanceEdge,disturbanceStep,followed,interferencePresets,interferenceKinds} from '../dist/interference.mjs';
 
 const near=(a,b,tolerance=1e-9)=>assert.ok(Math.abs(a-b)<=tolerance*Math.max(1,Math.abs(b)),`${a} ≠ ${b}`);
@@ -111,5 +111,9 @@ test('el cable real se guarda, se valida y se distingue en el dibujo',()=>{
  for(const bad of [{length:-1},{section:0},{kind:7},{length:'x'},5])assert.throws(()=>validateCable(bad));assert.throws(()=>validateProject({...p,wires:[{...p.wires[0],cable:{length:1e9}}]}));
  const label=cableLabel(p.wires[0]);assert.equal(label.text,'15 m · 1.5 mm² · blindado');assert.ok(label.y+label.h<250,'el texto va por encima del cable');
  assert.match(cableDrawing(p.wires[0],'M0 0L1 0'),/cable-core.*blindado/);assert.equal(cableDrawing(p.wires[1],'M0 0L1 0'),'');
- const html=cableFields(p.wires[0],simulate(p,{mode:'dc'}).wireEffects.ida);assert.match(html,/Caída de tensión/);assert.match(html,/value="15 m"/);assert.match(html,/Inductancia/);assert.match(cableFields(p.wires[1]),/Ideal, sin resistencia/);
+ const html=cableFields(p.wires[0]),r=simulate(p,{mode:'dc'});assert.match(cableReadings(p.wires[0],r),/Caída de tensión/);assert.match(cableReadings(p.wires[1],r),/Corriente<\/span><strong>1\.9\d* A/);assert.match(cableReadings(p.wires[1],{wireEffects:{vuelta:{current:null}}}),/no está determinado/);assert.equal(cableReadings(p.wires[0],undefined),'');assert.match(html,/value="15 m"/);assert.match(html,/Inductancia/);assert.match(cableFields(p.wires[1]),/Ideal, sin resistencia/);
+});
+test('en vivo, las mediciones de un cable son las de toda la ventana y no las del último tramo',()=>{
+ const p=line(thin);p.components[0]=at('ac','V1',300,300,90,12,{frequency:50});const r=simulate(p,{mode:'transient',duration:.04,steps:800,faults:false}),piece={...r,wireEffects:simulate(p,{mode:'transient',duration:.0001,steps:10,initialState:r.state,faults:false}).wireEffects};
+ near(piece.wireEffects.ida.rms,0,.05);assert.match(cableReadings(p.wires[0],piece),/Corriente eficaz<\/span><strong>1\.3\d* A/);
 });
