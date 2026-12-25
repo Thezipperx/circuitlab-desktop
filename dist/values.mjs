@@ -8,3 +8,12 @@ export function copyData(v){
  if(Array.isArray(v)){const n=v.length,out=new Array(n);for(let i=0;i<n;i++)out[i]=copyData(v[i]);return out;}
  const out={};for(const key in v)out[key]=copyData(v[key]);return out;
 }
+
+/** Whether two pieces of plain data say the same, field by field. */
+export function sameData(a,b){
+ if(a===b)return true;
+ if(typeof a!=='object'||typeof b!=='object'||a===null||b===null)return a!==a&&b!==b;
+ if(Array.isArray(a)){if(!Array.isArray(b)||a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(!sameData(a[i],b[i]))return false;return true;}
+ if(Array.isArray(b))return false;let left=0;for(const key in b)left++;
+ for(const key in a){if(!(key in b)||!sameData(a[key],b[key]))return false;left--;}return left===0;
+}

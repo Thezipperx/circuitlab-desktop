@@ -1,4 +1,5 @@
 import {channelRange} from './sampling.mjs';
+import {readingAt} from './packed-series.mjs';
 export function measure(reading,quantity='voltage'){
  if(!reading)return 0;
  if(quantity==='din')return (reading.pinVoltages?.[1]||0)-(reading.pinVoltages?.[2]||0);
@@ -30,7 +31,7 @@ export const channelNames=['A','B','C','D'];
 export function scopeChannels(get){return channelNames.map(name=>({name,id:get('channel-'+name.toLowerCase())?.value||'',quantity:get('quantity-'+name.toLowerCase())?.value||'voltage'})).filter((c,i)=>i===0||(i===1?!get('channel-b-off')?.checked:c.id));}
 export function scopeTraces(series,channels,operation='none',context={}){
  const colors=['#4bd3b6','#e7ba66','#6cb6ff','#f08bb4'],mathColor='#bb9bff';
- const traces=channels.map((c,i)=>{const signal=choiceSignal(c.id||'');const values=signal?signalValues(signal,context.project,context.result,series):series.map(s=>measure(Object.hasOwn(s.readings,c.id)?s.readings[c.id]:undefined,c.quantity));const available=signal?context.result?values!==null:!!context.project&&[signal.positive,signal.negative].every(a=>anchorNode(a,netView(context.project))!==null):!context.project||context.project.components.some(component=>component.id===c.id);const name=c.name||(i?'B':'A');return {...c,name,key:name,color:colors[channelNames.indexOf(name)],unit:signal?'V':measurementUnit(c.quantity),label:signal?signalLabel(signal,context.project):context.project?componentSignalLabel(c,context.project):'',available,values:available?values||[]:[]};});
+ const traces=channels.map((c,i)=>{const signal=choiceSignal(c.id||'');const values=signal?signalValues(signal,context.project,context.result,series):series.map(s=>measure(readingAt(s,c.id),c.quantity));const available=signal?context.result?values!==null:!!context.project&&[signal.positive,signal.negative].every(a=>anchorNode(a,netView(context.project))!==null):!context.project||context.project.components.some(component=>component.id===c.id);const name=c.name||(i?'B':'A');return {...c,name,key:name,color:colors[channelNames.indexOf(name)],unit:signal?'V':measurementUnit(c.quantity),label:signal?signalLabel(signal,context.project):context.project?componentSignalLabel(c,context.project):'',available,values:available?values||[]:[]};});
  const second=traces.find(t=>t.name==='B'),incompatibility=!second||traces.some(t=>!t.available)?'unavailable':traces[0].unit!==second.unit?'units':null,compatible=incompatibility===null;
  if(operation==='expression'){
   try{

@@ -123,7 +123,7 @@ const softplus=x=>x>40?x:x<-40?Math.exp(x):Math.log1p(Math.exp(x));
 const gridCurrent=v=>v>0?.0005*v**1.5:0;
 
 function buildRelay(c,d,latching){
- const {prior,dc}=d,dt=d.dt,poles=Math.floor((d.v.length-(latching?4:2))/3),first=latching?4:2;
+ const {prior,dc}=d,dt=Math.max(1e-15,d.dt||1e-6),poles=Math.floor((d.v.length-(latching?4:2))/3),first=latching?4:2;
  const wind=(p,n,old)=>d.branch(p,n,1/(c.windingResistance+(dc?0:c.inductance/dt)),dc?0:-c.inductance/dt*(old||0));
  const i=wind(0,1,prior.coilCurrent),drive=(dc?i:prior.coilCurrent||0)*c.windingResistance,need=c.value*c.pickup;let closed=prior.closed===undefined?!!c.initialState:prior.closed,second=0;
  if(latching){second=wind(2,3,prior.resetCurrent);const back=(dc?second:prior.resetCurrent||0)*c.windingResistance,set=drive>=need,reset=back>=need||drive<=-need;if(set!==reset)closed=set;}
@@ -145,7 +145,7 @@ const switches={
 
 export function buildArray(component,context){
  if(!Object.hasOwn(arrayDefinitions,component.type))return null;
- const c=complete(component,defaults),d=new Device(c,{...context,dt:Math.max(1e-15,context.dt||1e-6)}),{prior,dc,dt}=d;
+ const c=complete(component,defaults),d=new Device(c,context),{prior,dc}=d;
  if(elementTypes.includes(c.type)){buildElements(c,d);return d.describe();}
  if(switches[c.type]){
   const s=switches[c.type],rail=d.diff(s.supply,s.ground),powered=rail>.5,level=i=>d.diff(i,s.ground)>rail*(c.threshold??.5),open=!powered||s.inhibit!==null&&level(s.inhibit)===((c.inhibitLevel??1)===1),picked=[];
@@ -212,7 +212,7 @@ export function buildArray(component,context){
   d.next={input:i,on,current,soon:i>=c.value!==drive>=c.value};d.voltage={p:2,n:3};d.currentPin=2;d.meta={active:on&&Math.abs(current)>1e-5,inputCurrent:i};break;
  }
  case 'transformer2':{
-  const L=[c.primaryInductance,c.primaryInductance/c.value**2,c.primaryInductance/c.ratio2**2],h=dc?0:1/dt,old=prior.currents||[0,0,0],M=L.map((a,i)=>L.map((b,j)=>i===j?a:c.coupling*Math.sqrt(a*b))),G=inverse3(M.map((r,i)=>r.map((m,j)=>m*h+(i===j?c.windingResistance:0)))),e=M.map(r=>h*r.reduce((s,m,j)=>s+m*old[j],0));
+  const L=[c.primaryInductance,c.primaryInductance/c.value**2,c.primaryInductance/c.ratio2**2],h=dc?0:1/Math.max(1e-15,d.dt||1e-6),old=prior.currents||[0,0,0],M=L.map((a,i)=>L.map((b,j)=>i===j?a:c.coupling*Math.sqrt(a*b))),G=inverse3(M.map((r,i)=>r.map((m,j)=>m*h+(i===j?c.windingResistance:0)))),e=M.map(r=>h*r.reduce((s,m,j)=>s+m*old[j],0));
   const v=[0,1,2].map(k=>d.diff(2*k,2*k+1)),currents=G.map((r,i)=>{r.forEach((g,j)=>i===j?d.branch(2*i,2*i+1,g):d.coupled(2*i,2*i+1,2*j,2*j+1,g));const memory=r.reduce((s,g,j)=>s+g*e[j],0);d.current(2*i,2*i+1,memory);return memory+r.reduce((s,g,j)=>s+g*v[j],0);});
   for(const k of [1,3,5])d.input(k,-1,1e12);
   d.next={currents};d.voltage={p:2,n:3};d.currentPin=2;d.meta={primaryVoltage:v[0],secondaryVoltage:v[1],secondaryCurrent:currents[1],secondVoltage:v[2],dissipatedPower:c.windingResistance*currents.reduce((s,i)=>s+i*i,0)};break;

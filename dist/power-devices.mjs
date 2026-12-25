@@ -1,6 +1,6 @@
 // Switching regulators, converter modules, charge pumps, and amplifiers with their supply:
 // instrumentation, current sense and audio.
-import {Device,complete} from './device-core.mjs';
+import {Device,complete,floored} from './device-core.mjs';
 import {controllerSwitching,controllerFrequency,controllerEdges} from './converter-control.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false,options=null)=>({label,value,unit,min,max,integer,...(options?{options}:{})});
@@ -102,7 +102,7 @@ function regulator(c,d){
 
 export function buildPower(component,context){
  if(!Object.hasOwn(powerDefinitions,component.type))return null;
- const c=complete(component,defaults),d=new Device(c,{...context,dt:Math.max(1e-15,context.dt||1e-6)}),{prior,dc,dt}=d;
+ const c=complete(component,defaults),d=new Device(c,floored(context)),{prior,dc,dt}=d;
  switch(c.type){
  case 'buckreg':case 'boostreg':regulator(c,d);break;
  case 'dcdc':case 'acdc':{

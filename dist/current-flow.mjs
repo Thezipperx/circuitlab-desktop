@@ -43,6 +43,7 @@ export class CurrentFlowView{
    const size=metrics.arrow;node.arrow.setAttribute('d',`M${mx-size*ux-.75*size*uy} ${my-size*uy+.75*size*ux}L${mx+.75*size*ux} ${my+.75*size*uy}L${mx-size*ux+.75*size*uy} ${my-size*uy-.75*size*ux}`);
   }
   for(const [key,node]of this.nodes)if(!next.has(key)){node.path.remove();node.arrow.remove();this.nodes.delete(key);}
+  this.rest=this.nodes.size>400?66:this.nodes.size>150?40:0;this.layer.classList.toggle('flow-many',this.nodes.size>150);
   this.schedule();
  }
  schedule(){
@@ -51,7 +52,10 @@ export class CurrentFlowView{
   if(!animate){if(this.frame!==null)this.clock.cancelAnimationFrame(this.frame);this.frame=null;this.last=null;return;}
   if(this.frame!==null)return;
   this.frame=this.clock.requestAnimationFrame(time=>{
-   this.frame=null;const elapsed=this.last===null?0:Math.max(0,Math.min(.05,(time-this.last)/1000));this.last=time;
+   this.frame=null;
+   // Each frame draws the whole layer again. With hundreds of wires, a few less per second look the same.
+   if(this.last!==null&&time-this.last<this.rest-4){this.schedule();return;}
+   const elapsed=this.last===null?0:Math.max(0,Math.min(.1,(time-this.last)/1000));this.last=time;
    for(const node of this.nodes.values()){node.phase=(node.phase-node.speed*elapsed)%node.spacing;node.path.setAttribute('stroke-dashoffset',String(node.phase));}
    this.schedule();
   });

@@ -8,12 +8,13 @@ const short=refs=>refs.length<=6?refs.join(', '):refs.slice(0,5).join(', ')+` y 
 export const usable=choice=>!!choice&&!!(choice.part||choice.ratings);
 
 export class AdvicePanel{
- constructor({host,project,options,revision,apply,focus,notify,changed=()=>{},showList=()=>{},createWorker=()=>new Worker('./simulation-worker.mjs',{type:'module'})}){
-  Object.assign(this,{host,project,options,revision,apply,focus,notify,changed,showList,createWorker});
+ constructor({host,project,options,revision,apply,focus,notify,changed=()=>{},showList=()=>{},identify=()=>[],createWorker=()=>new Worker('./simulation-worker.mjs',{type:'module'})}){
+  Object.assign(this,{host,project,options,revision,apply,focus,notify,changed,showList,identify,createWorker});
   this.advice=null;this.seen=null;this.worker=null;this.request=0;this.owner=null;
   host.addEventListener('click',e=>{
    const b=e.target.closest('button');if(!b)return;
    if(b.dataset.advice==='run')this.run();if(b.dataset.advice==='cancel')this.cancel();if(b.dataset.advice==='all')this.useAll();if(b.dataset.advice==='list')this.showList();
+   if(b.dataset.block)this.focus((this.advice?.blocks||this.found)[b.dataset.block]?.ids||[]);
    if(b.dataset.focus)this.focus(this.advice.items[b.dataset.focus]?.ids||[]);if(b.dataset.tip)this.focus(this.advice.tips[b.dataset.tip].ids);
    if(b.dataset.use){const [item,option]=b.dataset.use.split(':').map(Number);this.use(this.advice.items[item],option);}
   });
@@ -23,6 +24,7 @@ export class AdvicePanel{
  shown(){this.refresh();this.render();}
  /** The circuit was edited, or another one was opened: what is on screen has to say so. */
  refresh(){
+  if(!this.advice&&!this.worker&&!this.host.hidden&&this.namedAt!==this.revision())this.render();
   const id=this.project().id;if(this.owner!==id){this.finish();this.advice=this.failure=null;this.owner=id;this.render();}
   else if(this.advice&&this.drawnStale!==this.stale)this.render();
  }
@@ -63,12 +65,15 @@ export class AdvicePanel{
  row(item,index){
   return `<article class="advice-row ${item.level}"><div><button class="advice-refs" data-focus="${index}" title="Mostrar en el esquema">${esc(short(item.refs))}</button><span>${esc([item.group?'':item.name,item.role].filter(Boolean).join(' · '))}</span>${item.seen.length?`<small>${item.seen.map(([k,v])=>`${esc(k)} <b>${esc(v)}</b>`).join(' · ')}</small>`:''}${item.verdict?`<em>${esc(item.verdict)}</em>`:''}</div><ul>${item.needs.map(n=>`<li>${esc(n.text)}</li>`).join('')}</ul><div class="advice-parts">${item.parts.map(p=>this.option(item,index,p)).join('')||'<span class="advice-part">Ninguna de las piezas comunes alcanza: buscá una con las características de al lado.</span>'}</div>${item.notes.length?`<p>${item.notes.map(esc).join('<br>')}</p>`:''}</article>`;
  }
+ /** What is recognized from the connections alone, or was found in the capture. */
+ blockList(blocks){return `<ul class="advice-blocks">${blocks.map((b,i)=>`<li><button data-block="${i}" title="Mostrar en el esquema">${esc(b.text)}</button></li>`).join('')}</ul>`;}
  render(){
   this.drawnStale=this.stale;const a=this.advice,run=(text,kind='')=>`<button class="advice-run ${kind}" data-advice="run">${text}</button>`;
   if(this.worker){this.host.innerHTML='<div class="advice-idle"><h3>Midiendo los esfuerzos de cada componente…</h3><progress max="1" value="0" aria-label="Avance del análisis"></progress><p class="advice-progress"></p><button class="advice-run" data-advice="cancel">Cancelar</button></div>';return;}
-  if(!a){this.host.innerHTML=`<div class="advice-idle"><h3>¿Con qué piezas se arma este circuito?</h3><p>Simula el circuito, mide lo que soporta cada componente y recomienda piezas que se consiguen. Si ninguna alcanza, dice qué características hay que buscar.</p>${this.failure?`<p class="advice-failure">${esc(this.failure)}</p>`:''}${run('Analizar el circuito','primary')}</div>`;return;}
+  if(!a){this.namedAt=this.revision();try{this.found=this.identify();}catch{this.found=[];}
+   this.host.innerHTML=`<div class="advice-idle"><h3>¿Con qué piezas se arma este circuito?</h3><p>Simula el circuito, mide lo que soporta cada componente y recomienda piezas que se consiguen. Si ninguna alcanza, dice qué características hay que buscar.</p>${this.failure?`<p class="advice-failure">${esc(this.failure)}</p>`:''}${run('Analizar el circuito','primary')}${this.found.length?`<section><h3>En este circuito hay</h3>${this.blockList(this.found)}</section>`:''}</div>`;return;}
   const pending=this.pending.length;
-  this.host.innerHTML=`<div class="advice"><aside><h3>${a.blocks.length?'En este circuito hay':'Componentes medidos'}</h3>${a.blocks.length?`<ul class="advice-blocks">${a.blocks.map(b=>`<li>${esc(b.text)}</li>`).join('')}</ul>`:''}${this.stale?'<p class="advice-failure">El circuito cambió después de este análisis.</p>':''}${run('Volver a analizar',this.stale?'primary':'')}${pending?'<button class="advice-run" data-advice="all" title="Pone la primera opción de cada fila">Usar todas las sugeridas</button>':''}<button class="advice-run" data-advice="list" title="Todo lo que hace falta para armarlo">Lista de materiales</button><p class="advice-fine">Los márgenes son los habituales. Antes de comprar, confirmá con la hoja de datos.</p></aside><section>${a.tips.map((t,i)=>`<button class="advice-tip" data-tip="${i}">${esc(t.text)}</button>`).join('')}<header><span>Componente y esfuerzo medido</span><span>Tiene que tener</span><span>Se consigue como</span></header>${a.items.map((item,i)=>this.row(item,i)).join('')}</section></div>`;
+  this.host.innerHTML=`<div class="advice"><aside><h3>${a.blocks.length?'En este circuito hay':'Componentes medidos'}</h3>${a.blocks.length?this.blockList(a.blocks):''}${this.stale?'<p class="advice-failure">El circuito cambió después de este análisis.</p>':''}${run('Volver a analizar',this.stale?'primary':'')}${pending?'<button class="advice-run" data-advice="all" title="Pone la primera opción de cada fila">Usar todas las sugeridas</button>':''}<button class="advice-run" data-advice="list" title="Todo lo que hace falta para armarlo">Lista de materiales</button><p class="advice-fine">Los márgenes son los habituales. Antes de comprar, confirmá con la hoja de datos.</p></aside><section>${a.tips.map((t,i)=>`<button class="advice-tip" data-tip="${i}">${esc(t.text)}</button>`).join('')}<header><span>Componente y esfuerzo medido</span><span>Tiene que tener</span><span>Se consigue como</span></header>${a.items.map((item,i)=>this.row(item,i)).join('')}</section></div>`;
  }
  /** What the properties of a component say about buying it. */
  card(c){

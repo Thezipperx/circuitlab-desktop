@@ -36,7 +36,7 @@
 .current-dots{stroke:var(--g-flow);opacity:1}
 .current-arrow{stroke:var(--g-flow);stroke-width:2}
 .flow-still .current-dots{opacity:.6}
-.flow-still{filter:none}
+.flow-still,#flow-layer.flow-many{filter:none}
 
 /* ---- LED y lámparas encendidos ---- */
 .light-halo{pointer-events:none;mix-blend-mode:normal}

@@ -13,8 +13,25 @@ export function remember(component,key,make){
 export const complete=(component,defaults)=>remember(component,'complete',()=>({...defaults(component.type),...component}));
 const diodeCache=new Map();
 const physicalDiode=(forwardVoltage,seriesResistance,temperature)=>{const key=forwardVoltage+'|'+seriesResistance+'|'+temperature;let model=diodeCache.get(key);if(!model){model=diodeParameters({forwardVoltage,seriesResistance,temperature,...diodeFamilies.generic});if(diodeCache.size>256)diodeCache.clear();diodeCache.set(key,model);}return model;};
+/** What a model is asked with. It notes whether the model looked at the clock or at the frozen solution of
+ * the clocked parts: without them, its answer is good while its terminals and its state stay the same. */
+export class Moment {
+ constructor(v,acceptedV,prior,dc,part,temperature,followsEdges,poweredCircuit,time,dt,held,sample){
+  this.v=v;this.acceptedV=acceptedV;this.prior=prior;this.dc=dc;this.physical=part.physical;this.temperature=temperature;this.protocolEvents=part.events;this.followsEdges=followsEdges;this.attached=part.attached;this.poweredCircuit=poweredCircuit;this.clock=time;this.span=dt;this.held=held;this.sample=sample;this.timed=false;this.phased=false;
+ }
+ get time(){this.timed=true;return this.clock;}
+ get dt(){this.timed=true;return this.span;}
+ get holdSequential(){this.phased=true;return this.held;}
+ get sampleV(){this.phased=true;return this.sample;}
+}
+/** The same moment for the families that divide by the step in all their parts. */
+export const floored=({v,acceptedV,prior,dc,physical,temperature,poweredCircuit,time,dt,holdSequential,sampleV})=>({v,acceptedV,prior,dc,physical,temperature,poweredCircuit,time,dt:Math.max(1e-15,dt||1e-6),holdSequential,sampleV});
 export class Device {
- constructor(c,{v,prior={},dt,time,dc,holdSequential=false,sampleV=null,acceptedV=null,physical=false,temperature=27}){this.c=c;this.v=v;this.prior=prior;this.dt=dt;this.time=time;this.dc=dc;this.holdSequential=holdSequential;this.sampleV=sampleV;this.acceptedV=acceptedV;this.physical=physical;this.temperature=temperature;this.branches=[];this.currents=[];this.couplings=[];this.next={...prior};this.meta={};this.voltage={p:0,n:1};this.currentPin=0;}
+ constructor(c,context){const {v,prior={},dc,acceptedV=null,physical=false,temperature=27}=context;this.context=context;this.c=c;this.v=v;this.prior=prior;this.dc=dc;this.acceptedV=acceptedV;this.physical=physical;this.temperature=temperature;this.branches=[];this.currents=[];this.couplings=[];this.next={...prior};this.meta={};this.voltage={p:0,n:1};this.currentPin=0;}
+ get dt(){return this.context.dt;}
+ get time(){return this.context.time;}
+ get holdSequential(){return this.context.holdSequential===true;}
+ get sampleV(){return this.context.sampleV||null;}
  at(i){return i<0?0:this.v[i]||0;}
  diff(p,n){return this.at(p)-this.at(n);}
  branch(p,n,g,emf=0){this.branches.push({p,n,g,emf});return g*(this.diff(p,n)-emf);}
