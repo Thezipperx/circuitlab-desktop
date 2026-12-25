@@ -3,6 +3,7 @@
 // does not exist says so in `gap`, so the list doubles as an inventory of what the
 // editor can and cannot do. Arguments and results are plain JSON.
 import {simulate,topology,checkCircuit,netlist} from './engine.mjs';
+import {idealWires} from './cables.mjs';
 import {availableOutputs,sweepTargets,stimulusSources,runAnalysis} from './analysis.mjs';
 import {validateProject,validateProperty} from './project.mjs';
 import {normalizeSimulation} from './settings.mjs';
@@ -85,7 +86,7 @@ const editable=c=>c.type==='kicadpart'?[]:Object.entries({...defaults(c),...c}).
 define('schematic.netlist',{summary:'Redes del esquema con los terminales que une cada una.',ui:'Resaltar una red con un clic en su cable',params:{refs:'solo redes que tocan estas partes · opcional',limit:'cantidad máxima de redes · opcional'},
  run:({refs,limit=100000}={})=>{
   list(refs,'refs');
-  const p=current(),top=topology(p,{automaticReference:false}),nets=new Map();
+  const p=idealWires(current()),top=topology(p,{automaticReference:false}),nets=new Map();
   for(const c of p.components){
    if(c.type==='note'||c.type==='ground')continue;
    top.cp[c.id].forEach((node,i)=>{

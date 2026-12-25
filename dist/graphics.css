@@ -73,3 +73,8 @@
 [data-theme=dark] .current-dots{stroke:var(--g-flow)}
 [data-theme=dark] .current-arrow{stroke:var(--g-flow)}
 [data-theme=dark] .selection{fill:var(--g-tint);stroke:#679de4}
+
+/* Un cable real: más grueso que un cable del dibujo, con su núcleo a la vista y su medida escrita. */
+.wire.cable{stroke-width:5.2px}.wire.cable.selected,.wire.cable:hover{stroke-width:6px}
+.cable-core{fill:none;stroke:#fff;stroke-width:1.5px;pointer-events:none;opacity:.85}[data-theme=dark] .cable-core{stroke:#0f1318}
+.cable-label{fill:var(--g-wire);font-weight:600;pointer-events:none}

@@ -5,6 +5,7 @@
 //   {type, x:{label,unit,scale}, panels:[{label,unit,traces:[{name,x,y}]}], metrics, warnings}
 
 import {simulate,topology} from './engine.mjs';
+import {withCables} from './cables.mjs';
 import {LinearSolver,solveComplex} from './solver.mjs';
 import {resistance} from './controls.mjs';
 import {format,byType} from './catalog.mjs';
@@ -98,7 +99,7 @@ const product=(ar,ai,br,bi)=>[ar*br-ai*bi,ar*bi+ai*br];
 // their static part, which each patch removes before adding the complex value.
 function reactivePatches(project,top,size,readings={},temperature=27){
  const patches=[],approximated=[],vt=thermalVoltage(temperature);
- for(const c of project.components){
+ for(const c of withCables(project).components){
   const ns=top.cp[c.id];
   if(c.junctionCapacitance>0&&['diode','schottky','led','zener'].includes(c.type))patches.push((re,im,w)=>stampAdmittance(re,im,size,ns[0],ns[1],0,w*c.junctionCapacitance));
   if(['npn','pnp'].includes(c.type)&&(c.cje>0||c.cjc>0||c.transitTime>0)){

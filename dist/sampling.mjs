@@ -14,7 +14,9 @@ export function samplingPlan(project,{duration=DEFAULT_DURATION,steps=400,timePe
  // Four cycles make a good first view of a fast source, but a duration that was chosen stays:
  // the start of a drive lasts much longer than its carrier.
  if(frequency&&span*frequency*64>2000&&timePerDiv===null&&duration===DEFAULT_DURATION){span=4/frequency;adjusted=true;}
- const count=Math.max(steps,Math.ceil(span*frequency*64),64);
+ // The noise from outside sets the detail, not the time that is looked at.
+ const outside=Math.max(0,...project.components.filter(c=>c.type==='emi'&&![1,2].includes(c.kind)).map(c=>c.frequency||0));
+ const count=Math.max(steps,Math.ceil(span*frequency*64),Math.min(maximumCaptureSteps,Math.ceil(span*outside*10)),64);
  const captureLimit=Math.min(maximumCaptureSteps,Math.max(2000,Math.floor(300000/Math.max(1,project.components.length))));
  // Sixteen samples per cycle still draw its shape.
  const limited=count>captureLimit&&captureLimit<16*span*frequency;

@@ -6,6 +6,8 @@ import {measureStress,shareOf,worstOf,rhythm} from './stress.mjs';
 import {circuitKinds,antiparallel,reach,outputPin} from './circuit-kind.mjs';
 import {rules,steps,fuses,q} from './part-rules.mjs';
 import {findPart} from './parts.mjs';
+import {topology} from './engine.mjs';
+import {idealWires} from './cables.mjs';
 
 /** How a transistor works: as a switch, in its linear zone, or not at all. */
 export function transistorMode(m){
@@ -31,7 +33,7 @@ function families(project,graph,raw,measures){
 /** Everything there is to say about the parts of a circuit after a transient capture, or null without one. */
 export function adviseCircuit(project,result){
  const measures=measureStress(project,result);if(!measures.size)return null;
- const modes=c=>transistorMode(measures.get(c.id)),{graph,blocks,raw}=circuitKinds(project,result.topology,measures,modes),alike=families(project,graph,raw,measures);
+ const modes=c=>transistorMode(measures.get(c.id)),top=project.wires.some(w=>w.cable)?topology(idealWires(project)):result.topology,{graph,blocks,raw}=circuitKinds(project,top,measures,modes),alike=families(project,graph,raw,measures);
  const high=project.components.filter(c=>['ac','threephase'].includes(c.type)&&c.value>=100),series=new Set(['fuse','ferrite','thermistor','inductor','switch','ammeter','connector','wattmeter']),lines=new Set(high.flatMap(c=>graph.of(c).flatMap(n=>[...reach(graph,n,series,8)])));
  const names=new Map(),gains=new Map(),outputs=new Map();for(const b of raw)if(b.kind==='opamp'){names.set(b.parts[0].id,b.name);gains.set(b.parts[0].id,b.gain);}
  for(const c of project.components)if(amplifiers.has(c.type)&&measures.has(c.id))outputs.set(measures.get(c.id),watchOutput(result,c,measures.get(c.id)));

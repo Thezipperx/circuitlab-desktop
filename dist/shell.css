@@ -199,3 +199,7 @@ html:root body .advice-tip{display:block;width:calc(100% - 28px);margin:10px 14p
 .advice-card p{margin:0;color:var(--ui-sub)}.advice-card.warning{border-color:#e2483c}
 html:root body .advice-more{justify-self:start;padding:0;background:none;color:var(--ui-accent);font-size:11.5px}html:root body .advice-more:hover{text-decoration:underline}
 .scope-window .dock-tabs button{white-space:nowrap}
+
+/* Datos de un cable real en Propiedades */
+.cable-check{display:flex;gap:8px;align-items:flex-start;margin:10px 0;font-size:12px;color:var(--ui-ink)}.cable-check input{margin-top:2px}.cable-check small{display:block;color:var(--ui-muted);font-size:11px}
+.cable-facts{margin:8px 0}.cable-all{display:flex;gap:6px;margin:8px 0 12px}html:root body .cable-all button{flex:1;margin:0;padding:6px 8px;font-size:11.5px}

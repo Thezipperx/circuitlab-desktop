@@ -1,6 +1,7 @@
 import {resistance} from './controls.mjs';
 import {pins,format} from './catalog.mjs';
 import {symbolBounds,textWidth} from './symbol-layout.mjs';
+import {cableLabel} from './cables.mjs';
 const overlaps=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
 /** What a component covers before it is placed, turned or mirrored: its drawing and its terminals. */
 export function localBounds(c,scale=1){
@@ -61,7 +62,7 @@ function annotationPosition(c,b,width,height,gap,bodies,placed,wireBoxes,anywher
 export function labelLayout(project,readings={},scale=1){
  const map=Object.create(null),records=project.components.map(c=>{const r=Object.hasOwn(readings,c.id)?readings[c.id]:undefined,lines=annotationLines(c,r);return {c,lines,b:componentBounds(c,scale),width:lines.length?Math.max(...lines.map(textWidth))*scale+12*scale:0,height:lines.length?(lines.length*15+6)*scale:0};}),bodies=records.map(r=>r.b);
  const manual=r=>({x:r.c.x+r.c.labelOffset.x,y:r.c.y+r.c.labelOffset.y,w:r.width,h:r.height});
- const placed=records.filter(r=>r.c.labelOffset).map(manual),wireBoxes=project.wires.flatMap(w=>w.points.slice(1).map((p,i)=>{const a=w.points[i];return {x:Math.min(p.x,a.x)-2,y:Math.min(p.y,a.y)-2,w:Math.abs(p.x-a.x)+4,h:Math.abs(p.y-a.y)+4};}));
+ const placed=[...records.filter(r=>r.c.labelOffset).map(manual),...project.wires.filter(w=>w.cable).map(w=>cableLabel(w,scale))],wireBoxes=project.wires.flatMap(w=>w.points.slice(1).map((p,i)=>{const a=w.points[i];return {x:Math.min(p.x,a.x)-2,y:Math.min(p.y,a.y)-2,w:Math.abs(p.x-a.x)+4,h:Math.abs(p.y-a.y)+4};}));
  for(const {c,lines,b,width,height} of records){
   if(!lines.length){map[c.id]={x:c.x,y:c.y,w:0,h:0,lines,scale};continue;}
   // Where there is no room next to the part, a smaller label there says more than a large one far away.

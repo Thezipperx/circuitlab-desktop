@@ -7,6 +7,7 @@ import {proPins,proChipTypes} from './pro-devices.mjs';
 import {supplyPins,supplyChipTypes} from './supply-devices.mjs';
 import {logicPins,logicTypes} from './logic-devices.mjs';
 import {arrayPins,arrayChipTypes} from './array-devices.mjs';
+import {interferencePins} from './interference.mjs';
 import {powerPins,powerChipTypes} from './power-devices.mjs';
 import {coupledPins,coupledChipTypes} from './coupled-devices.mjs';
 import {controllerPins,controllerTypes} from './converter-control.mjs';
@@ -40,7 +41,7 @@ export const extraPins={
  dac:chip(['D0','D1','D2','D3'],['OUT','VREF','GND','VCC']),
 };
 // Round rows to the shared editor grid; odd/even banks can have different lengths.
-Object.assign(extraPins,knownPins,boardPins,stripPins,industrialPins,controlPins,proPins,supplyPins,arrayPins,powerPins,coupledPins,controllerPins,busPins,logicPins);
+Object.assign(extraPins,knownPins,boardPins,stripPins,industrialPins,controlPins,proPins,supplyPins,arrayPins,powerPins,coupledPins,controllerPins,busPins,logicPins,interferencePins);
 for(const rows of Object.values(extraPins))for(const p of rows)p.y=Math.round(p.y/10)*10;
 // These have a drawing of their own instead of a box with names.
 const drawn=['ujt','put','optoac'];
