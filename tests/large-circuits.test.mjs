@@ -1,8 +1,8 @@
-// The large circuits of ejemplos/ and the faults they uncovered.
+// The large circuits of dist/circuitos/ and the faults they uncovered.
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 import {makeComponent} from '../dist/catalog.mjs';import {simulate} from '../dist/engine.mjs';import {validateProject} from '../dist/project.mjs';import {LinearSolver} from '../dist/solver.mjs';
 const circuit=()=>{const p={version:1,id:'t',name:'t',components:[],wires:[]};let y=0;const add=(type,value,nets,extra={})=>{const c=Object.assign(makeComponent(type,0,200*y++,p.components),value===null?{}:{value},extra);c.netPins=Object.fromEntries(nets.map((n,i)=>[i,n]));p.components.push(c);return c;};add('ground',0,['GND']);return {p,add};};
-const open=name=>validateProject(JSON.parse(fs.readFileSync(new URL('../ejemplos/'+name+'.circuitlab',import.meta.url),'utf8')));
+const open=name=>validateProject(JSON.parse(fs.readFileSync(new URL('../dist/circuitos/'+name+'.circuitlab',import.meta.url),'utf8')));
 const part=(p,ref)=>p.components.find(c=>c.ref===ref).id;
 
 test('the three-phase motor turns one way behind an inverter and follows its frequency',()=>{

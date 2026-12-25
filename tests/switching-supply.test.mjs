@@ -1,4 +1,4 @@
-// The 240 W supply of ejemplos/ puts the converter parts to work together. These tests cover the
+// The 240 W supply of dist/circuitos/ puts the converter parts to work together. These tests cover the
 // faults it uncovered: parts that kept Newton jumping between two branches of their law, and nodes
 // that nothing but a leakage holds.
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
@@ -18,7 +18,7 @@ test('the current limit of the off-line regulator ignores the discharge of its d
  assert.ok(on>=43&&on<=52,String(on));
 });
 test('the 240 W supply opens as drawn and its auxiliary rails hold through the start',()=>{
- const p=validateProject(JSON.parse(fs.readFileSync(new URL('../ejemplos/fuente-conmutada-240w.circuitlab',import.meta.url),'utf8')));assert.equal(p.pages.length,9);
+ const p=validateProject(JSON.parse(fs.readFileSync(new URL('../dist/circuitos/fuente-conmutada-240w.circuitlab',import.meta.url),'utf8')));assert.equal(p.pages.length,9);
  const cp=topology(p).cp,at=(ref,pin)=>cp[p.components.find(c=>c.ref===ref).id][pin];
  // The primary and the secondary only meet through the isolators, the transformers, C22 and R24.
  assert.notEqual(at('C4',1),at('C10',1));assert.equal(at('U7',13),at('U8',1));assert.equal(at('U16',2),at('U7',15));

@@ -4,7 +4,7 @@ import {icon} from './icons.mjs';
 // only through the `api` object, and listens in the capture phase so the base
 // single-item editor keeps working whenever a group is not involved.
 import {catalog,byType,format} from './catalog.mjs';
-import {examples} from './examples.mjs';
+import {allExamples,openExample} from './examples-ui.mjs';
 import {netView,signalChoice} from './net-ui.mjs';
 import {searchable} from './library-ui.mjs';
 import {designReview} from './design-rules.mjs';
@@ -337,7 +337,7 @@ export class Studio{
    action('Seleccionar todo',()=>this.setGroup(allItems(api.project())),'Ctrl+A'),action('Atajos de teclado',()=>this.showShortcuts(),'?','ayuda teclas'),action('Ayuda',click('help-btn')),
    ...api.project().components.filter(c=>!['ground','note'].includes(c.type)).map(c=>({group:'En el circuito',label:'Ir a '+c.ref+' · '+c.name,keywords:(c.part||'')+' '+c.ref,run:()=>this.flag([c.id])})),
    ...catalog.map(c=>({group:'Componentes',label:'Colocar '+c.name,keywords:[c.type,c.category,c.symbol].join(' '),type:c.type,run:()=>api.place(c.type)})),
-   ...examples.map(e=>({group:'Ejemplos',label:e.name,keywords:'ejemplo circuito '+(e.category||'')+' '+e.description,run:()=>api.openExample(e.id)})),
+   ...allExamples.map(e=>({group:'Ejemplos',label:e.name,keywords:'ejemplo circuito '+e.category+' '+e.description,run:()=>e.large?openExample(e.id).then(p=>api.loadProject(p)).catch(error=>api.toast(error.message)):api.openExample(e.id)})),
   ];
  }
  buildPalette(){

@@ -109,9 +109,6 @@ html:root body dialog::backdrop { backdrop-filter: none; background: #08162099; 
 html:root body .dialog-head { padding: 16px 20px; }
 html:root body #dialog-content { padding: 14px 20px 20px; overscroll-behavior: contain; }
 html:root body .dialog-card { border-radius: 8px; }
-html:root body .firmware-editor textarea { font-family: var(--mono); background: var(--ui-canvas); border-color: var(--ui-border-strong); color: var(--ui-ink); }
-html:root body .firmware-send input, html:root body .firmware-library-fields input { background: var(--ui-surface); border-color: var(--ui-border-strong); color: var(--ui-ink); }
-html:root body .firmware-managers details { border-color: var(--ui-border); }
 
 /* Available canvas width, including resized side panels, determines density. */
 @container ws (max-width: 1150px) {

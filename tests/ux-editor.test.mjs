@@ -13,7 +13,7 @@ import {settingFields,captureSimulation,restoreSimulation} from '../dist/setting
 import {ratingsOf,ratingLabels} from '../dist/ratings.mjs';
 import {snapPoint,magneticPosition,relocateWires} from '../dist/geometry.mjs';
 import {duplicate,control,controlFraction,controlValue} from '../dist/controls.mjs';
-import {componentBounds} from '../dist/labels.mjs';
+import {componentBounds,localBounds} from '../dist/labels.mjs';
 import {symbol,turnClass} from '../dist/symbols.mjs';
 import {modelStatus,modelSummary} from '../dist/library-ui.mjs';
 
@@ -66,7 +66,7 @@ function editor(extra={}){
  const p=fixture();
  ctx=vm.createContext({valueChanged,firmwareButton,firmwareEditor:{open(){},refresh(){}},$:get,document,project:p,selected:p.components[1].id,fieldEdits:new FieldEdits(),numericSettings,settingValue,validateSettingInput,
   catalog,byType,makeComponent,pins,format,parseValue,validateProject,validateProperty,validateRating,settingFields,captureSimulation,restoreSimulation,
-  ratingsOf,ratingLabels,snapPoint,magneticPosition,relocateWires,duplicate,control,controlFraction,controlValue,componentBounds,symbol,turnClass,modelStatus,modelSummary,modelDefinitions,
+  ratingsOf,ratingLabels,snapPoint,magneticPosition,relocateWires,duplicate,control,controlFraction,controlValue,componentBounds,localBounds,symbol,turnClass,modelStatus,modelSummary,modelDefinitions,
   structuredClone,crypto,performance:{now:()=>1000},Math,Number,JSON,esc:escapeHTML,
   undoStack:[],redoStack:[],revision:0,result:null,liveMode:false,liveState:null,liveTrace:null,pointer:null,magnet:null,
   pending:null,queuedSimulation:null,worker:{},runProgress:{update(){},hide(){}},liveLag:false,scheduleLive(){},
