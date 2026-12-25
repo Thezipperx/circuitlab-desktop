@@ -304,8 +304,11 @@ function protectWindow(window) {
 async function start() {
   await fs.mkdir(profileRoot, { recursive: true });
   await serveBundle();
-  session.defaultSession.setPermissionRequestHandler((_web, _permission, callback) => callback(false));
-  session.defaultSession.setPermissionCheckHandler(() => false);
+  // The page may leave an image or a text in the clipboard when a button asks for it. It cannot read the
+  // clipboard, and every other permission stays closed.
+  const mayCopy = (web, permission) => permission === 'clipboard-sanitized-write' && isAppURL(web?.getURL() || '');
+  session.defaultSession.setPermissionRequestHandler((web, permission, callback) => callback(mayCopy(web, permission)));
+  session.defaultSession.setPermissionCheckHandler((web, permission) => mayCopy(web, permission));
   if (smokePath) await session.defaultSession.clearStorageData({ storages: ['localstorage'] });
   installIPC();
   installMenu();
