@@ -20,7 +20,7 @@ import {samplingPlan} from '../dist/sampling.mjs';
 import {scopeTraces,scopeChannels} from '../dist/scope.mjs';
 import {labelLayout,componentBounds} from '../dist/labels.mjs';
 import {ratingsOf,ratingLabels} from '../dist/ratings.mjs';
-import {symbol} from '../dist/symbols.mjs';
+import {symbol,turnClass} from '../dist/symbols.mjs';
 import {modelDefinitions} from '../dist/model-definitions.mjs';
 import {deviceDetails,deviceVisual} from '../dist/device-ui.mjs';
 import {libraryItems,modelStatus,modelSummary} from '../dist/library-ui.mjs';

@@ -17,11 +17,11 @@ export function stripSymbol(c){
  const {body,title,labels,leads,cells,count,columns}=l;
  let s=`<rect data-strip-body x="${body.x}" y="${body.y}" width="${body.w}" height="${body.h}" rx="4"/>`;
  s+=leads.map(p=>`<path data-pin-lead="${p.index}" d="${p.d}"/>`).join('');
- s+=labels.map(p=>`<text data-pin-label="${p.index}" x="${p.x}" y="${p.y}" text-anchor="${p.anchor}" fill="currentColor" stroke="none" style="font:9px 'Courier New',monospace">${p.name}</text>`).join('');
+ s+=labels.map(p=>`<text data-pin-label="${p.index}" x="${p.x}" y="${p.y}" text-anchor="${p.anchor}" fill="currentColor" stroke="none" style="font:9px Consolas,'Courier New',monospace">${p.name}</text>`).join('');
  s+=text(title.text,title.x,title.y,title.fontSize);
- if(c.type==='wscontroller')s+='<path d="M-18 8H-12V-8H-4V8H4V-8H12V8H18"/>'+text('800 kbit/s',0,27,8);
+ if(c.type==='wscontroller')s+='<path d="M-32 7H-26V-7H-18V7H-10V-7H-2V7H4"/>'+text('800 kbit/s',-2,25,8);
  else {
-  s+=text(c.type==='rgbstrip'?`${count} LED · ${(count/60).toLocaleString('es',{maximumFractionDigits:2})} m`:c.type==='ws2811'?`${count} LED · ${count/3} píxeles`:`${count} píxeles`,0,39,9);
+  s+=text(c.type==='rgbstrip'?`${count} LED · ${(count/60).toLocaleString('es',{maximumFractionDigits:2})} m`:c.type==='ws2811'?`${count} LED · ${count/3} píxeles`:`${count} píxeles`,0,47,9);
   s+=cells.map(p=>`<g data-led-cell="${p.index}"><rect x="${p.x}" y="${p.y}" width="8" height="8" rx="1" fill="#d5d8d2" stroke="#8b938d" stroke-width=".7"/><rect x="${p.x+2}" y="${p.y+2}" width="4" height="4" rx="1" fill="#424b47" stroke="none"/></g>`).join('');
   if(['rgbstrip','ws2811'].includes(c.type))s+=cells.filter(p=>p.index%3===2&&p.index+1<count&&(p.index+1)%columns!==0).map(p=>`<path data-cut-after="${p.index}" d="M${p.x+9} ${p.y-2}V${p.y+10}" stroke-dasharray="1 2" stroke-width=".6"/>`).join('');
   else s+=cells.filter(p=>p.index%columns===columns-1).map(p=>`<path d="M${p.x+1} ${p.y+12}H${p.x+6}L${p.x+4} ${p.y+10}M${p.x+6} ${p.y+12}L${p.x+4} ${p.y+14}" stroke-width=".6" opacity=".65"/>`).join('');

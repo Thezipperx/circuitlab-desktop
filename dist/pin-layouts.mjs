@@ -42,4 +42,6 @@ export const extraPins={
 // Round rows to the shared editor grid; odd/even banks can have different lengths.
 Object.assign(extraPins,knownPins,boardPins,stripPins,industrialPins,controlPins,proPins,supplyPins,arrayPins,powerPins,coupledPins,controllerPins,busPins,logicPins);
 for(const rows of Object.values(extraPins))for(const p of rows)p.y=Math.round(p.y/10)*10;
-export const chipTypes=['dff','counter','mux','display',...Object.keys(boardPins),'555','seven','adc','dac',...Object.keys(knownPins),...industrialChipTypes,...proChipTypes,...supplyChipTypes,...arrayChipTypes,...powerChipTypes,...coupledChipTypes,...controllerTypes,...busTypes,...logicTypes];
+// These have a drawing of their own instead of a box with names.
+const drawn=['ujt','put','optoac'];
+export const chipTypes=['dff','counter','mux','display',...Object.keys(boardPins),'555','seven','adc','dac',...Object.keys(knownPins),...industrialChipTypes,...proChipTypes,...supplyChipTypes,...arrayChipTypes,...powerChipTypes,...coupledChipTypes,...controllerTypes,...busTypes,...logicTypes].filter(type=>!drawn.includes(type));
