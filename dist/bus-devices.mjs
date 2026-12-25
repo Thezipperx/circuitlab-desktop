@@ -2,6 +2,7 @@
 // own pulse trains. Every bit travels as a voltage on the pins: the parts sample the lines
 // that the circuit gives them and answer by driving their own terminals.
 import {answer,complete} from './device-core.mjs';
+import {sameData} from './values.mjs';
 import {lcdDefinitions,lcdPins,lcdCatalog,lcdParts} from './character-lcd.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false,options=null)=>({label,value,unit,min,max,integer,...(options?{options}:{})});
@@ -329,11 +330,23 @@ export function nextBusEvent(c,prior,from){
  for(const t of list)if(Number.isFinite(t)&&t>from+1e-12&&t<best)best=t;return best;
 }
 const solved=new WeakMap();
+// Parts that only answer to their lines: while none of these moves, a state that did not change once does not
+// change again.
+const answering=new Set(['mcp3008','mcp4725','parmemory','i2ctemp','mpu6050','pcf8574','mcp23017']),resting=new WeakMap();
+function answered(p,component,c,d,vs,g){
+ const {prior}=d;if(!d.saw(vs,g,1.7))return {};
+ const before=prior.levels||{},levels={};let moved=false;for(const i of p.lines){levels[i]=d.sawSpan(i,g,vs,before[i]?.4:.6);if(levels[i]!==before[i])moved=true;}
+ if(!moved&&resting.get(component)===prior)return prior;
+ const s={...prior},line={now:i=>levels[i],before:i=>before[i],rise:i=>before[i]===false&&levels[i],fall:i=>before[i]===true&&!levels[i]};
+ if(s.bus)s.bus={...s.bus};p.step(c,s,line,i=>(d.sampleV||d.v)[i]||0);s.levels=levels;
+ if(moved||!sameData(s,prior))return s;resting.set(component,prior);return prior;
+}
 export function buildBus(component,context){
  const p=parts[component.type];if(!p)return null;
  const c=complete(component,defaults),d=answer(c,context),[vs,g]=p.rails,{prior}=d,powered=d.over(vs,g,1.7);
- let s=prior;
- if(!d.dc&&!d.holdSequential){
+ let s=prior;const still=answering.has(component.type);
+ if(still){if(!d.dc&&!d.holdSequential)s=answered(p,component,c,d,vs,g);}
+ else if(!d.dc&&!d.holdSequential){
   // The levels of one instant give one new state, however many times the solver asks.
   const v=d.sampleV||d.v,old=solved.get(component);
   if(old&&old.prior===prior&&old.time===d.time&&old.v.length===v.length&&old.v.every((x,i)=>x===v[i]))s=old.s;
@@ -351,7 +364,7 @@ export function buildBus(component,context){
  d.next=s;
  busPins[c.type].forEach((_,i)=>{if(i!==g)d.input(i,g,1e9);});
  d.consume(vs,g,c.quiescentCurrent,powered);if(powered){p.drive(d,c,s,i=>d.overSpan(i,g,vs,.5));}
- d.voltage={p:vs,n:g};d.currentPin=vs;d.meta={powered,...(p.meta?.(s,c,d.time||0)||{})};
+ d.voltage={p:vs,n:g};d.currentPin=vs;d.meta={powered,...(p.meta?.(s,c,still?0:d.time||0)||{})};
  // Its state comes from the frozen levels, and it drives its terminals as that state says.
  return d.describe(p.analog?0:2);
 }

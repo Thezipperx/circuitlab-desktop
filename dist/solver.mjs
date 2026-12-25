@@ -68,7 +68,7 @@ class Elimination{
   this.rowAt=new Int32Array(size);this.placeOf=new Int32Array(size); // row at each place, and the other way round
   this.trail=new Int32Array(size); // the choices of the present elimination
   this.taken=new Int32Array(size); // those that the pattern above has been through
-  this.depth=0;
+  this.depth=0;this.stuck=-1;
   for(let i=0;i<size;i++)for(let w=0;w<this.words;w++)for(let bits=pattern[i*this.words+w];bits!==0;bits&=bits-1)this.factorOf(i,(w<<5)+lowest(bits));
   this.forget();
  }
@@ -122,14 +122,15 @@ class Elimination{
   for(let i=size-1;i>=0;i--){list(i,i+1,size);this.put(where[rowAt[i]*size+i]);this.put(order[i]);}
   return at;
  }
- /** Turns `factors`, with the matrix loaded, into its factors. Returns the address of the block that solves. */
+ /** Turns `factors`, with the matrix loaded, into its factors. Returns the address of the block that solves, or 0
+  * if there is no pivot for the unknown `stuck`. */
  run(factors){
   if(this.used>LONGEST)this.forget();
   const {size,keep,trail}=this;let code=this.code,at=this.start;
   for(let k=0;k<size;k++){
    const first=at+1,end=first+2*code[at],diagonal=Math.abs(factors[code[first]]);let best=diagonal,pick=first;
    for(let c=first+2;c<end;c+=2){const value=Math.abs(factors[code[c]]);if(value>best){best=value;pick=c;}}
-   if(!(best>=PIVOT_FLOOR))throw new SingularMatrixError(this.order[k]);
+   if(!(best>=PIVOT_FLOOR)){this.stuck=this.order[k];return 0;}
    // The pivot stays on the diagonal while it is at least `keep` times the largest candidate.
    if(diagonal>=keep*best)pick=first;
    trail[k]=pick;let step=code[pick+1];if(step===0){step=this.extend(k,pick);code=this.code;}
@@ -214,17 +215,16 @@ export class LinearSolver {
  }
  factor(){
   this.valid=false;if(this.arranged!==this.cells.length)this.arrange();
-  if(this.refined){
-   try{this.eliminate(this.sorted??=this.program(true));return;}catch(error){if(!(error instanceof SingularMatrixError))throw error;}
-   // The plain order decides, and names the same unknown as always.
-  }
-  this.eliminate(this.plain??=this.program(false));
+  if(this.refined&&this.eliminate(this.sorted??=this.program(true)))return;
+  // The plain order decides, and names the same unknown as always.
+  if(!this.eliminate(this.plain??=this.program(false)))throw new SingularMatrixError(this.plain.elimination.stuck);
  }
  eliminate({elimination,target}){
   // The program may find new factors on its way: those of another pattern must not be there.
   const {values,snapshot,factors}=this,count=target.length;factors.fill(0,0,Math.max(this.filled,elimination.cells.length));
   for(let e=1;e<count;e++){const value=values[e];snapshot[e]=value;factors[target[e]]=value;}
-  try{this.solving=elimination.run(factors);}finally{this.filled=elimination.cells.length;}this.elimination=elimination;this.valid=true;this.factorizations++;
+  const solving=elimination.run(factors);this.filled=elimination.cells.length;if(solving===0)return false;
+  this.solving=solving;this.elimination=elimination;this.valid=true;this.factorizations++;return true;
  }
  /** Solves with the stored factors. */
  substitute(b,x=new Array(this.size)){

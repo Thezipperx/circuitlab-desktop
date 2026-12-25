@@ -69,7 +69,7 @@ export function buildMicrocontroller(c,context){
   if(!enabled){runtime=null;bootTime=context.time;}
   else if(!dc){
    if(prior.powered!==true||prior.reset===true||runtime?.identity!==compiled.identity||prior.programRevision!==(c.programRevision||0)){runtime=null;bootTime=context.time;}
-   runtime=advanceOnce(c,compiled,runtime,sample,Math.max(0,context.time-bootTime),c.serialInput||'',()=>({voltages:Object.fromEntries(gpio.map(([pin,terminal])=>[pin,at(terminal)-at(g)])),attached:pin=>context.attached?.[b.gpioToTerminal[pin]]===true,referenceVoltage:supply,...(aref>=0?{arefVoltage:at(aref)-at(g)}:{}),...(prior.eeprom?{eeprom:prior.eeprom}:{}),maxInstructions:4096}));
+   runtime=advanceOnce(c,compiled,runtime,sample,Math.max(0,context.time-bootTime),c.serialInput||'',()=>({voltages:pin=>{const terminal=b.gpioToTerminal[pin];return terminal===undefined?undefined:at(terminal)-at(g);},attached:pin=>context.attached?.[b.gpioToTerminal[pin]]===true,referenceVoltage:supply,...(aref>=0?{arefVoltage:at(aref)-at(g)}:{}),...(prior.eeprom?{eeprom:prior.eeprom}:{}),maxInstructions:4096}));
   }else runtime=null;
  }
  // A DC analysis is an electrical operating point: firmware time does not run.
