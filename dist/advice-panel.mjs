@@ -20,7 +20,12 @@ export class AdvicePanel{
   this.render();
  }
  get stale(){return !!this.advice&&this.seen!==this.revision();}
- shown(){if(this.owner!==this.project().id){this.advice=null;this.owner=this.project().id;}this.render();}
+ shown(){this.refresh();this.render();}
+ /** The circuit was edited, or another one was opened: what is on screen has to say so. */
+ refresh(){
+  const id=this.project().id;if(this.owner!==id){this.finish();this.advice=this.failure=null;this.owner=id;this.render();}
+  else if(this.advice&&this.drawnStale!==this.stale)this.render();
+ }
  run(){
   if(this.worker)return;let options;try{options=this.options();}catch(error){this.notify(error.message);return;}
   const project=this.project(),id=++this.request,seen=this.revision(),estimate=new ProgressEstimate();this.owner=project.id;
@@ -57,7 +62,7 @@ export class AdvicePanel{
   return `<article class="advice-row ${item.level}"><div><button class="advice-refs" data-focus="${index}" title="Mostrar en el esquema">${esc(short(item.refs))}</button><span>${esc([item.group?'':item.name,item.role].filter(Boolean).join(' · '))}</span>${item.seen.length?`<small>${item.seen.map(([k,v])=>`${esc(k)} <b>${esc(v)}</b>`).join(' · ')}</small>`:''}${item.verdict?`<em>${esc(item.verdict)}</em>`:''}</div><ul>${item.needs.map(n=>`<li>${esc(n.text)}</li>`).join('')}</ul><div class="advice-parts">${item.parts.map(p=>this.option(item,index,p)).join('')||'<span class="advice-part">Ninguna de las piezas comunes alcanza: buscá una con las características de al lado.</span>'}</div>${item.notes.length?`<p>${item.notes.map(esc).join('<br>')}</p>`:''}</article>`;
  }
  render(){
-  const a=this.advice,run=(text,kind='')=>`<button class="advice-run ${kind}" data-advice="run">${text}</button>`;
+  this.drawnStale=this.stale;const a=this.advice,run=(text,kind='')=>`<button class="advice-run ${kind}" data-advice="run">${text}</button>`;
   if(this.worker){this.host.innerHTML='<div class="advice-idle"><h3>Midiendo los esfuerzos de cada componente…</h3><progress max="1" value="0" aria-label="Avance del análisis"></progress><p class="advice-progress"></p><button class="advice-run" data-advice="cancel">Cancelar</button></div>';return;}
   if(!a){this.host.innerHTML=`<div class="advice-idle"><h3>¿Con qué piezas se arma este circuito?</h3><p>Simula el circuito, mide lo que soporta cada componente y recomienda piezas que se consiguen. Si ninguna alcanza, dice qué características hay que buscar.</p>${this.failure?`<p class="advice-failure">${esc(this.failure)}</p>`:''}${run('Analizar el circuito','primary')}</div>`;return;}
   const pending=a.items.filter(i=>usable(i.parts[0])&&i.level!=='ok').length;

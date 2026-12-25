@@ -41,6 +41,16 @@ export class AnalysisPanel{
  open(tab){this.showPane(tab);if(tab&&tab!==this.tab)this.select(tab);else this.shown();}
  // The circuit may have changed while the tab was hidden.
  shown(){this.selected=null;this.renderForm();if(!this.result&&!this.running)this.renderIdle();this.plot.draw();}
+ /** The circuit was edited, or another one was opened. Of another one, neither the result nor the chosen signals
+  * mean anything; of the same one, only the lists of the form may have changed. */
+ refresh(id){
+  if(this.owner!==id){this.owner=id;this.cancel();this.result=this.selected=null;this.renderIdle();}
+  clearTimeout(this.pending);this.pending=setTimeout(()=>{
+   if(!this.element.checkVisibility())return;
+   const fields=()=>this.formElement.querySelector('.analysis-fields'),top=fields()?.scrollTop||0,active=this.formElement.contains(document.activeElement)?document.activeElement.name:'';
+   this.renderForm();fields().scrollTop=top;if(active)this.formElement.elements[active]?.focus?.();
+  },250);
+ }
  select(tab){this.tab=tab;this.result=null;this.renderForm();this.renderIdle();}
  // Component-driven entry point used by the schematic context menu.
  sweep(component,property='value'){this.open('parameter');const key=component+'|'+property,select=this.formElement.querySelector('[name=target]');if(select&&[...select.options].some(o=>o.value===key)){select.value=key;this.form.target=key;}}
