@@ -28,7 +28,7 @@ export class Moment{
   this.clock=this.span=0;this.held=false;this.floor=false;this.brief=false;
   this.timed=this.phased=this.sampled=this.looked=false;
   this.good=false;this.state=undefined;this.revision=0; // of the accepted voltages
-  this.device=new Device();
+  this.device=new Device(part.ix);
  }
  get time(){this.timed=true;return this.clock;}
  get dt(){this.timed=true;return this.floor?Math.max(1e-15,this.span||1e-6):this.span;}
@@ -49,7 +49,9 @@ const longer=list=>{const next=new list.constructor(2*list.length);next.set(list
  * comparison gives the same, so does the model, and nobody has to ask again. With 1, that holds for what
  * enters the equations; with 2, also for its state, and then `show` gives what it shows. */
 export class Device{
- constructor(){
+ /** `nodes` says where each pin is among the voltages of the circuit; the last of these is the reference. */
+ constructor(nodes=null){
+  this.nodes=nodes;this.ground=0;this.unchanged=false;
   this.wires=0;this.wirePins=new Int32Array(32);this.wireValues=new Float64Array(32); // p n · g emf
   this.feeds=0;this.feedPins=new Int32Array(16);this.feedValues=new Float64Array(8); // p n · current
   this.links=0;this.linkPins=new Int32Array(32);this.linkValues=new Float64Array(8); // p n cp cn · g
@@ -63,7 +65,7 @@ export class Device{
  }
  open(c,context){
   const own=context instanceof Moment;this.context=context;this.c=c;this.v=context.v;this.frozen=(own?context.sample:context.sampleV)||null;this.past=(own?context.accepted:context.acceptedV)||null;this.prior=context.prior||NOTHING;this.dc=context.dc;this.physical=context.physical===true;this.temperature=context.temperature??27;
-  this.wires=this.feeds=this.links=this.guards=this.decisions=this.junctions=0;this.left=null;this.told=null;this.show=null;this.notes=null;this.voltage=ACROSS;this.currentPin=0;this.steady=0;this.partial=false;return this;
+  this.wires=this.feeds=this.links=this.guards=this.decisions=this.junctions=0;this.left=null;this.told=null;this.show=null;this.notes=null;this.voltage=ACROSS;this.currentPin=0;this.steady=0;this.partial=false;this.unchanged=false;return this;
  }
  get dt(){return this.context.dt;}
  get time(){return this.context.time;}
@@ -125,8 +127,9 @@ export class Device{
   const v=(kind&FROZEN?this.frozen:kind&ACCEPTED?this.past:null)||this.v,low=b<0?0:v[b]||0,left=(a<0?0:v[a]||0)-low;let right=limit;
   if(kind&SHARE){let rail=(supply<0?0:v[supply]||0)-low;if(kind&POSITIVE&&!(rail>0))rail=0;right=rail*limit;}
   const yes=kind&LESS?left<right:left>right,k=this.guards++,q=5*k;if(k===this.guardValues.length){this.guardPins=longer(this.guardPins);this.guardValues=longer(this.guardValues);}
-  const pins=this.guardPins;pins[q]=kind;pins[q+1]=a;pins[q+2]=b;pins[q+3]=supply;pins[q+4]=yes?1:0;this.guardValues[k]=limit;return yes;
+  const pins=this.guardPins;pins[q]=kind;pins[q+1]=this.nodeOf(a);pins[q+2]=this.nodeOf(b);pins[q+3]=this.nodeOf(supply);pins[q+4]=yes?1:0;this.guardValues[k]=limit;return yes;
  }
+ nodeOf(pin){const {nodes}=this;return nodes!==null&&pin>=0&&pin<nodes.length?nodes[pin]:this.ground;}
  over(a,b,limit){return this.compare(0,a,b,-1,limit);}
  under(a,b,limit){return this.compare(LESS,a,b,-1,limit);}
  /** Against a share of the supply; one that is upside down counts as zero. */
@@ -147,8 +150,8 @@ export class Device{
  holds(ix,x,y,z){
   const {guards,guardPins,guardValues}=this;
   for(let k=0,q=0;k<guards;k++,q+=5){
-   const kind=guardPins[q],a=guardPins[q+1],b=guardPins[q+2],v=kind&FROZEN&&y!==null?y:kind&ACCEPTED?z:x,low=b<0?0:v[ix[b]],left=(a<0?0:v[ix[a]])-low;let right=guardValues[k];
-   if(kind&SHARE){const supply=guardPins[q+3];let rail=(supply<0?0:v[ix[supply]])-low;if(kind&POSITIVE&&!(rail>0))rail=0;right*=rail;}
+   const kind=guardPins[q],v=kind&FROZEN&&y!==null?y:kind&ACCEPTED?z:x,low=v[guardPins[q+2]],left=v[guardPins[q+1]]-low;let right=guardValues[k];
+   if(kind&SHARE){let rail=v[guardPins[q+3]]-low;if(kind&POSITIVE&&!(rail>0))rail=0;right*=rail;}
    if((kind&LESS?left<right:left>right)!==(guardPins[q+4]===1))return false;
   }
   if(this.decisions===0)return true;

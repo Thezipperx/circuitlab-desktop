@@ -12,7 +12,7 @@ import {gateTypes} from './catalog.mjs';
 import {Wear} from './ratings.mjs';
 import {Charges} from './charges.mjs';
 import {boardSpecs} from './mcu-board.mjs';
-import {buildExtended} from './extended-models.mjs';
+import {builderOf} from './extended-models.mjs';
 import {Moment,NOTHING} from './device-core.mjs';
 import {copyData,sameData} from './values.mjs';
 import {sourceLevel} from './sources.mjs';
@@ -47,7 +47,7 @@ export class FlatCircuit{
   this.rooms=[0,1,2].map(()=>new Float64Array(ground+1));this.held=new Float64Array(ground+1);
   this.time=this.dt=0;this.dc=true;this.hold=false;this.sample=null;this.era=0;this.restarted=true;
   this.scale=1;this.stray=0;this.shunt=0;this.trial=null;
-  parts.forEach((part,i)=>{part.index=i;part.ix=part.ns.map(node=>node<0?ground:node);part.state=undefined;part.next=undefined;part.model=null;if(part.extended){part.era=-1;part.accepted=part.ix.map(()=>0);part.revision=0;part.moments=[0,1].map(()=>new Moment(part,temperature,followsEdges));}});
+  parts.forEach((part,i)=>{part.index=i;part.ix=part.ns.map(node=>node<0?ground:node);part.state=undefined;part.next=undefined;part.model=null;if(part.extended){part.era=-1;part.accepted=part.ix.map(()=>0);part.revision=0;part.moments=[0,1].map(()=>new Moment(part,temperature,followsEdges));for(const m of part.moments)m.device.ground=ground;part.build=null;}});
   const pin=k=>list(p=>p.ix[k]??ground);this.first=pin(0);this.second=pin(1);this.third=pin(2);
   this.reads=Uint8Array.from(parts,p=>p.extended?CHIP:readAs.get(p.c.type)??IDLE);
   // What each part keeps from one step to the next.
@@ -154,7 +154,8 @@ export class FlatCircuit{
   if(q.good&&this.repeats(part,q,x,frozen,brief))return q.device;if(other.good&&this.repeats(part,other,x,frozen,brief))return other.device;
   pinsAt(ix,x,q.v);q.good=false;q.dc=this.dc;q.state=state;q.prior=state||NOTHING;q.clock=this.time;q.span=this.dt;q.held=hold;q.accepted=accepted;q.revision=part.revision;
   q.sample=frozen===null?null:pinsAt(ix,frozen,q.frozen);q.timed=q.phased=q.sampled=q.looked=false;q.brief=brief;q.poweredCircuit=part.meter&&this.energized(part.c,this.time,this.dc,x);
-  const model=buildExtended(part.c,q);
+  if(part.build===null){const build=builderOf(part.c.type),model=build(part.c,q);part.build=builderOf(part.c.type);q.good=!part.meter;return model;}
+  const model=part.build(part.c,q);
   // The voltage of a live net reaches an ohmmeter from outside its terminals.
   q.good=!part.meter;return model;
  }
@@ -305,7 +306,7 @@ export class FlatCircuit{
  // that is always on the move is not compared every time.
  kept(part,model){
   const {state}=part,next=model.left;if(next===null)return state===undefined?{}:state;
-  if(state===undefined||part.moving>0){part.moving--;return copyData(next);}if(sameData(next,state))return state;part.moving=6;return copyData(next);
+  if(model.unchanged)return state;if(state===undefined||part.moving>0&&model.steady!==2){part.moving--;return copyData(next);}if(sameData(next,state)){model.unchanged=true;return state;}part.moving=6;return copyData(next);
  }
  /** Reads every part at the accepted solution, with what it keeps for the next step. */
  read(x){

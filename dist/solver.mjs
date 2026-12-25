@@ -146,10 +146,11 @@ class Elimination{
 }
 
 // What was worked out for a pattern serves the next simulations of the same circuit: in a live picture there
-// are several per second.
-const PLANS=6,plans=[];
+// are several per second. The pattern of a digital circuit grows as its outputs change, so there are several.
+const PLANS=32,plans=[];
+const sameBits=(a,b)=>{for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;return true;};
 function planOf(size,pattern){
- const at=plans.findIndex(p=>p.size===size&&p.pattern.every((bits,i)=>bits===pattern[i]));let plan=plans[at];
+ const at=plans.findIndex(p=>p.size===size&&sameBits(p.pattern,pattern));let plan=plans[at];
  if(plan)plans.splice(at,1);else plan={size,pattern,sorted:null,plain:null};
  plans.unshift(plan);if(plans.length>PLANS)plans.pop();return plan;
 }
@@ -260,7 +261,7 @@ export class LinearSolver {
  solveStamped(b,x=new Array(this.size)){
   if(this.sameMatrix())this.reuses++;else this.factor();
   const {size}=this;this.substitute(b,x);
-  if(this.refined){const correction=this.substitute(this.residual(b,x),this.correction);for(let i=0;i<size;i++)if(Number.isFinite(correction[i]))x[i]+=correction[i];}
+  if(this.refined){const correction=this.substitute(this.residual(b,x),this.correction);for(let i=0;i<size;i++){const more=correction[i];if(more-more===0)x[i]+=more;}} // unless it is not finite
   for(let i=0;i<size;i++)if(!(Math.abs(x[i])<=1e12))throw new OutOfRangeError();
   return x;
  }
