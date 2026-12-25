@@ -35,7 +35,7 @@ CircuitLab Studio ahora también es para Linux de 64 bits, en dos formatos:
 
 | Archivo | Para |
 |---|---|
-| `CircuitLab-Studio-0.34.0-Linux-amd64.deb` | Ubuntu, Debian y derivadas. Se instala con doble clic o con `sudo apt install ./archivo.deb` |
+| `CircuitLab-Studio-0.34.0-Linux-amd64.deb` | Ubuntu, Debian y derivadas. Se instala con `sudo apt install ./archivo.deb` |
 | `CircuitLab-Studio-0.34.0-Linux-x86_64.AppImage` | Cualquier distribución, sin instalar. Dale permiso de ejecución y abrilo |
 
 - Con el `.deb`, un archivo `.circuitlab` se abre con doble clic, y un esquema de KiCad con «Abrir con».
