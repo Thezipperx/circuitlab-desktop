@@ -536,8 +536,9 @@ async function runSmoke() {
         }; poll();
       });
       window.circuitlabDock.show('scope');
-      // The signals of the oscilloscope, as they are chosen with the mouse and the keyboard.
-      const chips = () => [...document.querySelectorAll('.scope-chips [data-chip]')].map(b => b.textContent).join('|'), until = test => new Promise((resolve, reject) => { const deadline = performance.now()+8000, poll = () => test() ? resolve() : performance.now()>deadline ? reject(Error('El osciloscopio no respondió: '+chips())) : setTimeout(poll, 30); poll(); });
+      // The signals of the oscilloscope, as they are chosen with the mouse and the keyboard. Each one also says its scale, which
+      // changes with the capture: only the name counts here.
+      const chips = () => [...document.querySelectorAll('.scope-chips [data-chip]')].map(b => [...b.children].filter(e => e.tagName !== 'EM').map(e => e.textContent).join('')).join('|'), until = test => new Promise((resolve, reject) => { const deadline = performance.now()+8000, poll = () => test() ? resolve() : performance.now()>deadline ? reject(Error('El osciloscopio no respondió: '+chips())) : setTimeout(poll, 30); poll(); });
       // They are drawn with the next frame, and a window out of sight can take a while to get one.
       await until(chips); const signals = [chips()];
       await press('.scope-add'); await until(() => !document.querySelector('.scope-editor').hidden);
