@@ -3,10 +3,14 @@ export class DesktopSession {
  /** `project` is the circuit on screen and `board` the one of its board, which travels beside it; `document` gives both, as they go to a file. */
  constructor({api,project,document:fullDocument,board=()=>null,prepare,load,notify,status,backup,confirmReplace,actions={}}){
   Object.assign(this,{api,project,board,fullDocument:fullDocument||project,prepare,load,notify,status,backup,confirmReplace,actions});
-  this.baseline=this.mark();this.file=null;this.dirty=false;this.opening=false;this.busy=false;
+  // The file of a circuit and what it holds go together. Another circuit has a record of its own, so that whatever ends later still
+  // knows whose file it was.
+  this.record={file:null,baseline:this.mark()};this.handed=null;this.dirty=false;this.opening=false;this.busy=false;
   this.unsubscribe=api.onCommand(command=>this.command(command));
   this.update();api.signalReady();
  }
+ get file(){return this.record.file;}
+ get baseline(){return this.record.baseline;}
  serialize(){return JSON.stringify(this.project(),null,2);}
  /** What a file holds at this moment, to know later whether something changed. */
  mark(){return {text:this.serialize(),board:this.board()||null};}
@@ -20,23 +24,29 @@ export class DesktopSession {
  editing(){this.dirty=true;this.update();}
  beforeReplace(){
   this.backup();
-  if(!this.opening){this.file=null;this.baseline=null;this.dirty=true;this.update({resetPath:true});}
+  if(!this.opening){this.record={file:null,baseline:null};this.dirty=true;this.update({resetPath:true});}
  }
  /** The history went back to a circuit that had its own file, or none: Save has to write there again, or ask. */
- resume(file,baseline){this.file=file;this.baseline=baseline;this.dirty=!this.saved();this.update(file?.path?{path:file.path}:{resetPath:true});}
- /** The whole document, for whoever writes the file by another way: `wrote` says that it is done, and what was edited in the meantime is not in it. */
- hand(){this.handed=this.mark();return this.fullDocument();}
- wrote(file){this.file=file;this.baseline=this.handed||this.mark();this.handed=null;this.changed();}
+ resume(record){this.record=record||{file:null,baseline:null};this.dirty=!this.saved();this.update(this.file?.path?{path:this.file.path}:{resetPath:true});}
+ /** The whole document, for whoever writes the file by another way, and a ticket for `wrote`: what is edited in the meantime is not in the
+  * file, and the circuit that takes its place has nothing to do with it. Only to look at the document, there is no need for this. */
+ hand(){this.handed={ticket:(this.handed?.ticket||0)+1,record:this.record,mark:this.mark()};return {document:this.fullDocument(),ticket:this.handed.ticket};}
+ /** A file has what was handed over with that ticket or, without one, the circuit on screen. Returns whether it is that of the one on screen. */
+ wrote(file,ticket){
+  const {record,mark}=ticket!==undefined&&this.handed?.ticket===ticket?this.handed:{record:this.record,mark:this.mark()};Object.assign(record,{file,baseline:mark});
+  if(record!==this.record)return false;this.changed();return true;
+ }
  async save(saveAs=false){
   if(this.busy)return false;
   this.busy=true;
   try{
    if(this.prepare()===false)return false;
-   const mark=this.mark(),content=JSON.stringify(this.fullDocument(),null,2);
-   const result=await this.api.saveProject({content,suggestedName:this.project().name+'.circuitlab',saveAs});
+   const {record}=this,{name}=this.project(),mark=this.mark(),content=JSON.stringify(this.fullDocument(),null,2);
+   const result=await this.api.saveProject({content,suggestedName:name+'.circuitlab',saveAs});
    if(!result)return false;
-   this.file=result;this.baseline=mark;this.changed();
-   this.notify('Proyecto guardado en '+result.name);return true;
+   // Another circuit may have taken its place while it was being written: that one is still without its file, or with its own.
+   Object.assign(record,{file:result,baseline:mark});if(record!==this.record){this.notify(`«${name}» se guardó en ${result.name}.`);return true;}
+   this.changed();this.notify('Proyecto guardado en '+result.name);return true;
   }catch(error){this.notify('No se pudo guardar: '+error.message);return false;}
   finally{this.busy=false;}
  }
@@ -49,7 +59,7 @@ export class DesktopSession {
    const next=JSON.parse(file.content);
    this.opening=true;
    try{this.load(next);}finally{this.opening=false;}
-   this.file=file;this.baseline=this.mark();this.dirty=false;this.update();
+   this.record={file,baseline:this.mark()};this.dirty=false;this.update({path:file.path});
    this.notify('Proyecto abierto: '+file.name);return true;
   }catch(error){
    // The circuit on screen is still the one before: so is its file.

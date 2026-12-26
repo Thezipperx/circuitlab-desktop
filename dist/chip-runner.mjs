@@ -38,7 +38,8 @@ function pinsOf(program,s){const out={};for(const n in program.places){const [p,
 const sameSig=(a,b)=>a.every((v,i)=>v===b[i]);
 
 function begin(program,env,watch){
- const s=program.machine.start({watch,eeprom:{...env.eeprom},cause:env.cause||1});
+ // What the program brings for the EEPROM is there until something else is written.
+ const s=program.machine.start({watch,eeprom:{...program.eeprom,...env.eeprom},cause:env.cause||1});
  return {identity:program.identity,board:program.board,machine:true,time:0,base:s,ahead:null,event:0,span:program.short,levels:new Uint8Array(watch.length),typed:'',pins:pinsOf(program,s),sig:s.sig.slice()};
 }
 // Runs a state up to a cycle. What it asks for in the middle is answered with the voltages of now.

@@ -102,15 +102,17 @@ function evaluate(text,line,look){
 }
 
 // ---- The program ----------------------------------------------------------------------------------------------
-/** Turns the text of a program into the memory of the chip. */
-export function assemble(source,board){
- const chip=chipOf(board);if(!chip)fail('Esa placa no tiene un microcontrolador AVR',1);if(typeof source!=='string'||source.length>400000)fail('El programa es demasiado largo',1);
+/** Turns the text of a program into the memory of the chip. `clock` is the one of the board, when it is not that of always. */
+export function assemble(source,board,{clock}={}){
+ const own=chipOf(board),chip=own&&clock?{...own,clock}:own;if(!chip)fail('Esa placa no tiene un microcontrolador AVR',1);if(typeof source!=='string'||source.length>400000)fail('El programa es demasiado largo',1);
  const R=chip.registers,room=chip.flash>>1,{ramStart}=chip,rows=linesOf(source),all=rows.map(r=>r.text).join('\n');
  // Which of the two ways it is written in: what it includes says it, and if not, the words that only one of them has.
  const gnu=/^\s*#\s*include\b/m.test(all)||!/^\s*\.(?:include|cseg|dseg|eseg|def|device|db|dw)\b/im.test(all)&&/^\s*\.(?:global|globl|section|text|data|bss|comm|asciz|ascii|byte\s+\w+\s*,)\b|\b(?:lo8|hi8|_SFR_IO_ADDR)\s*\(/im.test(all),fold=gnu?n=>n:n=>n.toLowerCase();
- const included=gnu||/^\s*\.include\b/im.test(all),names=new Map(),symbols=new Map(),defines=new Map(),macros=new Map(),aliases=new Map(),warnings=[],globals=new Set();
+ const included=gnu||/^\s*\.include\b/im.test(all),names=new Map(),symbols=new Map(),defines=new Map(),macros=new Map(),warnings=[],globals=new Set();
+ // What .def and .set say can change along the program: each line keeps what was in force when it was read.
+ let aliases=new Map(),turn=0;const valueAt=(own,when)=>own?.versions?(own.versions.findLast(q=>q.turn<=when)??own.versions[0]).own:own;
  // Constants of the chip. A register is known by where it is in memory; the I/O instructions count from 0x20 on.
- const constants=new Map(Object.entries({...chip.bits,RAMEND:chip.ram,SRAM_START:ramStart,RAMSTART:ramStart,SRAM_SIZE:chip.ram-ramStart+1,E2END:chip.eeprom-1,EEPROMEND:chip.eeprom-1,FLASHEND:gnu?chip.flash-1:room-1,INT_VECTORS_SIZE:chip.vectors.length*chip.vectorWords,...(gnu?{F_CPU:chip.clock,__SFR_OFFSET:32}:vectorNames(chip))}).map(([k,v])=>[fold(k),v]));
+ const constants=new Map(Object.entries({...chip.bits,RAMEND:chip.ram,SRAM_START:ramStart,RAMSTART:ramStart,SRAM_SIZE:chip.ram-ramStart+1,E2END:chip.eeprom-1,EEPROMEND:chip.eeprom-1,FLASHEND:gnu?chip.flash-1:room-1,INT_VECTORS_SIZE:chip.vectors.length*chip.vectorWords,...(gnu?{F_CPU:Math.round(chip.clock),__SFR_OFFSET:32}:vectorNames(chip))}).map(([k,v])=>[fold(k),v]));
  const registers=new Map(Object.entries(R).map(([k,v])=>[fold(k),v]));
  const sections={text:[],progmem:[],data:[],bss:[],eeprom:[]},at={text:0,progmem:0,data:0,bss:0,eeprom:0},spots=[];let section='text',scope=0,extra=0,anonymous=0;
  // The memory of the data has addresses of its own; the program counts in words or in bytes.
@@ -121,7 +123,7 @@ export function assemble(source,board){
   if(local){const all=spots.filter(q=>q.n===local[1]),q=local[2]==='b'?all.filter(q=>q.order<=here.order).at(-1):all.find(q=>q.order>here.order);if(q)return place(q);if(early)return 0;fail(`No hay una etiqueta ${local[1]}: ${local[2]==='b'?'antes':'después'}`,line);}
   // For avr-gcc the point is where an instruction ends: «rjmp .» only takes its two cycles.
   if(name==='.')return place({...here,offset:here.offset+(gnu?here.size||0:0)});if(!gnu&&/^pc$/i.test(name))return place(here);
-  const key=fold(name),own=symbols.get(here.scope+':'+key)??symbols.get('0:'+key);
+  const key=fold(name),own=valueAt(symbols.get(here.scope+':'+key)??symbols.get('0:'+key),here.turn);
   if(own)return own.section?place(own):own.value;if(key==='__SFR_OFFSET'&&bareIO())return 0;if(constants.has(key))return constants.get(key);
   // Atmel counts the registers of the I/O space from zero, and avr-gcc from where they are in memory.
   if(registers.has(key)){const v=registers.get(key);return v<0x60&&(!gnu||bareIO())?v-32:v;}
@@ -129,11 +131,14 @@ export function assemble(source,board){
   const near=[...symbols.keys()].map(k=>k.split(':')[1]).concat([...registers.keys()]).find(k=>k.toLowerCase()===key.toLowerCase());fail(`No existe «${name}»${near&&near!==key?`: ¿quisiste decir «${near}»?`:''}`,line);
  };
  const bareIO=()=>defines.get('__SFR_OFFSET')?.body==='0';
- const now=()=>({section,offset:at[section],scope,order:spots.length?spots.at(-1).order+.5:0});
+ const now=()=>({section,offset:at[section],scope,turn,order:spots.length?spots.at(-1).order+.5:0});
  const early=(text,line)=>{const v=evaluate(text,line,lookIn(now(),true));if(!Number.isFinite(v))fail(`Acá hace falta un valor ya definido: «${text.trim()}»`,line);return v;};
- const setSymbol=(name,value,line,again)=>{const key=(scope&&!again?scope:0)+':'+fold(name);if(symbols.has(key)&&!again)fail(`«${name}» ya estaba definido`,line);symbols.set(key,value);};
- const emit=(size,line,put)=>{sections[section].push({offset:at[section],size,line,put,here:now(),section});at[section]+=size;};
- const bytes=(values,width,line)=>{const here=now();emit(values.reduce((n,v)=>n+(typeof v==='string'?1:v.length??width),0),line,(memory,offset)=>{for(const v of values){if(typeof v!=='string'){for(const b of v){memory[offset++]=b;}continue;}let x=evaluate(v,line,lookIn(here));for(let i=0;i<width;i++){memory[offset++]=((x%256)+256)%256;x=Math.floor(x/256);}}});};
+ const setSymbol=(name,value,line,again)=>{const key=(scope&&!again?scope:0)+':'+fold(name);const old=symbols.get(key);if(old&&!again)fail(`«${name}» ya estaba definido`,line);symbols.set(key,again?{versions:[...old?.versions||(old?[{turn:0,own:old}]:[]),{turn:++turn,own:value}]}:value);};
+ const inside=line=>{if(section==='eeprom'&&at.eeprom>chip.eeprom)fail(`Esos datos quedan fuera de la EEPROM: el ${chip.name} tiene ${chip.eeprom} bytes, de 0 a ${hex(chip.eeprom-1)}`,line);};
+ const emit=(size,line,put)=>{sections[section].push({offset:at[section],size,line,put,here:now(),section});at[section]+=size;inside(line);};
+ const bytes=(values,width,line)=>{const here=now();emit(values.reduce((n,v)=>n+(typeof v==='string'?width:v.length),0),line,(memory,offset)=>{for(const v of values){if(typeof v!=='string'){for(const b of v){memory[offset++]=b;}continue;}let x=evaluate(v,line,lookIn(here));for(let i=0;i<width;i++){memory[offset++]=((x%256)+256)%256;x=Math.floor(x/256);}}});};
+ /** Leaves places in between: with values where there are any, as the real one does. */
+ const fill=(size,line,value=0)=>{if(section==='bss')at[section]+=size;else if(size>0)bytes([new Uint8Array(size).fill(value)],1,line);};
  const textBytes=(text,line)=>{const out=[];const s=text.slice(1,-1);if(text.length<2||!text.endsWith('"'))fail('Texto sin cerrar',line);for(let i=0;i<s.length;i++){if(s[i]!=='\\'){for(const b of new TextEncoder().encode(s[i]))out.push(b);continue;}const o=/^[0-7]{1,3}/.exec(s.slice(i+1)),x=/^x[\da-fA-F]{1,2}/.exec(s.slice(i+1));if(x){out.push(parseInt(x[0].slice(1),16));i+=x[0].length;}else if(o){out.push(parseInt(o[0],8)&255);i+=o[0].length;}else{out.push({n:10,r:13,t:9,b:8,f:12,'\\':92,'"':34,"'":39}[s[i+1]]??s.charCodeAt(i+1));i++;}}return out;};
 
  // ---- Directives ----
@@ -158,38 +163,38 @@ export function assemble(source,board){
    case 'global':case 'globl':case 'extern':case 'weak':for(const n of list())globals.add(n);return;
    case 'include':include(rest,line);return;
    case 'device':{const d=rest.trim().toLowerCase();if(d!==chip.id&&d!==chip.id.replace(/p$/,''))fail(`El programa es para ${rest.trim()}: esta placa tiene un ${chip.name}`,line);return;}
-   case 'def':{const m=/^([A-Za-z_]\w*)\s*=\s*(\S+)$/.exec(rest.trim()),n=m&&registerOf(m[2],line,true);if(!m||n===null)fail('Se escribe .def nombre = r16',line);aliases.set(m[1].toLowerCase(),n);return;}
-   case 'undef':aliases.delete(rest.trim().toLowerCase());return;
+   case 'def':{const m=/^([A-Za-z_]\w*)\s*=\s*(\S+)$/.exec(rest.trim()),n=m&&registerOf(m[2],line,true);if(!m||n===null)fail('Se escribe .def nombre = r16',line);aliases=new Map(aliases).set(m[1].toLowerCase(),n);return;}
+   case 'undef':aliases=new Map(aliases).set(rest.trim().toLowerCase(),null);return;
    case 'equ':case 'set':case 'equiv':{const m=/^([A-Za-z_.][\w$.]*)\s*[=,]\s*(.+)$/s.exec(rest.trim());if(!m)fail(`Se escribe .${word} nombre ${gnu?',':'='} valor`,line);assign(m[1],m[2],line,word==='set'||gnu);return;}
-   case 'org':{const v=early(rest,line)*(isCode(section)&&!gnu?2:1);const to=v-(gnu?0:base[section]);if(to<0)fail(`.org ${rest.trim()} queda antes del comienzo de esa memoria (${hex(base[section])})`,line);if(gnu&&to<at[section])fail('.org no puede volver atrás',line);at[section]=to;return;}
+   case 'org':{const v=early(rest,line)*(isCode(section)&&!gnu?2:1);const to=v-(gnu?0:base[section]);if(to<0)fail(`.org ${rest.trim()} queda antes del comienzo de esa memoria (${hex(base[section])})`,line);if(gnu&&to<at[section])fail('.org no puede volver atrás',line);if(gnu)fill(to-at[section],line);else at[section]=to;return;}
    case 'db':case 'byte':{
     // In the data memory of Atmel, .byte keeps places; everywhere else it writes values.
-    if(word==='byte'&&!gnu){if(isCode(section))fail('.byte reserva lugar en la memoria de datos: en el programa usá .db',line);at[section]+=early(rest,line);return;}
-    const values=list().map(v=>v[0]==='"'?textBytes(v,line):v);if(!values.length)fail('Faltan los valores',line);bytes(values,1,line);if(!gnu&&isCode(section)&&at[section]&1){at[section]++;warnings.push(`Línea ${line}: .db tiene una cantidad impar de bytes; se agregó un cero, como hace el ensamblador de Atmel.`);}return;}
+    if(word==='byte'&&!gnu){if(isCode(section))fail('.byte reserva lugar en la memoria de datos: en el programa usá .db',line);at[section]+=early(rest,line);inside(line);return;}
+    const values=list().map(v=>v[0]==='"'?textBytes(v,line):v);if(!values.length)fail('Faltan los valores',line);bytes(values,1,line);if(!gnu&&isCode(section)&&at[section]&1){fill(1,line);warnings.push(`Línea ${line}: .db tiene una cantidad impar de bytes; se agregó un cero, como hace el ensamblador de Atmel.`);}return;}
    case 'dw':case 'word':case 'short':case 'hword':case '2byte':bytes(list(),2,line);return;case 'dd':case 'long':case '4byte':case 'int':bytes(list(),word==='int'?2:4,line);return;
    case 'ascii':case 'asciz':case 'string':bytes(list().flatMap(v=>v[0]==='"'?[[...textBytes(v,line),...(word==='ascii'?[]:[0])]]:fail('Se esperaba un texto entre comillas',line)),1,line);return;
-   case 'space':case 'skip':case 'zero':{const [n,v]=list();const size=early(n,line),fill=v?early(v,line):0;if(section==='bss')at[section]+=size;else bytes([new Uint8Array(size).fill(fill)],1,line);return;}
-   case 'align':case 'balign':case 'p2align':{const n=early(list()[0],line),step=word==='balign'?n:2**n;while(at[section]%step)at[section]++;return;}
+   case 'space':case 'skip':case 'zero':{const [n,v]=list();fill(early(n,line),line,v?early(v,line):0);return;}
+   case 'align':case 'balign':case 'p2align':{const [n,v]=list(),k=early(n,line),step=word==='balign'?k:2**k;if(step>1)fill((step-at[section]%step)%step,line,v?early(v,line):0);return;}
    case 'comm':case 'lcomm':{const [n,size]=list(),old=section;section='bss';setSymbol(n,{section,offset:at.bss},line,true);at.bss+=early(size,line);section=old;return;}
    case 'error':fail(rest.trim().replace(/^"|"$/g,'')||'.error',line);case 'exit':ended=true;return;case 'end':if(gnu)return;ended=true;return;
    case 'type':case 'size':case 'file':case 'ident':case 'list':case 'nolist':case 'listmac':case 'message':case 'warning':case 'overlap':case 'nooverlap':case 'arch':case 'cfi_startproc':case 'cfi_endproc':case 'func':case 'endfunc':case 'p2':case 'title':case 'csegsize':return;
   }
   fail(`Directiva desconocida: .${word}`,line);
  };
- const assign=(name,text,line,again)=>{const v=evaluate(text,line,lookIn(now(),true));const here=now();if(Number.isFinite(v)&&!/\d[bf]\b/.test(text))setSymbol(name,{value:v},line,again);else setSymbol(name,{get value(){return evaluate(text,line,lookIn(here));}},line,again);};
+ const assign=(name,text,line,again)=>{const v=evaluate(text,line,lookIn(now(),true));const here=now();if(Number.isFinite(v)&&!/\d[bf]\b/.test(text))setSymbol(name,{value:v},line,again);else{let busy=false;setSymbol(name,{get value(){if(busy)fail(`«${name}» se define con su propio valor`,line);busy=true;try{return evaluate(text,line,lookIn(here));}finally{busy=false;}}},line,again);}};
 
  // ---- Operands ----
- function registerOf(text,line,soft=false){
-  let t=String(text??'').trim();if(/:/.test(t)){const [high,low]=t.split(':').map(q=>registerOf(q,line,soft));if(high!==low+1)fail(`${t} no es un par: se escribe r25:r24`,line);return low;}
-  const m=REGISTER.exec(t);if(m&&+m[1]<32)return +m[1];const a=aliases.get(t.toLowerCase())??ALIAS[t.toLowerCase()];if(a!==undefined)return a;
+ function registerOf(text,line,soft=false,from=aliases){
+  let t=String(text??'').trim();if(/:/.test(t)){const [high,low]=t.split(':').map(q=>registerOf(q,line,soft,from));if(high!==low+1)fail(`${t} no es un par: se escribe r25:r24`,line);return low;}
+  const m=REGISTER.exec(t);if(m&&+m[1]<32)return +m[1];const name=t.toLowerCase(),own=from.get(name),a=(own===undefined?aliases.get(name):own)??ALIAS[name];if(a!==undefined)return a;
   if(soft)return null;fail(t?`Se esperaba un registro (r0 a r31); hay «${t}»`:'Falta un registro',line);
  }
  function instruction(word,rest,line){
   const ops=pieces(rest),need=n=>{if(ops.length!==n)fail(`${word.toUpperCase()} lleva ${n===0?'cero operandos':n===1?'un operando':n+' operandos'}; hay ${ops.length}`,line);},size=LONG.has(word)?4:2;
   if(!isCode(section))fail('Las instrucciones van en la memoria del programa: falta .cseg o .text',line);if(at[section]&1)fail('Una instrucción quedó en una dirección impar: agregá un byte o .align 1 después de los datos',line);
   if(chip.small&&/^(jmp|call|f?mul\w*)$/.test(word))fail(`El ${chip.name} no tiene ${word.toUpperCase()}${word==='jmp'||word==='call'?`: usá R${word.toUpperCase()}`:''}`,line);if(!chip.wide&&/^e(ijmp|icall|lpm)$/.test(word))fail(`El ${chip.name} no tiene ${word.toUpperCase()}`,line);
-  emit(size,line,(memory,offset,item)=>{
-   const look=lookIn({...item.here,size}),value=t=>{const v=evaluate(t,line,look);if(!Number.isFinite(v))fail(`No se puede calcular «${t}»`,line);return v;},reg=i=>registerOf(ops[i],line),from=(i,low,high=31)=>{const r=reg(i);if(r<low||r>high)fail(`${word.toUpperCase()} solo sirve con r${low} a r${high}; ${ops[i].trim()} es r${r}`,line);return r;};
+  const named=aliases;emit(size,line,(memory,offset,item)=>{
+   const look=lookIn({...item.here,size}),value=t=>{const v=evaluate(t,line,look);if(!Number.isFinite(v))fail(`No se puede calcular «${t}»`,line);return v;},reg=i=>registerOf(ops[i],line,false,named),from=(i,low,high=31)=>{const r=reg(i);if(r<low||r>high)fail(`${word.toUpperCase()} solo sirve con r${low} a r${high}; ${ops[i].trim()} es r${r}`,line);return r;};
    const small=(i,low,high,what)=>{const v=value(ops[i]);if(v<low||v>high)fail(`${what} de ${word.toUpperCase()} va de ${low} a ${high}; «${ops[i].trim()}» vale ${v}`,line);return v;},put=(...words)=>words.forEach((w,i)=>{memory[offset+2*i]=w&255;memory[offset+2*i+1]=w>>8&255;});
    // A register of the peripherals: the I/O instructions and those of memory number it in two ways.
    const bare=t=>registers.get(fold(t.trim()))??null,io=(i,most)=>{
@@ -221,7 +226,7 @@ export function assemble(source,board){
     case 'adiw':case 'sbiw':{need(2);const d=reg(0);if(d<24||d&1)fail(`${word.toUpperCase()} solo sirve con r24, r26 (X), r28 (Y) y r30 (Z)`,line);const k=small(1,0,63,'El valor');return put((word==='adiw'?0x9600:0x9700)|d-24<<3|k&15|(k&48)<<2);}
     case 'lpm':case 'elpm':{const far=word==='elpm';if(!ops.length)return put(far?0x95d8:0x95c8);need(2);const p=ops[1].replace(/\s/g,'').toUpperCase();if(p!=='Z'&&p!=='Z+')fail(`${word.toUpperCase()} lee con Z o Z+`,line);return put((far?0x9006:0x9004)|reg(0)<<4|(p==='Z+'?1:0));}
     case 'ld':case 'ldd':case 'st':case 'std':{
-     need(2);const load=word[0]==='l',r=registerOf(ops[load?0:1],line),p=ops[load?1:0].replace(/\s/g,''),up=p.toUpperCase(),code=pointer[up];if(code!==undefined)return put(code|(load?0:0x200)|r<<4);
+     need(2);const load=word[0]==='l',r=reg(load?0:1),p=ops[load?1:0].replace(/\s/g,''),up=p.toUpperCase(),code=pointer[up];if(code!==undefined)return put(code|(load?0:0x200)|r<<4);
      const m=/^([YZ])\+(.+)$/i.exec(p);if(!m)fail(/^X\+/i.test(p)?'X no admite un desplazamiento: solo Y y Z':`${word.toUpperCase()} usa X, Y o Z; hay «${p}»`,line);const q=value(m[2]);if(q<0||q>63)fail(`El desplazamiento va de 0 a 63; «${m[2]}» vale ${q}`,line);
      return put(0x8000|(m[1].toUpperCase()==='Y'?8:0)|(load?0:0x200)|r<<4|q&7|(q&24)<<7|(q&32)<<8);}
    }

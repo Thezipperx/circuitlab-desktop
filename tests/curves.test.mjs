@@ -114,3 +114,11 @@ test('dos gráficos a la vista no se recortan uno al otro',()=>{
  globalThis.ResizeObserver??=class{observe(){}};const host=()=>{const part=()=>({innerHTML:'',addEventListener(){},setAttribute(){}}),parts={'.plot-legend':part(),svg:part(),'.plot-tip':part()};return {querySelector:s=>parts[s]};};
  const [a,b]=[host(),host()].map(h=>{const p=new Plot(h,{small:true});p.setData(curveOf(own('diode')));return p.svg.innerHTML;}),name=t=>/<clipPath id="([^"]+)"/.exec(t)[1];assert.notEqual(name(a),name(b));for(const t of [a,b])assert.ok(t.includes(`url(#${name(t)})`));
 });
+test('el ajuste de un transistor sale del corte, o dice que no pudo (issue 84)',()=>{
+ const law=(t,k,...points)=>points.map(v=>[v,k*(v-t)**2/2]),fits=(type,rows,value,k)=>{const {component,error}=fitCurve(own(type),rows);near(component.value,value,1e-3);near(component.transconductance,k,1e-3);assert.ok(error<1e-3,`${error}`);};
+ // All the points under the threshold that the part had.
+ fits('nmos',law(1,.1,1.25,1.5,1.75),1,.1);fits('pmos',law(1,.1,1.25,1.5,1.75).map(r=>r.map(v=>-v)),-1,.1);fits('nmos',law(.4,2,.5,.6,.7),.4,2);fits('nmos',law(4,20,4.5,5,6),4,20);
+ fits('nmos',[1.2,1.4,1.7].flatMap(g=>[.1,1,5].map(d=>{const over=g-1;return [g,d,.1*(d<over?over*d-d*d/2:over*over/2)*(1+.02*d)];})),1,.1);
+ const {component}=fitCurve({...own('jfet'),value:-.5,idss:.01},[-1,-2,-3].map(v=>[v,.02*(1-v/-4)**2]));near(component.value,-4,1e-3);near(component.idss,.02,1e-3);
+ assert.throws(()=>fitCurve(own('nmos'),[[1,.01],[2,.001],[3,1e-6]]),/Ningún valor de esta pieza da esos puntos/);
+});

@@ -1,7 +1,7 @@
 // C, second part: from the tokens to the instructions of the machine in machine.mjs. Types are known while reading, so each
 // expression becomes a small tree with its type and its constants already worked out, and each statement is written at once.
 import {fail} from './tokens.mjs';
-import {Types,CLASS,classOf,compute,convert,isInt,isNumber,isPointer,isScalar,isWide,nameOf,same,wrap} from './types.mjs';
+import {Types,CLASS,classOf,compute,convert,holds,isInt,isNumber,isPointer,isScalar,isWide,nameOf,same,wrap} from './types.mjs';
 import {OP,kindOf} from './machine.mjs';
 
 const LEVELS={'*':10,'/':10,'%':10,'+':9,'-':9,'<<':8,'>>':8,'<':7,'>':7,'<=':7,'>=':7,'==':6,'!=':6,'&':5,'^':4,'|':3,'&&':2,'||':1};
@@ -125,7 +125,7 @@ export class Compiler{
  number(t){
   const {types:T}=this,m=/^(0[xX][\da-fA-F]+|0[bB][01]+|\d+)([uUlL]*)$/.exec(t.v);
   if(!m){const f=/^((?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)([fFlL]?)$/.exec(t.v);if(!f)fail(`Número mal escrito: ${t.v}`,t);const type=/f/i.test(f[2])?T.float:T.double;return this.num(wrap(Number(f[1]),classOf(type)),type,t);}
-  const [,digits,suffix]=m,based=/^0[xXbB]?\d/.test(digits)&&digits.length>1,big=/^0\d/.test(digits)?BigInt('0o'+digits.slice(1).replace(/^$/,'0')):BigInt(digits),u=/u/i.test(suffix),longs=(suffix.match(/l/gi)||[]).length,fits=k=>big<=(k.u?(1n<<BigInt(k.size*8))-1n:(1n<<BigInt(k.size*8-1))-1n);
+  const [,digits,suffix]=m;if(/^0\d*[89]/.test(digits))fail(`Número mal escrito: ${t.v}. Los que empiezan con 0 son octales`,t);const based=digits[0]==='0'&&digits.length>1,big=/^0\d/.test(digits)?BigInt('0o'+digits.slice(1).replace(/^$/,'0')):BigInt(digits),u=/u/i.test(suffix),longs=(suffix.match(/l/gi)||[]).length,fits=k=>big<=(k.u?(1n<<BigInt(k.size*8))-1n:(1n<<BigInt(k.size*8-1))-1n);
   const order=longs>1?[T.llong,T.ullong]:longs?[T.long,T.ulong,T.llong,T.ullong]:[T.int,T.uint,T.long,T.ulong,T.llong,T.ullong],type=order.filter(k=>!u||k.u).find(k=>fits(k)&&(u||based||!k.u));if(!type)fail(`El número ${t.v} es demasiado grande`,t);
   return this.num(isWide(type)?big:Number(big),type,t);
  }
@@ -162,7 +162,7 @@ export class Compiler{
  truth(e){e=this.decay(e);if(!isScalar(e.type))fail(`${nameOf(e.type)} no se puede usar como condición`,e.at);return e;}
  binary(o,a,b,at){
   const {types:T}=this;a=this.decay(a);b=this.decay(b);if(a.type.k==='v'||b.type.k==='v')fail('Una función que no devuelve nada no sirve como valor',at);if(a.type.k==='s'||b.type.k==='s')fail(`${o} no sirve con estructuras`,at);
-  if(o==='&&'||o==='||'){if(a.op==='num'){const v=!!a.v;if(v===(o==='||'))return this.int(+v,at);if(b.op==='num')return this.int(+!!b.v,at);}return {op:o,a,b,type:T.int,at};}
+  if(o==='&&'||o==='||'){if(a.op==='num'){const v=holds(a.v);if(v===(o==='||'))return this.int(+v,at);if(b.op==='num')return this.int(+holds(b.v),at);}return {op:o,a,b,type:T.int,at};}
   const p=isPointer(a.type),q=isPointer(b.type);
   if(p||q){
    if(COMPARE[o]!==undefined){const type=p?a.type:b.type;a=this.cast(a,type);b=this.cast(b,type);if(a.op==='num'&&b.op==='num')return this.int(compute(o,a.v,b.v,classOf(type)),at);return {op:'cmp',o,a,b,type:T.int,at};}
@@ -178,7 +178,7 @@ export class Compiler{
   return {op:'bin',o,a,b,type,at};
  }
  unary(o,e,at){
-  e=this.decay(e);if(o==='!'){this.truth(e);return e.op==='num'?this.int(+!e.v,at):{op:'!',of:e,type:this.types.int,at};}
+  e=this.decay(e);if(o==='!'){this.truth(e);return e.op==='num'?this.int(+!holds(e.v),at):{op:'!',of:e,type:this.types.int,at};}
   if(!isNumber(e.type)||o==='~'&&!isInt(e.type))fail(`${o} no sirve con ${nameOf(e.type)}`,at);const type=this.types.promote(e.type);e=this.cast(e,type);if(o==='+')return e;const c=classOf(type);
   if(e.op==='num')return this.num(o==='-'?wrap(-e.v,c):wrap(~e.v,c),type,at);return {op:'neg',o,of:e,type,at};
  }
@@ -197,9 +197,9 @@ export class Compiler{
   if(/^(?:[-+*/%&|^]|<<|>>)=$/.test(t.v)){this.take();return this.assign(t.v.slice(0,-1),a,this.assignment(),t);}return a;
  }
  conditional(){
-  const test=this.operation(1);if(!this.is('?'))return test;const at=this.take(),{types:T}=this,q=this.truth(test);let a=this.is(':')?q:this.expression();this.expect(':');let b=this.conditional();a=this.decay(a);b=this.decay(b);
+  const test=this.operation(1);if(!this.is('?'))return test;const at=this.take(),{types:T}=this,q=this.truth(test),short=this.is(':');let a=short?q:this.expression();this.expect(':');let b=this.conditional();a=this.decay(a);b=this.decay(b);
   let type;if(isNumber(a.type)&&isNumber(b.type))type=T.common(a.type,b.type);else if(isPointer(a.type))type=isPointer(b.type)&&a.type.to.k==='v'?b.type:a.type;else if(isPointer(b.type))type=b.type;else if(a.type.k==='v'||b.type.k==='v')type=T.void;else if(same(a.type,b.type))type=a.type;else fail('Los dos lados de ?: son de tipos distintos',at);
-  if(type.k!=='v'&&type.k!=='s'){a=this.cast(a,type);b=this.cast(b,type);}if(q.op==='num')return q.v?a:b;return {op:'?',test:q,a,b,type,at};
+  if(type.k!=='v'&&type.k!=='s'){a=this.cast(a,type);b=this.cast(b,type);}if(q.op==='num')return holds(q.v)?a:b;return short?{op:'?:',of:q,b,type,at}:{op:'?',test:q,a,b,type,at};
  }
  operation(least){let a=this.unaryHere();for(;;){const t=this.peek(),n=t.k==='op'?LEVELS[t.v]:0;if(!n||n<least)return a;this.take();a=this.binary(t.v,a,this.operation(n+1),t);}}
  unaryHere(){
@@ -402,6 +402,8 @@ export class Compiler{
    case '!':this.value(e.of);this.emit(OP.LNOT);return;case 'neg':this.value(e.of);this.emit(e.o==='-'?OP.NEG:OP.NOT,classOf(e.type));return;
    case '&&':case '||':{const no=this.branch(e,false);this.push(1);const end=[this.emit(OP.JMP)];this.patch(no);this.push(0);this.patch(end);return;}
    case '?':{const no=this.branch(e.test,false);if(e.type.k==='v')this.effect(e.a);else this.value(e.a);const end=[this.emit(OP.JMP)];this.patch(no);if(e.type.k==='v')this.effect(e.b);else this.value(e.b);this.patch(end);return;}
+   // The first side is worked out once: its value is kept while it is looked at.
+   case '?:':{const from=classOf(e.of.type),to=classOf(e.type);this.value(e.of);this.emit(OP.DUP);const yes=[this.emit(OP.JNZ)];this.emit(OP.POP);this.value(e.b);const end=[this.emit(OP.JMP)];this.patch(yes);if(from!==to)this.emit(OP.CAST,from,to);this.patch(end);return;}
    case ',':this.effect(e.a);this.value(e.b);return;
    case '=':this.assigned(e,true);return;case 'op=':this.compound(e,true);return;case 'step':this.stepped(e,true);return;
    case 'call':this.called(e);return;
@@ -418,6 +420,7 @@ export class Compiler{
    case '=':this.assigned(e,false);return;case 'op=':this.compound(e,false);return;case 'step':this.stepped(e,false);return;case ',':this.effect(e.a);this.effect(e.b);return;
    case 'cast':if(e.type.k==='v'){this.effect(e.of);return;}this.effect(e.of);return;case 'num':case 'lea':case 'str':case 'fn':return;case 'var':if(!e.type.volatile)return;break;
    case '?':{const no=this.branch(e.test,false);this.effect(e.a);const end=[this.emit(OP.JMP)];this.patch(no);this.effect(e.b);this.patch(end);return;}
+   case '?:':{const yes=this.branch(e.of,true);this.effect(e.b);this.patch(yes);return;}
    case '&&':case '||':{const skip=this.branch(e.a,e.o==='||'||e.op==='||');this.effect(e.b);this.patch(skip);return;}
    case 'call':this.called(e);if(e.type.k!=='v')this.emit(OP.POP);return;
    case 'code':e.emit(this);if(e.type.k!=='v')this.emit(OP.POP);return;
@@ -453,7 +456,7 @@ export class Compiler{
  acts(e){return !!e&&typeof e==='object'&&(['=','op=','step','call','code','arg'].includes(e.op)||!!e.type?.volatile||[e.a,e.b,e.of,e.test].some(q=>q&&this.acts(q)));}
  /** Jumps when an expression is true, or false. Returns what has to be patched with the place to go. */
  branch(e,when){
-  e=this.decay(e);if(e.op==='num')return !!Number(e.v)===when?[this.emit(OP.JMP)]:[];if(e.op==='!')return this.branch(e.of,!when);
+  e=this.decay(e);if(e.op==='num')return holds(e.v)===when?[this.emit(OP.JMP)]:[];if(e.op==='!')return this.branch(e.of,!when);
   if(e.op==='&&'||e.op==='||'){if((e.op==='||')===when)return [...this.branch(e.a,when),...this.branch(e.b,when)];const skip=this.branch(e.a,!when),list=this.branch(e.b,when);this.patch(skip);return list;}
   this.value(e);return [this.emit(when?OP.JNZ:OP.JZ)];
  }
@@ -473,8 +476,11 @@ export class Compiler{
      this.take();this.expect('(');const top=this.fn.top;this.scopes.push(new Map());this.tags.push(new Map());if(!this.eat(';')){if(this.isType())this.declaration();else{this.effect(this.expression());this.expect(';');}}
      const from=this.op.length,no=this.is(';')?[]:this.branch(this.truth(this.expression()),false);this.expect(';');const step=this.is(')')?null:this.expression();this.expect(')');
      const out=this.loop(()=>this.statement(),()=>{if(step)this.effect(step);this.a[this.emit(OP.JMP)]=from;});this.patch(no);this.patch(out);this.scopes.pop();this.tags.pop();this.fn.top=top;return;}
-    case 'switch':{this.take();this.expect('(');let e=this.decay(this.expression());this.expect(')');if(!isInt(e.type))fail('switch necesita un entero',t);e=this.cast(e,this.types.promote(e.type));this.value(e);const table=new Map(),i=this.emit(OP.SWITCH,this.keep(table));this.switches.push({table,other:null,wide:isWide(e.type)});this.breaks.push([]);this.statement();const s=this.switches.pop();this.b[i]=s.other??this.op.length;this.patch(this.breaks.pop());return;}
-    case 'case':{this.take();const s=this.switches.at(-1);if(!s)fail('case fuera de un switch',t);const v=this.constant(this.conditional()),last=this.eat('...')?this.constant(this.conditional()):v;this.expect(':');for(let k=Number(v);k<=Number(last);k++){const key=s.wide?BigInt(k):k;if(s.table.has(key))fail(`El caso ${k} está repetido`,t);s.table.set(key,this.op.length);}if(!this.is('}'))this.statementOrDeclaration();return;}
+    case 'switch':{this.take();this.expect('(');let e=this.decay(this.expression());this.expect(')');if(!isInt(e.type))fail('switch necesita un entero',t);e=this.cast(e,this.types.promote(e.type));this.value(e);const table={one:new Map(),spans:[]},i=this.emit(OP.SWITCH,this.keep(table));this.switches.push({...table,other:null,as:classOf(e.type)});this.breaks.push([]);this.statement();const s=this.switches.pop();this.b[i]=s.other??this.op.length;this.patch(this.breaks.pop());return;}
+    case 'case':{this.take();const s=this.switches.at(-1);if(!s)fail('case fuera de un switch',t);
+     const read=()=>{const q=this.conditional(),v=this.constant(q);if(!isInt(q.type))fail('El valor de un case tiene que ser entero',t);return convert(v,classOf(q.type),s.as);},from=read(),to=this.eat('...')?read():from;this.expect(':');
+     for(const k of [...s.one.keys(),...s.spans.flatMap(q=>q.slice(0,2)),from])if(k>=from&&k<=to&&(s.one.has(k)||s.spans.some(q=>k>=q[0]&&k<=q[1])))fail(`El caso ${k} está repetido`,t);
+     if(from===to)s.one.set(from,this.op.length);else if(from<to)s.spans.push([from,to,this.op.length]);if(!this.is('}'))this.statementOrDeclaration();return;}
     case 'default':{this.take();const s=this.switches.at(-1);if(!s)fail('default fuera de un switch',t);if(s.other!==null)fail('default está repetido',t);this.expect(':');s.other=this.op.length;if(!this.is('}'))this.statementOrDeclaration();return;}
     case 'break':this.take();this.expect(';');if(!this.breaks.length)fail('break fuera de un ciclo',t);this.breaks.at(-1).push(this.emit(OP.JMP));return;
     case 'continue':this.take();this.expect(';');if(!this.continues.length)fail('continue fuera de un ciclo',t);this.continues.at(-1).push(this.emit(OP.JMP));return;

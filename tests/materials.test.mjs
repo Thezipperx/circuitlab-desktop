@@ -28,3 +28,8 @@ test('the labels of a sheet stay off its frame and its title block',async()=>{
  for(const {id}of largeExamples){const p=await loadLargeExample(id,read),labels=labelLayout(p,{},1),boxes=p.pages.flatMap(frameBoxes);for(const c of p.components){const q=labels[c.id];if(q?.w&&!c.labelOffset&&!boxes.some(b=>over(componentBounds(c),b))&&boxes.some(b=>over(q,b)))crossed++;}}
  assert.equal(crossed,0);
 });
+test('dos piezas del mismo valor y otra precisión son dos renglones (issue 137)',()=>{
+ const p=project(part('resistor','R1',1000,{temperatureCoefficient:25,tolerance:.1}),part('resistor','R2',1000,{temperatureCoefficient:200,tolerance:5}),part('resistor','R3',1000,{temperatureCoefficient:25,tolerance:.1}),part('resistor','R4',1000),part('capacitor','C1',1e-6,{esr:.02,tolerance:10}),part('capacitor','C2',1e-6),part('inductor','L1',1e-5,{coreSaturation:2,windingResistance:.05}),part('inductor','L2',1e-5));
+ assert.deepEqual(materialGroups(p).map(r=>[r.refs.join(' '),r.value]),[['C1','1 µF · ±10 % · ESR 20 mΩ'],['C2','1 µF'],['L1','10 µH · bobinado 50 mΩ · satura a 2 A'],['L2','10 µH'],['R1 R3','1 kΩ · ±0.1 % · 25 ppm/°C'],['R2','1 kΩ · ±5 % · 200 ppm/°C'],['R4','1 kΩ']]);
+ const csv=materialsCSV(p).split('\n');assert.equal(csv.find(l=>l.startsWith('"R1"')),'"R1","Resistencia","","1000","Ω","±0.1 % · 25 ppm/°C"');assert.equal(csv.find(l=>l.startsWith('"R4"')),'"R4","Resistencia","","1000","Ω",""');
+});

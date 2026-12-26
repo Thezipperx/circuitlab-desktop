@@ -24,10 +24,12 @@ export const languageOf=c=>languagesOf(c.type).includes(c.language)?c.language:'
 /** The language of a program that comes from a file, by its name and by what it says: a sketch may be kept as a .c. */
 export function languageOfFile(name,text){
  const end=(/\.\w+$/.exec(name)?.[0]||'').toLowerCase();if(/^\.(hex|ihx|ihex)$/.test(end)||isHex(text))return 'hex';if(/^\.(asm|s)$/.test(end))return 'asm';
- return end==='.c'&&!(/\bvoid\s+setup\s*\(/.test(text)&&/\bvoid\s+loop\s*\(/.test(text))?'c':'arduino';
+  // What comments and texts say is no code. A program with its own main() is C, whatever its functions are called.
+ const code=String(text).replace(/\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,' ');
+ return end==='.c'&&!(/\bvoid\s+setup\s*\(/.test(code)&&/\bvoid\s+loop\s*\(/.test(code)&&!/\bmain\s*\(/.test(code))?'c':'arduino';
 }
 /** The memory of a chip as a program in assembler or a compiled one leaves it: {flash, size}. */
-export const imageOf=(type,language,source)=>language==='asm'?assemble(source,type):readHex(source,chipOf(type).flash);
+export const imageOf=(type,language,source,clock)=>language==='asm'?assemble(source,type,{clock}):readHex(source,chipOf(type).flash);
 /** The clock of the chip of a board, for the programs that count its cycles. */
 export const clockOf=c=>isAvr(c.type)?c.clock||boardChips[c.type][1]:null;
 /** What a board runs while nobody has written another thing. */

@@ -1,6 +1,6 @@
 // The registers of the chip inside a sketch. One that uses them does not run on the functions of Arduino alone: it runs on
 // the timers, the converter and the ports of its AVR, and its instructions take time. In an ESP32 those of the pins are here.
-import {boardChips,chipOf} from './avr/chips.mjs';
+import {boardChips,chipOf,powerCalls} from './avr/chips.mjs';
 import {espChips} from './esp/units.mjs';
 import {fail,preprocess} from './sketch-parser.mjs';
 
@@ -17,7 +17,7 @@ export function chipMacros(board){let map=preludes.get(board);if(!map){map=new M
 
 /** What avr-libc declares and a sketch calls by its name: how many arguments, from and to. */
 const one=[1,1],none=[0,0];
-export const chipCalls={_delay_ms:one,_delay_us:one,_delay_loop_1:one,_delay_loop_2:one,wdt_enable:one,wdt_reset:none,wdt_disable:none,set_sleep_mode:one,sleep_enable:none,sleep_disable:none,sleep_cpu:none,sleep_mode:none,sleep_bod_disable:none,power_adc_disable:none,power_adc_enable:none,power_all_disable:none,power_all_enable:none,__asm:one};
+export const chipCalls={_delay_ms:one,_delay_us:one,_delay_loop_1:one,_delay_loop_2:one,wdt_enable:one,wdt_reset:none,wdt_disable:none,set_sleep_mode:one,sleep_enable:none,sleep_disable:none,sleep_cpu:none,sleep_mode:none,sleep_bod_disable:none,...Object.fromEntries(powerCalls.map(n=>[n,none])),__asm:one};
 const espCalls={REG_WRITE:[2,2],REG_READ:one,REG_SET_BIT:[2,2],REG_CLR_BIT:[2,2],WRITE_PERI_REG:[2,2],READ_PERI_REG:one,SET_PERI_REG_MASK:[2,2],CLEAR_PERI_REG_MASK:[2,2]};
 const sleepNames={atmega328p:{SLEEP_MODE_IDLE:0,SLEEP_MODE_ADC:2,SLEEP_MODE_PWR_DOWN:4,SLEEP_MODE_PWR_SAVE:6,SLEEP_MODE_STANDBY:12,SLEEP_MODE_EXT_STANDBY:14},attiny85:{SLEEP_MODE_IDLE:0,SLEEP_MODE_ADC:8,SLEEP_MODE_PWR_DOWN:16}},watchdog=Object.fromEntries(['15MS','30MS','60MS','120MS','250MS','500MS','1S','2S','4S','8S'].map((n,i)=>['WDTO_'+n,i]));
 

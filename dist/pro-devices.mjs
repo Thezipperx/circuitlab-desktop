@@ -86,9 +86,9 @@ function risingClock(d,pin,ground,rail){
  return rising;
 }
 
-// A source by formula: its two inputs and the clock. What is not a number counts as zero.
-const SIGNALS=['v1','v2','t'],signals={v1:0,v2:0,t:0},NOTHING=new Set();
-const formula=(fn,v1,v2)=>{signals.v1=v1;signals.v2=v2;const y=fn(signals);return Number.isFinite(y)?y:0;};
+// A source by formula: its two inputs and the clock. What is not a number counts as zero, and it is said.
+const SIGNALS=['v1','v2','t'],signals={v1:0,v2:0,t:0},NOTHING=new Set();let undefinedThere=false;
+const formula=(fn,v1,v2)=>{signals.v1=v1;signals.v2=v2;const y=fn(signals);undefinedThere=!Number.isFinite(y);return undefinedThere?0:y;};
 
 export function buildPro(component,context){
  if(!types.has(component.type))return null;
@@ -179,12 +179,12 @@ export function buildPro(component,context){
   case 'bsource':{
    // One that does not look at the clock, or at one of its inputs, does not change with it.
    const resting=dc&&c.dcValue!==undefined,fn=remember(component,'formula',()=>cachedExpression(c.expression,SIGNALS)),uses=resting?NOTHING:fn.uses,v1=d.diff(0,3),v2=d.diff(1,3);signals.t=uses.has('t')?d.time||0:0;
-   const f=resting?c.dcValue:formula(fn,v1,v2),h=1e-4*(1+Math.abs(v1)+Math.abs(v2)),g1=uses.has('v1')?(formula(fn,v1+h,v2)-formula(fn,v1-h,v2))/(2*h):0,g2=uses.has('v2')?(formula(fn,v1,v2+h)-formula(fn,v1,v2-h))/(2*h):0;
+   undefinedThere=false;const f=resting?c.dcValue:formula(fn,v1,v2),lost=undefinedThere,h=1e-4*(1+Math.abs(v1)+Math.abs(v2)),g1=uses.has('v1')?(formula(fn,v1+h,v2)-formula(fn,v1-h,v2))/(2*h):0,g2=uses.has('v2')?(formula(fn,v1,v2+h)-formula(fn,v1,v2-h))/(2*h):0;
    d.input(0,3);d.input(1,3);
    d.branch(2,3,LOW_IMPEDANCE,f-g1*v1-g2*v2);
    if(g1)d.coupled(2,3,0,3,-LOW_IMPEDANCE*g1);
    if(g2)d.coupled(2,3,1,3,-LOW_IMPEDANCE*g2);
-   d.voltage={p:2,n:3};d.currentPin=2;d.meta={output:f};break;
+   d.voltage={p:2,n:3};d.currentPin=2;d.meta=lost?{output:f,warnings:'su fórmula no tiene un valor definido en algún momento, y ahí da 0 V. Revisá que no divida por cero ni pida la raíz o el logaritmo de un negativo.'}:{output:f};break;
   }
   case 'vswitch':{
    const band=c.hysteresis/2,limit=prior.on===true?c.value-band:c.value+band,on=dc?d.over(0,1,limit):d.was(0,1,limit);

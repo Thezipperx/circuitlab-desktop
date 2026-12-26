@@ -48,9 +48,11 @@ export const textWriters={
 const FIELD=/%([-+ 0#]*)(\*|\d+)?(?:\.(\*|\d+)?)?(hh|h|ll|l|z|j|t|L)?([a-zA-Z%])/g;
 /** The text of printf(format, …). `notice` hears of what a real board would print differently. */
 export function format(text,args,{avr=false,notice=()=>{}}={}){
- let k=0;const next=()=>{if(k>=args.length)throw Error('Faltan valores para el formato de printf');return args[k++];};
+ let k=0,cut=false;const next=()=>{if(k>=args.length)throw Error('Faltan valores para el formato de printf');return args[k++];};
  const out=text.replace(FIELD,(all,flags,width,precision,size,kind,place)=>{
-  if(kind==='%')return '%';
+  if(cut)return '';if(kind==='%')return '%';
+  // The library of these boards stops at what it does not know, and nothing else comes out.
+  if(avr&&(width==='*'||precision==='*'||size==='ll')){cut=true;notice(`printf de estas placas no admite «${all}», y ahí corta el texto.`);return '\0';}
   const dotted=all.includes('.'),w=width==='*'?next().value:width===undefined?0:Number(width),digits=precision==='*'?next().value:precision===undefined?(dotted?0:null):Number(precision);
   let left=flags.includes('-')||w<0,body,sign='',zero=flags.includes('0')&&!left;
   const v=next(),x=v?.value;
@@ -62,8 +64,8 @@ export function format(text,args,{avr=false,notice=()=>{}}={}){
    const wide=size==='l'||size==='ll'||!avr,whole=Math.trunc(x),bits=size==='hh'?8:size==='h'||!wide?16:32,signed='di'.includes(kind);
    let n=whole;if(size!=='ll'&&(signed?whole<-(2**(bits-1))||whole>=2**(bits-1):whole<0||whole>=2**bits)){n=((whole%2**bits)+2**bits)%2**bits;if(signed&&n>=2**(bits-1))n-=2**bits;if(avr&&!wide&&bits===16&&Math.abs(whole)>32767)notice('En estas placas %d y %u toman 16 bits: para un long usá %ld o %lu.');}
    if(n<0){sign='-';n=-n;}else if(signed&&flags.includes('+'))sign='+';else if(signed&&flags.includes(' '))sign=' ';
-   body=n.toString(kind==='o'?8:'xXp'.includes(kind)?16:10);if(kind==='X')body=body.toUpperCase();
-   if(flags.includes('#')&&n&&'xX'.includes(kind))sign='0'+kind;if(digits!==null){body=body.padStart(digits,'0');zero=false;}
+   body=n||avr||digits!==0?n.toString(kind==='o'?8:'xXp'.includes(kind)?16:10):'';if(kind==='X')body=body.toUpperCase();
+   if(flags.includes('#')&&n&&'xX'.includes(kind))sign='0'+kind;if(digits!==null){body=body.padStart(digits,'0');zero=false;}if(flags.includes('#')&&kind==='o'&&body[0]!=='0')body='0'+body;
   }else if('fFeEgG'.includes(kind)){
    if(avr){notice('En estas placas printf no escribe decimales: %f da «?». Usá dtostrf() o String(x, 2).');body='?';zero=false;}
    else{
@@ -76,7 +78,7 @@ export function format(text,args,{avr=false,notice=()=>{}}={}){
   const pad=Math.abs(w)-sign.length-body.length;
   return pad<=0?sign+body:left?sign+body+' '.repeat(pad):zero?sign+'0'.repeat(pad)+body:' '.repeat(pad)+sign+body;
  });
- return out;
+ return cut?out.slice(0,out.indexOf('\0')):out;
 }
 /** dtostrf(value, width, decimals) */
 export const fixedWidth=(x,width,decimals)=>{const t=x.toFixed(Math.max(0,Math.min(20,decimals)));return width<0?t.padEnd(-width):t.padStart(width);};

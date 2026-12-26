@@ -46,6 +46,12 @@ const read={
  },
 };
 
+/** The same signal, so many times as large. */
+export function timesWave({dc,wave},k){
+ if(k===1)return {dc,wave};const sized={sin:['offset','amplitude'],pulse:['low','high'],exp:['low','high'],fm:['offset','amplitude'],am:['offset','carrier','depth'],noise:['size','offset']}[wave?.form]||[],out=wave&&{...wave};
+ for(const key of sized)out[key]*=k;if(wave?.form==='pwl')out.points=wave.points.map(([t,v])=>[t,v*k]);return {dc:dc===undefined?dc:dc*k,wave:out};
+}
+
 /** The parts that a signal takes: {type, …fields}, or {formula} when only a source by formula can do it. */
 export function sourceParts({dc,wave},current){
  if(!wave)return {type:current?'current':'dc',value:dc};

@@ -73,3 +73,13 @@ test('el texto se pinta con las palabras de su lenguaje, y un programa se lista 
  assert.match(paint('uint8_t a = PORTB;','c'),/code-type">uint8_t<.*code-value">PORTB</);assert.equal(paint(':00000001FF','hex'),':00000001FF');assert.match(paint('digitalWrite(13,HIGH);'),/code-call">digitalWrite<.*code-value">HIGH</);
  const {flash,size}=assemble(firstProgram('arduino','asm'),'arduino'),rows=listing(flash,size,chipOf('arduino')).split('\n');assert.ok(rows.some(r=>/^0005 {2}9A25 {6}\s*sbi DDRB, 5$/.test(r)));assert.ok(rows.includes('L_0009:'));assert.doesNotMatch(rows.join(),/__vector/);
 });
+test('un borrador es de su circuito y del programa sobre el que se escribió (issue 98)',()=>{
+ const f=page('arduino'),source=()=>f.get('firmware-source').value,swap=firmware=>{f.p.components[0]={...f.p.components[0],firmware,language:'c'};};f.choose('c');f.write('int main(void){return 3;}');f.editor.program();
+ // Another copy of the project, with the same identifiers and a program of its own.
+ swap('int main(void){return 9;}');f.editor.open();assert.match(source(),/return 9/);f.editor.program();assert.match(f.p.components[0].firmware,/return 9/);
+ // What was written and not loaded stays with its program: it does not hide another one, and it comes back with its own.
+ f.write('int main(void){return 10;}');f.editor.open();assert.match(source(),/return 10/);assert.match(f.says(),/sin programar/);swap('int main(void){return 11;}');f.editor.open();assert.match(source(),/return 11/);assert.doesNotMatch(f.says(),/sin programar/);swap('int main(void){return 9;}');f.editor.open();assert.match(source(),/return 10/);
+ // With the same program too, when it is another of the circuits that were opened.
+ let place=1;f.editor.place=()=>place;f.editor.open();f.write('int main(void){return 12;}');place=2;f.editor.open();assert.match(source(),/return 9/);place=1;f.editor.open();assert.match(source(),/return 12/);
+ f.editor.program();assert.equal([...f.editor.drafts.values()].some(list=>[...list.values()].some(t=>/return 12/.test(t))),false,'programado, ya no es un borrador');
+});

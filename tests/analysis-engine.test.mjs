@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {simulate} from '../dist/engine.mjs';
 import {makeComponent} from '../dist/catalog.mjs';
 import {acAnalysis,bodeMetrics,dcSweep,monteCarlo,operatingPoint,parameterSweep,sweepValues,thevenin} from '../dist/analysis.mjs';
+import {runAnalysis,availableOutputs} from '../dist/analysis.mjs';
+import {buildProject} from '../dist/circuit-builder.mjs';
 import {diodeEvaluate,diodeParameters,wrightOmega} from '../dist/semiconductors.mjs';
 import {LinearSolver,solveComplex} from '../dist/solver.mjs';
 
@@ -194,4 +196,32 @@ test('sweepValues genera escalas lineales y logarítmicas válidas',()=>{
  assert.deepEqual(sweepValues(0,10,3),[0,5,10]);
  const log=sweepValues(1,100,3,'log');near(log[1],10,1e-9);
  assert.throws(()=>sweepValues(0,10,3,'log'),/positivos/);
+});
+
+// ---- Noise, sensitivity and the port of a load ----
+const bench=parts=>buildProject({name:'Banco',parts}).project,current=(ref,value,...pins)=>({type:'current',ref,value,pins}),R=(ref,value,...pins)=>({type:'resistor',ref,value,pins}),of=(p,ref)=>p.components.find(c=>c.ref===ref).id,output=(p,label)=>availableOutputs(p).find(o=>o.label===label),real={semiconductors:'physical'};
+test('una red no tiene ruido respecto de sí misma (issue 85)',()=>{
+ const p=bench([current('I1',1e-3,'A','GND'),R('R1',1e3,'A','GND'),R('R2',1e3,'A','A')]),run=label=>runAnalysis(p,{type:'noise',source:of(p,'I1'),start:1,stop:1e6,points:5,output:output(p,label),simulation:real});
+ assert.deepEqual([...run('V(R2)').panels[0].traces[0].y],[0,0,0,0,0]);assert.equal(run('V(R2)').metrics[0].value,'0 V RMS');near(run('V(R1)').panels[0].traces[0].y[2],Math.sqrt(4*1.380649e-23*300.15*1e3),1e-12);
+});
+test('la parte de cada uno en el ruido sale de la misma cuenta que el total (issue 86)',()=>{
+ const p=bench([current('I1',1e-3,'A','GND'),R('R1',1e3,'A','GND'),{type:'capacitor',ref:'C1',value:1e-6,esr:10,pins:['A','GND']}]),run=points=>runAnalysis(p,{type:'noise',source:of(p,'I1'),start:1,stop:20000,points,output:output(p,'V(R1)'),simulation:real}),share=r=>Object.fromEntries(r.metrics.slice(2).map(m=>[m.label,Number(m.value.replace(' %',''))]));
+ assert.deepEqual(share(run(10)),{'R1 térmico':60.8,'C1 ESR':39.2});
+ // By trapezoids over the curve of the total, as anyone could do from the graph.
+ const r=run(160),{x,y}=r.panels[0].traces[0];let whole=0,part=0;const own=f=>{const g=10/(100+(1/(2*Math.PI*f*1e-6))**2);return g/(g+1e-3);};for(let i=1;i<x.length;i++){const h=(x[i]-x[i-1])/2;whole+=h*(y[i]**2+y[i-1]**2);part+=h*(y[i]**2*own(x[i])+y[i-1]**2*own(x[i-1]));}near(share(r)['C1 ESR'],100*part/whole,.06);
+});
+test('Sensibilidad cuenta lo que avisan sus corridas (issue 87)',()=>{
+ const p=bench([{type:'dc',ref:'V1',value:12,pins:['VCC','GND']},{type:'npn',ref:'Q1',value:150,pins:['VCC','B','GND']},{type:'dc',ref:'V2',value:.7,pins:['B','GND']},R('R1',1e3,'VCC','GND')]),hot={semiconductors:'physical',heating:true},request={output:output(p,'I(V1)'),simulation:hot},r=runAnalysis(p,{type:'sensitivity',...request});
+ assert.equal(r.warnings.filter(w=>/Q1.*250 °C/.test(w)).length,1);assert.deepEqual(runAnalysis(p,{type:'sensitivity',...request,simulation:real}).warnings,[]);
+});
+test('el equivalente que ve una carga lleva los cables que le llegan (issue 89)',()=>{
+ const full={semiconductors:'physical',cables:'all',typical:true},seen=(parts,ref,simulation)=>{const p=bench(parts),id=of(p,ref),r=thevenin(p,{positive:{component:id,terminal:0},negative:{component:id,terminal:1},exclude:id,simulation}),at=value=>simulate({...p,components:p.components.map(c=>c.id===id?{...c,value}:c)},{mode:'dc',faults:false,...simulation}).readings[id],[a,b]=[at(100),at(1e4)],ohms=(a.voltage-b.voltage)/(b.current-a.current);
+  // Two other loads in the same place say the same line.
+  near(r.resistance,ohms,1e-6*ohms+1e-9);near(r.voltage,a.voltage+a.current*ohms,1e-6);return r;};
+ const r=seen([{type:'dc',ref:'V1',value:.4,pins:['A','GND']},R('R1',1,'A','GND')],'R1',full);near(r.resistance,.0238636,1e-6);near(r.norton,16.7619,1e-3);
+ for(const simulation of [real,full])seen([{type:'dc',ref:'V1',value:10,pins:['A','GND']},R('R1',1e3,'A','B'),R('R2',2e3,'B','GND'),R('R3',3e3,'A','C'),R('R4',1e3,'C','GND'),R('RL',470,'B','C')],'RL',simulation);
+});
+test('una parte pasiva no puede ser el estímulo del ruido ni de la respuesta en frecuencia (issue 90)',()=>{
+ const p=bench([current('I1',1e-3,'A','GND'),R('R1',1e3,'A','GND')]),ask={source:of(p,'R1'),start:1e3,stop:2e3,points:2,simulation:real};for(const more of [{type:'noise',output:output(p,'V(R1)')},{type:'ac',outputs:[output(p,'V(R1)')]}])assert.throws(()=>runAnalysis(p,{...ask,...more}),/R1 no puede ser el estímulo/);
+ assert.equal(runAnalysis(p,{...ask,type:'noise',source:of(p,'I1'),output:output(p,'V(R1)')}).panels[1].unit,'A/√Hz');
 });

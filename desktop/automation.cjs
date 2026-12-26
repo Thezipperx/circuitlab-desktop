@@ -44,12 +44,13 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
     await atomicWrite(file, content);
     written.add(file);
   };
-  /** The window takes a file as its own: its name goes to the title and Guardar writes there. */
-  const adopt = async file => {
-    await page().executeJavaScript(`globalThis.circuitlab.adopt?.(${JSON.stringify({ path: file, name: path.basename(file) })})`, true);
+  /** The window takes a file as its own: its name goes to the title and Guardar writes there. With the ticket of what was written, it is that
+   * of the circuit that was handed over, which may not be on screen any more. */
+  const adopt = async (file, ticket) => {
+    const shown = await page().executeJavaScript(`globalThis.circuitlab.adopt?.(${JSON.stringify({ path: file, name: path.basename(file) })}${ticket === undefined ? '' : ',' + Number(ticket)})`, true);
     // Opening a circuit makes the window forget the file of the previous one; this comes after that.
     await renderer('view.refresh', {});
-    currentFile.set(file);
+    if (shown !== false) currentFile.set(file);
   };
   const picture = args => renderer('view.picture', { ...args, format: 'png' });
   const grab = async rect => {
@@ -110,9 +111,9 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
         const own = currentFile.get();
         if (value === undefined && !own) throw Error('Este circuito todavía no tiene un archivo: falta path.');
         const file = value === undefined ? own : filePath(PROJECT.test(value) || path.extname(String(value)) ? value : value + '.circuitlab', PROJECT, 'una ruta terminada en .circuitlab o .json');
-        const content = await checkProject(JSON.stringify(await renderer('project.get', {}), null, 2));
+        const handed = await page().executeJavaScript('globalThis.circuitlab.hand()', true), content = await checkProject(JSON.stringify(handed.document, null, 2));
         await write(file, content, { overwrite, own: file === own });
-        await adopt(file);
+        await adopt(file, handed.ticket);
         return { file, bytes: Buffer.byteLength(content) };
       },
     },

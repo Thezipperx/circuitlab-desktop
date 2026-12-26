@@ -43,9 +43,9 @@ test('el escritorio junta cada hoja con su carpeta, y la página dice las que fa
 });
 /** One file used by two boxes. Up to KiCad 6 the main sheet says what each symbol is called in each of them. */
 function shared(old){
- const id=n=>'aaaaaaaa-0000-4000-8000-00000000000'+n,[main,one,other,nine,own,file]=[1,2,3,4,5,6].map(id),used=(where,ref)=>`(path "${where}" (reference "${ref}") (unit 1)${old?' (value "1k") (footprint "")':''})`,part=(ref,value,uuid,x,uses)=>R(ref,value,x,{uuid,instances:false}).replace(/\)$/,old?')':` (instances (project "demo" ${uses.join(' ')})))`),version=text=>old?text.replace('(version 20250114)','(version 20211123)').replace('(generator "eeschema")','(generator eeschema)'):text;
+ const id=n=>'aaaaaaaa-0000-4000-8000-00000000000'+n,[main,one,other,nine,own,file]=[1,2,3,4,5,6].map(id),used=(where,ref,value='1k')=>`(path "${where}" (reference "${ref}") (unit 1)${old?` (value "${value}") (footprint "")`:''})`,part=(ref,value,uuid,x,uses)=>R(ref,value,x,{uuid,instances:false}).replace(/\)$/,old?')':` (instances (project "demo" ${uses.join(' ')})))`),version=text=>old?text.replace('(version 20250114)','(version 20211123)').replace('(generator "eeschema")','(generator eeschema)'):text;
  const boxes=[box(one,'c.kicad_sch',200,50,pin('IN',200,60)),box(other,'c.kicad_sch',200,90,pin('IN',200,100))].join('').replaceAll('(path "/root"',`(path "/${main}"`);
- const list=old?`(sheet_instances (path "/" (page "1")) (path "/${one}" (page "2")) (path "/${other}" (page "3"))) (symbol_instances ${used('/'+nine,'R9')} ${used(`/${one}/${own}`,'R1')} ${used(`/${other}/${own}`,'R2')})`:'';
+ const list=old?`(sheet_instances (path "/" (page "1")) (path "/${one}" (page "2")) (path "/${other}" (page "3"))) (symbol_instances ${used('/'+nine,'R9','9k')} ${used(`/${one}/${own}`,'R1')} ${used(`/${other}/${own}`,'R2')})`:'';
  return {'r.kicad_sch':version(sheet(part('R9','9k',nine,60,[used('/'+main,'R9')])+boxes+label('label','A',200,60)+label('label','B',200,100)+list,resistor,main)),'c.kicad_sch':version(sheet(part('R1','1k',own,100,[used(`/${main}/${one}`,'R1'),used(`/${main}/${other}`,'R2')])+label('hierarchical_label','IN',100,96.19),resistor,file))};
 }
 test('una hoja usada dos veces trae dos juegos de piezas, también de KiCad 6',async()=>{
@@ -107,4 +107,38 @@ test('las otras señales de KiCad dan lo que dice su fórmula',()=>{
 test('la nota .tran del dibujo dice cuánto dura la simulación',()=>{
  const text=note=>[{name:'r.kicad_sch',text:sheet(R('R1','1k')+`(text "${note}" (at 20 20 0) (effects (font (size 1.27 1.27))) (uuid "t"))`)}];
  assert.deepEqual([open(text('.tran 1u 10m')).p.simulation.mode,open(text('.tran 1u 10m')).p.simulation.duration],['transient',.01]);assert.equal(open(text('.tran 10p 150n\\n.options temp=60')).p.simulation.temperature,60);assert.equal(open(text('nota cualquiera')).p.simulation?.duration,open(text('.ac dec 10 1 1Meg')).p.simulation?.duration);
+});
+
+// ---- What each symbol is worth in its place ----
+const pinOf=(name,number,x,y,type='input')=>`(pin ${type} line (at ${x} ${y} 0) (length 2.54) (name "${name}") (number "${number}"))`,LM358=`(symbol "Amplifier_Operational:LM358" (property "Reference" "U" (at 0 0 0)) (property "Value" "LM358" (at 0 0 0)) (symbol "LM358_1_1" ${pinOf('+',3,-7.62,2.54)+pinOf('-',2,-7.62,-2.54)+pinOf('~',1,7.62,0,'output')}) (symbol "LM358_2_1" ${pinOf('+',5,-7.62,2.54)+pinOf('-',6,-7.62,-2.54)+pinOf('~',7,7.62,0,'output')}))`;
+test('cada uso de una hoja dice qué unidad es su símbolo, también en KiCad 6 (issue 129)',async()=>{
+ const id=n=>'bbbbbbbb-0000-4000-8000-00000000000'+n,[main,one,other,own,file]=[1,2,3,4,5].map(id),labels=label('label','IN',92.38,97.46)+label('label','INV',92.38,102.54)+label('label','OUT',107.62,100);
+ for(const old of [false,true]){
+  const amp=placed('Amplifier_Operational:LM358','U1',100,100,{value:'LM358',uuid:own,instances:false}).replace(/\)$/,old?')':` (instances (project "demo" (path "/${main}/${one}" (reference "U1") (unit 1)) (path "/${main}/${other}" (reference "U2") (unit 2)))))`)+labels,table=old?`(sheet_instances (path "/" (page "1")) (path "/${one}" (page "2")) (path "/${other}" (page "3"))) (symbol_instances (path "/${one}/${own}" (reference "U1") (unit 1) (value "LM358") (footprint "")) (path "/${other}/${own}" (reference "U2") (unit 2) (value "LM358") (footprint "")))`:'',boxes=(box(one,'amp.kicad_sch',40,40)+box(other,'amp.kicad_sch',40,80)).replaceAll('(path "/root"',`(path "/${main}"`),version=text=>old?text.replace('(version 20250114)','(version 20211123)').replace('(generator "eeschema")','(generator eeschema)'):text,files={'demo.kicad_sch':version(sheet(boxes+table,resistor,main)),'amp.kicad_sch':version(sheet(amp,LM358,file))};
+  const {p}=open(as(files));assert.deepEqual(p.components.filter(c=>/^U/.test(c.ref)).map(c=>[c.ref,c.partOf,c.padList.join()]),[['U1A','U1','3,2,1'],['U2B','U2','5,6,7']],old?'KiCad 6':'KiCad 10');
+  if(cli){const nets=await kicadNets(files);assert.deepEqual(Object.keys(nets).sort(),['U1.1','U1.2','U1.3','U2.5','U2.6','U2.7']);}
+ }
+});
+test('los números de Sim.Params se leen como los de Value, o se avisa (issue 130)',()=>{
+ const read=(lib,letter,value,fields)=>{const {p,warnings}=open([{name:'r.kicad_sch',text:sheet(placed(lib,letter+'1',100,100,{value,fields}),twoPins(lib,letter))}]);return {c:p.components.find(c=>c.ref===letter+'1'),warnings};};
+ for(const [text,value]of Object.entries({'10µF':1e-5,'10uF':1e-5,'2,2uF':2.2e-6,'4n7':4.7e-9,'0.00001':1e-5,'1e-6':1e-6})){assert.equal(read('Device:C','C',text,{'Sim.Device':'C','Sim.Params':`c=${text}`}).c.value,value,text);}
+ for(const [text,value]of Object.entries({'10µA':1e-5,'2,5mA':2.5e-3,'1e-3':1e-3,'0.5':.5}))assert.equal(read('Simulation_SPICE:I','I','I',{'Sim.Device':'I','Sim.Type':'DC','Sim.Params':`dc=${text}`}).c.value,value,text);
+ const odd=read('Simulation_SPICE:V','V','V',{'Sim.Device':'V','Sim.Type':'DC','Sim.Params':'dc=cinco'});assert.equal(odd.c.type,'dc');assert.match(odd.warnings.join('\n'),/No se pudo leer el valor.*V1/);
+});
+test('la corriente de un fusible y la potencia de una lámpara, con coma o sin ella (issue 131)',()=>{
+ const read=(lib,letter,value)=>open([{name:'r.kicad_sch',text:sheet(placed(lib,letter+'1',100,100,{value}),twoPins(lib,letter))}]).p.components.find(c=>c.ref===letter+'1');
+ for(const [text,amps]of Object.entries({'0,25 A':.25,'0.25A':.25,'250mA':.25,'3,15A':3.15,'T0,5A 250V':.5,'1/2A':.5,'.5A':.5,'T2AL250V':2,'5x20 2A':2}))assert.equal(read('Device:Fuse','F',text).ratings?.maxCurrent,amps,text);
+ for(const [text,watts,volts]of [['12V 0,5 W',.5,12],['12V 500mW',.5,12],['12V 5W',5,12],['6,3V 1.5W',1.5,6.3]]){const c=read('Device:Lamp','LA',text);assert.deepEqual([c.nominalPower,c.value],[watts,volts],text);}
+});
+test('los retornos locales de dos hojas no se juntan al elegir la referencia (issue 132)',async()=>{
+ for(const name of ['VSS','AGND','GND','VX']){
+  const local=supply(name).replace('(power)','(power local)'),part=(ref,where)=>inside(where,placed('Device:R',ref,100,100)+placed('power:'+name,'#PWR0'+ref.slice(1),100,96.19,{value:name}),resistor+local),files={'demo.kicad_sch':sheet(box('uno','uno.kicad_sch',40,40)+box('dos','dos.kicad_sch',40,80)),'uno.kicad_sch':part('R1','uno'),'dos.kicad_sch':part('R2','dos')},{p}=open(as(files)),top=topology(p),node=ref=>top.cp[p.components.find(c=>c.ref===ref).id][0];
+  assert.notEqual(node('R1'),node('R2'),name);if(name!=='VX')assert.equal(p.components.filter(c=>c.type==='ground').length,1);if(cli){const nets=await kicadNets(files);assert.deepEqual([nets['R1.1'],nets['R2.1']],[`/uno/${name}`,`/dos/${name}`]);}
+ }
+ // The one that is for the whole project is the reference, whoever comes first.
+ const own=supply('GND').replace('(power)','(power local)'),{p}=open(as({'demo.kicad_sch':sheet(box('uno','uno.kicad_sch',40,40)+R('R2','1k',150)+placed('power:GND','#PWR02',150,96.19,{value:'GND'}),resistor+supply('GND')),'uno.kicad_sch':inside('uno',placed('Device:R','R1',100,100)+placed('power:GND','#PWR01',100,96.19,{value:'GND'}),resistor+own)})),top=topology(p),node=ref=>top.cp[p.components.find(c=>c.ref===ref).id][0];assert.equal(node('R2'),-1);assert.notEqual(node('R1'),-1);
+});
+test('un símbolo sin su definición se avisa y cuenta entre los que faltan (issue 133)',()=>{
+ const {p,warnings,summary}=open([{name:'r.kicad_sch',text:sheet(R('R1','1k')+placed('Device:C','C1',110,100,{value:'10u'})+placed('power:GND','#PWR01',100,103.81,{value:'GND'}))}]);assert.deepEqual(values(p),{R1:1000});assert.equal(warnings.length,1);assert.match(warnings[0],/no trae la definición de C1 \(Device:C\), GND \(power:GND\)/);assert.deepEqual(summary,{parts:2,modelled:1,open:1});
+ assert.throws(()=>open([{name:'r.kicad_sch',text:sheet(placed('Device:C','C1',110,100,{value:'10u'}))}]),/no trae la definición de sus símbolos \(Device:C\)/);
 });

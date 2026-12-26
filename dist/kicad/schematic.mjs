@@ -43,7 +43,7 @@ function readInstance(files,fileName,path,prefix,nets,out,meta,within=[]){
  if(root[0]!=='kicad_sch')throw Error('El archivo no es un esquema de KiCad.');
  const libs=libraries(root),rootUuid=textOf(root,'uuid'),here=path||'/'+rootUuid,segments=[],points=[],names=new SheetNames(nets,prefix,out.aliases);
  // Up to KiCad 6 the main sheet has what each use of a symbol is called.
- if(!path){const table=find(root,'symbol_instances');if(table)for(const entry of findAll(table,'path'))out.instances.set(unquote(entry[1]),textOf(entry,'reference'));}
+ if(!path){const table=find(root,'symbol_instances');if(table)for(const entry of findAll(table,'path'))out.instances.set(unquote(entry[1]),{reference:textOf(entry,'reference'),unit:numberOf(entry,'unit'),value:textOf(entry,'value')});}
  const page={...pageHeader(root),file:fileName.split('/').pop(),names,name:meta.name,path:meta.path,order:meta.order,prefix,wires:segments,buses:[],entries:[],noConnects:[],labels:[],texts:[],textBoxes:[],graphics:[],boxes:[],symbols:[],powers:[],flags:[]};
  out.pages.push(page);
  const at=(x,y)=>prefix+key(x,y);
@@ -70,21 +70,22 @@ function readInstance(files,fileName,path,prefix,nets,out,meta,within=[]){
   }else if(SHEET_GRAPHICS.has(head))page.graphics.push(item);
   else if(head==='symbol'){
    const libId=textOf(item,'lib_id'),lib=libs.get(textOf(item,'lib_name'))||libs.get(libId);
-   if(!lib)continue;
-   const p=find(item,'at'),x=Number(p[1]),y=Number(p[2]),rot=Number(p[3]||0),mirror=find(item,'mirror')?.[1],unit=numberOf(item,'unit',1,1),style=numberOf(item,'body_style',1,numberOf(item,'convert',1,1));
+   const p=find(item,'at'),x=Number(p[1]),y=Number(p[2]),rot=Number(p[3]||0),mirror=find(item,'mirror')?.[1],style=numberOf(item,'body_style',1,numberOf(item,'convert',1,1));
    const props=findAll(item,'property'),fields=fieldsOf(props);
    if(fields.Value?.includes('${'))fields.Value=filled(fields.Value,fields);
-   let reference=fields.Reference;
+   let reference=fields.Reference,unit=numberOf(item,'unit',1,1);
    const instances=find(item,'instances');
-   if(instances)for(const project of findAll(instances,'project'))for(const entry of findAll(project,'path'))if(unquote(entry[1])===here)reference=textOf(entry,'reference')||reference;
-   if(!instances)reference=out.instances.get(here.slice(rootOf(here).length)+'/'+textOf(item,'uuid'))||reference;
+   if(instances)for(const project of findAll(instances,'project'))for(const entry of findAll(project,'path'))if(unquote(entry[1])===here){reference=textOf(entry,'reference')||reference;unit=numberOf(entry,'unit')||unit;}
+   const use=instances?null:out.instances.get(here.slice(rootOf(here).length)+'/'+textOf(item,'uuid'));if(use){reference=use.reference||reference;unit=use.unit||unit;if(use.value&&!lib?.power)fields.Value=use.value;}
+   // The file has what each symbol is. Without that it cannot be drawn nor known, and the circuit is not whole.
+   if(!lib){out.undefined.push({name:reference?.startsWith('#')?fields.Value||reference:reference||fields.Value||'un símbolo',libId,supply:!!reference?.startsWith('#')});continue;}
    const T=placement(rot,mirror);
    const pinsHere=unitPins(lib,unit,style).map(q=>{const [rx,ry]=T.point(q.x,q.y);return {...q,wx:x+rx,wy:y+ry};});
    for(const q of pinsHere)points.push([q.wx,q.wy]);
    const entry={lib,libId,x,y,rot,mirror,unit,style,props,fields,reference,pins:pinsHere,uuid:textOf(item,'uuid'),prefix,excluded:textOf(item,'exclude_from_sim',1,'no')==='yes'||textOf(item,'dnp',1,'no')==='yes'||/^(0|no?|false)$/i.test(fields['Sim.Enable']??fields.Spice_Netlist_Enabled??'yes')};
    if(lib.power){
     const powered=pinsHere.filter(q=>q.type==='power_in');
-    for(const q of powered){const name=netText(fields.Value||q.name);nets.join(at(q.wx,q.wy),lib.local?names.local(name):names.global(name));out.labels.push({name:plainText(name),point:at(q.wx,q.wy),weight:4,power:true});}
+    for(const q of powered){const name=netText(fields.Value||q.name);nets.join(at(q.wx,q.wy),lib.local?names.local(name):names.global(name));out.labels.push({name:plainText(name),point:at(q.wx,q.wy),weight:4,power:true,local:lib.local});}
     (powered.length?page.powers:page.flags).push(entry);
     continue;
    }
@@ -210,16 +211,18 @@ function recognizeParts(pages,nets,notes,end){
  }
  return models;
 }
-// SPICE calls the reference 0. A sheet with neither 0 nor GND uses its most common return.
+// SPICE calls the reference 0. A sheet with neither 0 nor GND uses its most common return. A supply that is local to its sheet is a net of
+// its own there: another one with the same name is the return of something else, and only one of them is the reference.
 function groundNet(labels,nets,notes){
- const power=labels.filter(l=>l.power),count=new Map();
- for(const l of power)if(l.name==='0'||l.name==='GND')count.set(l.name,1);
- if(!count.size&&!labels.some(l=>l.name==='GND'))for(const l of power)if(/^[A-Z]*GND[A-Z]*$|^(VSS|0V|EARTH)$/i.test(l.name))count.set(l.name,(count.get(l.name)||0)+1);
- if(!count.size)return;
- const name=count.has('0')||count.has('GND')?null:[...count].sort((a,b)=>b[1]-a[1])[0][0],chosen=power.filter(l=>name?l.name===name:l.name==='0'||l.name==='GND');
+ const power=labels.filter(l=>l.power),zero=l=>l.name==='0'||l.name==='GND',netOf=l=>l.local?nets.find(l.point):l.name;let chosen=power.filter(l=>zero(l)&&!l.local);
+ if(!chosen.length){
+  const zeros=power.filter(zero),returns=zeros.length?zeros:labels.some(l=>l.name==='GND')?[]:power.filter(l=>/^[A-Z]*GND[A-Z]*$|^(VSS|0V|EARTH)$/i.test(l.name)),count=new Map();
+  for(const l of returns)count.set(netOf(l),(count.get(netOf(l))||0)+1);if(!count.size)return null;
+  const [most]=[...count].sort((a,b)=>b[1]-a[1])[0];chosen=returns.filter(l=>netOf(l)===most);
+ }
  // KiCad keeps them apart, and its own simulator does not: both are the reference in SPICE.
  if(new Set(chosen.map(l=>nets.find(l.point))).size>1&&new Set(chosen.map(l=>l.name)).size>1)notes.ground=true;
- for(const l of chosen){nets.join(l.point,chosen[0].point);l.name='GND';l.weight=5;}
+ for(const l of chosen){nets.join(l.point,chosen[0].point);l.name='GND';l.weight=5;}return chosen[0].point;
 }
 // What the person has to know before trusting the simulation, one line per subject.
 function importWarnings(project,expected,notes,powerNets){
@@ -231,6 +234,7 @@ function importWarnings(project,expected,notes,powerNets){
  }
  const loose=[...powerNets].filter(n=>n!=='GND'&&needed.has(n)&&!fed.has(n)),isReturn=n=>/GND|^VSS|^0V|^EARTH/i.test(n),dry=loose.filter(n=>!isReturn(n)),returns=loose.filter(isReturn);
  if(notes.missing.length)out.push(`Faltan hojas del proyecto, y lo que hay en ellas no se importó: ${list(notes.missing.map(m=>`«${m.name}» (${m.file}${m.why==='inside'?', que se incluye a sí misma':m.why==='alike'?': hay varias con ese nombre, dale a cada una su carpeta':''})`))}.`);
+ if(notes.undefined.length)out.push(`El archivo no trae la definición de ${list([...new Set(notes.undefined.map(s=>`${s.name} (${s.libId})`))])}, y no se ${notes.undefined.length===1?'importó':'importaron'}: al circuito le falta esa parte. Guardalo otra vez con KiCad, con sus bibliotecas a mano, y volvé a abrirlo.`);
  if(notes.unnumbered.length)out.push(`Símbolos sin anotar en KiCad: ${notes.unnumbered.length} (${list([...new Set(notes.unnumbered)])}). Cada uno se tomó como una pieza aparte y se le puso un número.`);
  if(notes.repeated.length)out.push(`Referencias repetidas en el esquema: ${list([...new Set(notes.repeated)])}. Cada símbolo se tomó como una pieza aparte.`);
  if(notes.ground)out.push('GND y 0 quedaron unidas: para SPICE las dos son la referencia, aunque en KiCad sean redes distintas.');
@@ -277,15 +281,15 @@ function directives(pages){
  const deck=readDeck('KiCad\n'+said.join('\n')),asked=deck.commands.some(c=>c.name==='tran'),{simulation,end}=timesOf(deck.commands,deck,()=>{});return {simulation:asked?simulation:null,end};
 }
 export function importSchematic(sheets,name='Proyecto KiCad'){
- const files=new Map(sheets.map(s=>[s.name,s.text])),nets=new Nets(),found={pages:[],labels:[],aliases:busAliases(sheets),instances:new Map(),missing:[]};
+ const files=new Map(sheets.map(s=>[s.name,s.text])),nets=new Nets(),found={pages:[],labels:[],aliases:busAliases(sheets),instances:new Map(),missing:[],undefined:[]};
  if(files.size<sheets.length)throw Error('Hay dos hojas con el mismo nombre: dale a cada una su carpeta, como la escribe KiCad.');
  files.sheet=sheetFinder(sheets.map(s=>s.name));
  readInstance(files,sheets[0].name,'','',nets,found,{name:'',path:'/',order:1});
- if(!found.pages.some(p=>p.symbols.length))throw Error('El esquema no tiene componentes.');
- const notes={open:[],unread:[],generic:[],ideal:[],program:[],unused:[],stuck:[],cut:[],unnumbered:[],repeated:[],apart:[],missing:found.missing,ground:false},globals=new Set(found.pages.flatMap(p=>[...p.names.globals])),{simulation,end}=directives(found.pages);
+ if(!found.pages.some(p=>p.symbols.length))throw Error(found.undefined.length?`El archivo no trae la definición de sus símbolos (${found.undefined[0].libId}). Abrilo y guardalo con KiCad, y probá otra vez.`:'El esquema no tiene componentes.');
+ const notes={open:[],unread:[],generic:[],ideal:[],program:[],unused:[],stuck:[],cut:[],unnumbered:[],repeated:[],apart:[],missing:found.missing,undefined:found.undefined,ground:false},globals=new Set(found.pages.flatMap(p=>[...p.names.globals])),{simulation,end}=directives(found.pages);
  for(const p of found.pages)for(const name of new Set(p.names.labels.filter(l=>l.kind==='label'&&!l.bus&&globals.has(l.name)&&!p.names.globals.has(l.name)).map(l=>l.name)))notes.apart.push(`${plainText(name)}${p.name?` en «${p.name}»`:' en la hoja principal'}`);
  const models=recognizeParts(found.pages,nets,notes,end);
- groundNet(found.labels,nets,notes);
+ const reference=groundNet(found.labels,nets,notes);
  const named=new Map();
  for(const l of found.labels.sort((a,b)=>b.weight-a.weight||a.name.length-b.name.length)){const r=nets.find(l.point);if(!named.has(r))named.set(r,l.name);}
  // Labels join nets by name across sheets, so two nets must never end up with one name.
@@ -301,6 +305,7 @@ export function importSchematic(sheets,name='Proyecto KiCad'){
   taken.set(name,r);finalName.set(r,name);
   return name;
  };
+ if(reference)netName(reference); // the first one with that name keeps it
  const pages=found.pages.slice().sort((a,b)=>a.order-b.order);
  layoutPages(pages);
  const counts={parts:0,modelled:0};
@@ -435,5 +440,5 @@ export function importSchematic(sheets,name='Proyecto KiCad'){
  });
  const warnings=importWarnings(project,expected,notes,new Set(found.labels.filter(l=>l.power).map(l=>netName(l.point))));
  if(shorted)warnings.unshift(`${shorted} ${shorted===1?'conexión queda unida':'conexiones quedan unidas'} por la posición de sus cables: revisalas antes de simular.`);
- return {...project,warnings,summary:{...counts,open:notes.open.length}};
+ const lost=notes.undefined.filter(s=>!s.supply).length;return {...project,warnings,summary:{...counts,parts:counts.parts+lost,open:notes.open.length+lost}};
 }

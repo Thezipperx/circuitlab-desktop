@@ -20,7 +20,7 @@ class Squares{
  near(x1,y1,x2,y2){const found=new Set();for(let i=Math.floor(Math.min(x1,x2)/CELL),I=Math.floor(Math.max(x1,x2)/CELL);i<=I;i++)for(let j=Math.floor(Math.min(y1,y2)/CELL),J=Math.floor(Math.max(y1,y2)/CELL);j<=J;j++)for(const t of this.map.get(i*65536+j)||[])found.add(t);return found;}
 }
 /** Whether two polygons share some copper. */
-const overlap=(a,b)=>sampled(a).some(([x,y])=>insidePolygon(x,y,b))||sampled(b).some(([x,y])=>insidePolygon(x,y,a));
+const overlap=(a,b)=>sampled(a).some(([x,y])=>insidePolygon(x,y,b))||sampled(b).some(([x,y])=>insidePolygon(x,y,a))||crossed(a,b)!==null;
 /** A place where the outlines of two islands cross, when neither has a corner inside the other one. */
 function crossed(a,b){
  const box=points=>points.reduce(([x0,y0,x1,y1],[x,y])=>[Math.min(x0,x),Math.min(y0,y),Math.max(x1,x),Math.max(y1,y)],[Infinity,Infinity,-Infinity,-Infinity]),A=box(a),B=box(b),x0=Math.max(A[0],B[0]),y0=Math.max(A[1],B[1]),x1=Math.min(A[2],B[2]),y1=Math.min(A[3],B[3]);if(x0>x1||y0>y1)return null;
@@ -71,7 +71,7 @@ function copperOf(board,{tracks,vias,pads,zones}){
  // The pads of a part with the same number are one piece of its metal: the current of that pin comes in by all of them, each one as
  // much as the copper before it lets through, whatever their order in the file.
  const twins=new Map(),pins=new Map();for(const i of pads){const p=board.pads[i],k=p.part+'\n'+p.ref+'\n'+p.number;if(!p.number)continue;if(!twins.has(k))twins.set(k,[]);twins.get(k).push(i);}
- for(const list of twins.values())if(list.length>1){const at=k=>list.reduce((s,i)=>s+board.pads[i][k],0)/list.length,pin=groups.add(at('x'),at('y'),board.pads[list[0]].on[0]);for(const i of list){const {x,y,on:[l]}=board.pads[i];pins.set(i,pin);pieces.push({a:padNodes.get(i),b:pin,resistance:LEAD,length:0,width:Infinity,lead:i,from:l,to:l,line:[x,y,x,y]});}}
+ for(const list of twins.values())if(list.length>1){const at=k=>list.reduce((s,i)=>s+board.pads[i][k],0)/list.length,pin=groups.add(at('x'),at('y'),Math.min(...list.map(i=>board.pads[i].on[0])));for(const i of list){const {x,y,on:[l]}=board.pads[i];pins.set(i,pin);pieces.push({a:padNodes.get(i),b:pin,resistance:LEAD,length:0,width:Infinity,lead:i,from:l,to:l,line:[x,y,x,y]});}}
  const holes=layers.map(()=>new Squares());
  for(const i of vias){
   const [x,y,size,drill,from,to]=board.vias[i],r=size/2,nodes=[];for(let l=from;l<=to;l++){const node=nodes[l]=groups.add(x,y,l,2);take(node,l,x,y,r,(a,b)=>Math.max(0,Math.hypot(a-x,b-y)-r));for(const j of around[l].near(x-r,y-r,x+r,y+r))if(onShapes(x,y,shapesOf.get(j))<r)groups.join(node,padNodes.get(j));for(const j of holes[l].near(x-r,y-r,x+r,y+r)){const v=board.vias[j];if(Math.hypot(v[0]-x,v[1]-y)<r+v[2]/2)groups.join(node,viaNodes.get(j)[l]);}holes[l].put(i,x-r,y-r,x+r,y+r);}

@@ -62,13 +62,14 @@ export function levelOf(text){
  const m=/^\s*(?:dc\s*=?\s*)?([-+]?)\s*(\d[\d.,]*|[.,]\d+)(.*)$/is.exec(String(text??'')),digits=m&&amount(m[2]);
  return digits?spiceNumber(m[1]+digits+m[3].replace(/^\s+(?=(?:meg|[tgkmunpf])?[va]?(?:$|\s))/i,''),false):null;
 }
-// SPICE reads M as milli; KiCad's own fields read it as mega.
-export function spiceNumber(text,spice=true){
- const m=/^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(meg|mil|[tgkmunpf])?/i.exec(String(text??'').trim());
- if(!m)return null;
+// SPICE reads M as milli; KiCad's own fields read it as mega. With `whole`, what follows the number has to be its unit: of anything else it
+// is not known how much it is.
+export function spiceNumber(text,spice=true,whole=false){
+ const said=String(text??'').trim().replace(/[µμ]/g,'u'),m=/^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(meg|mil|[tgkmunpf])?(.*)$/is.exec(whole?said.replace(/\d[\d.,]*|[.,]\d+/,digits=>amount(digits)??digits):said);
+ if(!m||whole&&!/^[a-zΩ°%]*$/i.test(m[3]))return null;
  const suffix=m[2]||'',lower=suffix.toLowerCase();
  if(!spice&&suffix==='M')return Number(m[1])*1e6;
- return Number(m[1])*({t:1e12,g:1e9,meg:1e6,k:1e3,mil:25.4e-6,m:1e-3,u:1e-6,n:1e-9,p:1e-12,f:1e-15}[lower]??1);
+ const v=Number(m[1])*({t:1e12,g:1e9,meg:1e6,k:1e3,mil:25.4e-6,m:1e-3,u:1e-6,n:1e-9,p:1e-12,f:1e-15}[lower]??1);return whole?Number(v.toPrecision(15)):v;
 }
 const ZENERS=[3.3,3.6,3.9,4.3,4.7,5.1,5.6,6.2,6.8,7.5,8.2,9.1,10,11,12,13,15,16,18,20,22,24,27,30,33];
 const ZENERS_52=[2.4,2.5,2.7,2.8,3,3.3,3.6,3.9,4.3,4.7,5.1,5.6,6,6.2,6.8,7.5,8.2,8.7,9.1,10,11,12,13,14,15,16,17,18,19,20,22,24,25,27,28,30,33];
@@ -81,6 +82,8 @@ export function voltageIn(text){
  m=/(\d+(?:\.\d+)?)\s*V/.exec(s);if(m)return Number(m[1]);
  return null;
 }
+/** The first figure with a unit in a text in capitals: "250MA", ".5 A" and "1/4W". */
+function figure(text,unit){const m=new RegExp(`(?:(\\d+)/)?(\\d*\\.?\\d+)\\s*(M?)${unit}`).exec(text);return m?Number(((m[1]?Number(m[1])/Number(m[2]):Number(m[2]))*(m[3]?1e-3:1)).toPrecision(12)):null;}
 const close=(a,b)=>a.length>=5&&b.startsWith(a)||b.length>=5&&a.startsWith(b);
 // Close relatives share the parameters the simulation uses.
 const SAME=[[/^1N400[1-7]/,'1N4007'],[/^1N58(17|18|19|22)/,'1N5819'],[/^(1N914|1N4448|LL4148|MMBD4148)/,'1N4148'],[/^(MMBT|SST|PZT|PMBT)?3904/,'2N3904'],[/^(MMBT|SST|PZT|PMBT)?3906/,'2N3906'],[/^(MMBT|PN|PZT|PMBT|P2N)?2222/,'2N2222A'],[/^(MMBT|PN|PZT|PMBT)?2907/,'2N2907A'],[/^BC(54[5-9]|84[6-9]|550|850|23[789]|10[789])/,'BC547B'],[/^BC(55[6-9]|560|85[6-9]|860|30[789])/,'BC557B'],[/^BC(337|338|817|818)/,'BC337'],[/^TIP31/,'TIP31C'],[/^TIP32/,'TIP32C'],[/^2N700[02]/,'2N7000'],[/^IRFZ44/,'IRFZ44N'],[/^IRLZ44/,'IRLZ44N'],[/^IRF540/,'IRF540N'],[/^IRF9540/,'IRF9540N'],
@@ -110,11 +113,11 @@ Object.assign(KINDS,{FM:KINDS.SFFM,TRNOISE:KINDS.WHITENOISE,TRRANDOM:KINDS.RANDU
 // KiCad hands the two frequencies of an FM to SPICE one in the place of the other: here each one is what its name says.
 /** The part a source of the drawing stands for: {type, props}. `end` is how long the simulation lasts. */
 function sourceOf(sim,params,value,kind,letter,end){
- const current=letter==='I',raw=kind==='SPICE'||!kind;let words=null,number=text=>spiceNumber(text,false);
+ const current=letter==='I',raw=kind==='SPICE'||!kind;let words=null,number=text=>spiceNumber(text,false,true);
  if(raw){const text=params.model??sim.model;number=text=>spiceNumber(text);words=String(text||'').replace(/([()])/g,' ').replace(/=/g,' = ').trim().split(/[\s,]+/).filter(Boolean);for(let i=1;i<words.length-1;i++)if(words[i]==='=')words.splice(i-1,3,{key:words[i-1].toLowerCase(),value:words[i+1]});}
  else{
   const type=(sim.type||'').toUpperCase(),said=type==='PWL'?['pwl',...String(params.pwl??'').trim().split(/[\s,]+/)]:KINDS[type];
-  if(!type||type==='DC')return {type:current?'current':'dc',props:{value:params.dc===undefined&&params.y===undefined?levelOf(value)??0:number(params.dc??params.y)??0}};
+  if(!type||type==='DC'){const said=params.dc??params.y,level=said===undefined?levelOf(value)??0:number(said);return {type:current?'current':'dc',props:{value:level??0},unread:level===null};}
   if(!said)return null;
   words=type==='PWL'?said:[said[0],...said.slice(1).map(names=>names[0]==='='?names.slice(1):names.split('|').map(n=>params[n]).find(v=>v!==undefined)??'0')];
   // What was not written, at the end, is chosen by SPICE.
@@ -186,7 +189,7 @@ function outputVoltage(d){
 // ---- Recognition -------------------------------------------------------------------
 // `device` gathers every unit placed for one reference; `unit` is the symbol in hand.
 export function recognize(device,unit,end=.02){
- const d=device,own=[...new Map(unit.pins.map(p=>[p.number,p])).values()],all=d.pins,name=d.name.toUpperCase(),value=d.value.toUpperCase(),lib=d.lib,about=d.description,said=`${name} ${value} ${about.toUpperCase()}`;
+ const d=device,own=[...new Map(unit.pins.map(p=>[p.number,p])).values()],all=d.pins,name=d.name.toUpperCase(),value=d.value.replace(/(\d),(?=\d)/g,'$1.').toUpperCase(),lib=d.lib,about=d.description,said=`${name} ${value} ${about.toUpperCase()}`;
  const visible=own.filter(p=>!p.hidden||p.type!=='no_connect'),functional=visible.filter(p=>p.type!=='no_connect'&&!/^(NC|N\.C\.|DNC|MP|SHIELD|EP|PAD)$/.test(pinName(p.name)));
  const has=(number,list=all)=>list.some(p=>p.number===number);
  const named=(names,list,split)=>{for(const wanted of names){const p=list.find(q=>{const n=pinName(q.name);return n===wanted||split&&n.split('/').includes(wanted);});if(p)return p.number;}return undefined;};
@@ -209,10 +212,10 @@ export function recognize(device,unit,end=.02){
   const kind=sim.device.toUpperCase(),primitive=(sim.primitive||'').toUpperCase(),params=assignments(sim.params),letter=(params.type||primitive).toUpperCase();
   const what=kind==='V'||kind==='I'?kind:(kind==='SPICE'||!kind)&&(letter==='V'||letter==='I')?letter:null,ends=what&&poles(),source=ends&&sourceOf(sim,params,d.value,kind,what,end);
   // The arrow of a current source runs from + to − inside, as in SPICE. One by formula measures against its own negative end.
-  if(source)return match(source.type,source.formula?[ends[1],ends[1],...ends]:ends,source.props,source.cut?{cut:end}:{});
-  const number=(...names)=>{for(const n of names)if(params[n]!==undefined){const v=spiceNumber(params[n],false);if(v!==null)return v;}return undefined;};
+  if(source)return match(source.type,source.formula?[ends[1],ends[1],...ends]:ends,source.props,{...(source.cut?{cut:end}:{}),...(source.unread?{unread:true}:{})});
+  const number=(...names)=>{for(const n of names)if(params[n]!==undefined){const v=spiceNumber(params[n],false,true);if(v!==null)return v;}return undefined;};
   const set=(key,v)=>v===undefined?{}:{[key]:v};
-  if(['R','L','C'].includes(kind)&&(!sim.type||sim.type==='=')&&number(kind.toLowerCase())>0){const type={R:'resistor',L:'inductor',C:'capacitor'}[kind];if(poles())return match(type,poles(),{value:number(kind.toLowerCase())});}
+  if(['R','L','C'].includes(kind)&&(!sim.type||sim.type==='=')){const type={R:'resistor',L:'inductor',C:'capacitor'}[kind],v=readValue(params[kind.toLowerCase()],type)??number(kind.toLowerCase());if(v>0&&poles())return match(type,poles(),{value:v});}
   if(['NPN','PNP'].includes(kind)){const pins=order([['C'],['B'],['E']]);if(pins)return part(kind.toLowerCase(),pins,set('value',number('bf')));}
   if(['NMOS','PMOS'].includes(kind)){const pins=order([['D'],['G'],['S']]),vto=number('vto');if(pins)return part(kind.toLowerCase(),pins,vto?{value:kind==='PMOS'?-Math.abs(vto):Math.abs(vto)}:{});}
   if(['NJFET','PJFET'].includes(kind)){const pins=order([['D'],['G'],['S']]),vto=number('vto');if(pins)return part(kind==='NJFET'?'jfet':'pjfet',pins,vto?{value:kind==='NJFET'?-Math.abs(vto):Math.abs(vto)}:{});}
@@ -257,8 +260,8 @@ export function recognize(device,unit,end=.02){
   if(/^R_PHOTO|^LDR/.test(name))return basic('ldr','resistor');
   if(/^THERMISTOR(_NTC.*)?$/.test(name))return basic('thermistor','resistor');
   if(/^(R_)?VARISTOR|^R_VDR/.test(name)){const v=voltageIn(d.value);return match('varistor',pair,v>0?{value:v}:{},v>0?{}:{unread:true});}
-  if(/^(FUSE|POLYFUSE)/.test(name)){const m=/(\d+(?:\.\d+)?)\s*(M?)A/.exec(value),amps=m?Number(m[1])*(m[2]?1e-3:1):null;return match('fuse',pair,amps?{ratings:{maxCurrent:amps}}:{},amps?{}:{unread:true});}
-  if(/^LAMP$|^LAMP_FLASH/.test(name)){const v=voltageIn(d.value),w=/(\d+(?:\.\d+)?)\s*W/.exec(value);return match('bulb',pair,{...(v>0?{value:v}:{}),...(w?{nominalPower:Number(w[1])}:{})},v>0?{}:{unread:true});}
+  if(/^(FUSE|POLYFUSE)/.test(name)){const amps=figure(value,'A');return match('fuse',pair,amps?{ratings:{maxCurrent:amps}}:{},amps?{}:{unread:true});}
+  if(/^LAMP$|^LAMP_FLASH/.test(name)){const v=voltageIn(d.value),w=figure(value,'W');return match('bulb',pair,{...(v>0?{value:v}:{}),...(w>0?{nominalPower:w}:{})},v>0?{}:{unread:true});}
   if(/^BATTERY/.test(name)||/^BATTERY/.test(lib.toUpperCase())&&/CELL/.test(name)){const v=voltageIn(d.value);return match('battery',named(['+'],own)&&named(['-'],own)?pick([['+'],['-']]):pair,v>0?{value:v}:{},v>0?{}:{unread:true});}
   if(/^SOLAR_CELL/.test(name))return match('solarcell',pair,{},{generic:true});
   if(/^AMMETER/.test(name))return match('ammeter',pick([['-'],['+']])||pair);

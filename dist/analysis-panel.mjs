@@ -2,8 +2,6 @@
 // never blocks and a long Monte Carlo can be cancelled.
 import {Plot,resultCSV} from './plot.mjs';
 import {availableOutputs,realTopology,stimulusSources,sweepTargets} from './analysis.mjs';
-import {topology} from './engine.mjs';
-import {idealWires} from './cables.mjs';
 import {format,parseValue} from './catalog.mjs';
 import {AnalysisPool,cores,threadsFor} from './parallel.mjs';
 import {ProgressEstimate,remainingText} from './run-progress.mjs';
@@ -57,7 +55,8 @@ export class AnalysisPanel{
    this.renderForm();fields().scrollTop=top;if(active)this.formElement.elements[active]?.focus?.();
   },250);
  }
- select(tab){this.tab=tab;this.result=null;this.renderForm();this.renderIdle();}
+ // What was being calculated is not what was chosen now: it stops.
+ select(tab){this.cancel();this.tab=tab;this.result=null;this.renderForm();this.renderIdle();}
  // Component-driven entry point used by the schematic context menu.
  sweep(component,property='value'){this.open('parameter');const key=component+'|'+property,select=this.formElement.querySelector('[name=target]');if(select&&[...select.options].some(o=>o.value===key)){select.value=key;this.form.target=key;}}
  field(name,label,hint=''){return `<label>${esc(label)}<input name="${name}" value="${esc(this.form[name]??'')}" autocomplete="off" spellcheck="false">${hint?`<small>${esc(hint)}</small>`:''}</label>`;}
@@ -120,10 +119,9 @@ export class AnalysisPanel{
  theveninDefaults(p){
   const load=p.components.find(c=>c.ref===p.simulation?.channelA);
   if(!load)return;
-  let cp;try{cp=topology(idealWires(p),this.simulation()).cp;}catch{return;}
+  let cp;try{cp=realTopology(p,this.simulation()).cp;}catch{return;}
   if(cp[load.id]?.length!==2)return;
-  // Where every wire counts, another terminal of the net is the closest one that stays when the load goes away.
-  const joined=topology(idealWires(p),this.simulation()).cp,options=availableOutputs(p,this.simulation()).filter(o=>o.kind==='node'&&o.component!==load.id),find=node=>options.find(o=>joined[o.component]?.[o.terminal]===node),a=find(cp[load.id][0]),b=find(cp[load.id][1]);
+  const options=availableOutputs(p,this.simulation()).filter(o=>o.kind==='node'),find=node=>options.find(o=>o.node===node),a=find(cp[load.id][0]),b=find(cp[load.id][1]);
   if(a)this.form.nodePositive=a.component+'|'+a.terminal;
   if(b)this.form.nodeNegative=b.component+'|'+b.terminal;
   if(a&&(b||cp[load.id][1]<0))this.form.exclude=load.id;
@@ -153,14 +151,14 @@ export class AnalysisPanel{
  }
  run(){
   let request;
-  try{request=this.buildRequest();}catch(error){this.showError(error.message);return;}
+  try{request=this.buildRequest();}catch(error){this.cancel();this.result=null;this.renderForm();this.showError(error.message);return;}
   this.start(request).catch(()=>{});
  }
  /** Calculates what an assistant asks for and leaves it on the tab, with the form saying what was asked. */
  compute(request){this.adopt(request);return this.start(request);}
  start(request){
   this.cancel();const own=this.current=Symbol(),estimate=new ProgressEstimate();
-  this.running=true;this.renderForm();this.renderBusy();
+  this.running=true;this.result=null;this.renderForm();this.renderBusy();
   return this.pool.run(this.project(),request,{onProgress:state=>{if(this.current===own){estimate.add(state.done/state.count,performance.now());this.renderProgress(state,estimate.remaining());}}}).then(result=>{
    if(this.current===own){this.finish();this.result=result;this.renderForm();this.renderResult();}return result;
   },error=>{
@@ -171,7 +169,8 @@ export class AnalysisPanel{
  adopt(r){
   const f=this.form,p=this.project(),text=v=>String(v),put=(name,value)=>{if(value!==undefined&&value!==null)f[name]=text(value);},target=t=>t&&t.component+'|'+t.property,all=availableOutputs(p,this.simulation()),key=o=>[o.kind,o.component,o.terminal??''].join('|');
   this.tab=r.type;this.result=null;put('source',r.source);put('target',target(r.target));put('runs',r.runs);put('fundamental',r.fundamental);put('harmonics',r.harmonics);put('frequency',r.frequency);put('measure',r.measure);
-  if(r.type==='dc'){put('dcStart',r.start);put('dcStop',r.stop);put('dcPoints',r.points);put('dcScale',r.scale);f.secondTarget=target(r.second)||'';}else{put('start',r.start);put('stop',r.stop);put('points',r.points);}
+  if(r.type==='dc'){put('dcStart',r.start);put('dcStop',r.stop);put('dcPoints',r.points);put('dcScale',r.scale);f.secondTarget=target(r.second)||'';put('secondStart',r.second?.start);put('secondStop',r.second?.stop);put('secondPoints',r.second?.points);}else{put('start',r.start);put('stop',r.stop);put('points',r.points);}
+  if(r.type==='montecarlo'){const {tolerances:t={resistor:.05,capacitor:.1,inductor:.1}}=r,share=v=>String(Number((100*(v>0?v:0)).toPrecision(6)));Object.assign(f,{tolR:share(t.resistor),tolC:share(t.capacitor),tolL:share(t.inductor),distribution:r.distribution==='uniform'?'uniform':'gaussian'});}
   if(r.values)f.values=r.values.join('; ');if(r.analysis){f.subType=r.analysis.type;put('duration',r.analysis.duration);put('steps',r.analysis.steps);put('start',r.analysis.start);put('stop',r.analysis.stop);}
   const same=o=>o&&all.find(q=>q.kind===o.kind&&(o.kind==='node'?q.node===o.node:q.component===o.component));if(r.type==='thevenin'){const a=same(r.positive),b=same(r.negative);if(a)f.nodePositive=a.component+'|'+a.terminal;f.nodeNegative=b?b.component+'|'+b.terminal:'';f.exclude=r.exclude||'';}
   const chosen=(r.outputs||[]).map(same).filter(Boolean);if(chosen.length)this.selected=chosen.map(key);

@@ -50,7 +50,7 @@ const startHidden = !smokePath && app.commandLine.hasSwitch('hidden');
 
 let mainWindow = null;
 let ready = false;
-let activePath = null;
+let activePath = null, turn = 0; // `turn` changes when another circuit takes the place of the one on screen
 // The files that were chosen in this session, in a dialog or by a command. When the history goes back to the circuit of
 // one of them, the page asks for it to be the file of the window again; it cannot ask for any other.
 const knownFiles = new Set();
@@ -194,8 +194,10 @@ function installIPC() {
   handle('circuitlab:set-document', value => {
     if (!value || typeof value !== 'object' || typeof value.name !== 'string' || value.name.length > 200 || typeof value.dirty !== 'boolean') throw Error('Estado de proyecto inválido.');
     documentState = { name: value.name.replace(/[\x00-\x1f]/g, ' ').trim() || 'Circuito sin título', dirty: value.dirty };
-    if (value.resetPath === true) activePath = null;
-    else if (value.path !== undefined) activePath = knownFiles.has(value.path) ? value.path : null;
+    if (value.resetPath === true || value.path !== undefined) {
+      turn++;
+      activePath = value.resetPath !== true && knownFiles.has(value.path) ? value.path : null;
+    }
     updateTitle();
     if (closePending && value.closeReady === true) {
       closePending = false;
@@ -215,9 +217,11 @@ function installIPC() {
     return { content, path: filePath, name: path.basename(filePath) };
   }));
   handle('circuitlab:save-project', value => withDialog(async () => {
+    // The circuit that is being saved is the one of now, whatever comes to the screen while its file is chosen and written.
+    const here = turn, own = activePath;
     if (!value || typeof value !== 'object' || (value.saveAs !== undefined && typeof value.saveAs !== 'boolean')) throw Error('Solicitud de guardado inválida.');
     const content = await validateProjectContent(value.content);
-    let target = activePath;
+    let target = own;
     if (!target || value.saveAs) {
       let filename = safeFilename(value.suggestedName, 'circuito.circuitlab');
       if (!/\.(circuitlab|json)$/i.test(filename)) filename += '.circuitlab';
@@ -226,7 +230,7 @@ function installIPC() {
       if (!target) return null;
     }
     await atomicWrite(target, content);
-    useFile(target);
+    if (here === turn) useFile(target); else knownFiles.add(target);
     return { path: target, name: path.basename(target) };
   }));
   handle('circuitlab:export-pdf', value => withDialog(async () => {

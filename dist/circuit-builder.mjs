@@ -93,7 +93,7 @@ export function setFields(c,fields){
  if(firmware!==undefined||libraries!==undefined||serialInput!==undefined||language!==undefined){
   if(!boardSpecs[c.type])throw Error('no lleva programa: solo las placas y los microcontroladores.');
   if(libraries!==undefined)next.libraries=libraries;// Another language without a program starts with the example of that language.
-  const changed=language!==undefined&&language!==languageOf(c);if(changed){next.language=language;validateFirmwareData({...next,firmware:undefined});if(language==='arduino')delete next.language;}
+  if(firmware===null&&language===undefined)throw Error('hace falta el programa: firmware no puede ser null.');const changed=language!==undefined&&language!==languageOf(c);if(changed){next.language=language;validateFirmwareData({...next,firmware:undefined});if(language==='arduino')delete next.language;}
   if(firmware!==undefined||changed){next.firmware=String(firmware??firstProgram(c.type,languageOf(next)));if(changed&&firmware===undefined&&!next.firmware)throw Error('hace falta el programa: firmware.');compileProgram(next);next.serialInput='';next.programRevision=((c.programRevision||0)+1)%1e9;}
   if(serialInput!==undefined)next.serialInput=String(serialInput);
   // A project with more than a board admits could not be saved nor opened again.

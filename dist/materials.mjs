@@ -1,5 +1,5 @@
 // What has to be got to build the circuit: the same list for the window, the file and the printed sheets.
-import {format} from './catalog.mjs';
+import {format,byType} from './catalog.mjs';
 import {ratingDefaults} from './ratings.mjs';
 import {realPart} from './part-data.mjs';
 const drawingOnly=new Set(['ground','netlabel','note','probe','emi']);
@@ -20,6 +20,11 @@ function limits(c){
  if(['inductor','fuse'].includes(c.type))return say('maxCurrent','A');
  return list([say('maxReverse','V'),say('maxVoltage','V'),say('maxCurrent','A')]);
 }
+// What has to be asked for so as to get this one and not another of the same value.
+function accuracy(c){
+ const number=v=>String(Number(v.toPrecision(6))),say=(v,text)=>v>0?text(v):'';if(!['resistor','pot','capacitor','electrolytic','inductor','thermistor'].includes(c.type))return '';
+ return list([say(c.tolerance,v=>`±${number(v)} %`),c.temperatureCoefficient?`${number(c.temperatureCoefficient)} ppm/°C`:'',c.type==='thermistor'&&c.beta!==byType.thermistor.beta?say(c.beta,v=>`B ${number(v)} K`):'',say(c.esr,v=>'ESR '+format(v,'Ω')),c.type==='inductor'?say(c.windingResistance,v=>'bobinado '+format(v,'Ω')):'',c.type==='inductor'?say(c.coreSaturation,v=>'satura a '+format(v,'A')):'']);
+}
 function value(c){
  if(['npn','pnp','darlington'].includes(c.type))return 'β = '+format(c.value);
  if(['opamp','opampsupply','comparator','inamp'].includes(c.type))return 'A = '+format(c.value);
@@ -34,14 +39,14 @@ export const materials=project=>project.components.filter(c=>!drawingOnly.has(c.
 export function materialGroups(project){
  const groups=new Map();
  for(const c of materials(project)){
-  const row={name:list([c.part,c.name]),value:c.part&&figures(c.part)||list([value(c),limits(c)]),refs:[]},key=JSON.stringify([c.type,row.name,row.value,c.part?0:c.value]);
+  const row={name:list([c.part,c.name]),value:c.part&&figures(c.part)||list([value(c),limits(c),accuracy(c)]),refs:[]},key=JSON.stringify([c.type,row.name,row.value,c.part?0:c.value]);
   if(!groups.has(key))groups.set(key,row);groups.get(key).refs.push(c.ref);
  }
  return [...groups.values()];
 }
 export function materialsCSV(project){
  const quote=v=>'"'+String(v).replaceAll('"','""')+'"';
- return ['Referencia,Componente,Modelo,Valor,Unidad,Características',...materials(project).map(c=>[c.ref,c.name,c.part||'',c.value,c.unit,c.part&&figures(c.part)||limits(c)].map(quote).join(','))].join('\n');
+ return ['Referencia,Componente,Modelo,Valor,Unidad,Características',...materials(project).map(c=>[c.ref,c.name,c.part||'',c.value,c.unit,c.part&&figures(c.part)||list([limits(c),accuracy(c)])].map(quote).join(','))].join('\n');
 }
 /** The list cut in pages. A row that does not fit in a line takes the room of the lines it needs. */
 export function materialPages(project,{room=172}={}){

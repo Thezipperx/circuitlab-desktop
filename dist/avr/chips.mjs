@@ -58,6 +58,14 @@ export const chips={
  attiny85:{name:'ATtiny85',flash:8192,ramStart:0x60,ram:0x25f,eeprom:512,registers:tiny85,bits:{...shared,...numbered('B'),...timer8(0),OCIE0A:4,OCIE0B:3,TOIE0:1,OCF0A:4,OCF0B:3,TOV0:1,OCIE1A:6,OCIE1B:5,TOIE1:2,OCF1A:6,OCF1B:5,TOV1:2,INT0:6,PCIE:5,INTF0:6,PCIF:5,ISC00:0,ISC01:1,...Object.fromEntries(span(0,5).map(i=>['PCINT'+i,i])),CTC1:7,PWM1A:6,COM1A1:5,COM1A0:4,CS13:3,CS12:2,CS11:1,CS10:0,PWM1B:6,COM1B1:5,COM1B0:4,PLLE:1,PLOCK:0,PCKE:2,LSM:7,WDTIF:7,WDTIE:6,PUD:6,SE:5,SM1:4,SM0:3,BODS:7,BODSE:2,...bits('TSM PWM1B COM1B1 COM1B0 FOC1B FOC1A PSR1 PSR0'),...bits('BIN ACME IPR - - ADTS2 ADTS1 ADTS0'),REFS2:4,...bits('- - RSIG CTPB RFLB PGWRT PGERS SPMEN'),...bits('- - ADC0D ADC2D ADC3D ADC1D AIN1D AIN0D'),...bits('- - - - PRTIM1 PRTIM0 PRUSI PRADC'),...bits('USISIE USIOIE USIWM1 USIWM0 USICS1 USICS0 USICLK USITC'),...bits('USISIF USIOIF USIPF USIDC USICNT3 USICNT2 USICNT1 USICNT0'),DTPS11:1,DTPS10:0},vectors:V85,vectorWords:1,pins:pinsOf([0,'B',0,1,2,3,4]),clock:8e6,small:true,
   timers:[timer(0,false,{A:['B',0],B:['B',1]},{clock:['B',2]}),timer(1,false,{A:['B',1],B:['B',4]},{inverted:{A:['B',0],B:['B',3]}})],uarts:[],outside:[['B',2]],changes:[whole('B',6)],compare:[['B',0],['B',1]],usi:{di:['B',0],do:['B',1],sck:['B',2]},adc:[['B',5],['B',2],['B',4],['B',3]]},
 };
+const common0={adc:1,usart0:2,spi:4,timer1:8,timer0:0x20,timer2:0x40,twi:0x80};
+/** What each function of avr/power.h turns off: name → [[register, bits], …], as avr-libc has it for each chip. */
+const power={
+ atmega328p:{PRR:common0},atmega2560:{PRR0:common0,PRR1:{usart1:1,usart2:2,usart3:4,timer3:8,timer4:0x10,timer5:0x20}},
+ atmega32u4:{PRR0:common0,PRR1:{usart1:1,timer3:8,timer4:0x10,usb:0x80}},attiny85:{PRR:{adc:1,usi:2,timer0:4,timer1:8}},
+};
+export const powerOf=chip=>{const own=power[chip.id],out={};for(const [register,units]of Object.entries(own))for(const [name,bits]of Object.entries(units))out[name]=[[register,bits]];const all=Object.entries(own).map(([register,units])=>[register,Object.values(units).reduce((a,b)=>a|b,0)]);if(chip.id==='atmega32u4')all[1][1]=0x99;return {...out,all};};
+export const powerCalls=[...new Set(Object.values(power).flatMap(own=>Object.values(own).flatMap(Object.keys))),'all'].flatMap(n=>[`power_${n}_disable`,`power_${n}_enable`]);
 /** The chip of each board, with the clock that it has there. */
 export const boardChips={arduino:['atmega328p',16e6],atmega328:['atmega328p',16e6],arduinomega:['atmega2560',16e6],arduinomicro:['atmega32u4',16e6],attiny85:['attiny85',8e6]};
 export const chipOf=board=>{const own=boardChips[board];return own?{...chips[own[0]],id:own[0],clock:own[1]}:null;};

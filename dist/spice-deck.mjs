@@ -44,8 +44,15 @@ function assignments(text){
  return starts.map((m,i)=>[m[1].toLowerCase(),text.slice(m.index+m[0].length,starts[i+1]?.index).trim().replace(/,$/,'')]);
 }
 const bare=text=>/^\{(.*)\}$|^'(.*)'$|^"(.*)"$/s.exec(text.trim())?.slice(1).find(part=>part!==undefined)??text;
+/** SPICE works out a^b^c from the left, and here the powers go from the right, as on paper: parentheses say which. */
+export function fromTheLeft(text){
+ if((text.match(/\^|\*\*/g)||[]).length<2)return text;const tokens=text.match(/(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|[a-z_][\w.]*|\*\*|[^\s]/gi)||[];let i=0;
+ const operand=()=>{const t=tokens[i++]??'';if(t==='('){const inside=group();i++;return `(${inside})`;}if(/^[a-z_]/i.test(t)&&tokens[i]==='('){i++;const inside=group();i++;return `${t}(${inside})`;}return t;};
+ function group(){let out='';while(i<tokens.length&&tokens[i]!==')'){if(!/^[\w.(]/.test(tokens[i])){out+=tokens[i++];continue;}let left=operand(),many=0;while(tokens[i]==='^'||tokens[i]==='**'){const op=tokens[i++];let sign='';while(/^[-+!]$/.test(tokens[i]??''))sign+=tokens[i++];const right=sign+operand();left=`${many++?`(${left})`:left}${op}${right}`;}out+=left;}return out;}
+ const out=group();return i<tokens.length?text:out;
+}
 /** The text of a formula in lower case and with plain numbers. */
-export const plainFormula=text=>bare(text).toLowerCase().replace(LITERAL,(_,digits,prefix)=>String(scaled(digits,prefix)));
+export const plainFormula=text=>fromTheLeft(bare(text).toLowerCase().replace(LITERAL,(_,digits,prefix)=>String(scaled(digits,prefix))));
 const namesIn=formula=>[...new Set([...formula.matchAll(/[a-z_]\w*(?!\w|\s*\()/g)].map(m=>m[0]).filter(name=>!/^\d/.test(name)))];
 
 const block=(outer,nodes=[])=>({outer,nodes,lines:[],params:new Map(),models:new Map(),subckts:new Map()});
@@ -106,17 +113,21 @@ export function readDeck(text,{whole=[]}={}){
  // ---- the circuit, with its subcircuits opened ----
  // Inside, the key of a net or of an element is its path, x1.m, as SPICE calls it: no name of the outside is written like that.
  const elements=[],shown=new Map(),within=new Set(),seen=(key,name)=>{if(!shown.has(key))shown.set(key,name);return key;};
- function open(scope,prefix,path,ports,depth){
+ // Several copies of a subcircuit side by side are as many of each part that has a current of its own.
+ const COPIED='RCLDQMJIGFB';
+ function open(scope,prefix,path,ports,depth,copies=1,given=0){
   const net=name=>{const low=String(name).toLowerCase();if(low==='0'||low==='gnd'||low==='gnd!')return '0';if(ports.has(low))return ports.get(low);if(!path||globals.has(low))return seen(low,name);within.add(path+low);return seen(path+low,prefix+name);};
   for(const line of scope.block.lines){
    const [name,...words]=wordsOf(line);if(typeof name!=='string')continue;const ref=prefix+name,plain=words.filter(w=>typeof w==='string'),pairs=new Map(words.filter(w=>typeof w!=='string').map(w=>[w.key,w.value])),kind=name[0].toUpperCase();
    if(elements.length>=LIMIT)throw Error(`La netlist abre más de ${LIMIT} partes: es demasiado grande para dibujarla.`);
-   if(kind!=='X'||plain.some(w=>whole.includes(w.toUpperCase()))){elements.push({ref,key:path+name.toLowerCase(),kind,line,words,plain,pairs,net,number:(word,options)=>number(word,scope,options),model:word=>modelOf(scope,word),formula:text=>{const formula=plainFormula(text);return {formula,names:namesIn(formula),known:word=>known(scope,word),param:word=>param(scope,word)};},same:word=>path+String(word).toLowerCase()});continue;}
+   if(kind!=='X'||plain.some(w=>whole.includes(w.toUpperCase()))){
+    if(copies!==1&&COPIED.includes(kind)){const own=pairs.has('m')?number(pairs.get('m'),scope):1;if(given+pairs.has('m')>1)note('Hay multiplicadores M dentro de otros: acá se multiplican entre sí, y ngspice usa solo el de más afuera.');pairs.set('m',String(own*copies));}
+    elements.push({ref,key:path+name.toLowerCase(),kind,line,words,plain,pairs,net,number:(word,options)=>number(word,scope,options),model:word=>modelOf(scope,word),formula:text=>{const formula=plainFormula(text);return {formula,names:namesIn(formula),known:word=>known(scope,word),param:word=>param(scope,word)};},same:word=>path+String(word).toLowerCase()});continue;}
    const list=plain.filter(w=>!/^params:?$/i.test(w)),wanted=list.pop(),at=wanted===undefined?null:lookUp(scope,'subckts',wanted);
    if(!at){skipped.push(ref);note(`${ref}: falta la definición de ${wanted??'su subcircuito'}. Pegala dentro de la netlist, desde .subckt hasta .ends.`);continue;}
    if(list.length!==at.found.nodes.length){skipped.push(ref);note(`${ref}: ${wanted} tiene ${at.found.nodes.length} terminales y se le dieron ${list.length}.`);continue;}
    if(depth>=20)throw Error(`El subcircuito ${wanted} se incluye a sí mismo.`);
-   try{open(scopeOf(at.found,at.scope,new Map([...pairs].map(([key,value])=>[key,number(value,scope)]))),ref+'_',path+name.toLowerCase()+'.',new Map(at.found.nodes.map((node,i)=>[node.toLowerCase(),net(list[i])])),depth+1);}catch(error){if(/demasiado|a sí mismo/.test(error.message))throw error;skipped.push(ref);note(`${ref}: ${error.message}`);}
+   try{open(scopeOf(at.found,at.scope,new Map([...pairs].map(([key,value])=>[key,number(value,scope)]))),ref+'_',path+name.toLowerCase()+'.',new Map(at.found.nodes.map((node,i)=>[node.toLowerCase(),net(list[i])])),depth+1,...(pairs.has('m')&&!at.found.params.has('m')?[copies*number(pairs.get('m'),scope),given+1]:[copies,given]));}catch(error){if(/demasiado|a sí mismo/.test(error.message))throw error;skipped.push(ref);note(`${ref}: ${error.message}`);}
   }
  }
  const top=scopeOf(main,null);open(top,'','',new Map(),0);

@@ -6,6 +6,7 @@ import {fail} from '../sketch-parser.mjs';
 import {api,cast,copyState,initial,interpreter,isFloat,noticeIn,num,pinNumber,printed,scalar} from '../sketch-runtime.mjs';
 import {numericType,portCall} from '../sketch-compiler.mjs';
 import {Units} from './units.mjs';
+import {powerOf} from './chips.mjs';
 
 // What can be asked again and again without changing anything, and gives the same until the next event.
 const LOOKS=/^(digitalRead|millis|bitRead|abs|min|max)$|\.(available|peek)$/;
@@ -51,7 +52,9 @@ export class SketchChip{
    case 'time':{const gone=(this.micros(s)-hold.from+4294967296)%4294967296;if(gone>=hold.us)return true;const R=this.R,scale=[0,1,8,64,256,1024][s.m[R.TCCR0B]&7]||64,plain=(s.m[R.TCCR0A]&3)===3&&!(s.m[R.TCCR0B]&8);hold.next=s.cycle+(plain?Math.max(1,Math.floor((hold.us-gone)*this.perMicro/64)-1):1)*scale;return false;}
    case 'adc':hold.next=Infinity;return !(s.m[this.R.ADCSRA]&64);
    case 'level':hold.next=hold.until;s.heard[hold.p]|=hold.mask;if(((s.pins[hold.p]&hold.mask)!==0)===hold.level||s.cycle>=hold.until)return true;return false;
-   case 'tx':hold.next=Infinity;return hold.empty?this.idle(s,hold.port):(s.core.tx[hold.port]?.list.length??0)<=hold.most;
+   // With the interrupts off, whoever waits for the port looks at it, as the core of Arduino does.
+   case 'tx':{hold.next=Infinity;const i=s.sreg&128?undefined:this.portOf[hold.port],r=i!==undefined&&this.names(this.chip.uarts[i].n);if(r&&s.m[r.B]&32&&this.load(s,r.A)&32)this.pour(s,i);}return hold.empty?this.idle(s,hold.port):(s.core.tx[hold.port]?.list.length??0)<=hold.most;
+   case 'store':hold.next=Infinity;return s.storing===Infinity;
    case 'rx':hold.next=hold.until;return !!this.queue(s,hold.port).length||s.cycle>=hold.until;
   }return true;
  }
@@ -59,7 +62,7 @@ export class SketchChip{
  attend(s,vector){
   const {k}=s,name=this.compiled.vectors?.[vector];this.units.taken(s,vector);
   if(name){this.enter(s,name,ENTRY);return;}const own=this.own[vector];if(!own){s.error=`Llegó la interrupción ${this.chip.vectors[vector]} y el sketch no tiene ISR(${this.chip.vectors[vector]}_vect): el chip se reiniciaría sin fin`;s.failed=0;s.stop=true;return;}
-  const from=s.cycle;s.asleep=false;own(s);s.cycle+=12;if(s.wait>from)s.wait+=s.cycle-from;void k;
+  const from=s.cycle;s.asleep=false;own(s);s.cycle+=12;if(s.wait>from)s.wait+=s.cycle-from;void k;s.check||=2;
  }
  /** Puts a function of the sketch on top of what it was doing. */
  enter(s,fn,cycles=ENTRY){const {k}=s;s.sreg&=~128;s.asleep=false;k.frames.push({fn,pc:0,scopes:[{}],base:k.stack.length,interrupt:{left:Math.max(0,s.wait-s.cycle),hold:s.hold}});s.wait=0;s.hold=null;s.cycle+=cycles;}
@@ -138,12 +141,13 @@ export class SketchChip{
   const line=portCall.exec(name);if(line){const software=name.startsWith('__uart');return this.serial(s,line[2],software?a[0]:+line[1],software?args.slice(1):args,software?a.slice(1):a,f);}
   switch(name){
    case 'pinMode':{const n=pin();if(![0,1,2].includes(a[1]))fail('Modo de pin inválido');s.cycle+=60;this.mode(s,n,a[1]);return give(0);}
-   case 'digitalWrite':{const n=pin();s.cycle+=48;this.unplug(s,n);this.put(s,n,a[1]?1:0);return give(0);}case 'digitalToggle':{const n=pin();s.cycle+=48;const at=this.spot(n);this.store(s,at.port,s.m[at.port]^at.mask);return give(0);}
+   case 'digitalWrite':{const n=pin();s.cycle+=48;this.unplug(s,n);this.put(s,n,a[1]?1:0);return give(0);}case 'digitalToggle':{const n=pin();s.cycle+=48;this.unplug(s,n);const at=this.spot(n);this.store(s,at.port,s.m[at.port]^at.mask);return give(0);}
    case 'digitalRead':{const n=pin();s.cycle+=44;this.unplug(s,n);return give(this.level(s,n));}case '__drive':{const n=pin();this.unplug(s,n);if(a[1]===0)this.put(s,n,0);this.mode(s,n,[1,0,2][a[1]]);return give(0);}
-   case 'analogWrite':{const n=pin();s.cycle+=70;this.write(s,n,Math.max(0,Math.min(255,Math.trunc(a[1]))));return give(0);}
+   case 'analogWrite':{const n=pin(),top=state.writeTop??255;s.cycle+=70;this.write(s,n,Math.max(0,Math.min(255,top===255?Math.trunc(a[1]):Math.round(a[1]*255/top))));return give(0);}
+   case 'analogWriteFreq':noticeIn(state,'analogWriteFreq() no cambia nada en un sketch que usa registros: la frecuencia del PWM la da su temporizador, por ejemplo con TCCR1B.');s.cycle+=4;return give(0);
    case 'analogRead':{
-    if(f.busy){f.busy=null;const low=this.load(s,R.ADCL);s.cycle+=20;return give(low|this.load(s,R.ADCH)<<8);}
-    const n=pin(0,true),at=this.units.place(chip.pins[n]),ch=chip.adc.findIndex(q=>q&&this.units.place(q).p===at.p&&this.units.place(q).mask===at.mask);if(ch<0)fail(`Pin ${n} no soporta ADC`);s.cycle+=40;const ref=state.reference??1;if(B.MUX5!==undefined)this.change(s,R.ADCSRB,ch>>3<<B.MUX5,1<<B.MUX5);this.store(s,R.ADMUX,(chip.small?ref===1?0:ref===3?0x80:0x40:ref===4?0xc0:ref<<6)|ch&7);this.change(s,R.ADCSRA,64);if(!(s.m[R.ADCSRA]&64)){noticeIn(state,'analogRead: el conversor está apagado (bit ADEN de ADCSRA).');return give(0);}
+    if(f.busy){f.busy=null;const low=this.load(s,R.ADCL),v=low|this.load(s,R.ADCH)<<8,bits=state.readBits??10;s.cycle+=20;return give(bits<10?v>>10-bits:v<<bits-10,bits>15?'unsigned_int':'int');}
+    const n=pin(0,true),at=this.units.place(chip.pins[n]),ch=chip.adc.findIndex(q=>q&&this.units.place(q).p===at.p&&this.units.place(q).mask===at.mask);if(ch<0)fail(`Pin ${n} no soporta ADC`);s.cycle+=40;const ref=state.reference??1;if(B.MUX5!==undefined)this.change(s,R.ADCSRB,ch>>3<<B.MUX5,1<<B.MUX5);this.store(s,R.ADMUX,(chip.small?[0x40,0,0,0x80,0x90][ref]:ref===4?0xc0:ref===3&&chip.id==='atmega2560'?0x80:ref<<6)|ch&7);this.change(s,R.ADCSRA,64);if(!(s.m[R.ADCSRA]&64)){noticeIn(state,'analogRead: el conversor está apagado (bit ADEN de ADCSRA).');return give(0);}
     f.busy={};s.hold={kind:'adc'};state.repeat=true;return null;}
    case 'tone':{const n=pin();if(!(a[1]>0))fail('Frecuencia de tono inválida');s.cycle+=200;this.tone(s,n,a[1],a[2]||0);return give(0);}case 'noTone':s.cycle+=40;this.quiet(s,pin());return give(0);
    case 'millis':s.cycle+=20;return give(s.core.millis%4294967296,'uint32_t');case 'micros':s.cycle+=44;return give(this.micros(s),'uint32_t');
@@ -157,12 +161,23 @@ export class SketchChip{
    case 'wdt_reset':s.cycle++;this.units.calm(s);return give(0);case 'wdt_enable':case 'wdt_disable':{const at=this.units.wdt,v=a[0]??0;s.cycle+=12;this.units.calm(s);if(name==='wdt_disable')this.change(s,R.MCUSR,0,8);this.store(s,at,0x18|this.load(s,at)&0x40);this.store(s,at,name==='wdt_disable'?0:(v&8?0x20:0)|8|v&7);return give(0);}
    case 'set_sleep_mode':{const at=R.SMCR??R.MCUCR,mask=R.SMCR===undefined?0x18:14;s.cycle+=3;this.change(s,at,a[0]&mask,mask);return give(0);}case 'sleep_enable':this.change(s,R.SMCR??R.MCUCR,1<<B.SE);s.cycle+=2;return give(0);case 'sleep_disable':this.change(s,R.SMCR??R.MCUCR,0,1<<B.SE);s.cycle+=2;return give(0);
    case 'sleep_mode':case 'sleep_cpu':if(name==='sleep_mode'){if(f.busy){f.busy=null;this.change(s,R.SMCR??R.MCUCR,0,1<<B.SE);return give(0);}this.change(s,R.SMCR??R.MCUCR,1<<B.SE);f.busy={};state.repeat=true;}s.cycle++;if(this.units.sleeps(s))s.asleep=true;return give(0);
-   case 'sleep_bod_disable':case 'power_adc_disable':case 'power_adc_enable':case 'power_all_disable':case 'power_all_enable':s.cycle+=2;return give(0);
+   case 'sleep_bod_disable':s.cycle+=2;return give(0);
    case '__asm':{const text=String(a[0]).toLowerCase();for(const word of text.split(/[\n\t;]+/).map(w=>w.trim()).filter(Boolean)){if(word==='nop')s.cycle++;else if(word==='sei'||word==='cli'){s.cycle++;if(word==='sei'){if(!(s.sreg&128))s.check=2;s.sreg|=128;}else s.sreg&=~128;}else if(word==='wdr'){s.cycle++;this.units.calm(s);}else fail(`«${word}» no se puede usar dentro de un sketch: para ensamblador, elegí ese lenguaje en el editor`);}return give(0);}
   }
+  if(name.startsWith('power_')){const [,what,way]=name.split('_'),units=powerOf(chip)[what];if(!units)fail(`El ${chip.name} no tiene ${name}()`);for(const [register,bits]of units)this.change(s,R[register],way==='disable'?bits:0,way==='disable'?0:bits);return give(0);}
+  if(/^EEPROM\.(read|write|update|get|put)$/.test(name))return this.memory(s,name,args,a,f);
   // The rest is the same for every sketch: numbers, texts, memory and the timers of the libraries.
-  if(name.startsWith('EEPROM.'))state.eeprom={...s.ee};state.time=this.units.timeOf(s);const v=api(name,args,state,{voltages:()=>0},this.board);if(name.startsWith('EEPROM.')){s.ee=state.eeprom;s.cycle+=/write|update|put/.test(name)?Math.round(3300*this.perMicro)*(name==='EEPROM.put'?2:1):20;}
+  state.time=this.units.timeOf(s);const v=api(name,args,state,{voltages:()=>0},this.board);
   if(state.timers)s.core.due=0;if(state.sleepUntil!==null){s.wait=s.cycle+(state.sleepUntil-state.time)*chip.clock;state.sleepUntil=null;}s.cycle+=TAKES[name]??40;return v;
+ }
+
+ /** The EEPROM, as its library uses it: a byte starts to be stored and the program goes on, but whoever comes next waits for it. */
+ memory(s,name,args,a,f){
+  const {k}=s,{units,R}=this,wait=busy=>{f.busy=busy;s.hold={kind:'store'};k.repeat=true;return null;};let {busy}=f;if(s.storing<Infinity)return wait(busy||{});
+  if(!busy?.list){k.eeprom={...s.ee};const v=api(name,args,k,{voltages:()=>0},this.board),{eeprom}=k,list=name==='EEPROM.write'?[a[0]]:Object.keys(eeprom).filter(i=>eeprom[i]!==(s.ee[i]??255)).map(Number);k.eeprom=null;busy={v,list,values:list.map(i=>eeprom[i]),i:0};s.cycle+=20;}
+  // update() and put() leave alone the bytes that already have their value.
+  const {v,list,values,i}=busy;if(i<list.length){const at=list[i];s.m[R.EEARL]=at&255;s.m[R.EEARH]=at>>8;s.m[R.EEDR]=values[i];s.m[R.EECR]|=2;units.save(s,at,values[i]);s.cycle+=30;if(i+1<list.length)return wait({v,list,values,i:i+1});}
+  f.busy=null;return v;
  }
 
  // ---- Running ----

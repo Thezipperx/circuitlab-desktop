@@ -36,6 +36,8 @@ const forward={
   start:c=>{const j=junctionFields(c);return [Math.log(j.saturationCurrent),j.ideality,Math.log(j.seriesResistance)];},limits:[[-60,-9],[.8,5],[-10,5]],
   apply:(c,[s,n,r])=>{const next={...c,saturationCurrent:Math.exp(s),ideality:n,seriesResistance:Math.exp(r)};next.value=inverse(v=>diodeEvaluate(v,junctionOf(next)).current,.01,0,60);return next;},predict:(c,[v])=>diodeEvaluate(v,junctionOf(c)).current,seen:row=>row[1]},
 };
+/** The points with the lowest and the highest voltage at their gate. */
+const ends=rows=>{const list=[...rows].sort((a,b)=>Math.abs(a[0])-Math.abs(b[0]));return [list[0],list.at(-1)];};
 const kinds={
  diode:forward,schottky:forward,led:forward,
  zener:{
@@ -57,13 +59,16 @@ const kinds={
   draw(c,temperature){const law=channelLaw(c,temperature),most=amps(c)*1.5,over=Math.min(10,Math.sqrt(2*most/law.transconductance)),x=steps(0,Math.max(2,over*1.6),80);return {x:axis(['VDS','V']),y:axis(A),traces:[0,1,2,3,4].map(k=>{const each=round(over/5),vgs=Number(((Math.floor(law.threshold/each+1e-9)+1+k)*each).toPrecision(6));return line('VGS '+format(vgs,'V'),x,v=>mosEvaluate(vgs,v,law).current);})};},
   point:r=>[Math.abs(r.voltage),Math.abs(r.current)],
   data:{hint:'Tres columnas, «VGS; VDS; ID», ajustan umbral, transconductancia y λ. Dos, «VGS; ID», la curva de transferencia en saturación.',columns:['V','V','A'],least:2,
-   two:{columns:['V','A'],start:c=>[Math.abs(c.value),Math.log(c.transconductance??.1)],limits:[[.05,20],[-14,9]],apply:(c,[t,k])=>({...c,value:Math.sign(c.value||1)*t,transconductance:Math.exp(k)}),predict:(c,[vgs])=>{const l=channelLaw(c),over=Math.abs(vgs)-l.threshold;return over>0?l.transconductance*over*over/2:0;},seen:row=>Math.abs(row[1]),transfer:{title:'Corriente de drenador según VGS, en saturación',x:['VGS','V'],from:0}},
+   // Under its threshold a channel gives nothing, and from there no change says where to go: other starts come from the points. All
+   // of them have current, so the threshold is under the lowest one, and the root of the current is a straight line from there.
+   others:rows=>{const [least,most]=ends(rows),i=Math.abs(most[2]);return [.95,.8,.5,.2].map(part=>{const t=part*Math.abs(least[0]);return [t,Math.log(2*i/(Math.abs(most[0])-t)**2),Math.log(.01)];});},
+   two:{columns:['V','A'],others:rows=>{const [least,most]=ends(rows),[v,w]=[least,most].map(r=>Math.abs(r[0])),[a,b]=[least,most].map(r=>Math.sqrt(Math.abs(r[1]))),slope=(b-a)/(w-v);return [...(slope>0?[[v-a/slope,Math.log(2*slope*slope)]]:[]),...[.95,.5].map(part=>[part*v,Math.log(2*b*b/(w-part*v)**2)])];},start:c=>[Math.abs(c.value),Math.log(c.transconductance??.1)],limits:[[.05,20],[-14,9]],apply:(c,[t,k])=>({...c,value:Math.sign(c.value||1)*t,transconductance:Math.exp(k)}),predict:(c,[vgs])=>{const l=channelLaw(c),over=Math.abs(vgs)-l.threshold;return over>0?l.transconductance*over*over/2:0;},seen:row=>Math.abs(row[1]),transfer:{title:'Corriente de drenador según VGS, en saturación',x:['VGS','V'],from:0}},
    start:c=>[Math.abs(c.value),Math.log(c.transconductance??.1),Math.log(Math.max(1e-4,c.lambda??.01))],limits:[[.05,20],[-14,9],[-12,0]],apply:(c,[t,k,l])=>({...c,value:Math.sign(c.value||1)*t,transconductance:Math.exp(k),lambda:Math.exp(l)}),predict:(c,[vgs,vds])=>mosEvaluate(Math.abs(vgs),Math.abs(vds),channelLaw(c)).current,seen:row=>Math.abs(row[2])},
  },
  jfet:{
   title:'Corriente de drenador según VGS',fields:['value','idss'],values:c=>({value:c.value,idss:c.idss}),
   draw(c){const off=-Math.abs(c.value);return {x:axis(['VGS','V']),y:axis(A),traces:[line('ID',steps(off*1.1,0,80),v=>squeezed(c,v))]};},
-  data:{hint:'Tensión de puerta y corriente de drenador, por ejemplo «-1 V; 2,5 mA».',columns:['V','A'],least:2,start:c=>[Math.log(Math.abs(c.value)),Math.log(c.idss)],limits:[[-4,5],[-14,3]],apply:(c,[v,i])=>({...c,value:Math.sign(c.value||-1)*Math.exp(v),idss:Math.exp(i)}),predict:(c,[v])=>squeezed(c,-Math.abs(v)),seen:row=>Math.abs(row[1])},
+  data:{hint:'Tensión de puerta y corriente de drenador, por ejemplo «-1 V; 2,5 mA».',columns:['V','A'],least:2,others:rows=>{const most=Math.max(...rows.map(r=>Math.abs(r[0])))||1,i=Math.max(...rows.map(r=>Math.abs(r[1])));return [1.05,1.5,3].map(k=>[Math.log(k*most),Math.log(i)]);},start:c=>[Math.log(Math.abs(c.value)),Math.log(c.idss)],limits:[[-4,5],[-14,3]],apply:(c,[v,i])=>({...c,value:Math.sign(c.value||-1)*Math.exp(v),idss:Math.exp(i)}),predict:(c,[v])=>squeezed(c,-Math.abs(v)),seen:row=>Math.abs(row[1])},
  },
  thermistor:{
   title:'Resistencia según la temperatura',fields:['value','beta'],values:c=>({value:c.value,beta:c.beta??3950}),
@@ -147,8 +152,12 @@ export function fitCurve(c,rows){
  // Of a parameter that these points say nothing about, the one that the part has stays.
  const all=data.start(c),free=data.free?.(rows)??all.length,least=Math.min(data.least??own.least,free);if(rows.length<least)throw Error(`Hacen falta al menos ${least} puntos.`);
  const seen=rows.map(data.seen);if(!own.plain&&seen.some(v=>!(v>0)))throw Error('Los valores medidos tienen que ser mayores que cero.');const why=data.wrong&&rows.map(data.wrong).find(Boolean);if(why)throw Error(why);
- const put=p=>[...p,...all.slice(free)];
- const off=p=>{const next=data.apply(c,put(p));return rows.map((row,i)=>{const v=data.predict(next,row);return own.plain?v-seen[i]:Math.log(Math.max(v,seen[i]*1e-9)/seen[i]);});},{parameters,error}=leastSquares(off,all.slice(0,free),data.limits.slice(0,free));if(!Number.isFinite(error))throw Error('Ningún valor de esta pieza da esos puntos. Revisá que estén en las unidades de la curva.');
+ // What an exponential gives may be far below what was measured, and it still says where to go; a channel that is off says nothing.
+ const put=p=>[...p,...all.slice(free)],floor=data.others?1e-9:1e-290;
+ const off=p=>{const next=data.apply(c,put(p));return rows.map((row,i)=>{const v=data.predict(next,row);return own.plain?v-seen[i]:Math.log(Math.max(v,seen[i]*floor)/seen[i]);});};
+ const tries=[all,...(data.others?.(rows)||[])].filter(p=>p.every(Number.isFinite)).map(p=>leastSquares(off,p.slice(0,free),data.limits.slice(0,free))).filter(t=>Number.isFinite(t.error)),{parameters,error}=tries.reduce((a,b)=>b.error<.999*a.error?b:a,tries[0]||{error:Infinity});
+ // A hundred times away from the points is no curve through them.
+ if(!Number.isFinite(error)||!own.plain&&error>Math.log(100))throw Error('Ningún valor de esta pieza da esos puntos. Revisá que estén en las unidades de la curva.');
  const component=data.apply(c,put(parameters));for(const [key,value]of Object.entries(component))if(typeof value==='number'&&value!==c[key]&&!['x','y'].includes(key))component[key]=Number(value.toPrecision(6));
  // Those of a transistor go on their own axis: the output one has another voltage, and two columns do not say it.
  return {component,error,unit:own.plain?'dB':'',...(data.transfer?{on:'transfer'}:{}),points:rows.map((row,i)=>({x:count===3&&c.type.endsWith('mos')?Math.abs(row[1]):count===3||data.transfer?Math.abs(row[0]):row[0],y:seen[i]}))};

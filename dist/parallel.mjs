@@ -18,6 +18,8 @@ export class AnalysisPool{
  run(project,request,{onProgress=()=>{}}={}){
   this.cancel();
   return new Promise((resolve,reject)=>{
+   // The schematic can be edited while this goes on: the threads that join later have to work on the same one as the first.
+   if(planAnalysis(project,request)?.count>1)({project,request}=structuredClone({project,request}));
    const plan=planAnalysis(project,request),task=this.task={id:++this.last,project,request,plan:plan&&plan.count>1?plan:null,threads:new Set(),resolve,reject,onProgress,results:[],next:0,done:0,spent:0,failed:null};
    this.start(task);
   });

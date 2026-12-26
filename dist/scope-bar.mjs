@@ -59,6 +59,7 @@ export class ScopeBar{
  }
  remove(name){
   if(!name||name==='A')return;this.edit(null);
+  if(this.get('trigger-source').value===name){this.set('trigger-','A','source');this.set('trigger-','off','mode');}
   if(name==='B'){this.get('channel-b-off').checked=true;this.set('channel-',this.get('channel-b').value,name);}else this.set('channel-','',name);
  }
  /** Opens the choices of a channel next to its button, or closes them. */
@@ -97,6 +98,8 @@ export class ScopeBar{
   for(const [id,text,used]of [['time-div',scales.time,true],['volts-a',waves&&scales.V,!spectrum&&(units.has('V')||!units.size)],['amps-div',waves&&scales.A,!spectrum&&units.has('A')]]){
    const select=get(id),auto=[...select.options].find(o=>o.value==='auto'),label=text?`Auto · ${text}`:'Auto';if(auto&&auto.textContent!==label)auto.textContent=label;select.closest('label').hidden=!used;
   }
+  // The trigger goes away with its signal: on another one, its level would mean something else.
+  const source=get('trigger-source');if(!traces.some(t=>t.name===source.value)){source.value='A';get('trigger-mode').value='off';}
   // Each view shows only its own settings.
   const armed=waves&&get('trigger-mode').value!=='off',show=(id,on)=>{get(id).closest('label').hidden=!on;};show('trigger-mode',waves);show('trigger-source',armed);show('trigger-level',armed);show('measure-channel',spectrum||waves&&cursors==='level');show('fft-scale',spectrum);get('quick-cursors').hidden=!waves;
   show('scope-expression',get('scope-math').value==='expression');show('cursor-active',cursors!=='off');for(const e of this.toolbar.querySelectorAll('.wave-option'))e.hidden=!waves;for(const e of this.toolbar.querySelectorAll('.fft-option'))e.hidden=!spectrum;

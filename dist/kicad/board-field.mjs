@@ -11,17 +11,20 @@ const COPPER=1.75e-8,OUTSIDE='Lo que entra por los conectores';
 export const LISTEN=2/120e3; // s
 const CONNECTOR=/^(?:J|P|CN|CON|X|XT|USB|BT|BAT|TB|K|JP|SV|DC|PWR)[-_A-Z]*\d/i;
 
+// References and numbers as a person puts them in order, so that nothing depends on where a pad is in the file.
+const {compare:inOrder}=new Intl.Collator('es',{numeric:true});
+
 /** Which terminals of the circuit are on the board, with their pads, and where what is not there enters each net. */
 export function boardLinks(project,board){
  const pads=terminalPads(project,board),parts=[],terminals=[],taken=new Set(),nets=new Map();
  for(const c of project.components){
   // Of a pin with several pads, one stands for all of them, always the same whatever their order in the file.
-  if(!c.padList||c.type==='kicadpart')continue;const place=i=>board.pads[i],list=c.padList.map((_,i)=>{const own=pads.get(c.id+':'+i);if(!own)return -1;own.forEach(p=>taken.add(p));return [...own].sort((a,b)=>place(a).x-place(b).x||place(a).y-place(b).y)[0];});if(!list.some(p=>p>=0))continue;
+  if(!c.padList||c.type==='kicadpart')continue;const place=i=>board.pads[i],list=c.padList.map((_,i)=>{const own=pads.get(c.id+':'+i);if(!own)return -1;own.forEach(p=>taken.add(p));return [...own].sort((a,b)=>place(a).x-place(b).x||place(a).y-place(b).y||place(a).on[0]-place(b).on[0])[0];});if(!list.some(p=>p>=0))continue;
   const part=parts.length;parts.push({id:c.id,ref:c.ref,type:c.type,value:c.value,shield:c.shield||0,pads:list});
   list.forEach((pad,terminal)=>{if(pad<0)return;const net=board.pads[pad].net;if(!nets.has(net))nets.set(net,[]);nets.get(net).push(terminals.length);terminals.push({id:c.id,terminal,pad,part});});
  }
  // A source that somebody added to feed the circuit is not on the board: its current comes in by a connector of that net.
- const entries=new Map();for(const net of nets.keys()){const free=board.pads.map((p,i)=>[p,i]).filter(([p,i])=>p.net===net&&!taken.has(i));entries.set(net,(free.find(([p])=>CONNECTOR.test(p.ref))||free[0])?.[1]??terminals[nets.get(net)[0]].pad);}
+ const entries=new Map();for(const net of nets.keys()){const free=board.pads.map((p,i)=>[p,i]).filter(([p,i])=>p.net===net&&!taken.has(i)).sort(([a],[b])=>inOrder(a.ref,b.ref)||inOrder(a.number,b.number)||a.x-b.x||a.y-b.y||a.on[0]-b.on[0]);entries.set(net,(free.find(([p])=>CONNECTOR.test(p.ref))||free[0])?.[1]??terminals[nets.get(net)[0]].pad);}
  return {parts,terminals,nets,entries};
 }
 
@@ -99,8 +102,8 @@ export class BoardField{
     const [x1,y1,x2,y2]=p.line,[ax,ay,al]=places[p.a],[bx,by,bl]=places[p.b];drop(ax,ay,al,p.from);flat(ax,ay,x1,y1,p.from);if(p.from===p.to)flat(x1,y1,x2,y2,p.from);else drop(x1,y1,p.from,p.to);flat(x2,y2,bx,by,p.to);drop(bx,by,p.to,bl);
    }
   }
-  // Inside each part, from every pad up to its body and to the middle of it.
-  const body=(list,owner,high,under=null)=>{const on=list.filter(([p])=>p>=0);if(on.length<2)return null;under??=board.pads[on[0][0]].on[0]>0;const l=under?L.length-1:0,h=under?L[l].depth+high:L[l].depth-high,cx=on.reduce((s,[p])=>s+board.pads[p].x,0)/on.length,cy=on.reduce((s,[p])=>s+board.pads[p].y,0)/on.length;for(const [p,I,Q]of on){const {x,y,on:[from]}=board.pads[p];if(!I&&!Q)continue;put([x,y,x,y],L[from].depth,h,I,Q,owner,under?l:-1,under?L.length:0);put([x,y,cx,cy],h,h,I,Q,owner,under?l:-1,under?L.length:0);}return {under,l,h,cx,cy,on};};
+  // Inside each part, from every pad up to its body and to the middle of it. It is on the side where most of its pads are.
+  const body=(list,owner,high,under=null)=>{const on=list.filter(([p])=>p>=0);if(on.length<2)return null;under??=2*on.filter(([p])=>board.pads[p].on[0]>0).length>on.length;const l=under?L.length-1:0,h=under?L[l].depth+high:L[l].depth-high,cx=on.reduce((s,[p])=>s+board.pads[p].x,0)/on.length,cy=on.reduce((s,[p])=>s+board.pads[p].y,0)/on.length;for(const [p,I,Q]of on){const {x,y,on:[from]}=board.pads[p];if(!I&&!Q)continue;put([x,y,x,y],L[from].depth,h,I,Q,owner,under?l:-1,under?L.length:0);put([x,y,cx,cy],h,h,I,Q,owner,under?l:-1,under?L.length:0);}return {under,l,h,cx,cy,on};};
   const by=links.parts.map(()=>[]),ends=links.parts.map(()=>[]),users=new Map(),enter=(net,pad,list,I,Q)=>{
    const k=net+':'+tracks.net(net).pins.get(pad),each=ways.get(k),first=users.get(k);if(each&&!first){users.set(k,list);list.push(...each);return;}
    // Two that share a pin: the first one has all that goes up by its pads, and gives the other one its part.

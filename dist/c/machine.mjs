@@ -96,15 +96,15 @@ export class CMachine{
      // A shift by a number that is not known before goes bit by bit in the small chips.
      case 22/*SHL*/:case 23/*SHR*/:{const w=S.pop(),n=S.length-1;if(y)cycle+=y*Math.min(64,Math.abs(Number(w)));S[n]=compute(signOf[o-14],S[n],w,x);break;}
      case 17/*DIV*/:case 18/*MOD*/:{const w=S.pop(),n=S.length-1;if(this.traps&&x&&x!==7&&!Number(w))throw new Halt('El programa dividió por cero: el chip se detiene (IntegerDivideByZero)');S[n]=compute(signOf[o-14],S[n],w,x);break;}
-     case 24/*NEG*/:{const n=S.length-1;S[n]=wrap(-S[n],x);break;}case 25/*NOT*/:{const n=S.length-1;S[n]=wrap(~S[n],x);break;}case 26/*LNOT*/:{const n=S.length-1;S[n]=S[n]?0:1;break;}
+     case 24/*NEG*/:{const n=S.length-1;S[n]=wrap(-S[n],x);break;}case 25/*NOT*/:{const n=S.length-1;S[n]=wrap(~S[n],x);break;}case 26/*LNOT*/:{const n=S.length-1,w=S[n];S[n]=w||w!==w?0:1;break;}
      case 27/*EQ*/:{const w=S.pop(),n=S.length-1;S[n]=S[n]===w?1:0;break;}case 28/*NE*/:{const w=S.pop(),n=S.length-1;S[n]=S[n]!==w?1:0;break;}
      case 29/*LT*/:{const w=S.pop(),n=S.length-1;S[n]=S[n]<w?1:0;break;}case 30/*LE*/:{const w=S.pop(),n=S.length-1;S[n]=S[n]<=w?1:0;break;}case 31/*GT*/:{const w=S.pop(),n=S.length-1;S[n]=S[n]>w?1:0;break;}case 32/*GE*/:{const w=S.pop(),n=S.length-1;S[n]=S[n]>=w?1:0;break;}
      case 33/*CAST*/:{const n=S.length-1;S[n]=x===3&&y===4?S[n]>>>0:x===4&&y===3?S[n]|0:convert(S[n],x,y);break;}
      case 34/*JMP*/:{
       // A program that goes round without doing anything, or waits here for an interrupt, does not have to be followed.
       if(x===pc-1&&most>cycle){cycle=Math.max(cycle,most);}pc=x;break;}
-     case 35/*JZ*/:if(!S.pop())pc=x;break;case 36/*JNZ*/:if(S.pop())pc=x;break;
-     case 37/*SWITCH*/:pc=pool[x].get(S.pop())??y;break;
+     case 35/*JZ*/:{const w=S.pop();if(!w&&w===w)pc=x;break;}case 36/*JNZ*/:{const w=S.pop();if(w||w!==w)pc=x;break;}
+     case 37/*SWITCH*/:{const w=S.pop(),{one,spans}=pool[x];pc=one.get(w)??spans.find(q=>w>=q[0]&&w<=q[1])?.[2]??y;break;}
      case 38/*CALL*/:case 39/*CALLI*/:{
       const i=o===38?x:this.functionOf(S.pop()),f=functions[i];let extra=null;if(f.more&&y>f.params)extra=S.splice(S.length-(y-f.params));
       v.R.push({pc,fp,sp:v.sp,n:S.length-Math.min(y,f.params),extra,kind:null,returns:f.returns});v.fp=fp=v.sp-=f.frame+this.linkage;pc=f.entry;if(v.sp<v.low)v.low=v.sp;if(v.sp<v.floor||v.R.length>2000)throw new Halt(this.overflow(s,v));break;}

@@ -1,6 +1,6 @@
 // A board that runs a program written for its chip: the assembler, the cycles and the pins in the circuit.
 import test from 'node:test';import assert from 'node:assert/strict';
-import {simulate} from '../dist/engine.mjs';import {buildProject} from '../dist/circuit-builder.mjs';import {assemble} from '../dist/avr/assembler.mjs';import {readHex,writeHex} from '../dist/avr/hex.mjs';import {compileForAvr} from '../dist/avr/c.mjs';
+import {simulate} from '../dist/engine.mjs';import {buildProject} from '../dist/circuit-builder.mjs';import {assemble} from '../dist/avr/assembler.mjs';import {readHex,writeHex} from '../dist/avr/hex.mjs';import {compileForAvr} from '../dist/avr/c.mjs';import {compileMachine} from '../dist/avr/program.mjs';import {advanceChip} from '../dist/chip-runner.mjs';
 function edges(source,{language='asm',duration=1e-3,steps=1000}={}){
  const {project}=buildProject({name:'Chip',parts:[{type:'dc',ref:'V1',value:5,pins:['5V','GND']},{type:'arduino',ref:'U1',pins:{'5V':'5V',GND:'GND',D9:'P'}},{type:'resistor',ref:'R1',value:1000,pins:['P','GND']}]}),u=project.components.find(c=>c.ref==='U1'),r1=project.components.find(c=>c.ref==='R1').id;Object.assign(u,{language,firmware:source});
  const r=simulate(project,{mode:'transient',duration,steps,semiconductors:'physical',integration:'gear2',timestep:'adaptive',initialConditions:'zero',captureEvents:true}),out=[];let last=false;for(const f of r.series){const high=f.readings[r1].voltage>2.5;if(high!==last)out.push(f.time);last=high;}return out;
@@ -54,4 +54,31 @@ ${put}${body.replace('INI','UBRR0=0;UCSR0A=2;UCSR0B=8;stdout=&out')}`,{duration:
  assert.equal(said('D8','int main(void){INI;TCCR1B=_BV(ICES1)|_BV(CS10);uint16_t v[8];for(uint8_t i=0;i<8;i++){TIFR1=_BV(ICF1);while(!(TIFR1&_BV(ICF1)));v[i]=ICR1;}for(uint8_t i=1;i<8;i++)printf("%u ",v[i]-v[i-1]);for(;;);}'),Array(7).fill(16000).join(' '));
  const widths=said('D8','volatile uint16_t v[8];volatile uint8_t n;ISR(TIMER1_CAPT_vect){if(n<8)v[n++]=ICR1;TCCR1B^=_BV(ICES1);}int main(void){INI;TCCR1B=_BV(ICES1)|_BV(CS10);TIMSK1=_BV(ICIE1);sei();while(n<8);for(uint8_t i=1;i<8;i++)printf("%u ",v[i]-v[i-1]);for(;;);}',{duty:.3}).split(' ').map(Number);widths.forEach((w,i)=>assert.ok(Math.abs(w-(i%2?11200:4800))<=1,widths.join(' ')));
  assert.equal(said('D5','int main(void){INI;TCCR1B=7;_delay_ms(10.2);printf("%u",TCNT1);for(;;);}'),'10');assert.equal(said('D7','volatile uint8_t n;ISR(PCINT2_vect){n++;}int main(void){INI;PCICR=4;PCMSK2=128;sei();_delay_ms(10.2);printf("%u",n);for(;;);}'),'20');
+});
+
+// ---- What the assembler lays down, and the files of Intel ----
+const bytes=(source,board='arduino')=>{const {flash,size}=assemble(source,board),text=Buffer.from(flash.subarray(0,size)).toString('hex');assert.equal(Buffer.from(readHex(writeHex(flash,size)).flash.subarray(0,size)).toString('hex'),text,'el .hex dice otra cosa');return text;};
+test('.dw y .word ocupan dos bytes por número (issue 59)',()=>{
+ assert.equal(bytes('.cseg\n.dw 0x1234,0x5678\nret\n'),'341278560895');assert.equal(bytes('.text\n.word 0x1234,0x5678\nret\n'),'341278560895');assert.equal(bytes('.cseg\n.dw 0x1234\n'),'3412');
+});
+test('lo que se rellena son ceros que están en el programa (issue 60)',()=>{
+ assert.equal(bytes('.cseg\n.db 1\n.db 2\nret\n'),'010002000895');assert.equal(bytes('.cseg\nret\n.db 1\n'),'08950100');
+ // As avr-as does with its own directives.
+ assert.equal(bytes('.text\n.byte 1\n.balign 4\nret\n'),'010000000895');assert.equal(bytes('.text\nnop\n.org 8\nret\n'),'00000000000000000895');assert.equal(bytes('.text\nnop\n.space 2\nret\n'),'000000000895');
+});
+test('un nombre de .def, .undef o .set vale desde donde está escrito (issue 61)',()=>{
+ assert.equal(bytes('.cseg\n.def tmp = r16\nldi tmp,1\n.undef tmp\n.def tmp = r17\nldi tmp,2\n'),'01e012e0');assert.equal(bytes('.cseg\n.def tmp = r16\nldi tmp,1\n.undef tmp\n'),'01e0');assert.equal(bytes('.cseg\n.set v=1\nldi r16,v\n.set v=2\nldi r17,v\n'),'01e012e0');
+ assert.throws(()=>assemble('.cseg\n.def tmp = r16\n.undef tmp\nldi tmp,1\n','arduino'),/tmp.*línea 4/);
+});
+test('F_CPU es el reloj de la placa también en ensamblador (issue 62)',()=>{
+ for(const clock of [8e6,16e6]){const p=compileMachine('#include <avr/io.h>\nldi r16, F_CPU/1000000\nstop: rjmp stop\n','arduino','asm',{clock}),s=p.machine.start({watch:[0,0,0]});p.machine.run(s,100);assert.equal(s.m[16],clock/1e6);}
+});
+test('la EEPROM que arma el programa está al simular, y la que ya tenía datos los conserva (issue 63)',()=>{
+ const p=compileMachine('.eseg\n.db 42\n.cseg\nsbi EECR,EERE\nin r16,EEDR\nstop: rjmp stop\n','arduino','asm'),run=more=>advanceChip(p,null,{time:.001,voltages:()=>0,...more}).base.m[16];assert.equal(run(),42);assert.equal(run({eeprom:{0:7}}),7);
+});
+test('lo que no entra en la EEPROM del chip es un error (issue 64)',()=>{
+ assert.throws(()=>assemble('.eseg\n.org 1024\n.db 42\n.cseg\nret\n','arduino'),/EEPROM.*línea 3/);assert.equal(assemble('.eseg\n.org 1023\n.db 42\n.cseg\nret\n','arduino').eeprom[1023],42);
+});
+test('un .hex sin su final, o con un registro mal formado, no se carga (issue 65)',()=>{
+ for(const text of [':020000000000FE\n:0100000100FE\n:020002000102F9\n:00000001FF\n',':020000000000FE\n',':00000004FC\n:020000000000FE\n:00000001FF\n'])assert.throws(()=>readHex(text));assert.equal(readHex(':020000000000FE\n:00000001FF\n').size,2);
 });

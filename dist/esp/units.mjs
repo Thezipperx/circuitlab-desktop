@@ -49,10 +49,13 @@ export class EspUnits{
  /** Gives a pin to one of the units, or back to its own bit. */
  route(s,n,source,level=0){if(n===null||n===undefined||n<0)return;s.from[n]=source;s.wave[n]=level;this.refresh(s,n);}
  drive(s,n,level){if(n===null||n===undefined||n<0||s.wave[n]===level)return;s.wave[n]=level;this.refresh(s,n);}
- gives(s,n){const g=s.g[n],level=s.from[n]>=0?s.wave[n]:g&LEVEL;return [(g&OUT)!==0&&!((g&DRAIN)&&level),level];}
- state(s,p,bit){const n=8*p+bit;if(n>=this.chip.count)return {mode:'INPUT',digital:0};const dac=this.chip.dac.indexOf(n);if(dac>=0&&s.dac[dac]!==null)return {mode:'OUTPUT',digital:0,dac:s.dac[dac]};const [out,level]=this.gives(s,n),g=s.g[n];return out?{mode:'OUTPUT',digital:level}:{mode:g&UP?'INPUT_PULLUP':g&DOWN?'INPUT_PULLDOWN':'INPUT',digital:0};}
+ /** A pin that is held stays as it is, whatever is asked of it, until it is let go: also while the chip sleeps or starts again. */
+ hold(s,n,on){const {[n]:old,...rest}=s.held||{};if(on===!!old)return;s.held=on?{...rest,[n]:{gives:this.gives(s,n),g:s.g[n]}}:Object.keys(rest).length?rest:null;if(!on)this.refresh(s,n);}
+ bitsOf(s,n){return s.held?.[n]?.g??s.g[n];}
+ gives(s,n){if(s.held){const h=s.held[n];if(h)return h.gives;}const g=s.g[n],level=s.from[n]>=0?s.wave[n]:g&LEVEL;return [(g&OUT)!==0&&!((g&DRAIN)&&level),level];}
+ state(s,p,bit){const n=8*p+bit;if(n>=this.chip.count)return {mode:'INPUT',digital:0};const dac=this.chip.dac.indexOf(n);if(dac>=0&&s.dac[dac]!==null)return {mode:'OUTPUT',digital:0,dac:s.dac[dac]};const [out,level]=this.gives(s,n),g=this.bitsOf(s,n);return out?{mode:'OUTPUT',digital:level}:{mode:g&UP?'INPUT_PULLUP':g&DOWN?'INPUT_PULLDOWN':'INPUT',digital:0};}
  refresh(s,n){
-  const [out,level]=this.gives(s,n),g=s.g[n],sig=out?16|level:g&(UP|DOWN),wired=s.watch[n>>3]>>(n&7)&1;
+  const [out,level]=this.gives(s,n),g=this.bitsOf(s,n),sig=out?16|level:g&(UP|DOWN),wired=s.watch[n>>3]>>(n&7)&1;
   if(sig!==s.sig[n]){s.sig[n]=sig;if(wired){if(!s.stop)s.edge=this.when(s);s.stop=true;}}
   this.sense(s,n,out?level:wired?s.ext[n>>3]>>(n&7)&1:g&UP?1:0);
  }
@@ -62,7 +65,7 @@ export class EspUnits{
   for(let bit=0;bit<8;bit++)if((old^levels)>>bit&1){const n=8*p+bit;if(n<this.chip.count&&!this.gives(s,n)[0])this.sense(s,n,levels>>bit&1);}
  }
  /** What the program reads of a pin: nothing, if its input is off. */
- read(s,n){if(n<0||n>=this.chip.count)return 0;s.heard[n>>3]|=1<<(n&7);return s.g[n]&IN?s.levels[n]:0;}
+ read(s,n){if(n<0||n>=this.chip.count)return 0;s.heard[n>>3]|=1<<(n&7);return this.bitsOf(s,n)&IN?s.levels[n]:0;}
  listen(s,key,q){s.listens={...s.listens,[key]:q};if(q.on!==false)s.heard[q.pin>>3]|=1<<(q.pin&7);}
  forget(s,key){const {[key]:_,...rest}=s.listens;s.listens=rest;}
  hear(s,key,q,level){
@@ -92,7 +95,7 @@ export class EspUnits{
 
  // ---- Serial ports ----
  openUart(s,n,{baud=115200,bits=8,parity=0,stops=1,tx,rx}={}){
-  const own=this.chip.uarts[n],old=s.uarts[n],u=this.set(s,'uarts',n,{tx:own[0],rx:own[1],queue:[],got:[],ring:[],at:-1,step:0,size:0,frame:0,due:Infinity,from:-1,look:Infinity,place:0,coming:0,room:FIFO,...old,baud,bits,parity,stops,...(tx===undefined?{}:{tx}),...(rx===undefined?{}:{rx})});
+  const own=this.chip.uarts[n],old=s.uarts[n],u=this.set(s,'uarts',n,{tx:own[0],rx:own[1],queue:[],got:[],ring:[],at:-1,step:0,size:0,keeps:0,frame:0,due:Infinity,from:-1,look:Infinity,place:0,coming:0,room:FIFO,...old,baud,bits,parity,stops,...(tx===undefined?{}:{tx}),...(rx===undefined?{}:{rx})});
   if(u.tx!==null){if(!old||old.tx!==u.tx||s.from[u.tx]<0){if(old&&old.tx!==u.tx)this.route(s,old.tx,-1);s.g[u.tx]=s.g[u.tx]&~DRAIN|OUT;this.route(s,u.tx,100+n,1);}}
   if(u.rx!==null){s.g[u.rx]|=IN;this.listen(s,'uart'+n,{kind:'uart',port:n,pin:u.rx});}this.schedule(s);return u;
  }

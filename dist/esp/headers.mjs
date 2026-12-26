@@ -341,7 +341,7 @@ typedef enum{${Array.from({length:20},(_,i)=>`LEDC_TIMER_${i+1}_BIT=${i+1}`).joi
 #define LEDC_USE_RTC8M_CLK LEDC_USE_RC_FAST_CLK
 typedef struct{ledc_mode_t speed_mode;union{ledc_timer_bit_t duty_resolution;ledc_timer_bit_t bit_num;};ledc_timer_t timer_num;uint32_t freq_hz;ledc_clk_cfg_t clk_cfg;bool deconfigure;}ledc_timer_config_t;
 typedef struct{int gpio_num;ledc_mode_t speed_mode;ledc_channel_t channel;ledc_intr_type_t intr_type;ledc_timer_t timer_sel;uint32_t duty;int hpoint;ledc_sleep_mode_t sleep_mode;struct{unsigned int output_invert:1;}flags;}ledc_channel_config_t;
-esp_err_t __ledc_timer(int mode,int n,uint32_t hz,int bits); esp_err_t __ledc_channel(int mode,int n,int pin,int timer,uint32_t duty,int hpoint,int invert); esp_err_t __ledc(int what,int mode,int n,uint32_t v,int more); uint32_t __ledc_get(int what,int mode,int n); esp_err_t __ledc_fade(int mode,int n,uint32_t to,int ms,int now,int waits);
+esp_err_t __ledc_timer(int mode,int n,uint32_t hz,int bits,int drop); esp_err_t __ledc_channel(int mode,int n,int pin,int timer,uint32_t duty,int hpoint,int invert); esp_err_t __ledc(int what,int mode,int n,uint32_t v,int more); uint32_t __ledc_get(int what,int mode,int n); esp_err_t __ledc_fade(int mode,int n,uint32_t to,int ms,int now,int waits);
 esp_err_t ledc_timer_config(const ledc_timer_config_t*c); esp_err_t ledc_channel_config(const ledc_channel_config_t*c); esp_err_t ledc_set_fade_with_step(ledc_mode_t m,ledc_channel_t n,uint32_t to,uint32_t scale,uint32_t cycles);
 #define ledc_set_duty(m,n,d) __ledc(0,m,n,d,-1)
 #define ledc_set_duty_with_hpoint(m,n,d,h) __ledc(0,m,n,d,h)
@@ -358,7 +358,7 @@ esp_err_t ledc_timer_config(const ledc_timer_config_t*c); esp_err_t ledc_channel
 #define ledc_get_hpoint(m,n) ((int)__ledc_get(1,m,n))
 #define ledc_get_freq(m,t) __ledc_get(2,m,t)
 #define ledc_fade_func_install(f) __ledc(9,0,0,0,0)
-#define ledc_fade_func_uninstall() ((void)0)
+#define ledc_fade_func_uninstall() ((void)__ledc(10,0,0,0,0))
 #define ledc_set_fade_with_time(m,n,d,ms) __ledc_fade(m,n,d,ms,0,0)
 #define ledc_fade_start(m,n,w) __ledc_fade(m,n,0,-1,1,w)
 #define ledc_set_fade_time_and_start(m,n,d,ms,w) __ledc_fade(m,n,d,ms,1,w)
@@ -537,6 +537,7 @@ typedef uint32_t nvs_handle_t; typedef nvs_handle_t nvs_handle; typedef enum{NVS
 #define ESP_ERR_NVS_NO_FREE_PAGES 0x110D
 #define ESP_ERR_NVS_NEW_VERSION_FOUND 0x1110
 esp_err_t nvs_open(const char*ns,nvs_open_mode_t m,nvs_handle_t*out); void nvs_close(nvs_handle_t h); esp_err_t nvs_commit(nvs_handle_t h); esp_err_t nvs_erase_key(nvs_handle_t h,const char*k); esp_err_t nvs_erase_all(nvs_handle_t h);
+typedef enum{NVS_TYPE_U8=0x01,NVS_TYPE_I8=0x11,NVS_TYPE_U16=0x02,NVS_TYPE_I16=0x12,NVS_TYPE_U32=0x04,NVS_TYPE_I32=0x14,NVS_TYPE_U64=0x08,NVS_TYPE_I64=0x18,NVS_TYPE_STR=0x21,NVS_TYPE_BLOB=0x42,NVS_TYPE_ANY=0xff}nvs_type_t; esp_err_t nvs_find_key(nvs_handle_t h,const char*k,nvs_type_t*type);
 esp_err_t __nvs_set(nvs_handle_t h,const char*k,int kind,int64_t v); esp_err_t __nvs_get(nvs_handle_t h,const char*k,int kind,void*p); esp_err_t __nvs_put(nvs_handle_t h,const char*k,int kind,const void*p,size_t n); esp_err_t __nvs_take(nvs_handle_t h,const char*k,int kind,void*p,size_t*n);
 ${['u8','i8','u16','i16','u32','i32','u64','i64'].map((t,i)=>`#define nvs_set_${t}(h,k,v) __nvs_set(h,k,${i},v)\n#define nvs_get_${t}(h,k,p) __nvs_get(h,k,${i},p)`).join('\n')}
 #define nvs_set_str(h,k,p) __nvs_put(h,k,10,p,0)
@@ -642,7 +643,7 @@ typedef struct{uint64_t pin_bit_mask;gpio_mode_t mode;gpio_pullup_t pull_up_en;g
 #define GPIO_IS_VALID_OUTPUT_GPIO(n) (GPIO_IS_VALID_GPIO(n)&&!(${mask(chip.inputOnly)}>>(n)&1))
 ${valid.map(n=>`#define GPIO_SEL_${n} (1ULL<<${n})`).join('\n')}
 esp_err_t gpio_config(const gpio_config_t*c); esp_err_t gpio_reset_pin(gpio_num_t n); esp_err_t gpio_set_direction(gpio_num_t n,gpio_mode_t m); esp_err_t gpio_set_level(gpio_num_t n,uint32_t v); int gpio_get_level(gpio_num_t n); esp_err_t gpio_set_pull_mode(gpio_num_t n,gpio_pull_mode_t m); esp_err_t gpio_set_intr_type(gpio_num_t n,gpio_int_type_t t); esp_err_t gpio_install_isr_service(int flags); esp_err_t gpio_isr_handler_add(gpio_num_t n,gpio_isr_t f,void*arg); esp_err_t gpio_isr_handler_remove(gpio_num_t n); esp_err_t gpio_isr_register(void(*f)(void*),void*arg,int flags,gpio_isr_handle_t*h);
-esp_err_t __gpio(int what,int n,int v);
+esp_err_t __gpio(int what,int n,int v); esp_err_t __gpio_mask(uint64_t mask,int mode);
 #define gpio_pullup_en(n) __gpio(0,n,1)
 #define gpio_pullup_dis(n) __gpio(0,n,0)
 #define gpio_pulldown_en(n) __gpio(1,n,1)
@@ -707,7 +708,7 @@ esp_adc_cal_value_t esp_adc_cal_characterize(int unit,adc_atten_t a,adc_bits_wid
 `;
  own['esp_adc/adc_oneshot.h']=`#include <hal/adc_types.h>
 typedef struct adc_oneshot_unit_ctx_t{int unit;uint8_t atten[10];uint8_t bits[10];}*adc_oneshot_unit_handle_t; typedef struct{adc_unit_t unit_id;adc_oneshot_clk_src_t clk_src;adc_ulp_mode_t ulp_mode;}adc_oneshot_unit_init_cfg_t; typedef struct{adc_atten_t atten;adc_bitwidth_t bitwidth;}adc_oneshot_chan_cfg_t;
-esp_err_t adc_oneshot_new_unit(const adc_oneshot_unit_init_cfg_t*c,adc_oneshot_unit_handle_t*out); esp_err_t adc_oneshot_config_channel(adc_oneshot_unit_handle_t u,adc_channel_t n,const adc_oneshot_chan_cfg_t*c); esp_err_t adc_oneshot_read(adc_oneshot_unit_handle_t u,adc_channel_t n,int*v); esp_err_t adc_oneshot_del_unit(adc_oneshot_unit_handle_t u); esp_err_t adc_oneshot_io_to_channel(int pin,adc_unit_t*u,adc_channel_t*n); esp_err_t adc_oneshot_channel_to_io(adc_unit_t u,adc_channel_t n,int*pin); int __adc_pin(int unit,int channel); int __adc_channel(int pin);
+esp_err_t adc_oneshot_new_unit(const adc_oneshot_unit_init_cfg_t*c,adc_oneshot_unit_handle_t*out); esp_err_t adc_oneshot_config_channel(adc_oneshot_unit_handle_t u,adc_channel_t n,const adc_oneshot_chan_cfg_t*c); esp_err_t adc_oneshot_read(adc_oneshot_unit_handle_t u,adc_channel_t n,int*v); esp_err_t adc_oneshot_del_unit(adc_oneshot_unit_handle_t u); esp_err_t adc_oneshot_io_to_channel(int pin,adc_unit_t*u,adc_channel_t*n); esp_err_t adc_oneshot_channel_to_io(adc_unit_t u,adc_channel_t n,int*pin); int __adc_pin(int unit,int channel); int __adc_channel(int pin); int __claim(int what,int n,int on);
 `;
  own['esp_adc/adc_cali.h']=`#include <hal/adc_types.h>
 typedef struct adc_cali_scheme_t{int atten;int bits;}*adc_cali_handle_t; esp_err_t adc_cali_raw_to_voltage(adc_cali_handle_t h,int raw,int*mv);
@@ -727,7 +728,7 @@ typedef enum{DAC_CHANNEL_1,DAC_CHANNEL_2,DAC_CHANNEL_MAX}dac_channel_t; esp_err_
 #define dac_output_voltage(n,v) __dac(n,v)
 `;
   own['driver/dac_oneshot.h']=`#include <driver/dac.h>
-typedef struct dac_oneshot_s{int n;}*dac_oneshot_handle_t; typedef struct{dac_channel_t chan_id;}dac_oneshot_config_t; esp_err_t dac_oneshot_new_channel(const dac_oneshot_config_t*c,dac_oneshot_handle_t*out); esp_err_t dac_oneshot_del_channel(dac_oneshot_handle_t h);
+typedef struct dac_oneshot_s{int n;}*dac_oneshot_handle_t; typedef struct{dac_channel_t chan_id;}dac_oneshot_config_t; esp_err_t dac_oneshot_new_channel(const dac_oneshot_config_t*c,dac_oneshot_handle_t*out); esp_err_t dac_oneshot_del_channel(dac_oneshot_handle_t h); int __claim(int what,int n,int on);
 #define dac_oneshot_output_voltage(h,v) __dac((h)->n,v)
 `;
  }
@@ -754,14 +755,14 @@ esp_err_t timer_init(timer_group_t g,timer_idx_t n,const timer_config_t*c); esp_
 export const sources={
 ...shared,
 __streams:'int __streams[3];',__adc_atten:'uint8_t __adc_atten[20];',__adc_width:'uint8_t __adc_width=3;',
-gpio_config:`esp_err_t gpio_config(const gpio_config_t*c){if(!c||!c->pin_bit_mask){__log(1,"gpio","gpio_config(%d): GPIO_PIN mask error ",0);return ESP_ERR_INVALID_ARG;}for(int n=0;n<GPIO_NUM_MAX;n++)if(c->pin_bit_mask>>n&1){esp_err_t e=__gpio(6,n,c->mode);if(e)return e;e=__gpio(0,n,c->pull_up_en);if(!e)e=__gpio(1,n,c->pull_down_en);if(e)return e;__gpio(7,n,c->intr_type);__gpio(2,n,c->intr_type!=0);}return ESP_OK;}`,
+gpio_config:`esp_err_t gpio_config(const gpio_config_t*c){if(!c)return ESP_ERR_INVALID_ARG;esp_err_t e=__gpio_mask(c->pin_bit_mask,c->mode);if(e)return e;for(int n=0;n<GPIO_NUM_MAX;n++)if(c->pin_bit_mask>>n&1){__gpio(6,n,c->mode);__gpio(0,n,c->pull_up_en);__gpio(1,n,c->pull_down_en);__gpio(7,n,c->intr_type);__gpio(2,n,c->intr_type!=0);}return ESP_OK;}`,
 gpio_reset_pin:`esp_err_t gpio_reset_pin(gpio_num_t n){return __gpio(8,n,0);}`,
 gpio_set_direction:`esp_err_t gpio_set_direction(gpio_num_t n,gpio_mode_t m){return __gpio(6,n,m);}`,
 gpio_set_pull_mode:`esp_err_t gpio_set_pull_mode(gpio_num_t n,gpio_pull_mode_t m){esp_err_t e=__gpio(0,n,m==GPIO_PULLUP_ONLY||m==GPIO_PULLUP_PULLDOWN);return e?e:__gpio(1,n,m==GPIO_PULLDOWN_ONLY||m==GPIO_PULLUP_PULLDOWN);}`,
 gpio_set_intr_type:`esp_err_t gpio_set_intr_type(gpio_num_t n,gpio_int_type_t t){return __gpio(7,n,t);}`,
 esp_timer_create:`esp_err_t esp_timer_create(const esp_timer_create_args_t*c,esp_timer_handle_t*out){if(!c||!c->callback||!out)return ESP_ERR_INVALID_ARG;*out=__esp_timer(c->callback,c->arg,c->dispatch_method==ESP_TIMER_ISR);return *out?ESP_OK:ESP_ERR_NO_MEM;}`,
 esp_chip_info:`void esp_chip_info(esp_chip_info_t*c){c->model=__CHIP;c->features=CHIP_FEATURE_WIFI_BGN|CHIP_FEATURE_BLE;c->revision=300;c->cores=__CORES;}`,
-ledc_timer_config:`esp_err_t ledc_timer_config(const ledc_timer_config_t*c){if(!c)return ESP_ERR_INVALID_ARG;return __ledc_timer(c->speed_mode,c->timer_num,c->freq_hz,c->duty_resolution);}`,
+ledc_timer_config:`esp_err_t ledc_timer_config(const ledc_timer_config_t*c){if(!c)return ESP_ERR_INVALID_ARG;return __ledc_timer(c->speed_mode,c->timer_num,c->freq_hz,c->duty_resolution,c->deconfigure);}`,
 ledc_channel_config:`esp_err_t ledc_channel_config(const ledc_channel_config_t*c){if(!c)return ESP_ERR_INVALID_ARG;return __ledc_channel(c->speed_mode,c->channel,c->gpio_num,c->timer_sel,c->duty,c->hpoint,c->flags.output_invert);}`,
 ledc_set_fade_with_step:`esp_err_t ledc_set_fade_with_step(ledc_mode_t m,ledc_channel_t n,uint32_t to,uint32_t scale,uint32_t cycles){uint32_t now=ledc_get_duty(m,n),d=to>now?to-now:now-to,hz=__ledc_get(3,m,n);return __ledc_fade(m,n,to,(int)((uint64_t)d*cycles*1000/(scale?scale:1)/(hz?hz:1)),0,0);}`,
 uart_param_config:`esp_err_t uart_param_config(uart_port_t p,const uart_config_t*c){if(!c)return ESP_FAIL;return __uart_config(p,c->baud_rate,5+c->data_bits,c->parity,c->stop_bits==UART_STOP_BITS_1?1:2);}`,
@@ -772,19 +773,19 @@ adc1_get_raw:`int adc1_get_raw(adc1_channel_t c){return __adc_read(0,c,c>=0&&c<1
 adc2_get_raw:`esp_err_t adc2_get_raw(adc2_channel_t c,adc_bits_width_t w,int*v){int r=__adc_read(1,c,c>=0&&c<10?__adc_atten[10+c]:0,9+w,0);if(r<0)return ESP_ERR_INVALID_ARG;*v=r;return ESP_OK;}`,
 esp_adc_cal_characterize:`esp_adc_cal_value_t esp_adc_cal_characterize(int unit,adc_atten_t a,adc_bits_width_t w,uint32_t vref,esp_adc_cal_characteristics_t*c){c->adc_num=unit;c->atten=a;c->bit_width=w;c->vref=vref;return ESP_ADC_CAL_VAL_EFUSE_VREF;}`,
 esp_adc_cal_raw_to_voltage:`uint32_t esp_adc_cal_raw_to_voltage(uint32_t raw,const esp_adc_cal_characteristics_t*c){return __adc_mv(raw,c->atten,9+c->bit_width);}`,
-adc_oneshot_new_unit:`esp_err_t adc_oneshot_new_unit(const adc_oneshot_unit_init_cfg_t*c,adc_oneshot_unit_handle_t*out){if(!c||!out)return ESP_ERR_INVALID_ARG;adc_oneshot_unit_handle_t u=calloc(1,sizeof*u);if(!u)return ESP_ERR_NO_MEM;u->unit=c->unit_id;*out=u;return ESP_OK;}`,
+adc_oneshot_new_unit:`esp_err_t adc_oneshot_new_unit(const adc_oneshot_unit_init_cfg_t*c,adc_oneshot_unit_handle_t*out){if(!c||!out||__adc_pin(c->unit_id,0)<0)return ESP_ERR_INVALID_ARG;adc_oneshot_unit_handle_t u=calloc(1,sizeof*u);if(!u)return ESP_ERR_NO_MEM;if(!__claim(0,c->unit_id,1)){free(u);return ESP_ERR_NOT_FOUND;}u->unit=c->unit_id;*out=u;return ESP_OK;}`,
 adc_oneshot_config_channel:`esp_err_t adc_oneshot_config_channel(adc_oneshot_unit_handle_t u,adc_channel_t n,const adc_oneshot_chan_cfg_t*c){if(!u||!c||__adc_pin(u->unit,n)<0){__log(1,"adc_oneshot","adc_oneshot_config_channel(%d): invalid channel",0);return ESP_ERR_INVALID_ARG;}u->atten[n]=c->atten;u->bits[n]=c->bitwidth?c->bitwidth:12;return ESP_OK;}`,
 adc_oneshot_read:`esp_err_t adc_oneshot_read(adc_oneshot_unit_handle_t u,adc_channel_t n,int*v){if(!u||!v)return ESP_ERR_INVALID_ARG;return __adc_read(u->unit,n,u->atten[n],u->bits[n]?u->bits[n]:12,v)<0?ESP_ERR_INVALID_ARG:ESP_OK;}`,
 adc_oneshot_get_calibrated_result:`esp_err_t adc_oneshot_get_calibrated_result(adc_oneshot_unit_handle_t u,struct adc_cali_scheme_t*c,adc_channel_t n,int*mv){int raw;esp_err_t e=adc_oneshot_read(u,n,&raw);if(e)return e;*mv=__adc_mv(raw,c->atten,c->bits);return ESP_OK;}`,
-adc_oneshot_del_unit:`esp_err_t adc_oneshot_del_unit(adc_oneshot_unit_handle_t u){free(u);return ESP_OK;}`,
+adc_oneshot_del_unit:`esp_err_t adc_oneshot_del_unit(adc_oneshot_unit_handle_t u){if(!u)return ESP_ERR_INVALID_ARG;if(!__claim(0,u->unit,0))return ESP_ERR_NOT_FOUND;free(u);return ESP_OK;}`,
 adc_oneshot_io_to_channel:`esp_err_t adc_oneshot_io_to_channel(int pin,adc_unit_t*u,adc_channel_t*n){int c=__adc_channel(pin);if(c<0)return ESP_ERR_NOT_FOUND;*u=c/10;*n=c%10;return ESP_OK;}`,
 adc_oneshot_channel_to_io:`esp_err_t adc_oneshot_channel_to_io(adc_unit_t u,adc_channel_t n,int*pin){int p=__adc_pin(u,n);if(p<0)return ESP_ERR_INVALID_ARG;*pin=p;return ESP_OK;}`,
 adc_cali_raw_to_voltage:`esp_err_t adc_cali_raw_to_voltage(adc_cali_handle_t h,int raw,int*mv){if(!h||!mv)return ESP_ERR_INVALID_ARG;*mv=__adc_mv(raw,h->atten,h->bits);return ESP_OK;}`,
 __cali_line_fitting:`esp_err_t __cali_line_fitting(const adc_cali_line_fitting_config_t*c,adc_cali_handle_t*out){adc_cali_handle_t h=malloc(sizeof*h);if(!h)return ESP_ERR_NO_MEM;h->atten=c->atten;h->bits=c->bitwidth?c->bitwidth:12;*out=h;return ESP_OK;}`,
 __cali_curve_fitting:`esp_err_t __cali_curve_fitting(const adc_cali_curve_fitting_config_t*c,adc_cali_handle_t*out){adc_cali_handle_t h=malloc(sizeof*h);if(!h)return ESP_ERR_NO_MEM;h->atten=c->atten;h->bits=c->bitwidth?c->bitwidth:12;*out=h;return ESP_OK;}`,
 __cali_free:`esp_err_t __cali_free(adc_cali_handle_t h){free(h);return ESP_OK;}`,
-dac_oneshot_new_channel:`esp_err_t dac_oneshot_new_channel(const dac_oneshot_config_t*c,dac_oneshot_handle_t*out){dac_oneshot_handle_t h=malloc(sizeof*h);if(!h)return ESP_ERR_NO_MEM;h->n=c->chan_id;*out=h;return __dac(h->n,-2);}`,
-dac_oneshot_del_channel:`esp_err_t dac_oneshot_del_channel(dac_oneshot_handle_t h){__dac(h->n,-1);free(h);return ESP_OK;}`,
+dac_oneshot_new_channel:`esp_err_t dac_oneshot_new_channel(const dac_oneshot_config_t*c,dac_oneshot_handle_t*out){if(!c||!out||c->chan_id<0||c->chan_id>1)return ESP_ERR_INVALID_ARG;dac_oneshot_handle_t h=malloc(sizeof*h);if(!h)return ESP_ERR_NO_MEM;if(!__claim(1,c->chan_id,1)){free(h);return ESP_ERR_INVALID_STATE;}h->n=c->chan_id;*out=h;return __dac(h->n,-2);}`,
+dac_oneshot_del_channel:`esp_err_t dac_oneshot_del_channel(dac_oneshot_handle_t h){if(!h)return ESP_ERR_INVALID_ARG;if(!__claim(1,h->n,0))return ESP_ERR_INVALID_STATE;__dac(h->n,-1);free(h);return ESP_OK;}`,
 i2c_param_config:`esp_err_t i2c_param_config(i2c_port_t p,const i2c_config_t*c){if(!c)return ESP_ERR_INVALID_ARG;return __i2c_config(p,c->sda_io_num,c->scl_io_num,(c->sda_pullup_en?1:0)|(c->scl_pullup_en?2:0),c->master.clk_speed);}`,
 i2c_master_write_to_device:`esp_err_t i2c_master_write_to_device(i2c_port_t p,uint8_t a,const uint8_t*b,size_t n,TickType_t t){i2c_cmd_handle_t c=i2c_cmd_link_create();i2c_master_start(c);i2c_master_write_byte(c,a<<1,1);if(n)i2c_master_write(c,b,n,1);i2c_master_stop(c);esp_err_t e=i2c_master_cmd_begin(p,c,t);i2c_cmd_link_delete(c);return e;}`,
 i2c_master_read_from_device:`esp_err_t i2c_master_read_from_device(i2c_port_t p,uint8_t a,uint8_t*b,size_t n,TickType_t t){i2c_cmd_handle_t c=i2c_cmd_link_create();i2c_master_start(c);i2c_master_write_byte(c,a<<1|1,1);i2c_master_read(c,b,n,2);i2c_master_stop(c);esp_err_t e=i2c_master_cmd_begin(p,c,t);i2c_cmd_link_delete(c);return e;}`,

@@ -49,3 +49,16 @@ test('un chip que duerme toma lo que dice su hoja de datos, desde el instante en
  near(drawn('arduino','arduino','#include <avr/sleep.h>\nvoid setup() { set_sleep_mode(SLEEP_MODE_PWR_DOWN); sleep_enable(); }\nvoid loop() { delay(5); noInterrupts(); sleep_cpu(); }',{power:'5V'}),[[0,1e-2],[5,1e-3]]);near(drawn('arduino','c',c+'int main(void) { return 0; }',{power:'5V'}),[[0,1e-2]]);
  near(drawn('esp32','c','#include "esp_sleep.h"\n#include "freertos/FreeRTOS.h"\n#include "freertos/task.h"\nvoid app_main(void) { vTaskDelay(1); esp_deep_sleep(20000); }',{power:'3V3',V:3.3}),[[0,.08],[10,1e-5],[30,.08],[40,1e-5]]);
 });
+test('un source nulo no borra el programa que hay (issue 78)',async()=>{
+ const {run,refuse}=editor(),source='int main(void){return 1;}',now=async()=>(await run('firmware.get',{ref:'U1'})).source;await build(run,'arduino','5V');await run('firmware.set',{ref:'U1',language:'c',source});
+ assert.match(await refuse('firmware.set',{ref:'U1',source:null}),/source|programa/);assert.equal(await now(),source);assert.match(await refuse('schematic.set',{ref:'U1',values:{firmware:null}}),/firmware|programa/);assert.equal(await now(),source);
+ // With a language it is that of a new one, and that is asked for.
+ assert.match((await run('firmware.set',{ref:'U1',source:null,language:'asm'})).language,/asm/);
+});
+test('el lenguaje de un .c sale de su código, y no de sus comentarios ni de sus textos (issue 79)',()=>{
+ assert.equal(languageOfFile('control.c','/* Reemplaza a void setup() y void loop() */\n#include <avr/io.h>\nint main(void){DDRB=32;for(;;){PORTB=32;}}'),'c');assert.equal(languageOfFile('b.c','#include <avr/io.h>\nconst char*t="void setup() void loop()";// void setup() void loop()\nint main(void){}'),'c');assert.equal(languageOfFile('sketch.c','void setup(){}\nvoid loop(){}'),'arduino');
+});
+test('de una placa que no arranca se dice por qué no hay procesador (issue 80)',async()=>{
+ let result=null;const {state,run}=editor('rc',{result:()=>result}),after=async V=>{await build(run,'arduino','5V',V);await run('firmware.set',{ref:'U1',language:'c',clock:8e6,source:'#include <avr/io.h>\nint main(void){DDRB=32;for(;;){PORTB=32;}}'});result=simulate(state.project,{mode:'transient',duration:.002,steps:20,semiconductors:'physical',integration:'gear2',timestep:'adaptive',initialConditions:'zero'});return run('firmware.processor',{ref:'U1'});};
+ const low=await after(1);assert.match(low.note,/aliment|tensión/i);assert.doesNotMatch(low.note,/no usa registros/);const fine=await after(5);assert.ok(fine.cycles>15000,JSON.stringify(fine));
+});

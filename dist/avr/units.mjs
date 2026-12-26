@@ -187,6 +187,9 @@ export class Units{
   if(s.m[ACSR]&4){const t=this.timers.find(t=>t.n===1&&t.caught);if(t&&bit(s.m[t.regs.B],6)===+above){this.serveTo(s,Math.min(at,s.cycle));t.capture(s,s.t[t.index]);this.schedule(s);}}
  }
 
+ /** Stores a byte in the EEPROM, which takes its time: 0, erasing it before; 1, only erasing it; 2, only writing. */
+ save(s,at,value,how=0){s.ee={...s.ee,[at]:value};s.storing=s.cycle+this.seconds(s,how?HALF_WRITE:WRITE);s.unlockStore=-1;this.schedule(s);}
+
  // ---- Watchdog and sleep ----
  arm(s){const v=s.m[this.wdt];s.watchdog=v&72?s.cycle+this.seconds(s,WATCHDOG*2**(v&7|v>>2&8)):Infinity;}
  calm(s){this.arm(s);this.schedule(s);}
@@ -226,7 +229,7 @@ export class Units{
   reads[R.EECR]=s=>s.m[R.EECR]&~4|(s.cycle<=s.unlockStore?4:0);
   writes[R.EECR]=(s,v)=>{
    const {m}=s,busy=s.storing<Infinity;
-   if(v&2&&!busy&&s.cycle<=s.unlockStore+1){const at=cells(s),mode=v>>4&3,old=s.ee[at]??255,value=mode===1?255:mode===2?old&m[R.EEDR]:m[R.EEDR];s.ee={...s.ee,[at]:value};s.storing=s.cycle+this.seconds(s,mode?HALF_WRITE:WRITE);s.unlockStore=-1;m[R.EECR]=v&0x38|2;s.cycle+=2;this.schedule(s);return;}
+   if(v&2&&!busy&&s.cycle<=s.unlockStore+1){const at=cells(s),mode=v>>4&3,old=s.ee[at]??255,value=mode===1?255:mode===2?old&m[R.EEDR]:m[R.EEDR];this.save(s,at,value,mode);m[R.EECR]=v&0x38|2;s.cycle+=2;this.schedule(s);return;}
    if(v&4&&!(v&2))s.unlockStore=s.cycle+4;if(v&1&&!busy){m[R.EEDR]=s.ee[cells(s)]??255;s.cycle+=4;}
    m[R.EECR]=v&0x38|(busy?2:0);this.look(s);
   };
