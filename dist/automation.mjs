@@ -5,7 +5,8 @@
 // whoever reads them has little room.
 import {simulate,topology,checkCircuit} from './engine.mjs';
 import {netlist,leftOut} from './spice-export.mjs';
-import {idealWires,validateCable,cableModel} from './cables.mjs';
+import {idealWires,validateCable,cableModel,defaultTrack,TRACK} from './cables.mjs';
+import {readLength,readSmall} from './cable-ui.mjs';
 import {adviseCircuit} from './part-advice.mjs';
 import {samplingPlan} from './sampling.mjs';
 import {sweepTargets,stimulusSources,runAnalysis} from './analysis.mjs';
@@ -130,12 +131,13 @@ define('schematic.netlist',{summary:'Redes del esquema con los terminales que un
   const all=[...nets.values()].filter(n=>!refs||n.pins.some(q=>refs.includes(q.slice(0,q.indexOf('.')))));
   return {total:all.length,nets:all.slice(0,whole(limit,'limit',{min:1}))};
  }});
-define('schematic.cable',{summary:'Convierte cables del dibujo en cables reales, con su resistencia, o los vuelve ideales. Se puede deshacer.',ui:'Panel Propiedades de un cable',params:{wires:'números de cable, como los nombra la interfaz · por defecto todos',length:'metros',section:'mm²',kind:'0 suelto, 1 trenzado, 2 blindado · opcional',fast:'true agrega inductancia y capacidad · opcional',ideal:'true los vuelve ideales · opcional'},
- run:({wires,length,section,kind,fast,ideal}={})=>{
+define('schematic.cable',{summary:'Convierte cables del dibujo en cables reales o en pistas de placa, con su resistencia, o los vuelve ideales. Se puede deshacer.',ui:'Panel Propiedades de un cable',params:{wires:'números de cable, como los nombra la interfaz · por defecto todos',length:'metros, o "40 cm"',section:'mm² de un cable suelto',kind:'0 suelto, 1 trenzado, 2 blindado · opcional',width:'ancho de una pista: "10 mil" o "0.25 mm"; un número son mils · la vuelve pista',thickness:'grosor del cobre: "0.035 mm", "35 µm" o "1 oz"; un número son mm · por defecto 0.035',height:'mm hasta el plano de masa, 0 si no hay · opcional',fast:'true agrega inductancia y capacidad · opcional',ideal:'true los vuelve ideales · opcional'},
+ run:({wires,length,section,kind,width,thickness,height,fast,ideal}={})=>{
   flag(fast,'fast');flag(ideal,'ideal');
   if(wires!==undefined&&!Array.isArray(wires))fail('wires debe ser una lista de números.');
   const p=current(),all=p.wires.map((_,i)=>i+1),chosen=wires?.map(Number)??all;for(const n of chosen)if(!all.includes(n))fail(`No existe el cable ${n}: hay ${all.length}.`);
-  const cable=ideal?null:validateCable({length,section,kind,fast});
+  const track=width!==undefined||thickness!==undefined||height!==undefined;if(track&&(section!==undefined||kind!==undefined))fail('Una pista tiene width y thickness, y no section ni kind.');
+  const size=(v,unit)=>v===undefined?undefined:readSmall(v,unit),long=typeof length==='string'?readLength(length):length,cable=ideal?null:validateCable(track?{kind:TRACK,length:long??defaultTrack.length,width:size(width,'mil'),thickness:size(thickness),height:size(height),fast}:{length:long,section,kind,fast});
   edit(p=>{for(const n of chosen){const w=p.wires[n-1];if(cable)w.cable={...cable};else delete w.cable;}});
   return {wires:chosen.length,...(cable?{cable,resistance:tidy(cableModel(cable).resistance),limit:tidy(cableModel(cable).limit)}:{})};
  }});

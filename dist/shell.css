@@ -323,3 +323,10 @@ html:root body .header .hud-menu .fine-settings>summary:hover{background:var(--u
 .fine-settings[open]>summary .chevron{transform:rotate(180deg)}
 .fine-settings .faults-control{margin-bottom:8px}
 #fidelity-hint{min-height:2.6em}
+/* The curve of a component, in its panel. */
+.curve-plot{display:flex;flex-direction:column;height:230px;margin:0 -4px 10px;border:1px solid var(--ui-border);border-radius:6px;background:var(--ui-surface)}
+.curve-plot .plot-legend{padding:4px 6px 0;gap:0 2px}.curve-plot .plot-legend button{height:18px;padding:0 4px;font-size:10px}
+.curve-data{margin:4px 0 10px;border:1px solid var(--ui-border);border-radius:6px;padding:0 10px}
+.curve-data[open]{padding-bottom:10px}.curve-data summary{height:32px;display:flex;align-items:center;font:500 12px var(--font);color:var(--ui-ink);cursor:pointer}
+.curve-data textarea{width:100%;margin:4px 0 8px;padding:6px 8px;border:1px solid var(--ui-border-strong);border-radius:5px;background:var(--ui-surface);color:var(--ui-ink);font:400 12px/1.5 var(--mono);resize:vertical}
+.curve-said{margin:8px 0 0}

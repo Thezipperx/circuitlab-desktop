@@ -376,7 +376,7 @@ export const monteCarlo=(project,request)=>inOrder(monteCarloPlan(project,reques
 function monteCarloPlan(project,{runs=50,tolerances={resistor:.05,capacitor:.1,inductor:.1},distribution='gaussian',seed=1,analysis,outputs=[],simulation={}}={}){
  if(!Number.isInteger(runs)||runs<2||runs>500)throw Error('Usá entre 2 y 500 corridas.');
  if(!outputs.length)throw Error('Elegí al menos una señal de salida.');
- const ac=analysis.type==='ac',dc=analysis.type==='dc',several=outputs.length>1,toleranceOf=c=>tolerances[toleranceGroups[c.type]]>0?tolerances[toleranceGroups[c.type]]:0;
+ const ac=analysis.type==='ac',dc=analysis.type==='dc',several=outputs.length>1,toleranceOf=c=>{const group=toleranceGroups[c.type];return !group?0:c.tolerance>0?c.tolerance/100:tolerances[group]>0?tolerances[group]:0;};
  // Every run takes the same amount of random numbers: each one can be done without those before it.
  const draws=project.components.filter(toleranceOf).length*(distribution==='uniform'?1:2);
  const vary=(value,tolerance,random)=>{
@@ -538,7 +538,7 @@ function sensitivityPlan(project,{output,tolerances=null,measure='dc',frequency=
   if(measure==='ac'){const r=acAnalysis(candidate,{source,start:frequency,stop:frequency*1.0001,points:2,outputs:[output],simulation});return r.panels[0].traces[0].y[0];}
   return readOutput(output,simulate(candidate,{...simulation,mode:'dc',faults:false}).readings);
  };
- const step=.01,toleranceOf=c=>tolerances?.[c.type]??toleranceTypes[c.type],moved=project.components.filter(c=>toleranceOf(c)!==undefined&&c.value>0);
+ const step=.01,toleranceOf=c=>toleranceTypes[c.type]!==undefined&&c.tolerance>0?c.tolerance/100:tolerances?.[c.type]??toleranceTypes[c.type],moved=project.components.filter(c=>toleranceOf(c)!==undefined&&c.value>0);
  if(!moved.length)throw Error('El circuito no tiene resistencias, capacitores ni inductores que variar.');
  // First as it is, and then each part a little up and a little down.
  const run=k=>{if(!k)return measureOf(project);const c=moved[k-1>>1];return measureOf(withValue(project,c.id,'value',c.value*(k%2?1+step:1-step)));};

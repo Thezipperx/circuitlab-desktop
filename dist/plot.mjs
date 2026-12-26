@@ -67,8 +67,9 @@ function interpolateAt(trace,x){
 }
 
 export class Plot{
- constructor(host){
-  this.host=host;this.data=null;this.hidden=new Set();this.zoom=null;this.hover=null;this.drag=null;
+ /** `small` is for a panel: less room around, and marks where they fit. */
+ constructor(host,{small=false}={}){
+  this.small=small;this.host=host;this.data=null;this.hidden=new Set();this.zoom=null;this.hover=null;this.drag=null;
   host.innerHTML='<div class="plot-legend"></div><div class="plot-area"><svg class="plot-svg" tabindex="0" role="img"></svg><div class="plot-tip" hidden></div></div>';
   this.legend=host.querySelector('.plot-legend');this.svg=host.querySelector('svg');this.tip=host.querySelector('.plot-tip');
   this.legend.addEventListener('click',e=>{const b=e.target.closest('[data-series]');if(!b)return;const name=b.dataset.series;if(this.hidden.has(name))this.hidden.delete(name);else this.hidden.add(name);this.draw();});
@@ -123,7 +124,7 @@ export class Plot{
    if(panel.overlay){rows.push(`<div class="plot-tip-row"><span>${esc(panel.traces.length)} corridas</span></div>`);index+=panel.traces.length;continue;}
    for(const trace of panel.traces){
     const slot=this.slot(trace,index++);
-    if(this.hidden.has(trace.name))continue;
+    if(this.hidden.has(trace.name)||trace.marks)continue;
     rows.push(`<div class="plot-tip-row"><i style="background:${seriesColor(slot)}"></i><span>${esc(trace.name)}</span><b>${esc(this.value(interpolateAt(trace,x),panel.unit))}</b></div>`);
    }
   }
@@ -136,9 +137,9 @@ export class Plot{
  slot(trace,index){return this.names.indexOf(trace.name)>=0?this.names.indexOf(trace.name):index;}
  draw(){
   if(!this.data)return;
-  const W=Math.max(320,this.svg.clientWidth||640),H=Math.max(200,this.svg.clientHeight||360),panels=this.data.panels,count=panels.length;
+  const {small}=this,W=Math.max(small?220:320,this.svg.clientWidth||640),H=Math.max(small?150:200,this.svg.clientHeight||360),panels=this.data.panels,count=panels.length;
   this.svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
-  const left=64,right=30,top=22,bottom=H-26,gap=34;
+  const left=small?48:64,right=small?14:30,top=22,bottom=H-26,gap=34;
   this.geom={left,width:W-left-right,top,bottom,height:(bottom-top-gap*(count-1))/count};
   const scale=this.scaleX(),{range}=scale;
   this.names=[...new Set(panels.flatMap(p=>p.traces.map(t=>t.name)))];
@@ -146,22 +147,26 @@ export class Plot{
   let out='';
   // Vertical grid belongs to the shared x axis.
   const xTicks=scale.log?logTicks(range.min,range.max):{major:niceTicks(range.min,range.max,Math.max(3,Math.floor(this.geom.width/110))),minor:[]};
+  // Over many decades, only some of them have their number.
+  const every=scale.log?Math.max(1,Math.ceil(xTicks.major.length*46/this.geom.width)):1;
   panels.forEach((panel,index)=>{
    const y0=top+index*(this.geom.height+gap),y1=y0+this.geom.height,logarithmic=panel.scale==='log',yr=logarithmic?logRange(panel.traces,this.hidden,range.min,range.max):panel.bars?{min:0,max:dataRange(panel.traces,this.hidden,range.min,range.max).max}:dataRange(panel.traces,this.hidden,range.min,range.max),ticks=logarithmic?logTicks(yr.min,yr.max).major:niceTicks(yr.min,yr.max,Math.max(3,Math.floor(this.geom.height/44)),panel.unit),toY=logarithmic?y=>y1-(Math.log10(Math.max(y,yr.min*1e-3))-Math.log10(yr.min))/(Math.log10(yr.max)-Math.log10(yr.min))*(y1-y0):y=>y1-(y-yr.min)/(yr.max-yr.min)*(y1-y0);
    for(const x of xTicks.minor)out+=`<path class="plot-grid minor" d="M${scale.to(x)} ${y0}V${y1}"/>`;
    for(const x of xTicks.major)out+=`<path class="plot-grid" d="M${scale.to(x)} ${y0}V${y1}"/>`;
-   for(const y of ticks){out+=`<path class="plot-grid" d="M${left} ${toY(y)}H${left+this.geom.width}"/><text class="plot-label" x="${left-7}" y="${toY(y)+3.5}" text-anchor="end">${esc(tickText(y,panel.unit,logarithmic?0:ticks[1]-ticks[0]))}</text>`;}
+   const apart=logarithmic?Math.max(1,Math.ceil(ticks.length*15/this.geom.height)):1;
+   for(const [n,y]of ticks.entries()){out+=`<path class="plot-grid" d="M${left} ${toY(y)}H${left+this.geom.width}"/>${n%apart?'':`<text class="plot-label" x="${left-7}" y="${toY(y)+3.5}" text-anchor="end">${esc(tickText(y,panel.unit,logarithmic?0:ticks[1]-ticks[0]))}</text>`}`;}
    out+=`<text class="plot-title" x="${left}" y="${y0-7}">${esc(panel.label+(panel.unit?' ('+panel.unit+')':''))}</text>`;
    out+=`<clipPath id="plot-clip-${index}"><rect x="${left}" y="${y0}" width="${this.geom.width}" height="${y1-y0}"/></clipPath><g clip-path="url(#plot-clip-${index})">`;
    panel.traces.forEach((trace,i)=>{
     if(this.hidden.has(trace.name))return;
     const color=panel.overlay?seriesColor(0):seriesColor(this.slot(trace,i));
-    if(panel.bars)trace.x.forEach((x,k)=>{out+=`<rect class="plot-bar" x="${scale.to(x)-5}" y="${Math.min(toY(trace.y[k]),y1-1)}" width="10" height="${Math.max(1,y1-toY(trace.y[k]))}" rx="2" fill="${color}"/>`;});
+    if(trace.marks)trace.x.forEach((x,k)=>{if(Number.isFinite(trace.y[k]))out+=`<circle class="plot-dot" cx="${scale.to(x)}" cy="${toY(trace.y[k])}" r="4" fill="${color}"/>`;});
+    else if(panel.bars)trace.x.forEach((x,k)=>{out+=`<rect class="plot-bar" x="${scale.to(x)-5}" y="${Math.min(toY(trace.y[k]),y1-1)}" width="10" height="${Math.max(1,y1-toY(trace.y[k]))}" rx="2" fill="${color}"/>`;});
     else out+=`<path class="plot-line" stroke="${color}" ${panel.overlay?'stroke-opacity=".28" stroke-width="1"':''} d="${this.path(trace,scale,toY)}"/>`;
-    if(this.hover!==null&&!panel.overlay){const x=scale.from(this.hover),y=interpolateAt(trace,x);if(Number.isFinite(y))out+=`<circle class="plot-dot" cx="${this.hover}" cy="${toY(y)}" r="4" fill="${color}"/>`;}
+    if(this.hover!==null&&!panel.overlay&&!trace.marks){const x=scale.from(this.hover),y=interpolateAt(trace,x);if(Number.isFinite(y))out+=`<circle class="plot-dot" cx="${this.hover}" cy="${toY(y)}" r="4" fill="${color}"/>`;}
    });
    out+='</g>';
-   if(index===count-1)for(const x of xTicks.major)out+=`<text class="plot-label" x="${scale.to(x)}" y="${bottom+15}" text-anchor="middle">${esc(format(x,this.data.x.unit||''))}</text>`;
+   if(index===count-1)for(const [n,x]of xTicks.major.entries())if(n%every===0)out+=`<text class="plot-label" x="${scale.to(x)}" y="${bottom+15}" text-anchor="middle">${esc(format(x,this.data.x.unit||''))}</text>`;
   });
   if(this.hover!==null)out+=`<path class="plot-cross" d="M${this.hover} ${top}V${bottom}"/>`;
   if(this.drag)out+=`<rect class="plot-band" x="${Math.min(this.drag.from,this.drag.to)}" y="${top}" width="${Math.abs(this.drag.to-this.drag.from)}" height="${bottom-top}"/>`;
