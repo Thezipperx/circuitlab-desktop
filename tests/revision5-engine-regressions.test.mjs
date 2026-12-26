@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {Worker} from 'node:worker_threads';
 import {once} from 'node:events';
 import {makeComponent,pins} from '../dist/catalog.mjs';
-import {simulate,netlist} from '../dist/engine.mjs';
+import {simulate} from '../dist/engine.mjs';
+import {netlist} from '../dist/spice-export.mjs';
 import {wireFlows} from '../dist/wire-current.mjs';
 import {validateProject} from '../dist/project.mjs';
 
@@ -96,7 +97,7 @@ test('R5-16: a self-inverting feedback loop still reports lack of convergence',(
 test('R5-17: SPICE IDs are case-insensitively unique, stable and reserve existing suffixes',()=>{
  const {p,add}=circuit();for(const [i,ref]of ['R1','r1','R1_2','r1_3','R1_4'].entries()){const c=add('resistor',i*200,100,0,1000+i);c.ref=ref;}for(const [i,ref]of ['V1','v1','V1_2'].entries()){const c=add('dc',i*200,300,0,5+i);c.ref=ref;}add('ground',0,500);validateProject(p);
  const emitted=project=>netlist(project).split('\n').filter(line=>/^[RCLVI]/.test(line)),identities=project=>new Map(project.components.filter(c=>c.type!=='ground').map((c,i)=>[c.id,emitted(project)[i].split(' ')[0]]));
- const text=netlist(p),lines=emitted(p),ids=lines.map(line=>line.split(' ')[0]);assert.equal(new Set(ids.map(id=>id.toLowerCase())).size,ids.length);assert.equal(netlist(p),text);assert.ok(ids.includes('RR1_2'));assert.match(text,/\* Rr1_\d+ = r1/);
+ const text=netlist(p),lines=emitted(p),ids=lines.map(line=>line.split(' ')[0]);assert.equal(new Set(ids.map(id=>id.toLowerCase())).size,ids.length);assert.equal(netlist(p),text);assert.ok(ids.includes('R1_2'));assert.match(text,/\* R1_\d+ = r1 /);
  const reversed=structuredClone(p);reversed.components.reverse();assert.deepEqual(identities(reversed),identities(p));
  const moved=structuredClone(p);moved.components.forEach(c=>{c.x+=100;c.rotation=(c.rotation+90)%360;});assert.deepEqual(identities(moved),identities(p));
 });

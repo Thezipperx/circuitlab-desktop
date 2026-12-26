@@ -28,6 +28,11 @@ export function logTicks(min,max){
  }
  return {major,minor};
 }
+/** What a mark of an axis says, with the digits that tell it from the next one. */
+export function tickText(value,unit,step=0){
+ if(unit==='dB'||unit==='°')return Number(value.toFixed(2))+'';
+ const digits=step>0&&value?Math.max(4,Math.min(8,Math.ceil(Math.log10(Math.abs(value)/step)+1e-9)+1)):4;return format(value,'',digits).replace(/\s+$/,'')||'0';
+}
 export function dataRange(traces,hidden,xmin,xmax){
  let low=Infinity,high=-Infinity;
  traces.forEach((trace,index)=>{
@@ -40,7 +45,8 @@ export function dataRange(traces,hidden,xmin,xmax){
   }
  });
  if(!Number.isFinite(low))return {min:-1,max:1};
- if(low===high){const pad=Math.abs(low)*.1||1;return {min:low-pad,max:high+pad};}
+ // What only changes in the last digits of the calculation is a flat line.
+ if(high-low<=1e-9*Math.max(Math.abs(low),Math.abs(high))){const pad=Math.abs(low)*.1||1;return {min:low-pad,max:high+pad};}
  const pad=(high-low)*.06;
  return {min:low-pad,max:high+pad};
 }
@@ -144,7 +150,7 @@ export class Plot{
    const y0=top+index*(this.geom.height+gap),y1=y0+this.geom.height,logarithmic=panel.scale==='log',yr=logarithmic?logRange(panel.traces,this.hidden,range.min,range.max):panel.bars?{min:0,max:dataRange(panel.traces,this.hidden,range.min,range.max).max}:dataRange(panel.traces,this.hidden,range.min,range.max),ticks=logarithmic?logTicks(yr.min,yr.max).major:niceTicks(yr.min,yr.max,Math.max(3,Math.floor(this.geom.height/44)),panel.unit),toY=logarithmic?y=>y1-(Math.log10(Math.max(y,yr.min*1e-3))-Math.log10(yr.min))/(Math.log10(yr.max)-Math.log10(yr.min))*(y1-y0):y=>y1-(y-yr.min)/(yr.max-yr.min)*(y1-y0);
    for(const x of xTicks.minor)out+=`<path class="plot-grid minor" d="M${scale.to(x)} ${y0}V${y1}"/>`;
    for(const x of xTicks.major)out+=`<path class="plot-grid" d="M${scale.to(x)} ${y0}V${y1}"/>`;
-   for(const y of ticks){out+=`<path class="plot-grid" d="M${left} ${toY(y)}H${left+this.geom.width}"/><text class="plot-label" x="${left-7}" y="${toY(y)+3.5}" text-anchor="end">${esc(this.tickText(y,panel.unit))}</text>`;}
+   for(const y of ticks){out+=`<path class="plot-grid" d="M${left} ${toY(y)}H${left+this.geom.width}"/><text class="plot-label" x="${left-7}" y="${toY(y)+3.5}" text-anchor="end">${esc(tickText(y,panel.unit,logarithmic?0:ticks[1]-ticks[0]))}</text>`;}
    out+=`<text class="plot-title" x="${left}" y="${y0-7}">${esc(panel.label+(panel.unit?' ('+panel.unit+')':''))}</text>`;
    out+=`<clipPath id="plot-clip-${index}"><rect x="${left}" y="${y0}" width="${this.geom.width}" height="${y1-y0}"/></clipPath><g clip-path="url(#plot-clip-${index})">`;
    panel.traces.forEach((trace,i)=>{
@@ -161,10 +167,6 @@ export class Plot{
   if(this.drag)out+=`<rect class="plot-band" x="${Math.min(this.drag.from,this.drag.to)}" y="${top}" width="${Math.abs(this.drag.to-this.drag.from)}" height="${bottom-top}"/>`;
   this.svg.innerHTML=out;
   this.svg.setAttribute('aria-label',this.data.title||'Gráfico de análisis');
- }
- tickText(value,unit){
-  if(unit==='dB'||unit==='°')return Number(value.toFixed(2))+'';
-  return format(value,'').replace(/\s+$/,'')||'0';
  }
  // Sparse spectra keep their bars readable with a margin on both ends.
  paddedBounds(min,max){const pad=(max-min)*.04||1;return {min:min-pad,max:max+pad};}

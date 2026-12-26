@@ -1,0 +1,123 @@
+// Reads the text of a SPICE netlist: its lines, its parameters, its models and its subcircuits. What comes out are the
+// elements of the main circuit, with every instance of a subcircuit opened and each node told apart from the others.
+// Nothing here knows which parts CircuitLab Studio has.
+import {compileExpression} from './expression.mjs';
+
+// The last one is what the µ of a file written by an old program becomes when it is read as UTF-8.
+const SCALE={t:1e12,g:1e9,meg:1e6,k:1e3,mil:2.54e-5,m:1e-3,u:1e-6,'µ':1e-6,'μ':1e-6,'\ufffd':1e-6,n:1e-9,p:1e-12,f:1e-15};
+const PREFIX='meg|mil|[tgkmunpfµμ\ufffd]',DIGITS='(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?';
+const NUMBER=new RegExp(`^([+-]?${DIGITS})(${PREFIX})?[a-zµμΩ°%]*$`,'i'),MIDDLE=new RegExp(`^(\\d+)(${PREFIX})(\\d{1,3})[a-zΩ]*$`,'i'),LITERAL=new RegExp(`(?<![\\w.])(${DIGITS})(${PREFIX})?[a-zµμ]*`,'gi');
+const scaled=(digits,prefix)=>Number((Number(digits)*(prefix?SCALE[prefix.toLowerCase()]:1)).toPrecision(15));
+/** A quantity as SPICE writes it: M is milli and MEG is mega. `value` also takes 4k7, and `atto` the a of 10aF, that in a
+ * current would be an ampere. */
+export function spiceNumber(text,{value=false,atto=false}={}){
+ const word=String(text).trim(),middle=value&&MIDDLE.exec(word),match=NUMBER.exec(word);
+ if(middle)return scaled(middle[1]+'.'+middle[3],middle[2]);if(!match)throw Error('Número SPICE inválido: '+text);
+ return atto&&/[\d.]af?$/i.test(word)?Number(match[1])*1e-18:scaled(match[1],match[2]);
+}
+export const isNumber=(text,options)=>{try{spiceNumber(text,options);return true;}catch{return false;}};
+
+// The rest of a line after ; or $ is a comment. The versions of CircuitLab Studio before 0.34.4 put a ; between the points
+// of a PWL source, inside its parentheses.
+const uncommented=raw=>{const cut=/;|\s\$(?:\s|$)|\s\/\//.exec(raw);if(!cut)return raw;const before=raw.slice(0,cut.index);return cut[0]===';'&&/\bpwl\s*\([^)]*$/i.test(before)&&raw.indexOf(')',cut.index)>0?raw.replaceAll(';',' '):before;};
+/** Lines with their continuations joined and without comments. The first one is the title of the netlist. */
+function logicalLines(text){
+ const lines=[],[title='',...rest]=String(text).split(/\r\n|\r|\n/);
+ // A library starts right away with a definition, and that is not a title.
+ for(const raw of [/^\s*\.(?:subckt|model|param)\b/i.test(title)?title:'',...rest]){
+  if(/^\s*\*/.test(raw))continue;const line=uncommented(raw).trim();if(!line)continue;
+  if(line[0]==='+'||/^[\d.]/.test(line)&&/\bpwl\s*\([^)]*$/i.test(lines.at(-1)||'')){if(lines.length)lines[lines.length-1]+=' '+line.replace(/^\+/,'').trim();}else lines.push(line);
+ }
+ return {title:title.trim(),lines};
+}
+// Parentheses and commas only separate; what is between braces or quotes is one word.
+const WORD=/\{[^{}]*\}|'[^']*'|"[^"]*"|=|[^\s(),={}'"]+/g;
+/** The words of a line. Those with an equal sign are {key, value}. */
+export function wordsOf(line){
+ const found=line.match(WORD)||[],out=[];
+ for(let i=0;i<found.length;i++)if(found[i+1]==='='){out.push({key:found[i].toLowerCase(),value:found[i+2]??''});i+=2;}else if(found[i]!=='=')out.push(found[i]);
+ return out;
+}
+/** What comes after each name and its equal sign, with its spaces: "a = 1 + 2 b=3". */
+function assignments(text){
+ const starts=[...text.matchAll(/([A-Za-z_]\w*)\s*=(?!=)/g)].filter(m=>{const before=text.slice(0,m.index);return (before.match(/\{/g)||[]).length===(before.match(/\}/g)||[]).length&&!((before.match(/'/g)||[]).length%2)&&!/[<>=!]$/.test(before.trim());});
+ return starts.map((m,i)=>[m[1].toLowerCase(),text.slice(m.index+m[0].length,starts[i+1]?.index).trim().replace(/,$/,'')]);
+}
+const bare=text=>/^\{(.*)\}$|^'(.*)'$|^"(.*)"$/s.exec(text.trim())?.slice(1).find(part=>part!==undefined)??text;
+/** The text of a formula in lower case and with plain numbers. */
+export const plainFormula=text=>bare(text).toLowerCase().replace(LITERAL,(_,digits,prefix)=>String(scaled(digits,prefix)));
+const namesIn=formula=>[...new Set([...formula.matchAll(/[a-z_]\w*(?!\w|\s*\()/g)].map(m=>m[0]).filter(name=>!/^\d/.test(name)))];
+
+const block=(outer,nodes=[])=>({outer,nodes,lines:[],params:new Map(),models:new Map(),subckts:new Map()});
+const LIMIT=5000;
+
+/** {title, elements, skipped, notes, commands}. Each element knows its name, its words and how to read them where it is.
+ * The subcircuits named in `whole` are not opened: they come as elements X. */
+export function readDeck(text,{whole=[]}={}){
+ const {title,lines}=logicalLines(text),main=block(null),globals=new Set(),commands=[],skipped=[],notes=[],note=said=>{if(!notes.includes(said))notes.push(said);};
+ let here=main,interactive=false;
+ for(const line of lines){
+  const word=line.split(/[\s(]/,1)[0].toLowerCase(),rest=line.slice(word.length).trim();
+  if(interactive){if(word==='.endc')interactive=false;continue;}
+  if(word==='.control'){interactive=true;note('El bloque .control trae órdenes para el programa, no partes: no se importó.');}
+  else if(word==='.subckt'){
+   const list=wordsOf(rest),plain=list.filter(w=>typeof w==='string'&&!/^params:?$/i.test(w)),inner=block(here,plain.slice(1));if(!plain.length)continue;
+   for(const w of list)if(typeof w!=='string')inner.params.set(w.key,w.value);here.subckts.set(plain[0].toLowerCase(),inner);here=inner;
+  }
+  else if(word==='.ends'){if(here.outer)here=here.outer;}
+  else if(word==='.end'){if(here===main)break;}
+  else if(word==='.model'){const [name]=wordsOf(rest);if(typeof name==='string')here.models.set(name.toLowerCase(),rest);}
+  else if(word==='.param'||word==='.params')for(const [name,value]of assignments(rest))here.params.set(name,value);
+  else if(word==='.global')for(const name of wordsOf(rest))globals.add(String(name).toLowerCase());
+  else if(['.include','.inc','.lib'].includes(word))note(`No se leyó el archivo que pide «${line.slice(0,80)}». Pegá su contenido dentro de la netlist.`);
+  else if(word==='.func')note(`No se importó la función «${rest.slice(0,60)}».`);
+  else if(word[0]==='.')commands.push({name:word.slice(1),words:wordsOf(rest),text:rest});
+  else here.lines.push(line);
+ }
+
+ // ---- parameters: those given to an instance, those of its subcircuit and those around it ----
+ const scopeOf=(where,outer,given=new Map())=>({block:where,outer,given,known:new Map(),busy:new Set()});
+ const known=(scope,name)=>{for(let s=scope;s;s=s.outer)if(s.given.has(name)||s.block.params.has(name))return true;return false;};
+ function param(scope,name){
+  for(let s=scope;s;s=s.outer){
+   if(s.given.has(name))return s.given.get(name);if(!s.block.params.has(name))continue;if(s.known.has(name))return s.known.get(name);
+   if(s.busy.has(name))throw Error(`el parámetro ${name} depende de sí mismo.`);s.busy.add(name);
+   try{const value=worked(s.block.params.get(name),s);s.known.set(name,value);return value;}finally{s.busy.delete(name);}
+  }
+  throw Error(`falta el parámetro ${name}.`);
+ }
+ function worked(text,scope){
+  const formula=plainFormula(text),names=namesIn(formula).filter(name=>known(scope,name)||!['pi','e'].includes(name)),values=Object.fromEntries(names.map(name=>[name,param(scope,name)])),value=compileExpression(formula,names)(values);
+  if(!Number.isFinite(value))throw Error(`«${text}» no da un número.`);return value;
+ }
+ const number=(word,scope,options)=>{
+  const text=String(word??'');if(!/^[{'"]/.test(text)){if(isNumber(text,options))return spiceNumber(text,options);if(!/^[A-Za-z_]\w*$/.test(text)||!known(scope,text.toLowerCase()))return spiceNumber(text,options);}
+  return worked(text,scope);
+ };
+ const lookUp=(scope,kind,name)=>{for(let s=scope;s;s=s.outer){const found=s.block[kind].get(String(name).toLowerCase());if(found!==undefined)return {found,scope:s};}return null;};
+ /** A model by its name: {name, kind, params}. What is not a number, as who made the part, is left out. */
+ function modelOf(scope,name){
+  const at=name===undefined?null:lookUp(scope,'models',name);if(!at)return null;
+  const [own,kind='',...rest]=wordsOf(at.found),params={},base=/^ako:(.+)$/i.exec(String(kind)),from=base?modelOf(at.scope,base[1]):null,words=base&&typeof rest[0]==='string'?rest.slice(1):rest;
+  for(const w of words)if(typeof w==='string')params[w.toLowerCase()]=true;else try{params[w.key]=number(w.value,at.scope);}catch{}
+  return {name:own,kind:(from?.kind||String(kind)).toUpperCase(),params:{...from?.params,...params}};
+ }
+
+ // ---- the circuit, with its subcircuits opened ----
+ const elements=[],shown=new Map(),seen=(key,name)=>{if(!shown.has(key))shown.set(key,name);return key;};
+ function open(scope,prefix,ports,depth){
+  const net=name=>{const low=String(name).toLowerCase();if(low==='0'||low==='gnd'||low==='gnd!')return '0';if(ports.has(low))return ports.get(low);return globals.has(low)?seen(low,name):seen(prefix.toLowerCase()+low,prefix+name);};
+  for(const line of scope.block.lines){
+   const [name,...words]=wordsOf(line);if(typeof name!=='string')continue;const ref=prefix+name,plain=words.filter(w=>typeof w==='string'),pairs=new Map(words.filter(w=>typeof w!=='string').map(w=>[w.key,w.value])),kind=name[0].toUpperCase();
+   if(elements.length>=LIMIT)throw Error(`La netlist abre más de ${LIMIT} partes: es demasiado grande para dibujarla.`);
+   if(kind!=='X'||plain.some(w=>whole.includes(w.toUpperCase()))){elements.push({ref,kind,line,words,plain,pairs,net,number:(word,options)=>number(word,scope,options),model:word=>modelOf(scope,word),formula:text=>{const formula=plainFormula(text);return {formula,names:namesIn(formula),known:word=>known(scope,word),param:word=>param(scope,word)};},same:word=>(prefix+word).toLowerCase()});continue;}
+   const list=plain.filter(w=>!/^params:?$/i.test(w)),wanted=list.pop(),at=wanted===undefined?null:lookUp(scope,'subckts',wanted);
+   if(!at){skipped.push(ref);note(`${ref}: falta la definición de ${wanted??'su subcircuito'}. Pegala dentro de la netlist, desde .subckt hasta .ends.`);continue;}
+   if(list.length!==at.found.nodes.length){skipped.push(ref);note(`${ref}: ${wanted} tiene ${at.found.nodes.length} terminales y se le dieron ${list.length}.`);continue;}
+   if(depth>=20)throw Error(`El subcircuito ${wanted} se incluye a sí mismo.`);
+   try{open(scopeOf(at.found,at.scope,new Map([...pairs].map(([key,value])=>[key,number(value,scope)]))),ref+'_',new Map(at.found.nodes.map((node,i)=>[node.toLowerCase(),net(list[i])])),depth+1);}catch(error){if(/demasiado|a sí mismo/.test(error.message))throw error;skipped.push(ref);note(`${ref}: ${error.message}`);}
+  }
+ }
+ const top=scopeOf(main,null);open(top,'',new Map(),0);
+ return {title,elements,skipped,notes,commands,library:[...main.subckts.keys()],netText:key=>shown.get(key)??key,number:word=>number(word,top)};
+}

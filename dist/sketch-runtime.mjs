@@ -7,7 +7,7 @@ import {fail} from './sketch-parser.mjs';
 import {allApis,portCall,takesFunction,NOT_A_NUMBER,constantsFor,looseConstants,numericType,bytesOf} from './sketch-compiler.mjs';
 import {textOf,untilZero,putText,toInteger,toDecimal,inBase,textReaders,textWriters,format,fixedWidth} from './sketch-text.mjs';
 export {compileSketch,validateSketchLibraries} from './sketch-compiler.mjs';
-const MAX_ELEMENTS=4096,MAX_CELLS=16384,MAX_TEXT=8192;
+const MAX_ELEMENTS=4096,MAX_CELLS=16384,MAX_TEXT=8192,MAX_INPUT=8192;
 
 // ---- Values ----------------------------------------------------------------------------------------
 function scalar(value,type='int'){return {value,type};}
@@ -333,6 +333,7 @@ function serialCall(method,port,args,a,s,env,board){
   case 'available':v=queue().length;break;case 'read':{const q=queue();v=q.length?q.shift():-1;break;}case 'peek':v=queue()[0]??-1;break;
   case 'flush':{const until=finished(s,port);if(until>s.time)s.sleepUntil=until;break;}
   case 'wait':v=queue().length?0:a[0];type='double';break;
+  case 'limit':if(a.length)s.limits={...s.limits,[port]:a[0]};v=s.limits?.[port]??1000;type='double';break;
  }return {v,type};
 }
 
@@ -402,8 +403,8 @@ export function advanceSketch(compiled,prior=null,env={}){
  const input=String(env.serialInput??s.serialInputConsumed);
  if(input!==s.serialInputConsumed){
   const added=input.startsWith(s.serialInputConsumed)&&input.length>=(s.serialInputLength??0)?input.slice(s.serialInputLength??s.serialInputConsumed.length):input;
-  for(const c of added.slice(-4096))s.serialQueue.push(c.charCodeAt(0));
-  s.serialQueue=s.serialQueue.slice(-4096);s.serialInputConsumed=input.slice(0,16384);s.serialInputLength=input.length;
+  // All that a project may have written for it waits for the program to read it.
+  for(const c of added)s.serialQueue.push(c.charCodeAt(0));if(s.serialQueue.length>MAX_INPUT)s.serialQueue=s.serialQueue.slice(-MAX_INPUT);s.serialInputConsumed=input.slice(0,16384);s.serialInputLength=input.length;
  }
  // Pins are read once, with the levels of this instant.
  const level=pin=>read(pin,s.pins[pin].mode);

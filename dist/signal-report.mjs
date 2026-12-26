@@ -1,7 +1,7 @@
 // What a capture says of some signals, in the numbers that a person reads on an oscilloscope with its measures on.
 // The signals are written as V(OUT), V(U1.OUT), V(A,B), V(R1), I(R1) or P(R1); the name of a net alone is its voltage.
 import {topology} from './engine.mjs';
-import {netNames} from './circuit-builder.mjs';
+import {netNames,netLabels} from './circuit-builder.mjs';
 import {findTerminal,terminalNames} from './terminals.mjs';
 import {signalChoice} from './net-ui.mjs';
 import {nodeAt,readingAt} from './packed-series.mjs';
@@ -12,7 +12,7 @@ export const tidy=(v,digits=6)=>typeof v==='number'?Number.isFinite(v)?Number(v.
 
 /** Finds signals by their name. Each one says what it is made of, and the choice that shows it on the scope. */
 export function findSignals(project,texts,top=topology(project)){
- const names=netNames(project,top),nodes=new Map();for(const [node,name]of names)if(!nodes.has(name))nodes.set(name,node);const parts=project.components.filter(c=>!drawing.has(c.type));
+ const names=netNames(project,top),nodes=new Map();for(const [node,name]of names)if(!nodes.has(name))nodes.set(name,node);for(const [name,node]of netLabels(project,top))if(!nodes.has(name))nodes.set(name,node);const parts=project.components.filter(c=>!drawing.has(c.type));
  const refused=text=>{if(!parts.length)return Error('El circuito está vacío. Armá uno con project.build, o abrilo con file.open o project.example.');const nets=[...names.values()].filter(n=>!n.includes('.')&&n!=='GND').slice(0,14);return Error(`No existe la señal ${text}. ${nets.length?'Redes con nombre: '+nets.join(', ')+'. ':''}También sirven V(R1.2), V(U1.OUT), V(A,B), I(R1) y P(R1); schematic.signals da la lista.`);};
  const nodeOf=text=>{
   const t=text.trim();if(t==='0'||/^gnd$/i.test(t))return -1;if(nodes.has(t))return nodes.get(t);
@@ -42,7 +42,7 @@ export const valueAt=(signal,row)=>{
 /** The nets with their names, and what can be measured without looking them up. */
 export function listSignals(project){
  const names=netNames(project);
- return {nets:[...names.values()].filter(n=>n!=='GND'),parts:project.components.filter(c=>!drawing.has(c.type)&&terminalNames(c).length===2).map(c=>c.ref)};
+ return {nets:[...new Set([...names.values(),...netLabels(project).keys()])].filter(n=>n!=='GND'),parts:project.components.filter(c=>!drawing.has(c.type)&&terminalNames(c).length===2).map(c=>c.ref)};
 }
 
 // The measures of a stretch, by its real length in time: the samples are not evenly spaced.
@@ -82,19 +82,24 @@ const MANY=30;
 export function report(project,result,{signals,refs,points,from,to}={}){
  const dc=result.mode==='dc',rows=result.series.filter(r=>!r.synthetic),last=result.series.at(-1),end=last.time,start=from??0,stop=to??end;
  if(!dc&&!(start<stop&&start<end))throw Error(`from y to deben marcar un tramo dentro de la captura, de 0 a ${tidy(end)} s.`);
- let window=dc?[last]:rows.filter(r=>r.time>=start&&r.time<=stop);if(!dc&&window.length<2)window=rows;
+ const window=dc?[last]:rows.filter(r=>r.time>=start&&r.time<=stop),few=!dc&&window.length<2;
  // Two rows may share their instant at an edge: for the measures, only the last one counts.
  const times=[],pick=[];window.forEach((r,i)=>{if(i&&!(r.time>times.at(-1))){pick[pick.length-1]=r;return;}times.push(r.time);pick.push(r);});
+ // Between two samples there is only the straight line that joins them.
+ const whole=few?rows.map(r=>r.time):null,cut=read=>{const all=rows.map(read);return [start,Math.min(stop,end)].map(t=>between(whole,all,t));},of=read=>few?cut(read):pick.map(read);if(few)times.splice(0,times.length,start,Math.min(stop,end));
  const out={mode:result.mode,...(dc?{}:{duration:tidy(end),samples:rows.length,...(from!==undefined||to!==undefined?{from:tidy(times[0]),to:tidy(times.at(-1))}:{})})};
- out.signals=signals.map(s=>{const values=pick.map(r=>valueAt(s,r));if(dc)return {name:s.name,unit:s.unit,value:tidy(values[0])};return {name:s.name,unit:s.unit,...measures(times,values),...(points?sample(times,values,points):{})};});
+ if(few)out.note=`Entre from y to ${window.length?'hay una sola muestra':'no hay ninguna muestra'}: los valores salen de unir las vecinas con una recta. Con más steps, o con una duration más corta, ese tramo se ve mejor.`;
+ out.signals=signals.map(s=>{const values=of(r=>valueAt(s,r));if(dc)return {name:s.name,unit:s.unit,value:tidy(values[0])};return {name:s.name,unit:s.unit,...measures(times,values),...(points?sample(times,values,points):{})};});
  if(points&&!dc){
   out.time=Array.from({length:points},(_,k)=>tidy(times[0]+(times.at(-1)-times[0])*k/(points-1)));
-  if(out.signals.some(s=>s.low))out.note='low y high son los extremos de la señal alrededor de cada instante: cambia más rápido que los puntos pedidos. Para ver su forma, acortá el tramo con from y to o pedí más points.';
+  if(!few&&out.signals.some(s=>s.low))out.note='low y high son los extremos de la señal alrededor de cada instante: cambia más rápido que los puntos pedidos. Para ver su forma, acortá el tramo con from y to o pedí más points.';
  }
  const all=project.components.filter(c=>kept(c,last)),chosen=refs?all.filter(c=>refs.includes(c.ref)):all.length<=MANY?all:[];
  if(refs)for(const ref of refs)if(!all.some(c=>c.ref===ref))throw Error(`No hay ninguna parte ${ref} que medir.`);
  if(chosen.length)out.parts=chosen.map(c=>{
-  const q=last.readings[c.id]||{},base={ref:c.ref,voltage:tidy(q.voltage??0),current:tidy(q.current??0),power:tidy(q.power??0)};if(dc)return base;
+  // Its values are those of the end of the stretch, as the ones of the signals.
+  const read=key=>of(r=>readingAt(r,c.id)?.[key]??0),q=few?Object.fromEntries(['voltage','current','power'].map(k=>[k,read(k)[1]])):(dc?last.readings[c.id]:readingAt(pick.at(-1),c.id))||{},base={ref:c.ref,voltage:tidy(q.voltage??0),current:tidy(q.current??0),power:tidy(q.power??0)};if(dc)return base;
+  if(few){const [a,b]=['voltage','current'].map(k=>Math.max(...read(k).map(Math.abs))),p=read('power');return {...base,peakVoltage:tidy(a),peakCurrent:tidy(b),meanPower:tidy((p[0]+p[1])/2)};}
   // The last instant says little of what alternates: how far it went, and what it spends on average.
   let volts=0,amps=0,area=0,before=null,when=0;const spent=[pick[0],pick.at(-1)].map(r=>readingAt(r,c.id)?.energy);for(const r of pick){const e=readingAt(r,c.id);if(!e)continue;volts=Math.max(volts,Math.abs(e.voltage||0));amps=Math.max(amps,Math.abs(e.current||0));const p=e.power||0;if(before!==null)area+=(before+p)/2*(r.time-when);before=p;when=r.time;}
   // What is left of a sine at its zero is not a reading.

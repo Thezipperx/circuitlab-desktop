@@ -35,28 +35,57 @@ export function pulseMetrics(times,values){
  }
  return {rise,fall,sampled,duty:last&&last.time>first.time?(last.above-first.above)/(last.time-first.time):above/(times.at(-1)-times[0])};
 }
-// Total harmonic distortion from the first ten harmonics of the dominant tone.
+/** Solves a small symmetric system in place, or gives null if its equations say the same thing. */
+function solveSmall(A,b){
+ const n=b.length;
+ for(let k=0;k<n;k++){
+  let p=k;for(let i=k+1;i<n;i++)if(Math.abs(A[i][k])>Math.abs(A[p][k]))p=i;if(!(Math.abs(A[p][k])>1e-300))return null;
+  if(p!==k){[A[p],A[k]]=[A[k],A[p]];[b[p],b[k]]=[b[k],b[p]];}
+  for(let i=k+1;i<n;i++){const f=A[i][k]/A[k][k];if(f===0)continue;for(let j=k;j<n;j++)A[i][j]-=f*A[k][j];b[i]-=f*b[k];}
+ }
+ for(let k=n-1;k>=0;k--){for(let j=k+1;j<n;j++)b[k]-=A[k][j]*b[j];b[k]/=A[k][k];}
+ return b;
+}
+/** Total harmonic distortion: the tone that stands out and its first harmonics, fitted together to the last cycles of the signal.
+ * A spectrum of a few cycles takes the skirts of the tone for harmonics; this holds for any number of them, whole or not. */
 export function harmonicDistortion(times,values,{harmonics=10}={}){
  if(times.length<64)return null;
- const s=spectrum(times,values,{window:'hann',removeDC:true}),f0=s.peak.frequency;
- if(!(f0>0)||s.peak.amplitude<=0||(times.at(-1)-times[0])*f0<3)return null;
- const near=frequency=>{const center=frequency/s.binWidth,span=Math.max(2,Math.round(2*s.recordResolution/s.binWidth));let best=0;for(let k=Math.max(1,Math.round(center)-span);k<=Math.min(s.bins.length-1,Math.round(center)+span);k++)best=Math.max(best,s.bins[k].amplitude);return best;};
- const fundamental=near(f0);let sum=0;
- for(let h=2;h<=harmonics&&h*f0<s.nyquist;h++)sum+=near(h*f0)**2;
- return fundamental>0?Math.sqrt(sum)/fundamental:null;
+ const {peak}=spectrum(times,values,{window:'hann',removeDC:true}),long=times.at(-1)-times[0];let top=0;for(const v of values)top=Math.max(top,Math.abs(v));
+ if(!(peak.frequency>0)||!(peak.amplitude>1e-9*top)||long*peak.frequency<2.5)return null;
+ let w=2*Math.PI*peak.frequency;const each=(times.length-1)/(long*peak.frequency),cycles=Math.min(long*peak.frequency,20,Math.max(3,1200/each)),begin=times.at(-1)-cycles/peak.frequency,first=Math.max(0,times.findIndex(t=>t>=begin*(1-1e-12))),stride=Math.max(1,Math.floor((times.length-first)/1200)),most=Math.min(harmonics,Math.floor(.45*each/stride));
+ if(most<2)return null;
+ const pick=[];for(let i=first;i<times.length;i+=stride)pick.push(i);const middle=(times[pick[0]]+times[pick.at(-1)])/2,half=(times[pick.at(-1)]-times[pick[0]])/2,count=2*most+1;let found=null;
+ for(let round=0;round<4;round++){
+  // With the frequency as one more unknown, what is left of the first guess goes away in two or three rounds.
+  const size=count+(found?1:0),sums=new Float64Array(size*size),b=new Float64Array(size),row=new Float64Array(size);
+  for(let k=0;k<pick.length;k++){
+   const i=pick[k],t=times[i]-middle,step=(times[pick[Math.min(pick.length-1,k+1)]]-times[pick[Math.max(0,k-1)]])/2,weight=step*(1+Math.cos(Math.PI*t/half)),c=Math.cos(w*t),s=Math.sin(w*t);let ch=1,sh=0,slope=0;row[0]=1;
+   for(let h=1;h<=most;h++){const next=ch*c-sh*s;sh=sh*c+ch*s;ch=next;row[2*h-1]=ch;row[2*h]=sh;if(found)slope+=h*(found[2*h]*ch-found[2*h-1]*sh);}
+   if(found)row[count]=slope*t;
+   for(let p=0;p<size;p++){const f=weight*row[p],from=p*size;b[p]+=f*values[i];for(let q=p;q<size;q++)sums[from+q]+=f*row[q];}
+  }
+  const A=Array.from({length:size},(_,p)=>Float64Array.from({length:size},(_,q)=>q<p?sums[q*size+p]:sums[p*size+q]));
+  const next=solveSmall(A,b);if(!next)return null;const turn=found?next[count]:Infinity;if(found&&Math.abs(turn)<.2*w)w+=turn;found=next;if(Math.abs(turn)*half<1e-7)break;
+ }
+ const size=h=>Math.hypot(found[2*h-1],found[2*h]),tone=size(1);if(!(tone>1e-9*top))return null;
+ let sum=0;for(let h=2;h<=most;h++)sum+=size(h)**2;return Math.sqrt(sum)/tone;
 }
+/** The cosines and the sines that a transform of `n` points goes through, once for each size. */
+const turns=new Map();
+function turnsOf(n){if(!turns.has(n)){const c=new Float64Array(n/2),s=new Float64Array(n/2);for(let k=0;k<n/2;k++){c[k]=Math.cos(2*Math.PI*k/n);s[k]=-Math.sin(2*Math.PI*k/n);}turns.set(n,{c,s});}return turns.get(n);}
+const LONGEST=65536;
 // One-sided peak amplitude spectrum, normalized by the window's coherent gain.
 // Zero padding interpolates bins; recordResolution remains fs/sampleCount.
 export function spectrum(times,values,{window='hann',removeDC=true}={}){
  if(times.length<16||values.length!==times.length)throw Error('FFT requiere al menos 16 muestras temporales.');
- // A wide capture must use its entire duration: taking only the last 4096
- // points silently changes frequency resolution and hides earlier activity.
- const count=Math.min(4096,times.length),ts=times,vs=values,dt=(ts.at(-1)-ts[0])/(count-1);if(!(dt>0)||!Number.isFinite(dt)||ts.some((t,i)=>!Number.isFinite(t)||(i&&t<=ts[i-1]))||vs.some(v=>!Number.isFinite(v)))throw Error('FFT requiere un registro de tiempo válido.');
+ // A wide capture must use its entire duration, and all of its samples: with fewer, what is faster than they can tell shows up
+ // as a tone that is not there.
+ const count=Math.min(LONGEST,times.length),ts=times,vs=values,dt=(ts.at(-1)-ts[0])/(count-1);if(!(dt>0)||!Number.isFinite(dt)||ts.some((t,i)=>!Number.isFinite(t)||(i&&t<=ts[i-1]))||vs.some(v=>!Number.isFinite(v)))throw Error('FFT requiere un registro de tiempo válido.');
  const resampled=ts.length!==count||ts.some((t,i)=>Math.abs(t-(ts[0]+i*dt))>dt*1e-5),samples=resampled?Array.from({length:count},(_,i)=>interpolate(ts,vs,ts[0]+i*dt)):vs;
- const scale=Math.max(...samples.map(Math.abs)),normalized=samples.map(v=>scale?v/scale:0),mean=removeDC?normalized.reduce((s,v)=>s+v,0)/count:0,n=4*2**Math.ceil(Math.log2(count)),re=new Float64Array(n),im=new Float64Array(n);let gain=0;
+ const scale=samples.reduce((most,v)=>Math.max(most,Math.abs(v)),0),normalized=samples.map(v=>scale?v/scale:0),mean=removeDC?normalized.reduce((s,v)=>s+v,0)/count:0,n=(count<=4096?4:count<=16384?2:1)*2**Math.ceil(Math.log2(count)),re=new Float64Array(n),im=new Float64Array(n);let gain=0;
  for(let i=0;i<count;i++){const w=window==='hann'?.5-.5*Math.cos(2*Math.PI*i/count):1;gain+=w;re[i]=(normalized[i]-mean)*w;}
  for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){[re[i],re[j]]=[re[j],re[i]];}}
- for(let size=2;size<=n;size*=2){const angle=-2*Math.PI/size;for(let base=0;base<n;base+=size)for(let k=0;k<size/2;k++){const c=Math.cos(angle*k),s=Math.sin(angle*k),a=base+k,b=a+size/2,tr=c*re[b]-s*im[b],ti=s*re[b]+c*im[b];re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti;}}
+ const {c:cosines,s:sines}=turnsOf(n);for(let size=2;size<=n;size*=2){const each=n/size;for(let base=0;base<n;base+=size)for(let k=0;k<size/2;k++){const c=cosines[k*each],s=sines[k*each],a=base+k,b=a+size/2,tr=c*re[b]-s*im[b],ti=s*re[b]+c*im[b];re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti;}}
  const fs=1/dt,bins=Array.from({length:n/2+1},(_,k)=>{const amplitude=Math.hypot(re[k],im[k])*(k===0||k===n/2?1:2)/gain*scale;return {frequency:k*fs/n,amplitude,db:amplitude>0?20*Math.log10(amplitude):-Infinity};});
  // DC leakage is a window lobe, not another signal. Isolate AC for peak selection
  // while retaining the original one-sided DFT bins for display and export.

@@ -27,8 +27,8 @@ export class KicadImport{
   const name=bundle.name||bundle.sheets[0].name.replace(/\.[^.]+$/,''),{warnings=[],summary,...project}=importSchematic(bundle.sheets,name);
   this.load(project);
   for(const warning of warnings)this.log(warning,'warning');
-  this.toast(`Esquema abierto: ${name} · ${summary.modelled} de ${summary.parts} partes con modelo`);
-  return summary;
+  this.toast(`Esquema abierto: ${name} · ${summary.modelled} de ${summary.parts} partes con modelo${warnings.length?` · ${warnings.length===1?'1 aviso':warnings.length+' avisos'} en el Registro`:''}`);
+  return {...summary,...(warnings.length?{warnings}:{})};
  }
 }
 // Among files picked together the main sheet is the one no other sheet names.

@@ -80,11 +80,11 @@ export class AnalysisPanel{
   return all.filter(o=>this.selected.includes(key(o)));
  }
  subAnalysis(){
-  const kind=this.form.subType||'transient',sources=stimulusSources(this.project()).filter(c=>c.type!=='current');
+  const kind=this.form.subType||'transient',sources=stimulusSources(this.project());
   return `${this.selectField('subType','Analizar con',[['transient','Transitorio'],['ac','Respuesta en frecuencia'],['dc','Punto de operación']],{rerender:true})}${kind==='transient'?`<div class="analysis-pair">${this.field('duration','Duración')}${this.field('steps','Muestras')}</div>`:kind==='ac'?`${this.selectField('source','Estímulo',sources.map(c=>[c.id,c.ref+' · '+c.name]))}<div class="analysis-pair">${this.field('start','Desde (Hz)')}${this.field('stop','Hasta (Hz)')}</div>`:''}`;
  }
  renderForm(){
-  const p=this.project(),targets=sweepTargets(p).map(t=>[t.component+'|'+t.property,t.label]),sources=stimulusSources(p).filter(c=>['ac','funcgen','dc','battery','current'].includes(c.type)),net=availableOutputs(p,this.simulation()).filter(o=>o.kind==='node').map(o=>[o.component+'|'+o.terminal,o.label]),stimulus=sources.map(c=>[c.id,c.ref+' · '+c.name]);
+  const p=this.project(),targets=sweepTargets(p).map(t=>[t.component+'|'+t.property,t.label]),sources=stimulusSources(p).filter(c=>['ac','funcgen','dc','battery','pwl','current','isource'].includes(c.type)),net=availableOutputs(p,this.simulation()).filter(o=>o.kind==='node').map(o=>[o.component+'|'+o.terminal,o.label]),stimulus=sources.map(c=>[c.id,c.ref+' · '+c.name]);
   if(!this.form.source||!sources.some(c=>c.id===this.form.source))this.form.source=(sources.find(c=>['ac','funcgen'].includes(c.type))||sources[0])?.id||'';
   if(!this.form.target||!targets.some(t=>t[0]===this.form.target))this.form.target=(targets[1]||targets[0])?.[0]||'';
   if(!this.form.nodePositive||!net.some(n=>n[0]===this.form.nodePositive)){this.form.nodePositive=net[0]?.[0]||'';this.form.nodeNegative='';this.form.exclude='';this.theveninDefaults(p);}
@@ -92,11 +92,11 @@ export class AnalysisPanel{
   if(tone&&this.form.fundamental===defaults.fundamental)this.form.fundamental=String(tone);
   let body='';
   switch(this.tab){
-   case 'ac':body=`${this.selectField('source','Estímulo (1 V de AC)',stimulus)}<div class="analysis-pair">${this.field('start','Desde (Hz)')}${this.field('stop','Hasta (Hz)')}</div>${this.field('points','Puntos')}${this.outputsField()}`;break;
+   case 'ac':body=`${this.selectField('source','Estímulo (1 V de AC, o 1 A)',stimulus)}<div class="analysis-pair">${this.field('start','Desde (Hz)')}${this.field('stop','Hasta (Hz)')}</div>${this.field('points','Puntos')}${this.outputsField()}`;break;
    case 'noise':body=`${this.selectField('source','Referir a la entrada',stimulus)}<div class="analysis-pair">${this.field('start','Desde (Hz)')}${this.field('stop','Hasta (Hz)')}</div>${this.outputsField(false,{voltageOnly:true})}`;break;
    case 'dc':body=`${this.selectField('target','Barrer',targets)}<div class="analysis-pair">${this.field('dcStart','Desde')}${this.field('dcStop','Hasta')}</div><div class="analysis-pair">${this.field('dcPoints','Puntos')}${this.selectField('dcScale','Escala',[['linear','Lineal'],['log','Logarítmica']])}</div>${this.selectField('secondTarget','Segundo barrido (familia)',[['','Ninguno'],...targets],{rerender:true})}${this.form.secondTarget?`<div class="analysis-pair">${this.field('secondStart','Desde')}${this.field('secondStop','Hasta')}</div>${this.field('secondPoints','Curvas')}`:''}${this.outputsField()}`;break;
-   case 'parameter':body=`${this.selectField('target','Parámetro',targets)}${this.field('values','Valores','Separados por punto y coma, o por coma y espacio')}${this.subAnalysis()}${this.outputsField(false)}`;break;
-   case 'montecarlo':body=`${this.field('runs','Corridas')}<div class="analysis-triple">${this.field('tolR','R ±%')}${this.field('tolC','C ±%')}${this.field('tolL','L ±%')}</div>${this.selectField('distribution','Distribución',[['gaussian','Gaussiana (3σ = tolerancia)'],['uniform','Uniforme']])}${this.subAnalysis()}${this.outputsField(false)}`;break;
+   case 'parameter':body=`${this.selectField('target','Parámetro',targets)}${this.field('values','Valores','Separados por punto y coma, o por coma y espacio')}${this.subAnalysis()}${this.outputsField()}`;break;
+   case 'montecarlo':body=`${this.field('runs','Corridas')}<div class="analysis-triple">${this.field('tolR','R ±%')}${this.field('tolC','C ±%')}${this.field('tolL','L ±%')}</div>${this.selectField('distribution','Distribución',[['gaussian','Gaussiana (3σ = tolerancia)'],['uniform','Uniforme']])}${this.subAnalysis()}${this.outputsField()}`;break;
    case 'sensitivity':body=`${this.selectField('measure','Medir',[['dc','Valor de continua'],['ac','Ganancia a una frecuencia']],{rerender:true})}${this.form.measure==='ac'?`${this.selectField('source','Estímulo',stimulus)}${this.field('frequency','Frecuencia (Hz)')}`:''}${this.outputsField(false)}`;break;
    case 'fourier':body=`<div class="analysis-pair">${this.field('fundamental','Fundamental (Hz)')}${this.field('harmonics','Armónicos')}</div>${this.outputsField(false)}`;break;
    case 'thevenin':body=`${this.selectField('nodePositive','Nodo positivo',net)}${this.selectField('nodeNegative','Nodo negativo',[['','Referencia (0 V)'],...net])}${this.selectField('exclude','Retirar carga',[['','Ninguna'],...p.components.filter(c=>!['ground','netlabel','probe','note'].includes(c.type)).map(c=>[c.id,c.ref+' · '+c.name])])}<p class="analysis-note">Con semiconductores, RTH es el valor de pequeña señal en ese punto.</p>`;break;

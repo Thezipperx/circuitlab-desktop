@@ -26,8 +26,8 @@ export function cableReadings(wire,result){
  const last=result?.wireEffects?.[wire.id],whole=wire.cable&&result?.series?cableEffects({wires:[wire]},result.series).get(wire.id):null,effect=whole?{...whole,overloaded:whole.rms>whole.limit}:last;
  if(!effect)return '';
  if(!wire.cable)return Number.isFinite(effect.current)?`${fact('Corriente',n(effect.current,'A'))}${effect.overloaded?`<p class="fault-message">Supera los ${n(effect.limit,'A')} admisibles.</p>`:''}<p class="muted">Última muestra. Un cable ideal no tiene caída de tensión.</p>`:'<p class="muted">Forma un lazo de cables ideales: el reparto de la corriente no está determinado. Marcalo como cable real para conocerlo.</p>';
- const {resistance,limit}=cableModel(wire.cable);
- return `${fact('Corriente eficaz',n(effect.rms,'A'))}${fact('Pico',n(effect.peak,'A'))}${fact('Caída de tensión',n(effect.rms*resistance,'V'))}${fact('Se pierde',n(effect.power,'W'))}${effect.overloaded?`<p class="fault-message">Lleva más corriente que los ${n(limit,'A')} que admite: usá una sección mayor.</p>`:''}<p class="muted">Valores de la captura que se ve en el osciloscopio.</p>`;
+ const {limit}=cableModel(wire.cable);
+ return `${fact('Corriente eficaz',n(effect.rms,'A'))}${fact('Pico',n(effect.peak,'A'))}${fact('Caída entre sus extremos',n(effect.drop,'V'))}${fact('Se pierde',n(effect.power,'W'))}${effect.overloaded?`<p class="fault-message">Lleva más corriente que los ${n(limit,'A')} que admite: usá una sección mayor.</p>`:''}<p class="muted">${effect.pieces>1?`Se deriva en el camino y queda en ${effect.pieces} tramos: la corriente es la del que más lleva. `:''}Valores eficaces de la captura que se ve en el osciloscopio.</p>`;
 }
 /** What distinguishes a real cable in the drawing: a light core and its length and section. */
 export function cableDrawing(w,d,scale=1){

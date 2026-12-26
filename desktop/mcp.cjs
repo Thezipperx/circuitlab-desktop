@@ -133,7 +133,7 @@ function fit(value) {
   const whole = JSON.stringify(value);
   if (whole.length <= LIMIT) return whole;
   const keep = (list, room) => { let lo = 0, hi = list.length; while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (JSON.stringify(list.slice(0, mid)).length <= room) lo = mid; else hi = mid - 1; } return lo; };
-  const advice = 'Pedí menos con refs, sheet, signals, points o limit; para guardarlo entero, file.save o file.export.';
+  const advice = 'Pedí menos con refs, sheet, signals, points o limit; un programa, de a partes con from y lines; para guardarlo entero, file.save o file.export.';
   if (Array.isArray(value)) {
     const shown = keep(value, LIMIT - 400);
     return JSON.stringify({ truncated: { items: `${shown} de ${value.length}`, note: advice }, items: value.slice(0, shown) });
@@ -147,7 +147,16 @@ function fit(value) {
       if (room > 0) return JSON.stringify({ truncated: { ...truncated, note: advice }, ...cut });
     }
   }
-  return whole.slice(0, LIMIT) + ` …[recortado: ${whole.length} caracteres en total. ${advice}]`;
+  // With no list to shorten, it is a text that is long, as a program: it keeps its beginning, and the answer is still JSON.
+  const texts = value && typeof value === 'object' ? Object.entries(value).filter(([, v]) => typeof v === 'string').sort((a, b) => b[1].length - a[1].length) : [];
+  if (texts.length) {
+    const [key, long] = texts[0], rest = JSON.stringify({ truncated: { [key]: `${long.length} de ${long.length} caracteres`, note: advice }, ...value, [key]: '' }).length;
+    // What a character takes depends on it: a quote is two.
+    let lo = 0, hi = long.length;
+    while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (rest + JSON.stringify(long.slice(0, mid)).length <= LIMIT) lo = mid; else hi = mid - 1; }
+    if (lo > 0) return JSON.stringify({ truncated: { [key]: `${lo} de ${long.length} caracteres`, note: advice }, ...value, [key]: long.slice(0, lo) });
+  }
+  return JSON.stringify({ truncated: { characters: whole.length, note: advice }, beginning: whole.slice(0, LIMIT / 2) });
 }
 const text = value => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : fit(value) }] });
 // What a list of steps did: how many ran and which failed, unless every result is asked for.

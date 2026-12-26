@@ -87,7 +87,7 @@ function risingClock(d,pin,ground,rail){
 }
 
 // A source by formula: its two inputs and the clock. What is not a number counts as zero.
-const SIGNALS=['v1','v2','t'],signals={v1:0,v2:0,t:0};
+const SIGNALS=['v1','v2','t'],signals={v1:0,v2:0,t:0},NOTHING=new Set();
 const formula=(fn,v1,v2)=>{signals.v1=v1;signals.v2=v2;const y=fn(signals);return Number.isFinite(y)?y:0;};
 
 export function buildPro(component,context){
@@ -178,8 +178,8 @@ export function buildPro(component,context){
   }
   case 'bsource':{
    // One that does not look at the clock, or at one of its inputs, does not change with it.
-   const fn=remember(component,'formula',()=>cachedExpression(c.expression,SIGNALS)),{uses}=fn,v1=d.diff(0,3),v2=d.diff(1,3);signals.t=uses.has('t')?d.time||0:0;
-   const f=formula(fn,v1,v2),h=1e-4*(1+Math.abs(v1)+Math.abs(v2)),g1=uses.has('v1')?(formula(fn,v1+h,v2)-formula(fn,v1-h,v2))/(2*h):0,g2=uses.has('v2')?(formula(fn,v1,v2+h)-formula(fn,v1,v2-h))/(2*h):0;
+   const resting=dc&&c.dcValue!==undefined,fn=remember(component,'formula',()=>cachedExpression(c.expression,SIGNALS)),uses=resting?NOTHING:fn.uses,v1=d.diff(0,3),v2=d.diff(1,3);signals.t=uses.has('t')?d.time||0:0;
+   const f=resting?c.dcValue:formula(fn,v1,v2),h=1e-4*(1+Math.abs(v1)+Math.abs(v2)),g1=uses.has('v1')?(formula(fn,v1+h,v2)-formula(fn,v1-h,v2))/(2*h):0,g2=uses.has('v2')?(formula(fn,v1,v2+h)-formula(fn,v1,v2-h))/(2*h):0;
    d.input(0,3);d.input(1,3);
    d.branch(2,3,LOW_IMPEDANCE,f-g1*v1-g2*v2);
    if(g1)d.coupled(2,3,0,3,-LOW_IMPEDANCE*g1);

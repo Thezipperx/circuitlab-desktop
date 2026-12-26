@@ -9,7 +9,7 @@ import {FieldEdits} from '../dist/field-edits.mjs';
 import {numericSettings,settingValue,validateSettingInput} from '../dist/setting-inputs.mjs';
 import {catalog,byType,makeComponent,pins,format,parseValue} from '../dist/catalog.mjs';
 import {validateProject,validateProperty,validateRating} from '../dist/project.mjs';
-import {settingFields,captureSimulation,restoreSimulation} from '../dist/settings.mjs';
+import {settingFields,captureSimulation,restoreSimulation,temperatureOf} from '../dist/settings.mjs';
 import {ratingsOf,ratingLabels} from '../dist/ratings.mjs';
 import {snapPoint,magneticPosition,relocateWires} from '../dist/geometry.mjs';
 import {duplicate,control,controlFraction,controlValue} from '../dist/controls.mjs';
@@ -65,7 +65,7 @@ function editor(extra={}){
  }
  const p=fixture();
  ctx=vm.createContext({valueChanged,firmwareButton,firmwareEditor:{open(){},refresh(){}},$:get,document,project:p,selected:p.components[1].id,fieldEdits:new FieldEdits(),numericSettings,settingValue,validateSettingInput,
-  catalog,byType,makeComponent,pins,format,parseValue,validateProject,validateProperty,validateRating,settingFields,captureSimulation,restoreSimulation,
+  catalog,byType,makeComponent,pins,format,parseValue,validateProject,validateProperty,validateRating,settingFields,captureSimulation,restoreSimulation,temperatureOf,
   ratingsOf,ratingLabels,snapPoint,magneticPosition,relocateWires,duplicate,control,controlFraction,controlValue,componentBounds,localBounds,symbol,turnClass,modelStatus,modelSummary,modelDefinitions,
   structuredClone,crypto,performance:{now:()=>1000},Math,Number,JSON,esc:escapeHTML,
   undoStack:[],redoStack:[],revision:0,result:null,liveMode:false,liveState:null,liveTrace:null,pointer:null,magnet:null,

@@ -1,7 +1,10 @@
 import {channelRange} from './sampling.mjs';
 import {readingAt} from './packed-series.mjs';
+/** The current of one terminal is `i` and its number: i2 is the one that goes in by the second. */
+export const terminalQuantity=quantity=>{const m=/^i([1-9]\d{0,3})$/.exec(quantity||'');return m?Number(m[1])-1:null;};
 export function measure(reading,quantity='voltage'){
  if(!reading)return 0;
+ const terminal=terminalQuantity(quantity);if(terminal!==null)return reading.terminalCurrents?.[terminal]||0;
  if(quantity==='din')return (reading.pinVoltages?.[1]||0)-(reading.pinVoltages?.[2]||0);
  if(quantity==='dout')return (reading.pinVoltages?.[3]||0)-(reading.pinVoltages?.[2]||0);
  if(quantity==='data')return (reading.pinVoltages?.[2]||0)-(reading.pinVoltages?.[1]||0);
@@ -10,7 +13,7 @@ export function measure(reading,quantity='voltage'){
  if(quantity==='iw')return reading.terminalCurrents?.[2]||0;
  return reading[quantity]||0;
 }
-export const measurementUnit=q=>['current','iw'].includes(q)?'A':'V';
+export const measurementUnit=q=>['current','iw'].includes(q)||terminalQuantity(q)!==null?'A':'V';
 const extendedMeasurement={relay:[0,1,0],transformer:[2,3,0],motor:[0,1,0],ohmmeter:[0,1,0],crystal:[0,1,0],speaker:[0,1,0],buzzer:[0,1,0],servo:[0,1,0],connector:[0,1,0],dip:[0,1,0],jfet:[0,2,0],scr:[0,1,0],triac:[0,1,0],bridge:[1,3,0],optocoupler:[2,3,2],regulator:[1,2,1],'555':[2,0,2],dff:[4,7,6],counter:[4,3,4],mux:[6,-1,6],display:[0,-1,0],seven:[6,-1,6],adc:[0,3,0],dac:[4,6,7]};
 const digitalOutputs={wscontroller:[2],ws2812:[3],ws2811:[3],cd4017:[5,6,7,8,9,10,11,12,13,14,15],hc595:[7,8,9,10,11,12,13,14,15],hc165:[14,15],hc14:[3],dff:[4,5],counter:[4,5,6,7],mux:[6],seven:[6,7,8,9,10,11,12],adc:[4,5,6,7],'555':[2]};
 const digitalTypes=['wscontroller','cd4017','hc595','hc165','hc14','dff','counter','mux','seven','555','pulse','clock','logic','and','or','not','xor','nand','nor','xnor','buffer','comparator'];
@@ -44,7 +47,8 @@ export function scopeTraces(series,channels,operation='none',context={}){
  return {traces,compatible,incompatibility};
 }
 export function selectedTrace(traces,selection){const trace=selection==='M'?traces.find(t=>t.key==='M'):channelNames.includes(selection)?traces.find(t=>t.name===selection):null;return trace?.available===false?null:trace||null;}
-export function componentSignalLabel(channel,project){const c=project.components.find(c=>c.id===channel.id);if(!c)return 'Señal no disponible';if(['din','dout','data'].includes(channel.quantity)){const [p,n]=channel.quantity==='data'?[2,1]:[channel.quantity==='din'?1:3,2];return `V(${c.ref}.${p+1} ${channel.quantity.toUpperCase()}, ${c.ref}.${n+1} GND)`;}const output=['opamp','comparator','and','or','not','nand','nor','xor','xnor','buffer'].includes(c.type);if(extendedMeasurement[c.type]&&channel.quantity==='current')return `I(${c.ref}.${extendedMeasurement[c.type][2]+1})`;if(extendedMeasurement[c.type]&&channel.quantity==='voltage'){const [p,n]=extendedMeasurement[c.type];return `V(${c.ref}.${p+1}, ${n<0?'REF':c.ref+'.'+(n+1)})`;}if(channel.quantity==='current')return `I(${c.ref}.${output?'salida':c.type==='logic'?2:1})`;if(channel.quantity==='iw')return `I(${c.ref}.W)`;if(['aw','wb'].includes(channel.quantity))return `V(${c.ref}.${channel.quantity==='aw'?'A, '+c.ref+'.W':'W, '+c.ref+'.B'})`;if(output)return `V(${c.ref}.salida, REF)`;if(c.type==='probe')return `V(${c.ref}.1, REF)`;if(c.type==='logic')return `V(${c.ref}.2, ${c.ref}.1)`;return `V(${c.ref}.1, ${c.ref}.${['npn','pnp','nmos','pmos'].includes(c.type)?3:2})`;}
+export function componentSignalLabel(channel,project){const c=project.components.find(c=>c.id===channel.id);if(!c)return 'Señal no disponible';const terminal=terminalQuantity(channel.quantity);if(terminal!==null)return `I(${c.ref}.${terminalNames(c)[terminal]===undefined?terminal+1:terminalTag(c,terminal).slice(c.ref.length+1)})`;if(['din','dout','data'].includes(channel.quantity)){const [p,n]=channel.quantity==='data'?[2,1]:[channel.quantity==='din'?1:3,2];return `V(${c.ref}.${p+1} ${channel.quantity.toUpperCase()}, ${c.ref}.${n+1} GND)`;}const output=['opamp','comparator','and','or','not','nand','nor','xor','xnor','buffer'].includes(c.type);if(extendedMeasurement[c.type]&&channel.quantity==='current')return `I(${c.ref}.${extendedMeasurement[c.type][2]+1})`;if(extendedMeasurement[c.type]&&channel.quantity==='voltage'){const [p,n]=extendedMeasurement[c.type];return `V(${c.ref}.${p+1}, ${n<0?'REF':c.ref+'.'+(n+1)})`;}if(channel.quantity==='current')return `I(${c.ref}.${output?'salida':c.type==='logic'?2:1})`;if(channel.quantity==='iw')return `I(${c.ref}.W)`;if(['aw','wb'].includes(channel.quantity))return `V(${c.ref}.${channel.quantity==='aw'?'A, '+c.ref+'.W':'W, '+c.ref+'.B'})`;if(output)return `V(${c.ref}.salida, REF)`;if(c.type==='probe')return `V(${c.ref}.1, REF)`;if(c.type==='logic')return `V(${c.ref}.2, ${c.ref}.1)`;return `V(${c.ref}.1, ${c.ref}.${['npn','pnp','nmos','pmos'].includes(c.type)?3:2})`;}
 export function sharedRanges(traces,scale=null,offset=0,currentScale=null){const values=function*(unit){for(const t of traces)if(t.unit===unit)yield* t.values;};return Object.fromEntries([...new Set(traces.map(t=>t.unit))].map(unit=>[unit,channelRange(values(unit),unit==='A'?currentScale:scale,unit==='V'?offset:0)]));}
 import {choiceSignal,signalValues,signalLabel,anchorNode,netView} from './net-ui.mjs';
 import {compileExpression} from './expression.mjs';
+import {terminalNames,terminalTag} from './terminals.mjs';

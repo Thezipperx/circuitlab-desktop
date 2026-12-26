@@ -217,8 +217,8 @@ html:root body .inspector .muted{font-size:11px;line-height:1.5}
 /* ───────── Con poco ancho ───────── */
 /* Las pestañas se desplazan: los botones del panel quedan siempre a la vista. */
 html:root body .scope-window .instrument-heading{min-width:0}
-.dock-tabs{flex:0 1 auto;min-width:0;overflow:auto hidden;scrollbar-width:none}.dock-tabs::-webkit-scrollbar{display:none}
-.dock-tabs button{flex:none}
+html:root body .dock-tabs{flex:0 1 auto;min-width:0;overflow:auto hidden;scrollbar-width:none}.dock-tabs::-webkit-scrollbar{display:none}
+.scope-window .dock-tabs button{flex:none;padding:0 10px}
 html:root body .scope-window .instrument-heading>:not(.dock-tabs){flex:none}
 html:root body .statusbar>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .dock-pane[data-pane=advice]{container:piezas/inline-size}

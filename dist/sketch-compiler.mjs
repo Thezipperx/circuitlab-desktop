@@ -28,6 +28,8 @@ const buffers={sprintf:[0],snprintf:[0],strcpy:[0],strncpy:[0],strcat:[0],strnca
 // The methods of a serial port. The libraries reach any of them as __uart.method(port, …).
 export const portMethods={begin:[1,4],end:[0,0],print:[1,2],println:[0,2],write:[1,1],available:[0,0],read:[0,0],peek:[0,0],flush:[0,0],setRX:[1,1],setTX:[1,1],wait:[1,1]},SOFTWARE=100;
 for(const [method,[low,high]]of Object.entries(portMethods))apis['__uart.'+method]=[low+1,high+1];
+// How long a port waits for what it reads, in ms: with two arguments it is set.
+apis['__uart.limit']=[1,2];
 export const portCall=/^(?:Serial(\d?)|__uart)\.(\w+)$/;
 const moduleApis={'TimerOne.h':{'Timer1.initialize':[0,1],'Timer1.attachInterrupt':[1,2],'Timer1.detachInterrupt':[0,0],'Timer1.setPeriod':[1,1],'Timer1.start':[0,0],'Timer1.stop':[0,0]},'MsTimer2.h':{'MsTimer2.set':[2,2],'MsTimer2.start':[0,0],'MsTimer2.stop':[0,0]},'EEPROM.h':{'EEPROM.read':[1,1],'EEPROM.write':[2,2],'EEPROM.update':[2,2],'EEPROM.get':[2,2],'EEPROM.put':[2,2],'EEPROM.length':[0,0],'EEPROM.begin':[0,1],'EEPROM.commit':[0,0],'EEPROM.end':[0,0]}};
 export const allApis={...apis,...softApis,...Object.fromEntries(['','1','2','3'].flatMap(n=>Object.keys(portMethods).map(m=>['Serial'+n+'.'+m,portMethods[m]]))),...Object.assign({},...Object.values(moduleApis))};

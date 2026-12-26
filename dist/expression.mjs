@@ -7,7 +7,9 @@ const functions={
  exp:Math.exp,ln:Math.log,log:Math.log,log10:Math.log10,sqrt:Math.sqrt,abs:Math.abs,floor:Math.floor,ceil:Math.ceil,round:Math.round,sign:Math.sign,
  min:Math.min,max:Math.max,pow:Math.pow,atan2:Math.atan2,
  limit:(x,low,high)=>Math.max(low,Math.min(high,x)),
- u:x=>x>0?1:0,
+ u:x=>x>0?1:0,uramp:x=>Math.max(0,x),
+ // As SPICE calls them.
+ int:Math.trunc,nint:Math.round,sgn:Math.sign,arctan:Math.atan,pwr:(x,y)=>Math.abs(x)**y,pwrs:(x,y)=>Math.sign(x)*Math.abs(x)**y,ternary_fcn:(c,a,b)=>c?a:b,
 };
 const constants={pi:Math.PI,e:Math.E};
 // Each operator makes its own closure: a source by formula is worked out several times in every iteration.
@@ -33,8 +35,8 @@ function tokenize(text){
  return tokens;
 }
 
-/** The formula as a function of an object with its variables. Its `uses` says which ones it looks at. */
-export function compileExpression(text,variables=[]){
+/** The formula as a tree of {value}, {name}, {call, args} and {op, args}. `uses` says which variables it looks at. */
+export function parseExpression(text,variables=[]){
  if(typeof text!=='string'||!text.trim()||text.length>300)throw Error('Escribí una expresión de hasta 300 caracteres.');
  const tokens=tokenize(text),known=new Set(variables),uses=new Set();let at=0;
  const peek=()=>tokens[at],take=()=>tokens[at++];
@@ -43,40 +45,47 @@ export function compileExpression(text,variables=[]){
   const token=take();
   if(token===undefined)throw Error('La expresión está incompleta.');
   if(token==='('){const inner=ternary();expect(')');return inner;}
-  if(token==='-'){const inner=power();return made(s=>-inner(s),inner);}
+  if(token==='-')return {op:'-',args:[power()]};
   if(token==='+')return power();
-  if(token==='!'){const inner=power();return made(s=>inner(s)?0:1,inner);}
-  if(/^[\d.]/.test(token))return fixed(Number(token));
+  if(token==='!')return {op:'!',args:[power()]};
+  if(/^[\d.]/.test(token))return {value:Number(token)};
   if(/^[A-Za-z_]/.test(token)){
    if(peek()==='('){
-    const fn=token==='if'?null:Object.hasOwn(functions,token)?functions[token]:undefined;
-    if(fn===undefined)throw Error('Función desconocida: '+token+'.');
+    if(token!=='if'&&!Object.hasOwn(functions,token))throw Error('Función desconocida: '+token+'.');
     take();const args=[];
     if(peek()!==')')do{args.push(ternary());}while(peek()===','&&take());
     expect(')');
-    if(token==='if'){if(args.length!==3)throw Error('if necesita condición, valor si verdadero y valor si falso.');const [c,a,b]=args;return made(s=>c(s)?a(s):b(s),c,a,b);}
-    return made(applied(fn,args),...args);
+    if(token==='if'&&args.length!==3)throw Error('if necesita condición, valor si verdadero y valor si falso.');
+    return token==='if'?{op:'?',args}:{call:token,args};
    }
-   if(Object.hasOwn(constants,token))return fixed(constants[token]);
-   if(known.has(token)){uses.add(token);return s=>s[token];}
+   if(known.has(token)){uses.add(token);return {name:token};}
+   if(Object.hasOwn(constants,token))return {value:constants[token]};
    throw Error('Variable desconocida: '+token+'. Disponibles: '+variables.join(', ')+'.');
   }
   throw Error('Símbolo inesperado: '+token+'.');
  };
- const power=()=>{const base=primary();if(peek()==='^'||peek()==='**'){take();const exponent=power();return made(s=>Math.pow(base(s),exponent(s)),base,exponent);}return base;};
+ const power=()=>{const base=primary();if(peek()==='^'||peek()==='**'){take();return {op:'^',args:[base,power()]};}return base;};
  const climb=minimum=>{
   let left=power();
-  while(Object.hasOwn(binary,peek()??'')&&binary[peek()][0]>=minimum){
-   const [precedence,joined]=binary[take()],a=left,b=climb(precedence+1);
-   left=made(joined(a,b),a,b);
-  }
+  while(Object.hasOwn(binary,peek()??'')&&binary[peek()][0]>=minimum){const op=take();left={op,args:[left,climb(binary[op][0]+1)]};}
   return left;
  };
- const ternary=()=>{const test=climb(1);if(peek()!=='?')return test;take();const a=ternary();expect(':');const b=ternary();return made(s=>test(s)?a(s):b(s),test,a,b);};
- const root=ternary();
+ const ternary=()=>{const test=climb(1);if(peek()!=='?')return test;take();const a=ternary();expect(':');return {op:'?',args:[test,a,ternary()]};};
+ const tree=ternary();
  if(at<tokens.length)throw Error('Sobra «'+peek()+'» en la expresión.');
- root.uses=uses;return root;
+ return {tree,uses};
 }
+function closure(tree){
+ if(tree.name!==undefined){const {name}=tree;return s=>s[name];}
+ if(tree.value!==undefined)return fixed(tree.value);
+ const args=tree.args.map(closure),[a,b,c]=args;
+ if(tree.call)return made(applied(functions[tree.call],args),...args);
+ if(tree.op==='?')return made(s=>a(s)?b(s):c(s),a,b,c);if(tree.op==='^')return made(s=>Math.pow(a(s),b(s)),a,b);
+ if(args.length===1)return made(tree.op==='!'?s=>a(s)?0:1:s=>-a(s),a);
+ return made(binary[tree.op][1](a,b),a,b);
+}
+/** The formula as a function of an object with its variables. */
+export function compileExpression(text,variables=[]){const {tree,uses}=parseExpression(text,variables),root=closure(tree);root.uses=uses;return root;}
 
 const cache=new Map();
 export function cachedExpression(text,variables){

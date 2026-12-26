@@ -181,7 +181,10 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
   /** How far the calculation is, without waiting for a window that does not answer. */
   const progress = async () => { let timer; try { return await Promise.race([page().executeJavaScript('globalThis.circuitlab?.status?.()', true), new Promise(resolve => { timer = setTimeout(() => resolve(null), 1500); })]); } catch { return null; } finally { clearTimeout(timer); } };
 
-  let server = null, stopServer = null, hidden = false, idle = null;
+  let server = null, stopServer = null, hidden = false, idle = null, listen = null;
+  const servers = [];
+  /** The same window, also on the port that somebody else asks for. */
+  const also = async port => { if (servers.some(s => s.address()?.port === port)) return; await listen(port); };
   // Which assistants have used the window, and when: several may share one.
   const clients = new Map();
   /** Someone is looking at the window: from now on, only they close it. */
@@ -192,7 +195,7 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
     const token = crypto.randomBytes(24).toString('hex'), expected = Buffer.from('Bearer ' + token), file = path.join(profileRoot, 'automation.json');
     const authorized = header => { const given = Buffer.from(String(header || '')); return given.length === expected.length && crypto.timingSafeEqual(given, expected); };
     const wake = () => { if (!hidden) return; clearTimeout(idle); idle = setTimeout(() => activity.command ? wake() : quit(), IDLE_LIMIT); idle.unref?.(); };
-    server = http.createServer(async (request, response) => {
+    const answer = async (request, response) => {
       const send = (code, body) => { if (response.destroyed) return; response.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); response.end(JSON.stringify(body)); };
       // Whoever hangs up no longer wants what they asked for.
       const abort = new AbortController(); response.on('close', () => { if (!response.writableEnded) abort.abort(); });
@@ -225,8 +228,11 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
         }
         let body;
         try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return send(400, { ok: false, error: 'El cuerpo debe ser JSON.' }); }
-        if (request.url === '/run') { const reply = await run(body?.command, body?.args, abort.signal); return send(reply.ok ? 200 : 422, reply); }
-        const results = [], steps = Array.isArray(body?.commands) ? body.commands : [];
+        if (request.url === '/run') { if (typeof body?.command !== 'string') return send(400, { ok: false, error: 'Falta command: el cuerpo es {"command":…,"args":{…}}.' }); const reply = await run(body?.command, body?.args, abort.signal); return send(reply.ok ? 200 : 422, reply); }
+        const steps = body?.commands;
+        if (!Array.isArray(steps)) return send(400, { ok: false, error: `${steps === undefined ? 'Falta commands' : 'commands no es una lista'}: el cuerpo es {"commands":[{"command":…,"args":{…}}]}.${steps === undefined && body && typeof body === 'object' && Object.keys(body).length ? ' Trae: ' + Object.keys(body).slice(0, 8).join(', ') + '.' : ''}` });
+        if (body.continueOnError !== undefined && typeof body.continueOnError !== 'boolean') return send(400, { ok: false, error: 'continueOnError debe ser true o false.' });
+        const results = [];
         for (const step of steps) {
           if (abort.signal.aborted) break;
           const reply = await run(step?.command, step?.args, abort.signal);
@@ -235,16 +241,21 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
         }
         return send(200, { ok: results.length === steps.length && results.every(r => r.ok), results });
       } catch (error) { return send(500, { ok: false, error: error?.message || String(error) }); }
-    });
-    // A long simulation is a long answer, not a broken connection.
-    server.requestTimeout = 0;
-    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
+    };
+    listen = async wanted => {
+      const made = http.createServer(answer);
+      // A long simulation is a long answer, not a broken connection.
+      made.requestTimeout = 0;
+      await new Promise((resolve, reject) => { made.once('error', reject); made.listen(wanted, '127.0.0.1', resolve); });
+      servers.push(made); return made;
+    };
+    server = await listen(port);
     const info = { url: `http://127.0.0.1:${server.address().port}`, token, pid: process.pid, version: app.getVersion(), started: new Date().toISOString() };
     // Whoever reads it can drive the program, so on a shared machine it is only for its owner.
     await atomicWrite(file, JSON.stringify(info, null, 2), { mode: 0o600 });
     wake();
     // Sent away by the person, an assistant finds it written instead of waiting for a window that will not come.
-    stopServer = async ({ refuse = false } = {}) => { if (!server) return; const closing = server; server = null; clearTimeout(idle); closing.close(); closing.closeAllConnections?.(); await (refuse ? atomicWrite(file, JSON.stringify({ refused: true, pid: process.pid })) : fs.rm(file, { force: true })).catch(() => {}); };
+    stopServer = async ({ refuse = false } = {}) => { if (!server) return; server = null; clearTimeout(idle); for (const closing of servers.splice(0)) { closing.close(); closing.closeAllConnections?.(); } await (refuse ? atomicWrite(file, JSON.stringify({ refused: true, pid: process.pid })) : fs.rm(file, { force: true })).catch(() => {}); };
     // There is no time to wait for anything when the program ends: the file goes at once.
     app.on('will-quit', () => { void stopServer?.(); try { rmSync(file, { force: true }); } catch {} });
     return info;
@@ -267,7 +278,7 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
     return { ok, target };
   }
 
-  return { run, list, serve, script, state, shown, stop: async options => stopServer?.(options) };
+  return { run, list, serve, also, script, state, shown, stop: async options => stopServer?.(options) };
 }
 
 module.exports = { createAutomation };

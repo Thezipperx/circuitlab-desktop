@@ -249,9 +249,8 @@ void Stepper__step(int &turn, int &a, int &b, int &c, int &d, int &at, int32_t &
 };
 // Reading numbers and blocks from a serial port, with the waiting time of setTimeout().
 export const streamFunctions={names:/\.\s*(parseInt|parseFloat|readBytes|readBytesUntil|readString|readStringUntil|find|setTimeout|write)\s*\(/,source:`
-uint32_t Stream__limit = 1000;
-void Stream__setTimeout(int s, uint32_t t) { Stream__limit = t; }
-int Stream__next(int s) { if (!__uart.available(s)) __uart.wait(s, Stream__limit * 0.001); return __uart.peek(s); }
+void Stream__setTimeout(int s, uint32_t t) { __uart.limit(s, t); }
+int Stream__next(int s) { if (!__uart.available(s)) __uart.wait(s, __uart.limit(s) * 0.001); return __uart.peek(s); }
 int32_t Stream__parseInt(int s) {
   int c = Stream__next(s);
   while (c >= 0 && c != 45 && (c < 48 || c > 57)) { __uart.read(s); c = Stream__next(s); }
@@ -293,7 +292,17 @@ String Stream__readStringUntil(int s, char end) {
 }
 bool Stream__find(int s, const char *text) {
   int n = strlen(text), k = 0;
-  while (k < n) { int c = Stream__next(s); if (c < 0) return false; __uart.read(s); k = c == text[k] ? k + 1 : c == text[0] ? 1 : 0; }
+  while (k < n) {
+    int c = Stream__next(s); if (c < 0) return false;
+    __uart.read(s);
+    // What was read may still be the beginning of the text, further on: "AAB" is in "AAAB".
+    while (k && c != text[k]) {
+      int j = k - 1;
+      while (j) { int i = 0; while (i < j && text[i] == text[k - j + i]) i++; if (i == j) break; j--; }
+      k = j;
+    }
+    if (c == text[k]) k++;
+  }
   return true;
 }
 int Stream__write(int s, uint8_t *b, int n) { for (int k = 0; k < n; k++) __uart.write(s, b[k]); return n; }

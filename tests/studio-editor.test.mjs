@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeComponent,pins,catalog} from '../dist/catalog.mjs';
-import {simulate,netlist,topology} from '../dist/engine.mjs';
+import {simulate,topology} from '../dist/engine.mjs';
+import {netlist} from '../dist/spice-export.mjs';
 import {validateProject} from '../dist/project.mjs';
 import {loadExample,examples} from '../dist/examples.mjs';
 import {allItems,copyItems,itemsInBox,normalizeBox,pasteItems,removeItems,rigidWires,rotateGroup,translate} from '../dist/selection.mjs';
 import {designReview} from '../dist/design-rules.mjs';
 import {rankCommands,voltageColor} from '../dist/studio.mjs';
-import {dataRange,logTicks,niceTicks,resultCSV} from '../dist/plot.mjs';
+import {dataRange,logTicks,niceTicks,resultCSV,tickText} from '../dist/plot.mjs';
 import {sourceWaveform} from '../dist/sources.mjs';
 import {harmonicDistortion,pulseMetrics} from '../dist/measurements.mjs';
 import {availableOutputs,sweepTargets,thevenin} from '../dist/analysis.mjs';
@@ -140,8 +141,8 @@ test('Solo se ofrecen como barrido los valores que se pueden variar',()=>{
 
 test('Netlist SPICE incluye semiconductores, op-amps y fuentes controladas',()=>{
  const amp=netlist(loadExample('lab-ce-amp'));
- assert.match(amp,/^Q\S+ \d+ \d+ \d+ Q_npn/m);assert.match(amp,/\.model Q_npn_150 NPN\(BF=150/);assert.match(amp,/AC 1/);
- assert.match(netlist(loadExample('lab-opamp-inverting')),/^E\S+ \d+ 0 /m);
+ assert.match(amp,/^Q1 \S+ \S+ \S+ Q_npn/m);assert.match(amp,/\.model Q_npn_150 NPN\(BF=150/);assert.match(amp,/AC 1/);
+ assert.match(netlist(loadExample('lab-opamp-inverting')),/^XU1 0 \d+ \d+ CL_OPAMP A=100000 /m);
  assert.match(netlist(loadExample('component-cccs')),/^VF\S+_S /m);
  assert.doesNotMatch(netlist(loadExample('component-led')),/NO EXPORTADO/);
 });
@@ -163,6 +164,9 @@ test('El color de tensión sigue el signo y se apaga cerca de cero',()=>{
 
 test('Ejes del graficador',()=>{
  assert.deepEqual(niceTicks(0,10,5),[0,2,4,6,8,10]);
+ // Two marks never say the same, and noise in the last digits is not a wave.
+ for(const [low,high]of [[1.8854,1.8856],[-5.00002,-4.99998],[0,1e-9],[999.99,1000.01],[1.23456,1.23457]]){const ticks=niceTicks(low,high,4),said=ticks.map(t=>tickText(t,'V',ticks[1]-ticks[0]));assert.equal(new Set(said).size,ticks.length,said.join());}
+ const flat=dataRange([{name:'a',x:[0,1,2],y:[.0018854755206125543,.0018854755206125615,.0018854755206125593]}],new Set(),0,2);assert.ok(flat.max-flat.min>3e-4);
  assert.ok(niceTicks(-180,0,4,'°').every(t=>t%45===0));
  const {major,minor}=logTicks(10,1000);
  assert.deepEqual(major,[10,100,1000]);assert.equal(minor.length,16);
