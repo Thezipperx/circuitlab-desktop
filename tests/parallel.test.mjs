@@ -1,5 +1,5 @@
 // Long analyses on several threads: the same answer as on one, in the same order, and with the same errors.
-import test from 'node:test';
+import test,{after} from 'node:test';
 import assert from 'node:assert/strict';
 import {Worker as Thread} from 'node:worker_threads';
 import {AnalysisPool,threadsFor,cores} from '../dist/parallel.mjs';
@@ -10,10 +10,12 @@ import {AnalysisPanel} from '../dist/analysis-panel.mjs';
 import {buildProject} from '../dist/circuit-builder.mjs';
 
 const simulation={semiconductors:'physical',integration:'gear2',timestep:'adaptive',initialConditions:'zero',temperature:27};
+// The threads keep the process alive while a test waits for them. Any that a test left open is closed at the end, so that a failure does not hang the run.
+const threads=new Set();after(()=>Promise.all([...threads].map(t=>t.terminate())));
 /** The worker of the page, in a thread of Node. */
 function thread(){
  const boot=`const {parentPort}=require('node:worker_threads');const early=[];globalThis.self={postMessage:(m,l)=>parentPort.postMessage(m,l)};parentPort.on('message',data=>self.onmessage?self.onmessage({data}):early.push(data));import(${JSON.stringify(new URL('../dist/simulation-worker.mjs',import.meta.url).href)}).then(()=>{for(const data of early.splice(0))self.onmessage({data});});`;
- const t=new Thread(boot,{eval:true}),w={postMessage:m=>t.postMessage(m),terminate(){w.over=true;return t.terminate();},onmessage:null,onerror:null};t.on('message',data=>w.onmessage?.({data}));t.on('error',e=>w.onerror?.(e));t.unref();return w;
+ const t=new Thread(boot,{eval:true}),w={postMessage:m=>t.postMessage(m),terminate(){w.over=true;return t.terminate();},onmessage:null,onerror:null};t.on('message',data=>w.onmessage?.({data}));t.on('error',e=>w.onerror?.(e));threads.add(t);t.on('exit',()=>threads.delete(t));return w;
 }
 /** One that does the work when it is told to, to choose the order. */
 function manual(log){
