@@ -105,7 +105,7 @@ function evaluate(text,line,look){
 /** Turns the text of a program into the memory of the chip. */
 export function assemble(source,board){
  const chip=chipOf(board);if(!chip)fail('Esa placa no tiene un microcontrolador AVR',1);if(typeof source!=='string'||source.length>400000)fail('El programa es demasiado largo',1);
- const R=chip.registers,room=chip.flash>>1,ramStart=chip.ram-({atmega328p:2048,atmega2560:8192,atmega32u4:2560,attiny85:512}[chip.id])+1,rows=linesOf(source),all=rows.map(r=>r.text).join('\n');
+ const R=chip.registers,room=chip.flash>>1,{ramStart}=chip,rows=linesOf(source),all=rows.map(r=>r.text).join('\n');
  // Which of the two ways it is written in: what it includes says it, and if not, the words that only one of them has.
  const gnu=/^\s*#\s*include\b/m.test(all)||!/^\s*\.(?:include|cseg|dseg|eseg|def|device|db|dw)\b/im.test(all)&&/^\s*\.(?:global|globl|section|text|data|bss|comm|asciz|ascii|byte\s+\w+\s*,)\b|\b(?:lo8|hi8|_SFR_IO_ADDR)\s*\(/im.test(all),fold=gnu?n=>n:n=>n.toLowerCase();
  const included=gnu||/^\s*\.include\b/im.test(all),names=new Map(),symbols=new Map(),defines=new Map(),macros=new Map(),aliases=new Map(),warnings=[],globals=new Set();

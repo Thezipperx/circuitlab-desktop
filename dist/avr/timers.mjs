@@ -94,7 +94,7 @@ export class Timer{
  capture(s,t){if(t.from===2)return;this.sync(s,t);t.icr=t.count;this.raise(s,this.caught);}
  install(machine){
   const {units,regs,wide}=this,of=s=>s.t[this.index],{reads,writes}=machine,again=s=>{units.schedule(s);},before=(s,at)=>{units.serveTo(s,s.cycle-1);return at;};
-  reads[this.flags]=(s,at)=>{before(s);return s.m[at];};writes[this.flags]=(s,v,at)=>{units.serveTo(s,s.cycle-1);s.m[at]&=~v;};writes[this.mask]=(s,v,at)=>{s.m[at]=v;units.look(s);};
+  reads[this.flags]=(s,at)=>{before(s);if(this.caught)s.captures=true;return s.m[at];};writes[this.flags]=(s,v,at)=>{units.serveTo(s,s.cycle-1);s.m[at]&=~v;};writes[this.mask]=(s,v,at)=>{s.m[at]=v;units.look(s);};
   const setup=(s,v,at)=>{units.serveTo(s,s.cycle);s.m[at]=v;const t=of(s);this.setup(s,t);for(const c of this.channels){if(c.pin)units.drive(s,c.pin);if(c.not)units.drive(s,c.not);}again(s);};
   if(this.odd){writes[units.R.TCCR1]=setup;this.channels.push({name:'C',pin:null,not:null,at:units.R.OCR1C,flag:0});}
   else{writes[regs.A]=setup;writes[regs.B]=(s,v,at)=>{setup(s,wide?v&~32:v&15,at);if(!wide&&v&192)this.force(s,of(s),v);};if(wide)writes[regs.C]=(s,v)=>{this.force(s,of(s),v);again(s);};}
@@ -109,7 +109,7 @@ export class Timer{
    writes[at+1]=(s,v)=>{of(s).temp=v;};writes[at]=(s,v)=>{units.serveTo(s,s.cycle);const t=of(s);set(s,t,t.temp<<8|v);again(s);};
   };
   pair(regs.count,(s,t)=>{units.serveTo(s,s.cycle-1);this.sync(s,t,s.cycle-s.lag-1);return t.count;},(s,t,v)=>this.setCount(s,t,v));
-  pair(regs.icr,(s,t)=>t.icr,(s,t,v)=>{this.sync(s,t);t.icr=v;this.plan(s,t);});
+  pair(regs.icr,(s,t)=>{s.captures=true;return t.icr;},(s,t,v)=>{this.sync(s,t);t.icr=v;this.plan(s,t);});
   this.channels.forEach((c,i)=>pair(c.at,(s,t)=>t.v[3+i],(s,t,v)=>this.setCompare(s,t,i,v),true));
  }
 }

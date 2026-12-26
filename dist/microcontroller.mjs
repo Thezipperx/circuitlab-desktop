@@ -1,14 +1,12 @@
 import {answer,remember} from './device-core.mjs';
-import {compileSketch,advanceSketch} from './sketch-runtime.mjs';
-import {boardSpecs,boardPins,defaultSketches} from './mcu-board.mjs';
+import {advanceSketch} from './sketch-runtime.mjs';
+import {boardSpecs,boardPins} from './mcu-board.mjs';
 import {lineLevel,nextLineEdge,nextArrival} from './serial-line.mjs';
-import {compileMachine,machineExamples} from './avr/program.mjs';
-import {advanceChip} from './avr/runner.mjs';
+import {compileProgram,firstProgram} from './firmware-languages.mjs';
+import {advanceChip,serialAt} from './chip-runner.mjs';
 const compiledCache=new Map();
 const program=c=>remember(c,'program',()=>compiled(c));
-/** What a board runs while nobody has written another thing. */
-export const firstProgram=c=>machineExamples[c.language]?.(c.type)??defaultSketches[c.type];
-function compiled(c){const own=c.language==='asm'||c.language==='hex',source=c.firmware??firstProgram(c),key=c.type+':'+(own?c.language+':'+(c.clock||''):'')+source+':'+JSON.stringify(c.libraries||[]);if(compiledCache.has(key))return compiledCache.get(key);const p=own?compileMachine(source,c.type,c.language,c.clock):compileSketch(source,c.type,{libraries:c.libraries||[]});compiledCache.set(key,p);if(compiledCache.size>32)compiledCache.delete(compiledCache.keys().next().value);return p;}
+function compiled(c){const source=c.firmware??firstProgram(c.type,c.language),key=c.type+':'+(c.language?c.language+':'+(c.clock||'')+':':'')+source+':'+JSON.stringify(c.libraries||[]);if(compiledCache.has(key))return compiledCache.get(key);const p=compileProgram(c);compiledCache.set(key,p);if(compiledCache.size>32)compiledCache.delete(compiledCache.keys().next().value);return p;}
 function periodicLevel(time,frequency,duty){const cycles=time*frequency,whole=Math.round(cycles),tolerance=4*Number.EPSILON*Math.max(1,Math.abs(cycles)),phase=Math.abs(cycles-whole)<=tolerance?0:cycles-Math.floor(cycles);return phase<duty-tolerance?1:0;}
 export function gpioLevel(pin,time){if(pin.uart)return lineLevel(pin.uart,time);if(pin.dac!==null&&pin.dac!==undefined)return pin.dac;if(pin.tone){const t=pin.tone;if(t.until!==null&&t.until!==undefined&&time>=t.until)return 0;return periodicLevel(time-(t.started||0),t.frequency,.5);}if(pin.pwm){const {frequency,before,start=0}=pin.pwm,duty=before&&time<before.until-1e-12?before.duty:pin.pwm.duty;if(time<start-1e-12)return 0;return duty<=0?0:duty>=1?1:periodicLevel(time-start,frequency,duty);}return pin.digital?1:0;}
 // Preserve GPIO transitions at explicit waits and hardware PWM/tone edges.
@@ -100,7 +98,7 @@ export function buildMicrocontroller(c,context){
  const eeprom=runtime?.eeprom??prior.eeprom;
  d.next={powered,reset,bootTime,runtime,programRevision:c.programRevision||0,...(eeprom?{eeprom}:{})};d.voltage={p:s,n:g};d.currentPin=s;
  if(warnings.length||runtimeError)d.notes=[...warnings,runtimeError];
- d.show=()=>({powered,reset,board:b.name,running:!!active&&!runtime?.halted,uptime:runtime?.time||0,...(runtime?.machine?{cycles:runtime.cycles,asleep:runtime.asleep,restarts:runtime.restarts}:{}),serialOutput:runtime?.serialOutput||'',runtimeError,pins:runtime?.pins||{},budgetExhausted:runtime?.budgetExhausted||false,led:!!(active&&runtime.pins?.[b.ledPin]&&gpioLevel(runtime.pins[b.ledPin],now)),warnings:[...new Set(warnings)],dcFirmwareStopped:!!dc});
+ d.show=()=>({powered,reset,board:b.name,running:!!active&&!runtime?.halted,uptime:active&&runtime.machine?now:runtime?.time||0,...(runtime?.machine?{cycles:runtime.cycles,asleep:runtime.asleep,restarts:runtime.restarts}:{}),serialOutput:runtime?.machine?serialAt(compiled,runtime,now):runtime?.serialOutput||'',runtimeError,pins:runtime?.pins||{},budgetExhausted:runtime?.budgetExhausted||false,led:!!(active&&runtime.pins?.[b.ledPin]&&gpioLevel(runtime.pins[b.ledPin],now)),warnings:[...new Set(warnings)],dcFirmwareStopped:!!dc});
  // Its decisions come from the frozen levels, and what enters the equations changes only at a threshold.
  return d.describe(frozen?2:0);
 }

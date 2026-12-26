@@ -25,17 +25,18 @@ export class Units{
    if(t.spec.capture)this.ear(t.spec.capture,(s,level)=>{if(bit(s.m[t.regs.B],6)===level){t.capture(s,s.t[t.index]);this.schedule(s);}});
    if(t.spec.clock)this.ear(t.spec.clock,(s,level)=>{const q=s.t[t.index];if(q.ext&&(q.ext===7)===(level===1))t.tick(s,q);});
   }
+  for(const t of this.timers){if(t.spec.capture){const at=this.place(t.spec.capture);(this.catches??=[]).push(s=>s.m[t.mask]&t.caught||s.captures?at:null);}if(t.spec.clock){const at=this.place(t.spec.clock);(this.catches??=[]).push(s=>s.t[t.index].ext?at:null);}}
   // Outside interrupts: by level, or by one of the two edges or both.
   this.request=small?{flags:R.GIFR,mask:R.GIMSK,bits:[B.INTF0],on:[B.INT0]}:{flags:R.EIFR,mask:R.EIMSK};
-  const {flags,mask}=this.request;
+  const {flags,mask}=this.request;this.alert=[];
   chip.outside.forEach((pin,n)=>{
-   if(!pin)return;const place=small?6:n,sense=s=>small?s.m[R.MCUCR]&3:s.m[n<4?R.EICRA:R.EICRB]>>n%4*2&3,at=this.place(pin);
+   if(!pin)return;const place=small?6:n,sense=s=>small?s.m[R.MCUCR]&3:s.m[n<4?R.EICRA:R.EICRB]>>n%4*2&3,at=this.place(pin);this.alert.push(s=>bit(s.m[mask],place)||s.polls?at:null);
    this.source('INT'+n,s=>bit(s.m[mask],place)&&(sense(s)===0?!(s.pins[at.p]&at.mask):bit(s.m[flags],place)),s=>{s.m[flags]&=~(1<<place);});
    this.ear(pin,(s,level)=>{const how=sense(s);if(how===0){if(!level)this.look(s);}else if(how===1||level===(how===3?1:0))this.raise(s,flags,1<<place,mask);});
   });
   chip.changes.forEach((group,n)=>{
    const place=small?5:n,flag=small?R.GIFR:R.PCIFR,enable=small?R.GIMSK:R.PCICR,which=small?R.PCMSK:R['PCMSK'+n];this.source('PCINT'+n,s=>bit(s.m[flag],place)&bit(s.m[enable],place),s=>{s.m[flag]&=~(1<<place);});
-   group.forEach((pin,k)=>{if(pin)this.ear(pin,s=>{if(bit(s.m[which],k))this.raise(s,flag,1<<place,enable);});});
+   group.forEach((pin,k)=>{if(!pin)return;const at=this.place(pin);this.alert.push(s=>bit(s.m[which],k)&&(bit(s.m[enable],place)||s.polls)?at:null);this.ear(pin,s=>{if(bit(s.m[which],k))this.raise(s,flag,1<<place,enable);});});
   });
   this.source('WDT',s=>(s.m[this.wdt]&192)===192,s=>{s.m[this.wdt]&=s.m[this.wdt]&8?~192:~128;});this.wdt=R.WDTCSR??R.WDTCR;
   this.source('ADC',s=>(s.m[R.ADCSRA]&24)===24,s=>{s.m[R.ADCSRA]&=~16;});
@@ -45,6 +46,8 @@ export class Units{
   // Everything that has something to do at a cycle of its own.
   this.clocks=[...this.timers,...this.uarts.flatMap(u=>[u.sender,u.receiver]),...[this.spi,this.twi,this.usi].filter(Boolean)];
  }
+ /** The pins that do something by themselves, though the program does not read them: an interrupt, a capture or a clock. */
+ attend(s){for(const list of [this.alert,this.catches||[]])for(const of of list){const at=of(s);if(at)s.heard[at.p]|=at.mask;}}
  place(pin){if(pin.mask)return pin;const [letter,n]=pin,p=this.ports.indexOf(letter);return {p,n,mask:1<<n};}
  ear(pin,hear){const {p,n}=this.place(pin);this.ears[p][n].push(hear);}
  owner(pin,take){const {p,n}=this.place(pin);this.owners[p][n].push(take);}
@@ -67,7 +70,7 @@ export class Units{
  /** Everything starts again but what the memory holds. */
  reset(s,cause){
   const {R}=this,flags=s.m[R.MCUSR]|cause;s.m.fill(0,0x20,s.m.length>0x900?0x200:0x100);if(this.chip.small)s.m.fill(0,0x20,0x60);s.m[0x5d]=this.chip.ram&255;s.m[0x5e]=this.chip.ram>>8;s.pc=0;s.sreg=0;s.asleep=false;s.deep=0;s.check=0;s.need=null;s.alt.fill(0);
-  this.fresh(s);s.m[R.MCUSR]=flags;if(flags&8){s.m[this.wdt]|=8;this.arm(s);}for(let p=0;p<this.ports.length;p++)this.refresh(s,p);s.stop=true;s.restarts=(s.restarts||0)+1;
+  this.fresh(s);s.m[R.MCUSR]=flags;if(flags&8){s.m[this.wdt]|=8;this.arm(s);}for(let p=0;p<this.ports.length;p++)this.refresh(s,p);this.machine?.restart?.(s);s.stop=true;s.restarts=(s.restarts||0)+1;
  }
  note(s,text){if(!s.notes?.includes(text)&&(s.notes?.length??0)<8)s.notes=[...s.notes||[],text];}
 
@@ -206,6 +209,7 @@ export class Units{
   for(const t of this.timers)t.install(machine);for(const u of this.uarts)u.install(machine);this.spi?.install(machine);this.twi?.install(machine);this.usi?.install(machine);
   const again=(...list)=>{for(const at of list)if(at!==undefined)writes[at]=(s,v,q)=>{s.m[q]=v;this.look(s);};},clears=(...list)=>{for(const at of list)if(at!==undefined)writes[at]=(s,v,q)=>{s.m[q]&=~v;};};
   if(small){again(R.GIMSK);clears(R.GIFR);}else{again(R.EIMSK,R.PCICR,R.EICRA,R.EICRB);clears(R.EIFR,R.PCIFR);}
+  const flagged=small?[R.GIFR]:[R.EIFR,R.PCIFR];for(const at of flagged)if(at!==undefined){const old=reads[at];reads[at]=s=>{s.polls=true;return old?old(s,at):s.m[at];};}
   this.single=new Set([...where.map(w=>w.pin),...this.timers.map(t=>t.flags),small?R.GIFR:R.EIFR,small?undefined:R.PCIFR].filter(at=>at!==undefined));
   const control=R.MCUCR;writes[control]=(s,v)=>{s.m[control]=v;for(let p=0;p<this.ports.length;p++)this.refresh(s,p);this.look(s);};
   // Converter: its result waits for both halves to be read.

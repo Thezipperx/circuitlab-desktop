@@ -11,7 +11,7 @@ import {realParts,realPart} from './part-data.mjs';
 import {useAdvice} from './part-advice.mjs';
 import {boardSpecs} from './mcu-board.mjs';
 import {validateFirmwareData} from './firmware-data.mjs';
-import {compileSketch} from './sketch-compiler.mjs';
+import {compileProgram,firstProgram,languageOf,languagesOf} from './firmware-languages.mjs';
 import {libraryItems} from './library-ui.mjs';
 import {relocateWires,GRID} from './geometry.mjs';
 import {componentBounds} from './labels.mjs';
@@ -72,7 +72,7 @@ const fits=(type,part)=>!!findPart(type,part)||(realParts[type]||[]).some(p=>p.p
 const number=(key,value,sample)=>typeof value==='string'&&typeof sample==='number'?Number(parseValue(value).toPrecision(15)):typeof value==='boolean'?Number(value):value;
 /** Sets values of a component, its commercial model, its limits or its program; it is checked before it changes. */
 export function setFields(c,fields){
- const next={...c},{part,ratings,firmware,serialInput,libraries,...values}=fields;
+ const next={...c},{part,ratings,firmware,language,serialInput,libraries,...values}=fields;
  if(part!==undefined){
   if(part===null||part===''){delete next.part;}
   else{if(!fits(c.type,part))throw Error(`no hay un ${part} de tipo ${c.type}.${commercial(c.type).length?' Hay: '+commercial(c.type).join(', ')+'.':' Ese tipo no tiene modelos comerciales.'}`);Object.assign(next,useAdvice(next,{part}));}
@@ -80,7 +80,7 @@ export function setFields(c,fields){
  if(!byType[c.type])throw Error('no se puede cambiar.');
  const allowed=editable(next),sample=defaults(c);
  const checks=[];for(const [key,raw]of Object.entries(values).sort(([a],[b])=>(b==='value')-(a==='value'))){
-  if(!allowed.includes(key))throw Error(`no tiene la propiedad ${key}. Tiene: ${[...allowed,...(commercial(c.type).length?['part']:[]),...(boardSpecs[c.type]?['firmware']:[]),'ratings'].join(', ')}.`);
+  if(!allowed.includes(key))throw Error(`no tiene la propiedad ${key}. Tiene: ${[...allowed,...(commercial(c.type).length?['part']:[]),...(boardSpecs[c.type]?['firmware','language']:[]),'ratings'].join(', ')}.`);
   let value;try{value=number(key,raw,sample[key]??next[key]??(TEXTS.has(key)?undefined:0));}catch(error){throw Error(`${key}: ${error.message}`);}
   const changed=key==='value'&&value!==next.value;next[key]=value;if(changed)valueChanged(next);checks.push(key);
  }
@@ -90,9 +90,11 @@ export function setFields(c,fields){
   const limits=Object.keys(ratingDefaults(c.type));if(!ratings||typeof ratings!=='object')throw Error('ratings debe ser un objeto, como {"maxPower":2}.');next.ratings={...next.ratings};
   for(const [key,raw]of Object.entries(ratings)){if(!limits.includes(key))throw Error(limits.length?`no tiene el límite ${key}. Tiene: ${limits.join(', ')}.`:'no tiene límites que ajustar.');const value=key==='color'?raw:number(key,raw,0);validateRating(key,value);next.ratings[key]=value;}
  }
- if(firmware!==undefined||libraries!==undefined||serialInput!==undefined){
+ if(firmware!==undefined||libraries!==undefined||serialInput!==undefined||language!==undefined){
   if(!boardSpecs[c.type])throw Error('no lleva programa: solo las placas y los microcontroladores.');
-  if(libraries!==undefined)next.libraries=libraries;if(firmware!==undefined){compileSketch(String(firmware),c.type,{libraries:next.libraries||[]});next.firmware=String(firmware);next.serialInput='';next.programRevision=((c.programRevision||0)+1)%1e9;}
+  if(libraries!==undefined)next.libraries=libraries;// Another language without a program starts with the example of that language.
+  const changed=language!==undefined&&language!==languageOf(c);if(changed){next.language=language;validateFirmwareData({...next,firmware:undefined});if(language==='arduino')delete next.language;}
+  if(firmware!==undefined||changed){next.firmware=String(firmware??firstProgram(c.type,languageOf(next)));if(changed&&firmware===undefined&&!next.firmware)throw Error('hace falta el programa: firmware.');compileProgram(next);next.serialInput='';next.programRevision=((c.programRevision||0)+1)%1e9;}
   if(serialInput!==undefined)next.serialInput=String(serialInput);
   // A project with more than a board admits could not be saved nor opened again.
   validateFirmwareData(next);
@@ -177,7 +179,7 @@ export function describeParts(project,refs,{programs=false}={}){
    for(const key of new Set([...editable(sample),...editable(c)]))if(key!=='value'){const now=c[key]??defaults(c)[key];if(now!==undefined&&now!==(sample[key]??defaults(c)[key]))out[key]=now;}
    const usual={...ratingDefaults(c.type),...sample.ratings},own=Object.entries({...ratingDefaults(c.type),...c.ratings}).filter(([k,v])=>k in usual&&v!==usual[k]);if(own.length)out.ratings=Object.fromEntries(own);
   }
-  if(boardSpecs[c.type]&&(programs||long(c)<=SHORT)){if(c.firmware&&c.firmware!==sample.firmware)out.firmware=c.firmware;if(c.libraries?.length)out.libraries=c.libraries;if(c.serialInput)out.serialInput=c.serialInput;}
+  if(boardSpecs[c.type]&&(programs||long(c)<=SHORT)){if(c.language)out.language=c.language;if(c.firmware&&c.firmware!==sample.firmware)out.firmware=c.firmware;if(c.libraries?.length)out.libraries=c.libraries;if(c.serialInput)out.serialInput=c.serialInput;}
   const keyOf=(n,i)=>c.type==='kicadpart'?c.pinList?.[i]||String(i+1):terminalKey(c,i,top.cp[c.id]);
   if(own.length<=3&&new Set(own).size===own.length&&nets.every(Boolean))out.pins=nets;else{out.pins={};own.forEach((n,i)=>{if(nets[i])out.pins[keyOf(n,i)]??=nets[i];});}
   return out;
@@ -379,7 +381,7 @@ export function renamePart(before,ref,to){
 export function describeType(type){
  const c=makeComponent(partType(type),0,0,[]),d=byType[type],definition=modelDefinitions[type],fields={};
  for(const key of editable(c)){if(key==='value')continue;const f=definition?.fields?.[key];const real=(realInputs[type]||[]).find(([k])=>k===key),law=(lawInputs[type]||[]).find(([k])=>k===key);if(law&&!f&&c[key]===undefined){fields[key]={means:law[1],optional:true};continue;}fields[key]=real&&!f?{means:real[1],default:c[key]??0,...(real[3]?{options:Object.fromEntries(real[3].map((name,i)=>[i,name]))}:{})}:f?{means:f.label,default:c[key]??f.value,...(f.unit?{unit:f.unit}:{}),...(f.min>1e-300?{min:f.min}:{}),...(f.max<1e12?{max:f.max}:{})}:{default:c[key]};}
- return {type,name:d.name,category:d.category,...(definition?{about:definition.summary}:{}),simulated:d.model!=='symbol',terminals:terminalNames(c),...(d.model!=='symbol'&&(d.value||d.unit)?{value:{means:d.unit||'valor',default:d.value}}:{}),...(Object.keys(fields).length?{properties:fields}:{}),limits:ratingDefaults(type),...(commercial(type).length?{parts:commercial(type)}:{}),...(boardSpecs[type]?{program:'firmware: texto de un sketch de Arduino'}:{})};
+ return {type,name:d.name,category:d.category,...(definition?{about:definition.summary}:{}),simulated:d.model!=='symbol',terminals:terminalNames(c),...(d.model!=='symbol'&&(d.value||d.unit)?{value:{means:d.unit||'valor',default:d.value}}:{}),...(Object.keys(fields).length?{properties:fields}:{}),limits:ratingDefaults(type),...(commercial(type).length?{parts:commercial(type)}:{}),...(boardSpecs[type]?{program:'firmware: texto del programa',languages:languagesOf(type)}:{})};
 }
 export function searchTypes(text='',category){
  const found=kinds(text),numbers=byNumber(text),types=[...found,...numbers.keys()].filter((c,i,all)=>all.indexOf(c)===i&&(!category||c.category===category));

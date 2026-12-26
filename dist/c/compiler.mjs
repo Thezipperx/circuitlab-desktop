@@ -16,7 +16,7 @@ export class Compiler{
   this.t=tokens;this.end={k:'end',v:'el final del programa',line:tokens.at(-1)?.line??1};this.p=0;this.target=target;this.types=new Types(target.types);
   this.scopes=[new Map()];this.tags=[new Map()];this.functions=[];this.op=[];this.a=[];this.b=[];this.cost=[];this.lines=[];this.pool=[];this.natives=[];this.strings=new Map();this.writes=[];this.memory={};
   for(const [name,at]of Object.entries(target.memory))this.memory[name]={from:at,at};
-  this.fn=null;this.ready=null;this.breaks=[];this.continues=[];this.switches=[];this.warnings=[];this.spare=0;
+  this.fn=null;this.ready=null;this.narrow=false;this.breaks=[];this.continues=[];this.switches=[];this.warnings=[];this.spare=0;
  }
  // ---- Tokens ----
  peek(n=0){return this.t[this.p+n]??this.end;}
@@ -34,7 +34,7 @@ export class Compiler{
 
  // ---- Types as they are written ----
  attribute(into){
-  while(this.is('__attribute__')){this.take();this.expect('(');let level=1;while(level){const t=this.take();if(t.k==='end')fail('Falta cerrar __attribute__',t);if(t.v==='(')level++;else if(t.v===')')level--;else if(/^(?:__)?progmem(?:__)?$/.test(t.v))into.where='flash';else if(t.k==='str'&&/\.eeprom/.test(String.fromCharCode(...t.v)))into.where='eeprom';else if(t.k==='str'&&/rtc/.test(String.fromCharCode(...t.v)))into.where='kept';else if(/^(?:__)?packed(?:__)?$/.test(t.v))into.packed=true;}}
+  while(this.is('__attribute__')){this.take();this.expect('(');let level=1;while(level){const t=this.take();if(t.k==='end')fail('Falta cerrar __attribute__',t);if(t.v==='(')level++;else if(t.v===')')level--;else if(/^(?:__)?progmem(?:__)?$/.test(t.v))into.where='flash';else if(t.k==='str'&&/\.eeprom/.test(String.fromCharCode(...t.v)))into.where='eeprom';else if(t.k==='str'&&/rtc/.test(String.fromCharCode(...t.v)))into.where=this.memory.lasting&&/noinit/.test(String.fromCharCode(...t.v))?'lasting':'kept';else if(/^(?:__)?packed(?:__)?$/.test(t.v))into.packed=true;}}
   return into;
  }
  specifiers(){
@@ -67,20 +67,25 @@ export class Compiler{
   }
   this.attribute(extra);this.layout(s,list,extra.packed);return s;
  }
+ // Bit fields go one after another, but where types have to be aligned none of them covers more units of its type than the
+ // type itself: the rule of gcc.
  layout(s,list,packed){
-  const {types:T}=this,fields=[];let at=0,most=1,bits=null,size=0;const up=(v,n)=>Math.ceil(v/n)*n;
+  const {types:T}=this,fields=[];let at=0,most=1;const up=(v,n)=>Math.ceil(v/n)*n; // everything in bits
+  let size=0;
   for(const f of list){
-   if(f.type.size===null&&f.type.k!=='a')fail(`El campo «${f.name}» tiene un tipo incompleto`,this.peek());const align=packed?1:T.align(f.type),bytes=f.type.size??0;
+   if(f.type.size===null&&f.type.k!=='a')fail(`El campo «${f.name}» tiene un tipo incompleto`,this.peek());const align=packed?1:T.align(f.type),bytes=f.type.size??0;if(s.union)at=0;
    if(f.width!==undefined){
-    if(f.width===0){bits=null;continue;}
-    if(!bits||s.union||bits.used+f.width>bits.size*8||bits.size!==bytes){at=s.union?0:up(at,align);bits={at,used:0,size:bytes};at+=bytes;}
-    if(f.name)fields.push({name:f.name,type:f.type,off:bits.at,bit:bits.used,width:f.width});bits.used+=f.width;most=Math.max(most,align);size=Math.max(size,at);if(s.union)bits=null;continue;
+    const unit=align*8,whole=bytes*8;if(f.width>whole)fail(`El campo «${f.name}» tiene más bits que su tipo`,this.peek());if(f.width===0){at=up(at,T.align(f.type)*8);continue;}
+    if(!packed&&T.aligned&&Math.ceil((at%unit+f.width)/unit)>whole/unit)at=up(at,unit);
+    const off=Math.floor(at/unit)*align;let kind=kindOf(f.type);if(packed||!T.aligned){const need=at-off*8+f.width,k=[1,2,4,8].find(k=>need<=k*8);if(!k)fail(`El campo «${f.name}» queda partido en más de 8 bytes`,this.peek());kind=kindOf({k:'i',size:k,u:true});}
+    if(f.name)fields.push({name:f.name,type:f.type,kind,off,bit:at-off*8,width:f.width});at+=f.width;most=Math.max(most,align);size=Math.max(size,at);continue;
    }
-   bits=null;if(s.union)at=0;at=up(at,align);most=Math.max(most,align);
+   at=up(at,align*8);most=Math.max(most,align);const off=at/8;
    // What a structure without a name has belongs to the one around it.
-   if(!f.name&&f.type.k==='s')for(const q of f.type.fields)fields.push({...q,off:q.off+at});else fields.push({name:f.name,type:f.type,off:at});at+=bytes;size=Math.max(size,at);
+   if(!f.name&&f.type.k==='s')for(const q of f.type.fields)fields.push({...q,off:q.off+off});else fields.push({name:f.name,type:f.type,off});at+=bytes*8;size=Math.max(size,at);
   }
-  s.fields=fields;s.align=most;s.size=up(size,most);
+  const twice=fields.find((f,i)=>f.name&&fields.findIndex(q=>q.name===f.name)<i);if(twice)fail(`El campo «${twice.name}» está repetido`,this.peek());
+  s.fields=fields;s.align=most;s.size=up(Math.ceil(size/8),most);
  }
  enumeration(){
   this.take();this.attribute({});const t=this.peek(),name=t.k==='id'&&!this.is('{')?this.name().v:null,type={...this.types.int,name:name?'enum '+name:'enum'};
@@ -244,7 +249,7 @@ export class Compiler{
   if(t.v==='__func__'||t.v==='__FUNCTION__'||t.v==='__PRETTY_FUNCTION__'){const v=[...(this.fn?.name||'')].map(c=>c.charCodeAt(0));return {op:'str',v,type:T.array(T.char,v.length+1),at:t};}
   const special=this.builtin(t);if(special)return special;const s=this.look(t.v);if(!s){const hint=this.target.hint?.(t.v)||'';fail(`${this.is('(')?'No existe la función':'No existe'} «${t.v}»${hint}`,t);}
   if(s.kind==='enum')return this.num(s.value,s.type,t);if(s.kind==='type')fail(`«${t.v}» es un tipo`,t);if(s.kind==='fn'){return {op:'fn',fn:s.fn,type:s.type,at:t};}
-  if(s.type.size===null&&s.off===undefined&&s.type.k!=='a'&&s.at===undefined)fail(`«${t.v}» tiene un tipo incompleto`,t);return {op:'var',sym:s,type:s.type,at:t};
+  s.used=true;if(s.type.size===null&&s.off===undefined&&s.type.k!=='a'&&s.at===undefined)fail(`«${t.v}» tiene un tipo incompleto`,t);return {op:'var',sym:s,type:s.type,at:t};
  }
  builtin(t){
   const {types:T}=this;
@@ -254,6 +259,7 @@ export class Compiler{
    case 'va_end':case '__builtin_va_end':this.expect('(');this.assignment();this.expect(')');return {op:'cast',of:this.int(0,t),type:T.void,at:t};
    case 'va_copy':case '__builtin_va_copy':{this.expect('(');const a=this.assignment();this.expect(',');const b=this.assignment();this.expect(')');return this.assign(null,a,b,t);}
    case '__builtin_offsetof':{this.expect('(');const type=this.typeName();this.expect(',');let e={op:'*',of:this.num(0,T.pointer(type),t),type,at:t};this.t.splice(this.p,0,{...t,k:'op',v:'.'});e=this.after(e);this.expect(')');return this.cast(this.address(e),T.size_t);}
+   case '__builtin_pstr':{this.expect('(');let v=[];while(this.peek().k==='str')v=[...v,...this.take().v];this.expect(')');return this.num(this.text(v,'flash'),T.pointer({...T.char,constant:true}),t);}
    case '__builtin_expect':{this.expect('(');const e=this.assignment();this.expect(',');this.assignment();this.expect(')');return e;}
    case '__builtin_constant_p':{this.expect('(');const e=this.decay(this.assignment());this.expect(')');return this.int(+(e.op==='num'),t);}
    case '__builtin_types_compatible_p':{this.expect('(');const a=this.typeName();this.expect(',');const b=this.typeName();this.expect(')');return this.int(+same(a,b),t);}
@@ -289,7 +295,7 @@ export class Compiler{
   }
   return type;
  }
- member(f,out,off){if(f.width===undefined){this.initial(f.type,out,off+f.off);return;}const at=this.peek(),e=this.ready??this.assignment();this.ready=null;out.push({off:off+f.off,type:f.type,e:this.cast(e,f.type,false),bit:f.bit,width:f.width,at});}
+ member(f,out,off){if(f.width===undefined){this.initial(f.type,out,off+f.off);return;}const at=this.peek(),e=this.ready??this.assignment();this.ready=null;out.push({off:off+f.off,type:f.type,kind:f.kind,e:this.cast(e,f.type,false),bit:f.bit,width:f.width,at});}
  // .a.b[2] = value
  path(type,out,off){
   let first=null;for(;;){
@@ -302,7 +308,7 @@ export class Compiler{
   const list=[],q=this.initial(type,list),place=given??this.allocate(q.size,this.types.align(q),where),kept=new Map();
   for(const i of list){
    if(i.bytes){this.writes.push({where,at:place+i.off,bytes:i.bytes});continue;}const e=this.decay(i.e);if(e.op!=='num'){if(e.op==='*'&&e.of.op==='num'&&e.type.k==='s'){this.writes.push({where,at:place+i.off,from:e.of.v,size:e.type.size});continue;}fail('El valor inicial de una variable global tiene que ser constante',i.at);}
-   if(i.width!==undefined){const key=i.off,old=kept.get(key)??0n,mask=(1n<<BigInt(i.width))-1n;const v=old&~(mask<<BigInt(i.bit))|(BigInt(e.v)&mask)<<BigInt(i.bit);kept.set(key,v);this.writes.push({where,at:place+i.off,bytes:this.bytes(v,{...i.type,k:'i'})});continue;}
+   if(i.width!==undefined){for(let k=0,v=BigInt(e.v);k<i.width;k++,v>>=1n){const n=i.off*8+i.bit+k,at=n>>3;kept.set(at,(kept.get(at)??0)&~(1<<(n&7))|Number(v&1n)<<(n&7));this.writes.push({where,at:place+at,bytes:[kept.get(at)]});}continue;}
    this.writes.push({where,at:place+i.off,bytes:this.bytes(e.v,i.type)});
   }
   return {type:q,at:place};
@@ -354,7 +360,7 @@ export class Compiler{
   if(list.length===1&&!list[0].bytes&&list[0].type.k==='s'&&list[0].off===0){this.emit(OP.LEA,off);this.value(list[0].e);this.emit(OP.COPY,type.size);return;}
   // What is constant comes from one copy; the rest is written on top.
   const fixed=list.filter(i=>i.bytes||this.decay(i.e).op==='num'&&i.width===undefined),image=new Uint8Array(type.size);let some=false;for(const i of fixed){const b=i.bytes||this.bytes(this.decay(i.e).v,i.type);b.forEach((v,k)=>{image[i.off+k]=v;if(v)some=true;});}
-  if(some&&type.size>this.types.sizes.pointer*2){const from=this.text([...image].slice(0,-1),'data');void from;const place=this.image(image);this.emit(OP.LEA,off);this.push(place);this.emit(OP.COPY,type.size);}else{this.emit(OP.LEA,off);this.emit(OP.ZERO,type.size);if(some)for(const i of fixed)for(let k=0;k<(i.bytes?.length??0)||k===0&&!i.bytes;k++){if(i.bytes){if(i.bytes[k]){this.push(i.bytes[k]);this.store({mode:LOCAL,at:off+i.off+k},this.types.uchar,false);}}else if(Number(this.decay(i.e).v)){this.value(i.e);this.store({mode:LOCAL,at:off+i.off},i.type,false);}}}
+  if(some&&type.size>this.types.sizes.pointer*2){const place=this.image(image);this.emit(OP.LEA,off);this.push(place);this.emit(OP.COPY,type.size);}else{this.emit(OP.LEA,off);this.emit(OP.ZERO,type.size);if(some)for(const i of fixed)for(let k=0;k<(i.bytes?.length??0)||k===0&&!i.bytes;k++){if(i.bytes){if(i.bytes[k]){this.push(i.bytes[k]);this.store({mode:LOCAL,at:off+i.off+k},this.types.uchar,false);}}else if(Number(this.decay(i.e).v)){this.value(i.e);this.store({mode:LOCAL,at:off+i.off},i.type,false);}}}
   for(const i of list)if(!fixed.includes(i)){if(i.type.k==='s'){this.emit(OP.LEA,off+i.off);this.value(i.e);this.emit(OP.COPY,i.type.size);}else if(i.width!==undefined){this.emit(OP.LEA,off+i.off);this.value(i.e);this.bits(OP.STBF,i,false);}else{this.value(i.e);this.store({mode:LOCAL,at:off+i.off},i.type,false);}}
  }
  image(bytes){const at=this.allocate(bytes.length,this.types.aligned?8:1,'data');this.writes.push({where:'data',at,bytes:[...bytes]});return at;}
@@ -377,7 +383,7 @@ export class Compiler{
  place(e){const p=this.address(e);if(p.op==='num')return {mode:FIXED,at:p.v};if(p.op==='lea')return {mode:LOCAL,at:p.off};this.value(p);return {mode:STACK,at:0};}
  load(q,type,volatile=type.volatile){this.emit(q.mode===LOCAL?OP.LDL:q.mode===FIXED?OP.LDA:OP.LD,q.at,kindOf(type),{volatile});}
  store(q,type,keep,volatile=type.volatile){this.emit(q.mode===LOCAL?OP.STL:q.mode===FIXED?OP.STA:OP.ST,q.at,kindOf(type)|(keep?16:0),{volatile});}
- bits(op,f,keep){this.emit(op,this.keep({kind:kindOf(f.type),bit:f.bit,width:f.width,signed:!f.type.u}),keep?16:0);}
+ bits(op,f,keep){this.emit(op,this.keep({kind:f.kind,bit:f.bit,width:f.width,signed:!f.type.u,wide:isWide(f.type)}),keep?16:0);}
  /** Leaves the value of an expression on the stack; that of a structure is where it is. */
  value(e){
   if(e.at?.line&&!e.at.header)this.line=e.at.line;
@@ -388,9 +394,11 @@ export class Compiler{
     if(e.type.k==='s'){this.value(this.address(e));return;}if(e.type.k==='a'||e.type.k==='fn'){this.value(this.decay(e));return;}this.load(this.place(e),e.type);return;
    case '.':if(e.type.k==='s'){this.value(this.address(e));return;}if(e.type.k==='a'){this.value(this.decay(e));return;}if(e.field.width!==undefined){this.value(this.shift(this.address(e.of),e.field.off,this.types.pointer(e.type)));this.bits(OP.LDBF,e.field);return;}this.load(this.place(e),e.type);return;
    case 'fn':this.value(this.decay(e));return;
-   case 'cast':if(e.type.k==='v'){this.effect(e.of);return;}this.value(e.of);this.emit(OP.CAST,classOf(e.of.type),classOf(e.type));return;
-   case 'bin':this.value(e.a);this.value(e.b);this.arithmetic(e.o,classOf(e.type));return;
-   case 'cmp':this.value(e.a);this.value(e.b);this.emit(COMPARE[e.o],classOf(e.a.type));return;
+   case 'cast':{if(e.type.k==='v'){this.effect(e.of);return;}
+    // Only the low byte of the result is wanted: the chip does not work out the other one.
+    const old=this.narrow;this.narrow=e.type.k==='i'&&e.type.size===1&&e.of.type.k==='i'&&(old||['bin','neg'].includes(e.of.op)&&!['/','%','>>'].includes(e.of.o));this.value(e.of);this.narrow=old;this.emit(OP.CAST,classOf(e.of.type),classOf(e.type));return;}
+   case 'bin':{const old=this.narrow;if(['/','%','>>'].includes(e.o))this.narrow=false;this.value(e.a);this.value(e.b);this.arithmetic(e.o,classOf(e.type),e.b);this.narrow=old;return;}
+   case 'cmp':{const old=this.narrow;this.narrow=false;this.value(e.a);this.value(e.b);this.emit(COMPARE[e.o],classOf(e.a.type),0,{by:e.b.op==='num'?Number(e.b.v):null,small:e.a.op==='cast'&&e.a.of.type.size===1});this.narrow=old;return;}
    case '!':this.value(e.of);this.emit(OP.LNOT);return;case 'neg':this.value(e.of);this.emit(e.o==='-'?OP.NEG:OP.NOT,classOf(e.type));return;
    case '&&':case '||':{const no=this.branch(e,false);this.push(1);const end=[this.emit(OP.JMP)];this.patch(no);this.push(0);this.patch(end);return;}
    case '?':{const no=this.branch(e.test,false);if(e.type.k==='v')this.effect(e.a);else this.value(e.a);const end=[this.emit(OP.JMP)];this.patch(no);if(e.type.k==='v')this.effect(e.b);else this.value(e.b);this.patch(end);return;}
@@ -402,7 +410,7 @@ export class Compiler{
   }
   fail('Expresión inesperada',e.at);
  }
- arithmetic(o,c){this.emit(ARITHMETIC[o],c);}
+ arithmetic(o,c,b=null){const by=b?.op==='num'?Number(b.v):null;this.emit(ARITHMETIC[o],c,(o==='<<'||o==='>>')&&by===null?this.target.perBit?.(c)??0:0,{by,narrow:this.narrow});}
  /** The same without keeping its value. */
  effect(e){
   if(e.at?.line&&!e.at.header)this.line=e.at.line;
@@ -423,22 +431,26 @@ export class Compiler{
  }
  compound(e,keep){
   const {a,b,o,work}=e,c=classOf(work),own=classOf(a.type);
-  if(a.op==='.'&&a.field.width!==undefined){const at=this.shift(this.address(a.of),a.field.off,this.types.pointer(a.type));this.value(at);this.emit(OP.DUP);this.bits(OP.LDBF,a.field);if(own!==c)this.emit(OP.CAST,own,c);this.value(b);this.arithmetic(o,c);if(own!==c)this.emit(OP.CAST,c,own);this.bits(OP.STBF,a.field,keep);return;}
-  const q=this.place(a);
+  if(a.op==='.'&&a.field.width!==undefined){const at=this.shift(this.address(a.of),a.field.off,this.types.pointer(a.type));this.value(at);this.emit(OP.DUP);this.bits(OP.LDBF,a.field);if(own!==c)this.emit(OP.CAST,own,c);this.value(b);this.arithmetic(o,c,b);if(own!==c)this.emit(OP.CAST,c,own);this.bits(OP.STBF,a.field,keep);return;}
+  const q=this.place(a),old=this.narrow;this.narrow=a.type.k==='i'&&a.type.size===1&&!['/','%','>>'].includes(o);
   // One bit of a low register: the chip changes it alone, with one instruction.
   if(q.mode===FIXED&&!keep&&this.target.oneBit?.(q.at)&&a.type.size===1&&b.op==='num'){const v=Number(b.v)&255;if(o==='|'&&v&&!(v&v-1)){this.emit(OP.SBI,q.at,v);return;}if(o==='&'&&~v&255&&!((~v&255)&(~v&255)-1)){this.emit(OP.CBI,q.at,~v&255);return;}}
-  if(q.mode===STACK)this.emit(OP.DUP);this.load(q,a.type);if(own!==c)this.emit(OP.CAST,own,c);this.value(b);this.arithmetic(o,c);if(own!==c)this.emit(OP.CAST,c,own);this.store(q,a.type,keep);
+  if(q.mode===STACK)this.emit(OP.DUP);this.load(q,a.type);if(own!==c)this.emit(OP.CAST,own,c);this.value(b);this.arithmetic(o,c,b);this.narrow=old;if(own!==c)this.emit(OP.CAST,c,own);this.store(q,a.type,keep);
  }
  stepped(e,keep){
-  const {of,by,post}=e;if(of.op==='.'&&of.field.width!==undefined){this.compound({a:of,b:this.cast(this.int(by,e.at),this.types.int),o:'+',work:this.types.int},keep);if(keep&&post){this.push(by);this.arithmetic('-',classOf(of.type));}return;}
+  const {of,by,post}=e;if(of.op==='.'&&of.field.width!==undefined){const work=this.types.common(of.type,this.types.int);this.compound({a:of,b:this.cast(this.int(by,e.at),work),o:'+',work},keep);if(keep&&post){this.push(isWide(of.type)?BigInt(by):by);this.arithmetic('-',classOf(of.type));}return;}
   this.value(this.address(of));this.emit(OP.INC,by,kindOf(of.type)|(keep?16:0)|(post?32:0),{volatile:of.type.volatile,local:this.address(of).op==='lea'});
  }
  called(e){
-  const {f,args}=e;if(e.type.k==='s')this.emit(OP.LEA,e.off);for(const a of args)this.value(a);const n=args.length+(e.type.k==='s'?1:0);
-  if(f.op==='num'&&f.fn){if(f.fn.native||f.fn.entry<0&&this.target.natives.has(f.fn.name)){let i=this.natives.indexOf(f.fn.name);if(i<0)i=this.natives.push(f.fn.name)-1;this.emit(OP.NATIVE,i,n);}else this.emit(OP.CALL,f.fn.index,n);}
+  const {f,args}=e;if(e.type.k==='s')this.emit(OP.LEA,e.off);const n=args.length+(e.type.k==='s'?1:0);
+  // Some compilers work the arguments out from the last one: it shows when more than one of them does something.
+  if(this.target.lastFirst&&args.filter(a=>this.acts(a)).length>1){for(const a of [...args].reverse())this.value(a);this.emit(OP.TURN,args.length);}else for(const a of args)this.value(a);
+  if(f.op==='num'&&f.fn){if(f.fn.native||f.fn.entry<0&&this.target.natives.has(f.fn.name)){let i=this.natives.indexOf(f.fn.name);if(i<0)i=this.natives.push(f.fn.name)-1;this.emit(OP.NATIVE,i,n|(e.type.k==='v'?0:64));if(isScalar(e.type)&&!isPointer(e.type)){const c=classOf(e.type);if(c!==CLASS.f64){this.emit(OP.CAST,CLASS.f64,c);this.cost[this.cost.length-1]=0;}}}else this.emit(OP.CALL,f.fn.index,n);}
   else{this.value(f);this.emit(OP.CALLI,0,n);}
   if(e.type.k==='s')this.emit(OP.LEA,e.off);
  }
+ /** Whether working out an expression changes something, or depends on when it is done. */
+ acts(e){return !!e&&typeof e==='object'&&(['=','op=','step','call','code','arg'].includes(e.op)||!!e.type?.volatile||[e.a,e.b,e.of,e.test].some(q=>q&&this.acts(q)));}
  /** Jumps when an expression is true, or false. Returns what has to be patched with the place to go. */
  branch(e,when){
   e=this.decay(e);if(e.op==='num')return !!Number(e.v)===when?[this.emit(OP.JMP)]:[];if(e.op==='!')return this.branch(e.of,!when);
@@ -488,7 +500,7 @@ export class Compiler{
  finish(){
   for(const f of this.missing())fail(`Falta la función «${f.name}»: está declarada y se usa, pero nadie la escribió`,f.used);
   for(const [name,s]of this.scopes[0])if(s.kind==='var'&&s.pending&&s.used)fail(`«${name}» está declarada con extern y nadie la define`,s.line);
-  return {op:Uint8Array.from(this.op),a:Int32Array.from(this.a),b:Int32Array.from(this.b),cost:Float64Array.from(this.cost),lines:Uint32Array.from(this.lines),pool:this.pool,functions:this.functions.map(f=>({name:f.name,entry:f.entry,frame:f.frame,params:f.type.params.length+(f.type.ret.k==='s'?1:0),more:f.type.more,returns:f.type.ret.k!=='v'&&f.type.ret.k!=='s'})),natives:this.natives,writes:this.writes,memory:this.memory,warnings:this.warnings,symbols:new Map([...this.scopes[0]].filter(([,s])=>s.kind==='var'&&s.at!==undefined).map(([name,s])=>[name,{at:s.at,type:s.type,where:s.where||'data'}]))};
+  return {op:Uint8Array.from(this.op),a:Int32Array.from(this.a),b:Int32Array.from(this.b),cost:Float64Array.from(this.cost),lines:Uint32Array.from(this.lines),pool:this.pool,types32:this.types.aligned&&this.types.sizes.int===4,functions:this.functions.map(f=>({name:f.name,entry:f.entry,frame:this.types.aligned?Math.ceil(f.frame/8)*8:f.frame,params:f.type.params.length+(f.type.ret.k==='s'?1:0),more:f.type.more,returns:f.type.ret.k!=='v'&&f.type.ret.k!=='s'})),natives:this.natives,writes:this.writes,memory:this.memory,warnings:this.warnings,symbols:new Map([...this.scopes[0]].filter(([,s])=>s.kind==='var'&&s.at!==undefined).map(([name,s])=>[name,{at:s.at,type:s.type,where:s.where||'data'}]))};
  }
 }
 export {CLASS};

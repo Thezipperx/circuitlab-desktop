@@ -25,7 +25,7 @@ export class Uart{
  wait(s,u){const step=s.watch[this.tx.p]&this.tx.mask?u.step+1:u.size;u.due=u.at+step*this.bit(s);u.step=step;}
  sent(s){
   const u=s.u[this.index];if(u.step<u.size){this.turn(s,u.frame>>u.step&1);this.wait(s,u);return;}
-  if(this.index===0)s.text=(s.text+String.fromCharCode(u.byte&255)).slice(-TEXT);const end=u.at+u.size*this.bit(s);
+  if(this.index===0){const letter=String.fromCharCode(u.byte&255);s.text=(s.text+letter).slice(-TEXT);s.told?.push([s.cycle,letter]);}const end=u.at+u.size*this.bit(s);
   if(u.wait>=0){const byte=u.wait;u.wait=-1;s.m[this.A]|=32;this.send(s,byte,end);if(s.m[this.B]&32)this.units.look(s);return;}
   u.at=-1;u.due=Infinity;this.turn(s,1);s.m[this.A]|=64;if(s.m[this.B]&64)this.units.look(s);
  }

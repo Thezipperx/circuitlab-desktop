@@ -101,7 +101,7 @@ char*strerror(int e);
 int abs(int v); long labs(long v); int atoi(const char*s); long atol(const char*s); double atof(const char*s); long strtol(const char*s,char**e,int b); unsigned long strtoul(const char*s,char**e,int b); long long strtoll(const char*s,char**e,int b); unsigned long long strtoull(const char*s,char**e,int b); double strtod(const char*s,char**e); float strtof(const char*s,char**e);
 void*malloc(size_t n); void*calloc(size_t n,size_t s); void*realloc(void*p,size_t n); void free(void*p); int rand(void); void srand(unsigned int s); long random(void); void srandom(unsigned long s); void abort(void); void exit(int c);
 char*itoa(int v,char*s,int b); char*utoa(unsigned int v,char*s,int b); char*ltoa(long v,char*s,int b); char*ultoa(unsigned long v,char*s,int b); char*dtostrf(double v,signed char w,unsigned char p,char*s); char*dtostre(double v,char*s,unsigned char p,unsigned char f);
-void qsort(void*b,size_t n,size_t s,int(*f)(const void*,const void*)); void*bsearch(const void*k,const void*b,size_t n,size_t s,int(*f)(const void*,const void*));
+void __swap(char*a,char*b,size_t n); void qsort(void*b,size_t n,size_t s,int(*f)(const void*,const void*)); void*bsearch(const void*k,const void*b,size_t n,size_t s,int(*f)(const void*,const void*));
 typedef struct{int quot;int rem;}div_t; typedef struct{long quot;long rem;}ldiv_t; div_t div(int a,int b); ldiv_t ldiv(long a,long b);
 #ifdef __AVR__
 #define RAND_MAX 0x7FFF
@@ -178,10 +178,10 @@ export const formatOf=(vm,s,at,values)=>formatted(vm,s,vm.text(s,at),listOf(valu
 
 // ---- Memory that is asked for ------------------------------------------------------------------------------------
 // The blocks are kept beside the memory: [place, size] in their order. Writing out of one does not break the others.
-function allocate(vm,s,n){
+export function allocate(vm,s,n){
  if(!(n>0))n=1;n=Math.ceil(n/vm.heapStep)*vm.heapStep;let at=vm.heapFrom(s),i=0;const blocks=s.heap||[];
  for(;i<blocks.length;i++){if(blocks[i][0]-at>=n+vm.heapStep)break;at=blocks[i][0]+blocks[i][1]+vm.heapStep;}
- if(at+n>vm.heapEnd(s))return 0;s.heap=[...blocks.slice(0,i),[at,n],...blocks.slice(i)];return at;
+ if(at+n>vm.heapEnd(s))return 0;s.heap=[...blocks.slice(0,i),[at,n],...blocks.slice(i)];vm.grow?.(s,at+n);return at;
 }
 const sizeOf=(s,at)=>s.heap?.find(b=>b[0]===at)?.[1]??0;
 function release(vm,s,at){if(!at)return;if(!sizeOf(s,at))throw new Halt('free() recibió algo que malloc() no dio, o que ya se había liberado');s.heap=s.heap.filter(b=>b[0]!==at);}
@@ -190,7 +190,7 @@ function release(vm,s,at){if(!at)return;if(!sizeOf(s,at))throw new Halt('free() 
 const kinds={isalpha:/[A-Za-z]/,isdigit:/\d/,isalnum:/[A-Za-z0-9]/,isspace:/[ \t\n\v\f\r]/,isupper:/[A-Z]/,islower:/[a-z]/,ispunct:/[!-/:-@[-`{-~]/,isprint:/[ -~]/,isgraph:/[!-~]/,iscntrl:/[\x00-\x1f\x7f]/,isxdigit:/[0-9A-Fa-f]/,isblank:/[ \t]/};
 const maths={sin:Math.sin,cos:Math.cos,tan:Math.tan,asin:Math.asin,acos:Math.acos,atan:Math.atan,atan2:Math.atan2,sinh:Math.sinh,cosh:Math.cosh,tanh:Math.tanh,exp:Math.exp,exp2:x=>2**x,log:Math.log,log10:Math.log10,log2:Math.log2,pow:Math.pow,sqrt:Math.sqrt,cbrt:Math.cbrt,hypot:Math.hypot,floor:Math.floor,ceil:Math.ceil,round:x=>Math.sign(x)*Math.floor(Math.abs(x)+.5),trunc:Math.trunc,fabs:Math.abs,fmod:(x,y)=>x%y,fmin:Math.min,fmax:Math.max};
 /** Every native has the machine, the state and its arguments. `cycles` is what it takes in the chip, for its arguments. */
-export function library({float=false}={}){
+export function library(){
  const out=new Map(),add=(name,run)=>out.set(name,run),busy=(vm,s,n)=>vm.busy(s,n),byte=(vm,s,at)=>vm.byte(s,at);
  for(const [name,test]of Object.entries(kinds))add(name,(vm,s,c)=>c>=0&&c<256&&test.test(String.fromCharCode(c))?1:0);
  const signed=(vm,b)=>vm.charSigned?b<<24>>24:b,length=(vm,s,at,most=65535)=>{let n=0;while(n<most&&byte(vm,s,at+n))n++;return n;};
@@ -228,9 +228,10 @@ export function library({float=false}={}){
  // Memory and the rest.
  add('malloc',(vm,s,n)=>{busy(vm,s,100*vm.pace);return allocate(vm,s,n);});add('calloc',(vm,s,n,k)=>{const at=allocate(vm,s,n*k);if(at)vm.put(s,at,new Uint8Array(n*k));busy(vm,s,(100+4*n*k)*vm.pace);return at;});add('free',(vm,s,a)=>{busy(vm,s,80*vm.pace);release(vm,s,a);});
  add('realloc',(vm,s,a,n)=>{if(!a)return allocate(vm,s,n);const old=sizeOf(s,a),at=allocate(vm,s,n);if(at){copy(vm,s,at,a,Math.min(old,n));release(vm,s,a);}return at;});
- const chance=(s,most)=>{s.random=(s.random||1)*48271%2147483647;return s.random%most;};add('rand',(vm,s)=>{busy(vm,s,120*vm.pace);return chance(s,vm.wordBits===16?32768:2147483647);});add('random',(vm,s)=>chance(s,2147483647));for(const n of ['srand','srandom'])add(n,(vm,s,v)=>{s.random=Math.abs(v)%2147483647||1;});
+ // The series of each library, so that a program gives the same numbers as in the chip.
+ const chance=(s,most)=>{s.random=(s.random||1)*16807%2147483647;return s.random%most;};add('rand',(vm,s)=>{busy(vm,s,700*vm.pace);if(vm.wordBits===16)return chance(s,32768);const x=BigInt.asUintN(64,(s.series??1n)*6364136223846793005n+1n);s.series=x;return Number(x>>32n&0x7fffffffn);});add('random',(vm,s)=>chance(s,2147483647));for(const n of ['srand','srandom'])add(n,(vm,s,v)=>{s.random=v%2147483647||123459876;s.series=BigInt(v);});
  for(const n of ['abort','exit'])add(n,(vm,s)=>vm.ended(s));add('__assert_failed',(vm,s,t,l)=>{throw new Halt(`No se cumple assert(${vm.text(s,t)}) en la línea ${l}`);});
- void float;return out;
+ return out;
 }
 /** sscanf, with what is used of it. */
 function scanned(vm,s,text,format,to){

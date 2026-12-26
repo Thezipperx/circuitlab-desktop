@@ -386,6 +386,8 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  const finest=finer<1?1024:256;
  const paced=adaptive&&cs.some(c=>['capacitor','electrolytic','inductor'].includes(c.type));let pace=Infinity,shorter=Infinity;
  let protocolTime=startTime,protocolSteps=0,mcuSettlement=Infinity;const protocolLimit=100000;
+ // A program written for its chip counts cycles: it has to see the edge of a source at its instant, not at the end of the step.
+ const cycled=agendaMCU&&boards.some(c=>c.language);
  const runProtocolTo=target=>{let cut=Infinity;const span=target-protocolTime;if(locating)newSpan(protocolTime,target);if(paced)pace=Math.min(pace,span);
   while(protocolTime<target){const tolerance=16*Number.EPSILON*Math.max(1,Math.abs(protocolTime),Math.abs(target));let event=Infinity;
    for(const part of protocolParts){if(broken(part))continue;const next=nextProtocolEventTime(part.c,stateOf(part),protocolTime,false);
@@ -400,8 +402,8 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
     next=Math.min(next,protocolTime+(uncertain?10e-9:50e-9));
    }
    if(paced)next=Math.min(next,protocolTime+pace);
-   next=Math.min(next,protocolTime+shorter,cut,landing>protocolTime?landing:Infinity);if(lines.length)next=Math.min(next,protocolTime+sloping(protocolTime,span));let reset=false;
-   if(switchers.length||noises.length||lines.length||waiting.length||(paced||watched.length)&&(periodic.length||watched.length&&few&&carriers.length)){const edge=nextEdge(protocolTime,next,1e-12);if(edge<next&&edge<=protocolTime+longestStep)reset=ramp;next=Math.min(next,protocolTime+longestStep,edge<Infinity?edge:next);}next=Math.min(next,protocolTime+resonantStep);
+   next=Math.min(next,protocolTime+shorter,cut,landing>protocolTime?landing:Infinity);if(lines.length)next=Math.min(next,protocolTime+sloping(protocolTime,span));let reset=false,struckEdge=Infinity;
+   if(switchers.length||noises.length||lines.length||waiting.length||(paced||watched.length)&&(periodic.length||watched.length&&few&&carriers.length)){const edge=nextEdge(protocolTime,next,1e-12);if(edge<next&&edge<=protocolTime+longestStep)reset=ramp;next=Math.min(next,protocolTime+longestStep,edge<Infinity?edge:next);if(cycled)struckEdge=edge;}next=Math.min(next,protocolTime+resonantStep);
    if(Math.abs(next-target)<=tolerance)next=target;if(!(next>protocolTime))throw Error('Agenda WS2812 sin avance temporal.');
    if(++protocolSteps>(watched.length?10:1)*protocolLimit)throw Error(!protocolParts.length?'Comunicación digital: se superó el límite de '+(watched.length?'1 000 000':'100 000')+' pasos internos. Reducí la duración de captura o hacé menos transferencias.':'Datos WS: se superó el límite de 100 000 pasos internos. Reducí la duración de captura, la frecuencia de tramas o la cantidad de píxeles.');
    charges.error=0;const taken=next-protocolTime;try{const end=run(next,false,taken);if(end!==null){cut=end;continue;}cut=Infinity;}catch(error){
@@ -411,7 +413,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
    }
    flat.warm(taken);protocolTime=next;shorter=shorter*2<span?shorter*2:Infinity;
    if(paced){if(charges.error>1)pace=Math.max(span/finest,Math.min(pace,taken)/2);else if(charges.error<.15&&taken>pace*.99)pace=Math.min(span,pace*2);}if(locating){if(crossed)pace=Math.min(pace,span/8);settleEdge(next,next>=target,reset);}if(struck.length)strike(next-taken,next,next>=target);
-   if(next>=mcuSettlement-tolerance)mcuSettlement=Infinity;if(Math.abs(next-mcuEvent)<=tolerance||Math.abs(next-busEvent)<=tolerance)mcuSettlement=next+1e-9;if(next<target&&next>=event-1e-9-tolerance)captureEvent();
+   if(next>=mcuSettlement-tolerance)mcuSettlement=Infinity;if(Math.abs(next-mcuEvent)<=tolerance||Math.abs(next-busEvent)<=tolerance||next===struckEdge)mcuSettlement=next+1e-9;if(next<target&&next>=event-1e-9-tolerance)captureEvent();
   }
  };
  // Local-error step control between output samples. Circuits made only of basic

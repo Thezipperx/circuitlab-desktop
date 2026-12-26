@@ -6,6 +6,7 @@
 import {supplyGates} from './supply-devices.mjs';
 import {logicChips,DISCHARGED} from './logic-devices.mjs';
 import {boardSpecs} from './mcu-board.mjs';
+import {RISE,FALL} from './chip-runner.mjs';
 
 const gateInputs=c=>v=>v.slice(0,-1).map(x=>x-c.value/2);
 // The whole linear range of an amplifier is its threshold: feedback may keep it there.
@@ -43,8 +44,12 @@ export const delayedTypes=new Set(['lm393','vswitch','555','diac','ujt','put']);
 // The pins of a board that have an interrupt attached, or a serial line coming in: the program has to
 // hear of them in time.
 function interrupts(board){
- const pins=Object.entries(board.gpioToTerminal),g=board.groundTerminal;
- return (v,state)=>{const watch=state.runtime?.watch;const heard=state.runtime?.listening?Object.values(state.runtime.ports).map(p=>String(p.rx)):[];return pins.map(([gpio,terminal])=>watch?.[gpio]||heard.includes(gpio)?v[terminal]-v[g]-board.voltage/2:NaN);};
+ const pins=Object.entries(board.gpioToTerminal),g=board.groundTerminal,s=board.supplyTerminal;
+ return (v,state)=>{
+  // A program for the chip itself says what it looks at, and an input turns at a level that depends on how it was.
+  if(state.runtime?.machine){const {hears,levels,places}=state.runtime,supply=v[s]-v[g];return pins.map(([gpio,terminal])=>{const at=places[gpio];return at&&hears?.[at[0]]>>at[1]&1?v[terminal]-v[g]-supply*(levels[at[0]]>>at[1]&1?FALL:RISE):NaN;});}
+  const watch=state.runtime?.watch;const heard=state.runtime?.listening?Object.values(state.runtime.ports).map(p=>String(p.rx)):[];return pins.map(([gpio,terminal])=>watch?.[gpio]||heard.includes(gpio)?v[terminal]-v[g]-board.voltage/2:NaN);
+ };
 }
 // These answer to the current that they had in the previous step, and tell when the answer is about to
 // change: with a short step in between, it changes at its instant.
