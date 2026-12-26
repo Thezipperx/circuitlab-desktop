@@ -17,7 +17,7 @@ import {catalog,byType,makeComponent,pins,format,parseValue} from '../dist/catal
 import {simulate,topology} from '../dist/engine.mjs';
 import {snapPoint,magneticPosition,relocateWires} from '../dist/geometry.mjs';
 import {validateProject,validateProperty,validateRating} from '../dist/project.mjs';
-import {settingFields,captureSimulation,restoreSimulation} from '../dist/settings.mjs';
+import {settingFields,captureSimulation,restoreSimulation,temperatureOf} from '../dist/settings.mjs';
 import {control,controlFraction,controlValue,duplicate} from '../dist/controls.mjs';
 import {loadExample,examples} from '../dist/examples.mjs';
 import {appendTrace,liveRate,liveBatch} from '../dist/live.mjs';
@@ -47,7 +47,7 @@ function editor(extra={}){
   liveMode:false,liveState:null,liveTrace:null,recoveryBackup:null,result:null,saveTimer:null,liveTimer:null,undoStack:[],redoStack:[],pointer:null,magnet:null,lastComponentPress:null,lastLabelPress:null,
   tool:'select',placing:null,pastePending:false,wireStart:null,wirePoints:[],propertyTab:'main',labelsEditing:false,view:{x:0,y:0,w:1000,h:620},
   instrument:{positions:{time:[.25,.75],level:[.35,.65]},draw(){}},runProgress:{update(){},hide(){}},worker:{postMessage:x=>posts.push(structuredClone(x))},esc:String,format,parseValue,measure,pins,byType,makeComponent,
-  duplicate,validateProject,validateProperty,validateRating,captureSimulation,restoreSimulation,relocateWires,snapPoint,magneticPosition,control,controlFraction,controlValue,appendTrace,
+  duplicate,validateProject,validateProperty,validateRating,captureSimulation,restoreSimulation,temperatureOf,relocateWires,snapPoint,magneticPosition,control,controlFraction,controlValue,appendTrace,
   structuredClone,performance,crypto,readSavedProjects,Math,Number,JSON,labelLayout,labelScale:()=>1,pointFromEvent:e=>snapPoint({x:e.clientX||0,y:e.clientY||0}),rawPoint:e=>({x:e.clientX||0,y:e.clientY||0}),
   toast:m=>events.push(['toast',m]),commitProperties(){},resetLiveClock(){},render:()=>events.push(['render']),drawScope(){},renderProperties(){},scheduleLive:()=>events.push(['schedule']),
   persist:()=>events.push(['persist']),renderChannels(){},renderPreview(){},renderLibrary(){},openProperties(){},setTool(){},fit(){},zoom(){},...extra});

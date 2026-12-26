@@ -47,7 +47,7 @@ test('Coarse WS capture preserves actual DATA pulse widths and received sweep st
 
 test('FFT wide record preserves its entire temporal span',()=>{
  const times=Array.from({length:64001},(_,i)=>i/64000),values=times.map(t=>3*Math.sin(2*Math.PI*100*t));const result=spectrum(times,values);
- near(result.recordResolution,4095/4096,1e-9);near(result.peak.frequency,100,.05);assert.equal(result.resampled,true);
+ near(result.recordResolution,64000/64001,1e-9);near(result.peak.frequency,100,.05);assert.equal(result.resampled,false,'con todas sus muestras');
 });
 
 test('Compact capture preserves complete final electrical, mechanical and thermal state',()=>{

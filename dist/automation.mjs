@@ -172,7 +172,7 @@ define('simulation.run',{summary:'Simula el circuito en la ventana y mide las se
   const p=current(),saved=normalizeSimulation(p.simulation||{}),options=asked(args),signals=chosen(p,names),span=num(duration??saved.duration,'duration',{min:1e-12,max:10}),least=Math.round(num(steps??saved.steps,'steps',{min:2,max:4000}));
   const plan=samplingPlan(p,{mode,duration:span,steps:Math.min(2000,least),exact:duration!==undefined});lastSignals=signals.map(s=>s.name);
   // Without a window, as in the tests, the same engine answers right here.
-  if(!page().simulate)return report(p,simulate(p,{...engineOptions(p),mode,duration:plan.duration,steps:plan.steps,captureEvents:true,compactCapture:true}),{signals,...options});
+  if(!page().simulate)return report(p,simulate(p,{...engineOptions(p),mode,duration:plan.duration,steps:plan.steps,captureEvents:true,compactCapture:true,...(plan.resolutionWarning?{resolutionWarning:plan.resolutionWarning}:{})}),{signals,...options});
   page().show?.({signals:signals.filter(s=>s.choice).slice(0,4)});running={};const run=running;
   run.promise=page().simulate({mode,plan,duration:span,steps:plan.steps}).finally(()=>{if(running===run)running=null;});run.promise.catch(()=>{});
   const late=await settle(wait);if(late)return late;const result=await run.promise;return report(current(),result,{signals:findSignals(current(),lastSignals,result.topology),...options});
@@ -213,7 +213,7 @@ const TYPES=['op','ac','dc','noise','fourier','sensitivity','parameter','monteca
 function request(p,args,inner=false){
  const allowed=inner?INNER:TYPES;if(args.type==='bode')args={...args,type:'ac'};if(args.type==='transient'&&!inner)fail('Para ver las señales en el tiempo está simulation.run.');if(!allowed.includes(args.type))fail(`${inner?'analysis.type':'type'} debe ser ${allowed.join(', ')}.`);
  const {signals:names,source,target,analysis,exclude,positive,negative,...rest}=args,out={...rest,simulation:engineOptions(p)};
- for(const key of ['start','stop','points','fundamental','frequency','runs','harmonics','duration','steps'])if(out[key]!==undefined)out[key]=num(out[key],key);if(Array.isArray(out.values))out.values=out.values.map(v=>num(v,'values'));
+ for(const [key,range]of Object.entries({start:{},stop:{},points:{min:2,max:5000,whole:true},fundamental:{min:1e-6},frequency:{min:1e-6},runs:{min:2,max:500,whole:true},harmonics:{min:1,max:100,whole:true},duration:{min:1e-12,max:10},steps:{min:2,max:64000,whole:true}}))if(out[key]!==undefined){out[key]=num(out[key],key,range);if(range.whole)out[key]=Math.round(out[key]);}if(Array.isArray(out.values))out.values=out.values.map(v=>num(v,'values'));
  if(['ac','noise','dc'].includes(args.type)&&!inner)out.points??=60;
  if(source!==undefined)out.source=byRef(p,source).id;
  else if(['ac','noise'].includes(args.type)||args.measure==='ac')out.source=(stimulusSources(p).find(c=>['ac','funcgen'].includes(c.type))||stimulusSources(p)[0]||fail('El circuito no tiene una fuente que sirva de estímulo.')).id;

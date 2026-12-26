@@ -53,14 +53,20 @@ export function withCables(project){
  }
  return {...project,components:[...project.components,...hidden],wires};
 }
-/** What each real cable stood in a capture: the drop between its ends, its current and its losses. */
+/** What each real cable stood in a capture. What touches it on its way divides it, and each stretch has a current of its
+ * own: the drop is what its ends say, the loss is that of all of them, and the current, that of the one that carries most. */
 export function cableEffects(project,series,rows=null){
- const out=new Map();
+ const out=new Map(),end=series.at(-1)?.readings||{};
  for(const w of project.wires){
-  if(!w.cable)continue;const {resistance,limit}=cableModel(w.cable),ids=[];for(let k=1;series.at(-1)?.readings[`${w.id}#r${k}`];k++)ids.push(`${w.id}#r${k}`);if(!ids.length)continue;
-  let peak=0,square=0,span=0,last=0;const list=rows||series;
-  for(let i=0;i<list.length;i++){let now=0;for(const id of ids)now=Math.max(now,Math.abs(list[i].readings[id]?.current||0));const dt=i?Math.max(0,(list[i].time??0)-(list[i-1].time??0)):0;peak=Math.max(peak,now);square+=now*now*dt;span+=dt;last=now;}
-  const rms=span?Math.sqrt(square/span):last;out.set(w.id,{current:last,peak,rms,drop:peak*resistance,power:rms*rms*resistance,limit});
+  if(!w.cable)continue;const pieces=[];for(let k=1;end[`${w.id}#r${k}`];k++)pieces.push({id:`${w.id}#r${k}`,coil:end[`${w.id}#l${k}`]?`${w.id}#l${k}`:null,peak:0,square:0,last:0});if(!pieces.length)continue;
+  let span=0,drops=0,loss=0,drop=0,lost=0,peakDrop=0;const list=rows||series;
+  for(let i=0;i<list.length;i++){
+   const {readings}=list[i],dt=i?Math.max(0,(list[i].time??0)-(list[i-1].time??0)):0;drop=0;lost=0;
+   for(const p of pieces){const r=readings[p.id],now=Math.abs(r?.current||0);drop+=(r?.voltage||0)+(p.coil?readings[p.coil]?.voltage||0:0);lost+=Math.abs(r?.power||0);p.peak=Math.max(p.peak,now);p.square+=now*now*dt;p.last=now;}
+   peakDrop=Math.max(peakDrop,Math.abs(drop));drops+=drop*drop*dt;loss+=lost*dt;span+=dt;
+  }
+  const rms=p=>span?Math.sqrt(p.square/span):p.last,most=pick=>pieces.reduce((best,p)=>Math.max(best,pick(p)),0);
+  out.set(w.id,{current:most(p=>p.last),peak:most(p=>p.peak),rms:most(rms),drop:span?Math.sqrt(drops/span):Math.abs(drop),peakDrop,power:span?loss/span:lost,limit:cableModel(w.cable).limit,pieces:pieces.length});
  }
  return out;
 }

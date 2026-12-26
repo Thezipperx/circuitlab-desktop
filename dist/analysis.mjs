@@ -31,8 +31,11 @@ export function sweepTargets(project){
 }
 
 export function stimulusSources(project){
- return project.components.filter(c=>['ac','funcgen','dc','battery','pulse','clock','current'].includes(c.type));
+ return project.components.filter(c=>['ac','funcgen','dc','battery','pulse','clock','pwl','current','isource'].includes(c.type));
 }
+const givesCurrent=c=>['current','isource'].includes(c.type);
+/** A target to sweep, with its name and its unit also when it only says which one it is. */
+const described=(project,target)=>target?.component&&target.property&&(target.label===undefined||target.unit===undefined)?{...sweepTargets(project).find(t=>t.component===target.component&&t.property===target.property),...target}:target;
 
 // Default observation points: every net once, then the sources' current.
 export function availableOutputs(project,{automaticReference=true}={}){
@@ -50,12 +53,10 @@ export function availableOutputs(project,{automaticReference=true}={}){
  for(const c of project.components){
   if(['ground','probe','netlabel'].includes(c.type))continue;
   if(top.cp[c.id].length===2)outputs.push({kind:'drop',component:c.id,label:'V('+c.ref+')',unit:'V'});
-  if(acCurrentTypes.has(c.type))outputs.push({kind:'current',component:c.id,label:'I('+c.ref+')',unit:'A'});
+  if(top.cp[c.id].length===2&&!['voltmeter','kicadpart'].includes(c.type))outputs.push({kind:'current',component:c.id,label:'I('+c.ref+')',unit:'A'});
  }
  return outputs;
 }
-const acCurrentTypes=new Set(['resistor','ldr','thermistor','fuse','lamp','capacitor','electrolytic','inductor','dc','battery','ac','funcgen','pulse','clock','ammeter','diode','schottky','led','zener']);
-
 export const TEMPERATURE_TARGET='__temperature';
 function withValue(project,component,property,value){
  if(component===TEMPERATURE_TARGET)return {...project,sweepTemperature:value};
@@ -98,28 +99,28 @@ const product=(ar,ai,br,bi)=>[ar*br-ai*bi,ar*bi+ai*br];
 // Elements whose admittance depends on frequency. The DC Jacobian already holds
 // their static part, which each patch removes before adding the complex value.
 function reactivePatches(project,top,size,readings={},temperature=27){
- const patches=[],approximated=[],vt=thermalVoltage(temperature);
+ const patches=[],approximated=[],vt=thermalVoltage(temperature);let owner=null;const add=stamp=>patches.push(Object.assign(stamp,{part:owner}));
  for(const c of withCables(project).components){
-  const ns=top.cp[c.id];
+  const ns=top.cp[c.id];owner=c.id;
   if((c.junctionCapacitance>0||c.transitTime>0)&&['diode','schottky','led','zener'].includes(c.type)){
-   const forward=Math.max(0,readings[c.id]?.current||0),stored=(c.transitTime||0)*forward/((c.ideality||1.8)*vt),total=(c.junctionCapacitance||0)+stored;patches.push((re,im,w)=>stampAdmittance(re,im,size,ns[0],ns[1],0,w*total));
+   const forward=Math.max(0,readings[c.id]?.current||0),stored=(c.transitTime||0)*forward/((c.ideality||1.8)*vt),total=(c.junctionCapacitance||0)+stored;add((re,im,w)=>stampAdmittance(re,im,size,ns[0],ns[1],0,w*total));
   }
   if(['npn','pnp'].includes(c.type)&&(c.cje>0||c.cjc>0||c.transitTime>0)){
    // Base charge adds tF·gm to the emitter junction at the bias point.
    const collector=Math.abs(readings[c.id]?.terminalCurrents?.[0]||0),cbe=(c.cje||0)+(c.transitTime||0)*collector/vt;
-   patches.push((re,im,w)=>{stampAdmittance(re,im,size,ns[1],ns[2],0,w*cbe);stampAdmittance(re,im,size,ns[1],ns[0],0,w*(c.cjc||0));});
+   add((re,im,w)=>{stampAdmittance(re,im,size,ns[1],ns[2],0,w*cbe);stampAdmittance(re,im,size,ns[1],ns[0],0,w*(c.cjc||0));});
   }
-  if(['nmos','pmos'].includes(c.type)&&(c.cgs>0||c.cgd>0))patches.push((re,im,w)=>{stampAdmittance(re,im,size,ns[1],ns[2],0,w*(c.cgs||0));stampAdmittance(re,im,size,ns[1],ns[0],0,w*(c.cgd||0));});
-  if(['capacitor','electrolytic'].includes(c.type))patches.push(c.esr>0?(re,im,w)=>{const [yr,yi]=reciprocal(c.esr,-1/(w*c.value));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);}:(re,im,w)=>stampAdmittance(re,im,size,ns[0],ns[1],0,w*c.value));
-  else if(c.type==='inductor'){const slope=c.coreSaturation>0?saturatedCurrent(fluxOf(readings[c.id]?.current||0,c.coreSaturation),c.coreSaturation).slope:1;patches.push((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-1e6,0);stampAdmittance(re,im,size,ns[0],ns[1],0,-slope/(w*c.value));});}
-  else if(c.type==='ferrite')patches.push((re,im,w)=>{const dc=c.dcResistance??.1,x=w*c.value/(TWO_PI*(c.cornerFrequency??3e7)),norm=c.value**2+x*x,[yr,yi]=reciprocal(dc+c.value*x*x/norm,c.value**2*x/norm);stampAdmittance(re,im,size,ns[0],ns[1],yr-1/dc,yi);});
-  else if(c.type==='speaker')patches.push((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-1/c.value,0);const [yr,yi]=reciprocal(c.value,w*(c.inductance??.0002));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});
-  else if(c.type==='relay')patches.push((re,im,w)=>{const r=c.windingResistance??400;stampAdmittance(re,im,size,ns[0],ns[1],-1/r,0);const [yr,yi]=reciprocal(r,w*(c.inductance??.5));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});
-  else if(c.type==='crystal')patches.push((re,im,w)=>{
+  if(['nmos','pmos'].includes(c.type)&&(c.cgs>0||c.cgd>0))add((re,im,w)=>{stampAdmittance(re,im,size,ns[1],ns[2],0,w*(c.cgs||0));stampAdmittance(re,im,size,ns[1],ns[0],0,w*(c.cgd||0));});
+  if(['capacitor','electrolytic'].includes(c.type))add(c.esr>0?(re,im,w)=>{const [yr,yi]=reciprocal(c.esr,-1/(w*c.value));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);}:(re,im,w)=>stampAdmittance(re,im,size,ns[0],ns[1],0,w*c.value));
+  else if(c.type==='inductor'){const slope=c.coreSaturation>0?saturatedCurrent(fluxOf(readings[c.id]?.current||0,c.coreSaturation),c.coreSaturation).slope:1;add((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-1e6,0);stampAdmittance(re,im,size,ns[0],ns[1],0,-slope/(w*c.value));});}
+  else if(c.type==='ferrite')add((re,im,w)=>{const dc=c.dcResistance??.1,x=w*c.value/(TWO_PI*(c.cornerFrequency??3e7)),norm=c.value**2+x*x,[yr,yi]=reciprocal(dc+c.value*x*x/norm,c.value**2*x/norm);stampAdmittance(re,im,size,ns[0],ns[1],yr-1/dc,yi);});
+  else if(c.type==='speaker')add((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-1/c.value,0);const [yr,yi]=reciprocal(c.value,w*(c.inductance??.0002));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});
+  else if(c.type==='relay')add((re,im,w)=>{const r=c.windingResistance??400;stampAdmittance(re,im,size,ns[0],ns[1],-1/r,0);const [yr,yi]=reciprocal(r,w*(c.inductance??.5));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});
+  else if(c.type==='crystal')add((re,im,w)=>{
    const cm=c.motionalCapacitance??20e-15,L=1/((TWO_PI*c.value)**2*cm),[yr,yi]=reciprocal(c.seriesResistance??30,w*L-1/(w*cm));
    stampAdmittance(re,im,size,ns[0],ns[1],yr-1e-12,yi+w*(c.parallelCapacitance??3e-12));
   });
-  else if(c.type==='transformer')patches.push((re,im,w)=>{
+  else if(c.type==='transformer')add((re,im,w)=>{
    const r=c.windingResistance??1,lp=c.primaryInductance??1,ls=lp/c.value**2,m=(c.coupling??.999)*Math.sqrt(lp*ls);
    stampAdmittance(re,im,size,ns[0],ns[1],-1/r,0);stampAdmittance(re,im,size,ns[2],ns[3],-1/r,0);
    // Y = Z^-1 for Z = [[r+jwLp, jwM],[jwM, r+jwLs]].
@@ -161,7 +162,14 @@ function stampPoles(poles,re,im,size,w){
  }
 }
 
-function complexOutput(output,project,top,lin,solution,w){
+/** The current of a part, from what it puts in the equations by itself: its conductances at rest and what depends on the frequency. */
+function branchCurrent(id,ns,lin,patches,{re,im},w,scratch){
+ const own=lin.own[id];if(!own)return [0,0];const {size}=lin,from=own.node*size,mine=patches.filter(p=>p.part===id);for(const patch of mine)patch(scratch.re,scratch.im,w);
+ let a=0,b=0;for(let k=0;k<size;k++){const gr=own.row[k]+scratch.re[from+k],gi=scratch.im[from+k];if(gr===0&&gi===0)continue;a+=gr*re[k]-gi*im[k];b+=gr*im[k]+gi*re[k];}
+ for(const n of ns)if(n>=0){scratch.re.fill(0,n*size,(n+1)*size);scratch.im.fill(0,n*size,(n+1)*size);}
+ return [own.sign*a,own.sign*b];
+}
+function complexOutput(output,project,top,lin,solution,w,{patches,stimulus,scratch}){
  const {re,im}=solution,at=(vector,node)=>node<0?0:vector[node];
  const c=project.components.find(item=>item.id===output.component);
  if(!c)return [0,0];
@@ -171,12 +179,9 @@ function complexOutput(output,project,top,lin,solution,w){
  if(output.kind==='drop')return [vr,vi];
  const branch=lin.sources.indexOf(c.id);
  if(branch>=0)return [re[lin.nodes+branch],im[lin.nodes+branch]];
- if(['resistor','ldr','thermistor','fuse','lamp'].includes(c.type)){const g=1/resistance(c);return [vr*g,vi*g];}
- if(['capacitor','electrolytic'].includes(c.type))return product(vr,vi,0,w*c.value);
- if(c.type==='inductor')return product(vr,vi,0,-1/(w*c.value));
- // Diodes: the small-signal conductance sits in the Jacobian diagonal path.
- const gd=Math.abs(lin.matrix[ns[0]]?.[ns[1]]??0);
- return [vr*gd,vi*gd];
+ // An ideal source of current does not move, unless it is the one that drives the circuit.
+ if(givesCurrent(c))return [c.id===stimulus.id?1:0,0];
+ return branchCurrent(c.id,ns,lin,patches,solution,w,scratch);
 }
 
 function unwrap(phases){
@@ -219,12 +224,12 @@ export function acAnalysis(project,{source,start=10,stop=1e6,points=200,outputs=
  if(!outputs.length)throw Error('Elegí al menos una señal de salida.');
  const stimulus=project.components.find(c=>c.id===source);
  if(!stimulus)throw Error('Elegí la fuente que excita el circuito.');
- const op=simulate(project,{...simulation,mode:'dc',linearize:true}),lin=op.linearization,top={...op.topology,cp:lin.cp},{size,nodes}=lin;
+ const op=simulate(project,{...simulation,mode:'dc',linearize:true,own:outputs.filter(o=>o.kind==='current').map(o=>o.component)}),lin=op.linearization,top={...op.topology,cp:lin.cp},{size,nodes}=lin,scratch=outputs.some(o=>o.kind==='current')?{re:new Float64Array(size*size),im:new Float64Array(size*size)}:null;
  const {patches,approximated}=reactivePatches(project,top,size,op.readings,simulation.temperature),poles=opampPoles(project,top,lin,op.readings);
  const base=new Float64Array(size*size);
  for(let i=0;i<size;i++)base.set(lin.matrix[i],i*size);
  const branch=lin.sources.indexOf(stimulus.id),ns=top.cp[stimulus.id];
- if(branch<0&&stimulus.type!=='current')throw Error('Esa fuente no puede usarse como estímulo AC.');
+ if(branch<0&&!givesCurrent(stimulus))throw Error('Esa fuente no puede usarse como estímulo AC.');
  const frequency=sweepValues(start,stop,points,'log'),values=outputs.map(()=>({re:[],im:[]}));
  for(const f of frequency){
   const w=TWO_PI*f,re=base.slice(),im=new Float64Array(size*size),bRe=new Float64Array(size),bIm=new Float64Array(size);
@@ -233,7 +238,7 @@ export function acAnalysis(project,{source,start=10,stop=1e6,points=200,outputs=
   if(branch>=0)bRe[nodes+branch]=1;
   else{if(ns[0]>=0)bRe[ns[0]]-=1;if(ns[1]>=0)bRe[ns[1]]+=1;}
   const solution=solveComplex(re,im,bRe,bIm,size);
-  outputs.forEach((output,i)=>{const [a,b]=complexOutput(output,project,top,lin,solution,w);values[i].re.push(a);values[i].im.push(b);});
+  outputs.forEach((output,i)=>{const [a,b]=complexOutput(output,project,top,lin,solution,w,{patches,stimulus,scratch});values[i].re.push(a);values[i].im.push(b);});
  }
  const magnitude=[],phase=[];
  outputs.forEach((output,i)=>{
@@ -245,7 +250,7 @@ export function acAnalysis(project,{source,start=10,stop=1e6,points=200,outputs=
  if(approximated.length)warnings.push('Respuesta AC aproximada con el modelo estático de '+approximated.join(', ')+'.');
  return {
   type:'ac',
-  title:'Respuesta en frecuencia · estímulo 1 V en '+stimulus.ref,
+  title:`Respuesta en frecuencia · estímulo 1 ${givesCurrent(stimulus)?'A':'V'} en ${stimulus.ref}`,
   x:{label:'Frecuencia',unit:'Hz',scale:'log'},
   panels:[{label:'Magnitud',unit:'dB',traces:magnitude},{label:'Fase',unit:'°',traces:phase}],
   metrics:bodeMetrics(frequency,magnitude[0].y,phase[0].y),
@@ -262,6 +267,7 @@ function panelsByUnit(traces,outputs){
 
 export function dcSweep(project,{target,start,stop,points=101,scale='linear',second=null,outputs=[],simulation={}}={}){
  if(!target?.component||!target?.property)throw Error('Elegí qué valor barrer.');
+ target=described(project,target);second=described(project,second);
  if(!outputs.length)throw Error('Elegí al menos una señal de salida.');
  const inner=sweepValues(start,stop,points,scale),outer=second?sweepValues(second.start,second.stop,second.points||5,'linear'):[null],traces=[],warnings=new Set();
  for(const level of outer){
@@ -296,15 +302,15 @@ function runOnce(project,analysis,outputs,baseSimulation){
  const simulation={...baseSimulation,...temperatureOf(project)};
  if(analysis.type==='ac'){
   const result=acAnalysis(project,{...analysis,outputs,simulation});
-  return {x:result.panels[0].traces[0].x,columns:result.panels[0].traces.map(t=>t.y),metric:bodeUpperCorner(result.metrics)};
+  const [{traces:size},{traces:phase}]=result.panels;return {x:size[0].x,columns:size.map(t=>t.y),metrics:size.map((t,i)=>bodeUpperCorner(bodeMetrics(t.x,t.y,phase[i].y))),warnings:result.warnings};
  }
  if(analysis.type==='dc'){
   const point=simulate(project,{...simulation,mode:'dc',faults:false});
-  return {x:null,columns:outputs.map(o=>[readOutput(o,point.readings)]),metric:readOutput(outputs[0],point.readings)};
+  const levels=outputs.map(o=>readOutput(o,point.readings));return {x:null,columns:levels.map(v=>[v]),metrics:levels,warnings:point.warnings};
  }
  const run=simulate(project,{...simulation,mode:'transient',duration:analysis.duration,steps:analysis.steps,faults:false,compactCapture:true});
- const rows=run.series.filter(s=>!s.event);
- return {x:rows.map(s=>s.time),columns:outputs.map(o=>rows.map(s=>readOutput(o,s.readings))),metric:readOutput(outputs[0],run.readings)};
+ const rows=run.series.filter(s=>!s.event&&!s.synthetic);
+ return {x:rows.map(s=>s.time),columns:outputs.map(o=>rows.map(s=>readOutput(o,s.readings))),metrics:outputs.map(o=>readOutput(o,run.readings)),warnings:run.warnings};
 }
 function bodeUpperCorner(metrics){
  const text=metrics.find(m=>m.label.startsWith('Corte superior'))?.value;
@@ -316,23 +322,28 @@ function axisFor(analysis){
  if(analysis.type==='ac')return {label:'Frecuencia',unit:'Hz',scale:'log'};
  return {label:'Tiempo',unit:'s',scale:'linear'};
 }
-const unitFor=(analysis,outputs)=>analysis.type==='ac'?'dB':outputs[0].unit;
 
 export function parameterSweep(project,{target,values,analysis,outputs=[],simulation={}}={}){
  if(!target?.component||!target?.property)throw Error('Elegí qué parámetro variar.');
  if(!Array.isArray(values)||values.length<1||values.length>40)throw Error('Usá entre 1 y 40 valores.');
  if(!outputs.length)throw Error('Elegí al menos una señal de salida.');
- const traces=[],summary=[];
- for(const value of values){
-  const run=runOnce(withValue(project,target.component,target.property,value),analysis,outputs,simulation),tag=format(value,target.unit||'');
-  outputs.forEach((output,i)=>traces.push({name:(outputs.length>1?output.label+' · ':'')+tag,x:run.x||values,y:run.columns[i]}));
-  summary.push({label:(analysis.type==='ac'?'Corte superior · ':'Valor final · ')+tag,value:Number.isFinite(run.metric)?format(run.metric,analysis.type==='ac'?'Hz':outputs[0].unit):'—'});
+ target=described(project,target);
+ const ac=analysis.type==='ac',dc=analysis.type==='dc',several=outputs.length>1,name=(output,tag)=>(several?output.label+' · ':'')+tag,traces=[],summary=[],warnings=new Set();
+ // At rest each value gives one point: together they are a curve against what was moved.
+ const list=dc?[...values].sort((a,b)=>a-b):values,levels=outputs.map(()=>[]);
+ for(const value of list){
+  const run=runOnce(withValue(project,target.component,target.property,value),analysis,outputs,simulation),tag=format(value,target.unit||'');for(const w of run.warnings||[])warnings.add(w);
+  outputs.forEach((output,i)=>{
+   if(dc)levels[i].push(run.columns[i][0]);else traces.push({name:name(output,tag),x:run.x,y:run.columns[i],unit:ac?'dB':output.unit});
+   const level=run.metrics[i];if(!i||dc)summary.push({label:(ac?'Corte superior · ':dc?'':'Valor final · ')+name(output,tag),value:Number.isFinite(level)?format(level,ac?'Hz':output.unit):'—'});
+  });
  }
+ if(dc)outputs.forEach((output,i)=>traces.push({name:output.label,x:list,y:levels[i],unit:output.unit}));
  return {
   type:'parameter',title:'Barrido paramétrico de '+(target.label||target.property),
-  x:axisFor(analysis),
-  panels:[{label:analysis.type==='ac'?'Magnitud':outputs[0].unit==='A'?'Corriente':'Tensión',unit:unitFor(analysis,outputs),traces}],
-  metrics:summary,warnings:[],
+  x:dc?{label:target.label||target.property,unit:target.unit||'',scale:'linear'}:axisFor(analysis),
+  panels:ac?[{label:'Magnitud',unit:'dB',traces}]:panelsByUnit(traces,outputs),
+  metrics:summary,warnings:[...warnings],
  };
 }
 
@@ -349,32 +360,29 @@ const toleranceGroups={resistor:'resistor',pot:'resistor',capacitor:'capacitor',
 export function monteCarlo(project,{runs=50,tolerances={resistor:.05,capacitor:.1,inductor:.1},distribution='gaussian',seed=1,analysis,outputs=[],simulation={}}={}){
  if(!Number.isInteger(runs)||runs<2||runs>500)throw Error('Usá entre 2 y 500 corridas.');
  if(!outputs.length)throw Error('Elegí al menos una señal de salida.');
- const random=seededRandom(seed),traces=[],metrics=[];
+ const random=seededRandom(seed),ac=analysis.type==='ac',dc=analysis.type==='dc',several=outputs.length>1,traces=outputs.map(()=>[]),metrics=outputs.map(()=>[]),warnings=new Set();
  const vary=value=>tolerance=>{
   const factor=distribution==='uniform'?(2*random()-1):Math.max(-1,Math.min(1,normal(random)/3));
   return value*(1+tolerance*factor);
  };
  for(let run=0;run<runs;run++){
   const sample={...project,components:project.components.map(c=>{const group=toleranceGroups[c.type],tolerance=tolerances[group];return group&&tolerance>0?{...c,value:vary(c.value)(tolerance)}:c;})};
-  const result=runOnce(sample,analysis,outputs,simulation);
-  traces.push({name:'Corrida '+(run+1),x:result.x||[run],y:result.columns[0]});
-  metrics.push(result.metric);
+  const result=runOnce(sample,analysis,outputs,simulation);for(const w of result.warnings||[])warnings.add(w);
+  outputs.forEach((_,i)=>{if(!dc)traces[i].push({name:'Corrida '+(run+1),x:result.x,y:result.columns[i]});metrics[i].push(result.metrics[i]);});
  }
- const valid=metrics.filter(Number.isFinite),unit=analysis.type==='ac'?'Hz':outputs[0].unit,name=analysis.type==='ac'?'corte superior':'valor final';
- const mean=valid.reduce((sum,v)=>sum+v,0)/Math.max(1,valid.length);
- const deviation=Math.sqrt(valid.reduce((sum,v)=>sum+(v-mean)**2,0)/Math.max(1,valid.length-1));
+ const what=ac?' (corte superior)':dc?'':' (valor final)',kind=unit=>ac?'Magnitud':unit==='A'?'Corriente':unit==='W'?'Potencia':'Tensión',figures=outputs.flatMap((output,i)=>{
+  const valid=metrics[i].filter(Number.isFinite),unit=ac?'Hz':output.unit,name=several?output.label+' · ':'';if(!valid.length)return [];
+  const mean=valid.reduce((sum,v)=>sum+v,0)/valid.length,deviation=Math.sqrt(valid.reduce((sum,v)=>sum+(v-mean)**2,0)/Math.max(1,valid.length-1));
+  return [{label:name+(name?'media':'Media')+what,value:format(mean,unit)},{label:name+(name?'desvío estándar':'Desvío estándar'),value:format(deviation,unit)},{label:name+(name?'mínimo':'Mínimo'),value:format(Math.min(...valid),unit)},{label:name+(name?'máximo':'Máximo'),value:format(Math.max(...valid),unit)}];
+ });
  return {
   type:'montecarlo',title:'Monte Carlo · '+runs+' corridas',
-  x:axisFor(analysis),
-  panels:[{label:analysis.type==='ac'?'Magnitud':outputs[0].unit==='A'?'Corriente':'Tensión',unit:unitFor(analysis,outputs),traces,overlay:true}],
-  metrics:valid.length?[
-   {label:'Media ('+name+')',value:format(mean,unit)},
-   {label:'Desvío estándar',value:format(deviation,unit)},
-   {label:'Mínimo',value:format(Math.min(...valid),unit)},
-   {label:'Máximo',value:format(Math.max(...valid),unit)},
-  ]:[],
-  histogram:valid,histogramUnit:unit,
-  warnings:[],
+  // At rest a run is a point: what is drawn is how it changes from one run to the next.
+  x:dc?{label:'Corrida',unit:'',scale:'linear'}:axisFor(analysis),
+  panels:dc?panelsByUnit(outputs.map((o,i)=>({name:o.label,x:metrics[i].map((_,k)=>k+1),y:metrics[i],unit:o.unit})),outputs):outputs.map((o,i)=>({label:kind(o.unit)+(several?' · '+o.label:''),unit:ac?'dB':o.unit,traces:traces[i],overlay:true})),
+  metrics:figures,
+  histogram:metrics[0].filter(Number.isFinite),histogramUnit:ac?'Hz':outputs[0].unit,
+  warnings:[...warnings],
  };
 }
 
@@ -463,7 +471,7 @@ export function noiseAnalysis(project,{source,start=10,stop=1e6,points=120,outpu
  return {
   type:'noise',title:'Densidad de ruido',
   x:{label:'Frecuencia',unit:'Hz',scale:'log'},
-  panels:[{label:'Ruido en la salida',unit:'V/√Hz',scale:'log',traces:[{name:output.label,x:frequency,y:outputDensity}]},{label:'Ruido referido a la entrada',unit:'V/√Hz',scale:'log',traces:[{name:'Entrada',x:frequency,y:inputDensity}]}],
+  panels:[{label:'Ruido en la salida',unit:'V/√Hz',scale:'log',traces:[{name:output.label,x:frequency,y:outputDensity}]},{label:'Ruido referido a la entrada',unit:givesCurrent(stimulus)?'A/√Hz':'V/√Hz',scale:'log',traces:[{name:'Entrada',x:frequency,y:inputDensity}]}],
   metrics:[{label:'Ruido total en la banda',value:format(Math.sqrt(band),'V')+' RMS'},{label:'Densidad en '+format(frequency[middle],'Hz'),value:format(outputDensity[middle],'V/√Hz')},...ranked.map(([name,value])=>({label:name,value:(value/sum*100).toFixed(1)+' %'}))],
   warnings:op.warnings,
  };
@@ -476,12 +484,16 @@ export function noiseAnalysis(project,{source,start=10,stop=1e6,points=120,outpu
 export function fourierAnalysis(project,{output,fundamental,harmonics=9,settle=5,cycles=5,samplesPerCycle=256,simulation={}}={}){
  if(!output)throw Error('Elegí una señal para el análisis de Fourier.');
  if(!(fundamental>0))throw Error('Definí la frecuencia fundamental.');
+ if(!Number.isInteger(harmonics)||harmonics<1||harmonics>100)throw Error('Usá entre 1 y 100 armónicos.');
+ if(!(settle>=0)||!(cycles>=1)||!(samplesPerCycle>=16))throw Error('Fourier necesita al menos un ciclo de 16 muestras.');
  const total=settle+cycles,steps=Math.min(30000,total*samplesPerCycle),run=simulate(project,{...simulation,initialConditions:'op',mode:'transient',duration:total/fundamental,steps,faults:false,compactCapture:true});
  const rows=run.series.filter(s=>!s.event&&!s.synthetic&&s.time>=settle/fundamental-1e-12),times=rows.map(s=>s.time),values=rows.map(s=>readOutput(output,s.readings)),span=times.at(-1)-times[0];
  if(values.length<16)throw Error('La captura es demasiado corta para Fourier.');
  const project_=(k,fn)=>{let sum=0;for(let i=1;i<values.length;i++){const a=values[i-1]*fn(TWO_PI*k*fundamental*times[i-1]),b=values[i]*fn(TWO_PI*k*fundamental*times[i]);sum+=(a+b)/2*(times[i]-times[i-1]);}return 2*sum/span;};
  const mean=project_(0,()=>1)/2,rowsOut=[];
  for(let k=1;k<=harmonics;k++){const a=project_(k,Math.cos),b=project_(k,Math.sin);rowsOut.push({harmonic:k,frequency:k*fundamental,amplitude:Math.hypot(a,b),phase:Math.atan2(a,b)*180/Math.PI});}
+ // What is left of adding thousands of samples up is not a harmonic, and nothing can be compared with it.
+ const room=1e-9*values.reduce((most,v)=>Math.max(most,Math.abs(v)),0);for(const h of rowsOut)if(h.amplitude<=room)Object.assign(h,{amplitude:0,phase:0});
  const base=rowsOut[0].amplitude,thd=base>0?Math.sqrt(rowsOut.slice(1).reduce((s,h)=>s+h.amplitude**2,0))/base:NaN,unit=output.unit||'V';
  return {
   type:'fourier',title:'Análisis de Fourier',
@@ -489,7 +501,7 @@ export function fourierAnalysis(project,{output,fundamental,harmonics=9,settle=5
   panels:[{label:'Amplitud',unit:unit,bars:true,traces:[{name:output.label,x:rowsOut.map(h=>h.frequency),y:rowsOut.map(h=>h.amplitude)}]}],
   metrics:[{label:'Componente continua',value:format(mean,unit)},{label:'Fundamental',value:format(base,unit)},{label:'THD',value:Number.isFinite(thd)?(thd*100).toFixed(3)+' %':'—'}],
   table:{head:['Armónico','Frecuencia','Amplitud','Relativa','Fase'],rows:rowsOut.map(h=>[h.harmonic,format(h.frequency,'Hz'),format(h.amplitude,unit),base>0?(h.amplitude/base*100).toFixed(2)+' %':'—',h.phase.toFixed(1)+'°'])},
-  warnings:run.warnings,
+  warnings:[...(base>0?[]:[`La señal no tiene componente en ${format(fundamental,'Hz')}: su distorsión no está definida.`]),...run.warnings],
  };
 }
 

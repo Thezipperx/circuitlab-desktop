@@ -88,9 +88,9 @@ export class FlatCircuit{
  broken(i){return this.faults&&this.wear.failed[i]!==0;}
  // Writes how each part enters the equations. It changes when one breaks, and from rest to motion.
  arrange(){
-  const {parts,ground,dc,charge}=this,ops=[],conduct=(p,n,g,rule=FIXED,index=-1,what=null)=>ops.push({kind:CONDUCT,p,n,z:ground,g,rule,index,what});
+  let owner=-1;const {parts,ground,dc,charge}=this,ops=[],conduct=(p,n,g,rule=FIXED,index=-1,what=null)=>ops.push({kind:CONDUCT,p,n,z:ground,g,rule,index,what,owner});
   for(const part of parts){
-   const {c,ix,index}=part,[p=ground,n=ground,z=ground]=ix,plain=kind=>ops.push({kind,p,n,z,g:0,rule:FIXED,index,what:part});part.slots=null;
+   const {c,ix,index}=part,[p=ground,n=ground,z=ground]=ix,plain=kind=>ops.push({kind,p,n,z,g:0,rule:FIXED,index,what:part,owner});owner=index;part.slots=null;
    if(this.broken(index)){plain(BROKEN);continue;}
    switch(this.reads[index]){
     case CHIP:plain(MODEL);break;
@@ -108,12 +108,13 @@ export class FlatCircuit{
     default:if(c.type==='voltmeter')conduct(p,n,1e-12);else if(c.type==='kicadpart')for(const node of ix)conduct(node,ground,OPEN_PART);
    }
   }
+  owner=-1;
   if(!dc){
    for(const j of this.parasitics)if(!this.broken(j.part.index))conduct(j.part.ix[j.a],j.part.ix[j.b],0,CAPACITOR,j.charge,{c:j,esr:0});
    for(const e of this.entries)conduct(e.node,ground,0,NOISE,e.index,e);
   }
   const list=pick=>Int32Array.from(ops,pick);
-  this.kind=Uint8Array.from(ops,o=>o.kind);this.opP=list(o=>o.p);this.opN=list(o=>o.n);this.opZ=list(o=>o.z);this.who=list(o=>o.index);
+  this.kind=Uint8Array.from(ops,o=>o.kind);this.opP=list(o=>o.p);this.opN=list(o=>o.n);this.opZ=list(o=>o.z);this.who=list(o=>o.index);this.owner=list(o=>o.owner);
   this.g=Float64Array.from(ops,o=>o.g);this.j=new Float64Array(ops.length);this.slots=new Int32Array(4*ops.length).fill(-1);
   this.moving=ops.flatMap((o,at)=>o.rule===FIXED?[]:[{at,rule:o.rule,index:o.index,what:o.what}]);
   this.arranged=true;
@@ -212,6 +213,12 @@ export class FlatCircuit{
   if(this.stray)for(let i=0;i<this.nodes;i++){V[linear.slot(i,i)]+=this.stray;b[i]+=this.stray*this.previous[i];}
   if(this.shunt>0)for(let i=0;i<this.nodes;i++)V[linear.slot(i,i)]+=this.shunt;
   b[ground]=0;return late;
+ }
+ /** What a single part puts in the equations at the voltages `x`: a matrix with nothing else. */
+ alone(part,x){
+  const names=['kind','opP','opN','opZ','who','g','j'],kept=names.map(n=>this[n]),{slots,supplies,stray,shunt}=this,mine=[];this.owner.forEach((i,o)=>{if(i===part.index)mine.push(o);});
+  names.forEach((n,k)=>{this[n]=kept[k].constructor.from(mine,o=>kept[k][o]);});Object.assign(this,{slots:new Int32Array(4*mine.length).fill(-1),supplies:[],stray:0,shunt:0});
+  try{this.stamp(x);return this.linear.matrix();}finally{names.forEach((n,k)=>{this[n]=kept[k];});Object.assign(this,{slots,supplies,stray,shunt});}
  }
  stampModel(part,x){
   const {linear,b}=this,V=linear.values,model=this.ask(part,x,true),{wires,feeds,links}=model;
