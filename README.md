@@ -61,10 +61,13 @@ En las mediciones de la primera edición de escritorio, el motor fue **1,17–1,
 
 ## Validación
 
-- Suite de regresión: [qa/VALIDACION-desktop-final.txt](qa/VALIDACION-desktop-final.txt).
-- Comparación con 0.15.5: 327 comparaciones exactas en los 109 ejemplos, incluyendo DC, transitorio y continuación.
-- Rendimiento: [qa/PERFORMANCE-desktop.json](qa/PERFORMANCE-desktop.json).
-- Se prueban el motor, Arduino/ESP32, LEDs, electromecánica, historial, editor y archivos nativos.
+Versión 0.35.2, en Linux x64 con Node.js 24.24 y ngspice 42:
+
+- **Pruebas:** 1291 en total; 1270 aprobadas, 0 fallas y 21 omitidas, que necesitan KiCad instalado. Incluyen comparaciones con ngspice. Resultado: [qa/VALIDACION-0.35.2.txt](qa/VALIDACION-0.35.2.txt). Con Node.js 22.24 no se completan las 9 de `tests/parallel.test.mjs`: para correr todas, usar Node.js 24.
+- **Comparación del motor con la 0.35.1:** 1103 de 1113 comparaciones exactas en los 371 ejemplos, con DC, transitorio y continuación. Las 10 diferencias son de cinco ejemplos con microcontrolador. Resultado: [qa/COMPARACION-0.35.2.txt](qa/COMPARACION-0.35.2.txt).
+- **Sin comprobar en esta revisión:** las 21 pruebas con KiCad, la aplicación en Windows y los tiempos de cálculo.
+
+Registros de la primera edición de escritorio (0.16), que no describen la versión actual: [495 pruebas](qa/VALIDACION-desktop-final.txt), [327 comparaciones exactas con la 0.15.5 en los 109 ejemplos de entonces](qa/RENDIMIENTO.md) y [rendimiento](qa/PERFORMANCE-desktop.json).
 
 ## Desarrollo
 

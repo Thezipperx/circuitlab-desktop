@@ -1,0 +1,15 @@
+> CircuitLab Studio 0.35.2 (5aa888f) contra 0.35.1 (3fb3468), Linux x64, Node 24.24.0
+> node qa/compare-engine.mjs ../circuitlab-0.35.1 1/2
+different: fw-esp-tasks transient: series, readings, state
+different: fw-esp-tasks resumed: series, readings, state
+different: fw-uno-registers transient: series, readings, wireEffects, solverStats, protocol, state
+different: fw-uno-registers resumed: series, readings, wireEffects, solverStats, protocol, state
+different: mcu-uno-adc-pwm transient: series, readings, state
+different: mcu-uno-adc-pwm resumed: series, readings, state
+552 of 558 exact-output comparisons passed across 186 examples (DC, transient and resumed state). 0 compared an expected error.
+> node qa/compare-engine.mjs ../circuitlab-0.35.1 2/2
+different: fw-esp-i2c transient: state
+different: fw-esp-i2c resumed: state
+different: led-rgb-uno-pwm transient: series, readings, state
+different: led-rgb-uno-pwm resumed: series, readings, state
+551 of 555 exact-output comparisons passed across 185 examples (DC, transient and resumed state). 1 compared an expected error.
