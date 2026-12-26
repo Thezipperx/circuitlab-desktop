@@ -306,6 +306,7 @@ html:root body .scope-main .scope-measures{display:block;max-height:98px;margin:
 @keyframes assistant-work{from{opacity:.25}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){#assistant-chip.busy::before{animation:none}}
 html:root body dialog[data-kind=assistant]{width:min(780px,calc(100vw - 48px));max-width:none}
+html:root body dialog[data-kind=settings]{min-height:0}
 .app-settings p{margin:6px 0 0;line-height:1.5}
 .app-settings-pending{padding:8px 10px;border:1px solid var(--ui-border);border-radius:6px;background:var(--ui-field)}
 .app-settings .app-settings-pending{margin-top:12px}
