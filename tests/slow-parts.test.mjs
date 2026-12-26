@@ -57,7 +57,7 @@ test('a short pulse does not mark a resistor as overloaded; a steady excess does
  const pulsed=go(k=>k%10===9?1:0),steady=go(()=>.5);assert.ok(pulsed.stress>1&&pulsed.level<.6&&pulsed.warning==='');assert.ok(Math.abs(steady.level-2)<1e-6);assert.match(steady.warning,/Potencia/);assert.ok(Math.abs(steady.energy-1e-4)<1e-9);
 });
 test('the automatic scale gives its room to a signal that is mostly on one side',()=>{
- assert.deepEqual(channelRange([-5,49]),{min:-20,max:60,voltsPerDiv:20});assert.deepEqual(channelRange([-49,5]),{min:-60,max:20,voltsPerDiv:20});assert.deepEqual(channelRange([-4,5]),{min:-10,max:10,voltsPerDiv:5});
+ assert.deepEqual(channelRange([-5,49]),{min:-20,max:60,voltsPerDiv:10});assert.deepEqual(channelRange([-49,5]),{min:-60,max:20,voltsPerDiv:10});assert.deepEqual(channelRange([-4,5]),{min:-8,max:8,voltsPerDiv:2});
 });
 test('the resistor of an inrush is chosen for the energy that it takes at the start',()=>{
  const p={version:1,id:'p',name:'p',wires:[],components:[c('ground','GND',0,['0']),c('dc','V1',310,['A','0']),c('resistor','R1',47,['A','B']),c('electrolytic','C1',1e-4,['B','0'])]},item=adviseCircuit(p,simulate(p,{mode:'transient',duration:.1,steps:400,timestep:'adaptive',semiconductors:'physical',faults:false})).items.find(i=>i.type==='resistor');
