@@ -330,3 +330,14 @@ html:root body .header .hud-menu .fine-settings>summary:hover{background:var(--u
 .curve-data[open]{padding-bottom:10px}.curve-data summary{height:32px;display:flex;align-items:center;font:500 12px var(--font);color:var(--ui-ink);cursor:pointer}
 .curve-data textarea{width:100%;margin:4px 0 8px;padding:6px 8px;border:1px solid var(--ui-border-strong);border-radius:5px;background:var(--ui-surface);color:var(--ui-ink);font:400 12px/1.5 var(--mono);resize:vertical}
 .curve-said{margin:8px 0 0}
+/* The board of a circuit that came from KiCad. */
+.board-view{position:relative;flex:1;min-height:0;background:var(--ui-surface)}.board-view[hidden],.board-scale[hidden]{display:none}
+.board-canvas{position:absolute;inset:0;width:100%;height:100%;outline:0;cursor:crosshair;touch-action:none}.board-canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--ui-accent)}
+.board-scale{position:absolute;left:10px;bottom:8px;width:190px;padding:5px 8px;border:1px solid var(--ui-border);border-radius:6px;background:color-mix(in srgb,var(--ui-surface) 88%,transparent);pointer-events:none}
+html:root body .board-scale i{display:block;position:static;width:100%;height:7px;margin:0;border:0;border-radius:2px;transform:none}.board-scale div{display:flex;justify-content:space-between;margin-top:3px;font:400 10.5px var(--font);color:var(--ui-sub);font-variant-numeric:tabular-nums}
+.board-scale .board-over{justify-content:flex-start;align-items:center;gap:5px}.board-over b{width:10px;height:7px;border-radius:2px;background:#dc3c3d}
+.board-empty span{max-width:46ch;font-size:12px;line-height:1.45}.board-empty button{margin-top:8px}
+.board-about{margin-top:auto;overflow-wrap:anywhere}
+.board-part{padding:0;border:0;background:none;color:var(--ui-accent);font:inherit;cursor:pointer}.board-part:hover{text-decoration:underline}
+.plot-stems{stroke-width:1.6;stroke-linecap:butt}
+.board-window .analysis-fields>label.cable-check{flex-direction:row;align-items:center;gap:7px;font-size:12px}.board-window .cable-check input{flex:none;margin:0}

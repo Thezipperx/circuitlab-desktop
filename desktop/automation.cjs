@@ -9,7 +9,7 @@ const fs = require('node:fs/promises');
 const { rmSync } = require('node:fs');
 const path = require('node:path');
 
-const PROJECT = /\.(circuitlab|json)$/i, KICAD = /\.kicad_(pro|sch)$/i, SPICE = /\.(cir|sp|spice|net)$/i, SKETCH = /\.(ino|c|cpp|h|txt)$/i;
+const PROJECT = /\.(circuitlab|json)$/i, KICAD = /\.kicad_(pro|sch|pcb)$/i, BOARD = /\.kicad_pcb$/i, SPICE = /\.(cir|sp|spice|net)$/i, SKETCH = /\.(ino|c|cpp|h|txt)$/i;
 const BODY_LIMIT = 64e6;
 // These answer while another command is still working.
 const IMMEDIATE = new Set(['simulation.cancel', 'app.info', 'help']);
@@ -92,6 +92,11 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
         await adopt(file);
         return { ...result, file };
       },
+    },
+    'board.open': {
+      summary: 'Lee una placa de KiCad desde su archivo para el circuito que está abierto, y sus cables toman la medida de las pistas. Un proyecto de KiCad ya trae la suya con file.open.',
+      ui: 'Panel inferior → Placa → Actualizar', params: { path: 'ruta completa del .kicad_pcb' },
+      run: async ({ path: value }) => { const file = filePath(value, BOARD, 'un archivo .kicad_pcb'); return renderer('board.load', { name: path.basename(file), text: await read(file) }); },
     },
     'file.openKicad': {
       summary: 'Abre un esquema de KiCad desde su ruta, con todas sus hojas. Es lo mismo que file.open.',

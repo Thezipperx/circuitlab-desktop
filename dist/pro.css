@@ -105,7 +105,7 @@ html:root body .scope-window:not(.scope-floating) #scope-window-close{display:no
 .dock-tabs b[data-level=warning]{background:#8a6d1a;color:#fff}
 .dock-pane{display:none;flex:1;min-height:0;min-width:0}
 .instruments[data-pane=scope] .dock-pane[data-pane=scope]{display:grid;grid-template-columns:286px minmax(0,1fr)}
-.instruments[data-pane=drc] .dock-pane[data-pane=drc],.instruments[data-pane=nets] .dock-pane[data-pane=nets],.instruments[data-pane=rules] .dock-pane[data-pane=rules],.instruments[data-pane=fab] .dock-pane[data-pane=fab],.instruments[data-pane=analysis] .dock-pane[data-pane=analysis],.instruments[data-pane=readings] .dock-pane[data-pane=readings],.instruments[data-pane=problems] .dock-pane[data-pane=problems],.instruments[data-pane=log] .dock-pane[data-pane=log]{display:block;overflow:auto}
+.instruments[data-pane=drc] .dock-pane[data-pane=drc],.instruments[data-pane=nets] .dock-pane[data-pane=nets],.instruments[data-pane=rules] .dock-pane[data-pane=rules],.instruments[data-pane=fab] .dock-pane[data-pane=fab],.instruments[data-pane=analysis] .dock-pane[data-pane=analysis],.instruments[data-pane=board] .dock-pane[data-pane=board],.instruments[data-pane=readings] .dock-pane[data-pane=readings],.instruments[data-pane=problems] .dock-pane[data-pane=problems],.instruments[data-pane=log] .dock-pane[data-pane=log]{display:block;overflow:auto}
 .workbench:not(.scope-open) .instruments .dock-pane{display:none!important}
 .workbench.dock-full .canvas-wrap,.workbench.dock-full .scope-resizer{display:none}
 html:root body .workbench.dock-full.scope-open .instruments.scope-window:not(.scope-floating){flex:1;height:auto}

@@ -123,3 +123,10 @@ test('lo que no es del tipo que se pide no cambia nada (issue 24)',async()=>{
  const value=()=>partsOf(x.state.project).find(c=>c.ref==='R1').value;await x.run('schematic.set',{ref:'R1',values:{value:2222}});await x.run('schematic.set',{ref:'R1',values:{value:3333}});
  for(const steps of [1.1,'1.5'])assert.match(await x.refuse('edit.undo',{steps}),/steps debe ser un número entero/);assert.equal(value(),3333);assert.equal((await x.run('edit.undo',{steps:1})).undone,1);assert.equal(value(),2222);assert.match(await x.refuse('edit.redo',{steps:1.9}),/entero/);assert.equal(value(),2222);
 });
+test('con cables medidos también se agregan partes y se conectan terminales',async()=>{
+ const x=await built([{type:'dc',value:5,pins:['A','GND']},R('A','B'),R('B','GND')]);await x.run('schematic.cable',{length:1,section:.5});
+ const nets=async()=>Object.fromEntries((await x.run('schematic.netlist',{})).nets.map(n=>[n.name??n.net,n.pins??n.terminals]));
+ await x.run('schematic.add',{parts:[{type:'resistor',ref:'R9',value:100,pins:['R1.2','GND']}]});await x.run('schematic.connect',{pins:['R9.1','V1.1']});const said=JSON.stringify(await nets());assert.match(said,/R9/);
+ // The wires that were there keep their measures, and what was joined goes on being so.
+ assert.ok(x.state.project.wires.filter(w=>w.cable).length>=3);const {topology}=await import('../dist/engine.mjs'),cp=topology(idealWires(x.state.project)).cp,id=ref=>x.state.project.components.find(c=>c.ref===ref).id;assert.equal(cp[id('R9')][0],cp[id('R1')][1]);assert.equal(cp[id('R9')][0],cp[id('V1')][0]);
+});

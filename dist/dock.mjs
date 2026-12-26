@@ -1,7 +1,7 @@
 import {ScopeBar} from './scope-bar.mjs';
 // Bottom panel of the workspace. Instruments and results live here as tabs, next
 // to the schematic instead of on top of it, and share one resizable height.
-const panes=[['scope','Osciloscopio'],['analysis','Análisis'],['advice','Componentes reales'],['readings','Mediciones'],['problems','Problemas'],['log','Registro']];
+const panes=[['scope','Osciloscopio'],['analysis','Análisis'],['advice','Componentes reales'],['board','Placa'],['readings','Mediciones'],['problems','Problemas'],['log','Registro']];
 
 export class Dock{
  constructor({section,scopeWindow,board,onShow=()=>{}}){
@@ -14,6 +14,7 @@ export class Dock{
   this.scopeBar=new ScopeBar({main,toolbar,channels:section.querySelector('.scope-channels'),quick:section.querySelector('.scope-quick')});
   this.createPane('analysis');
   this.createPane('advice');
+  this.createPane('board');
   this.createPane('readings').append(section.querySelector('#readings-body'));
   this.createPane('problems').className+=' dock-list';
   this.createPane('log').className+=' dock-list';
@@ -38,6 +39,8 @@ export class Dock{
   if(this.collapsed)this.scopeWindow.open({focus:false});
   this.onShow(name);this.onPane?.(name);
  }
+ /** A tab that only some circuits have. */
+ offer(name,shown){const tab=this.nav.querySelector(`button[data-pane="${name}"]`);if(!tab||tab.hidden===!shown)return;tab.hidden=!shown;if(!shown&&this.active===name){const was=this.collapsed;this.show('scope');if(was)this.scopeWindow.minimize();}}
  togglePane(name){if(!this.collapsed&&this.active===name)this.scopeWindow.minimize();else this.show(name);}
  toggleFull(){this.board.classList.toggle('dock-full');const full=this.board.classList.contains('dock-full');this.scopeWindow.buttons.maximize.setAttribute('aria-pressed',String(full));this.onShow(this.active);}
  badge(name,count,level=''){

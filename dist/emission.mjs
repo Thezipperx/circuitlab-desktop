@@ -81,10 +81,12 @@ export function peaks(times,signals,{from,to,most=Infinity,count=200,weigh=()=>1
  let seed=7;const random=()=>(seed=seed*16807%2147483647)/2147483647;const sums=Math.min(4,signals.length);
  for(let k=0;k<sums;k++){
   const signs=signals.map(()=>signals.length>4?(random()<.5?-1:1)*(.5+random()):0);if(signals.length<=4)signs[k]=1;const re=new Float64Array(n),im=new Float64Array(n);let i=0;
-  for(let j=0;j<n;j++){const t=from+(j+.5)*dt;while(i+2<times.length&&times[i+1]<=t)i++;const d=times[i+1]-times[i],s=d>0?(t-times[i])/d:0,w=.5-.5*Math.cos(2*Math.PI*(j+.5)/n);let sum=0;for(let q=0;q<signals.length;q++){const v=signals[q];if(signs[q])sum+=signs[q]*(v[i]+s*(v[i+1]-v[i]));}re[j]=w*sum;}
+  for(let j=0;j<n;j++){const t=from+(j+.5)*dt;while(i+2<times.length&&times[i+1]<=t)i++;const d=times[i+1]-times[i],s=d>0?(t-times[i])/d:0;let sum=0;for(let q=0;q<signals.length;q++){const v=signals[q];if(signs[q])sum+=signs[q]*(v[i]+s*(v[i+1]-v[i]));}re[j]=sum;}
+  // Its mean goes away first: next to a signal of a few turns it would cover it.
+  let mean=0;const soft=j=>.5-.5*Math.cos(2*Math.PI*(j+.5)/n);for(let j=0;j<n;j++)mean+=soft(j)*re[j];mean/=n/2;for(let j=0;j<n;j++)re[j]=soft(j)*(re[j]-mean);
   transform(re,im);for(let f=0;f<n/2;f++)power[f]+=re[f]*re[f]+im[f]*im[f];
  }
- const found=[],unit=1/(to-from);for(let f=2;f<n/2-1&&f*unit<=most;f++){
+ const found=[],unit=1/(to-from);for(let f=1;f<n/2-1&&f*unit<=most;f++){
   if(!(power[f]>power[f-1]&&power[f]>=power[f+1]))continue;
   // Between two lines of the list, where the top of the peak is.
   const a=Math.log(power[f-1]+1e-300),b=Math.log(power[f]+1e-300),c=Math.log(power[f+1]+1e-300),shift=Math.max(-.5,Math.min(.5,.5*(a-c)/((a-2*b+c)||1))),frequency=(f+shift)*unit;found.push({frequency,size:Math.sqrt(power[f])*4/n*weigh(frequency)});

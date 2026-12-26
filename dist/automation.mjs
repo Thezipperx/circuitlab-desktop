@@ -5,8 +5,10 @@
 // whoever reads them has little room.
 import {simulate,topology,checkCircuit} from './engine.mjs';
 import {netlist,leftOut} from './spice-export.mjs';
-import {idealWires,validateCable,cableModel,defaultTrack,TRACK} from './cables.mjs';
+import {idealWires,validateCable,cableModel,defaultTrack,trackLimit,TRACK} from './cables.mjs';
 import {readLength,readSmall} from './cable-ui.mjs';
+import {boardNotes} from './board-link.mjs';
+import {strength,LIMITS} from './emission.mjs';
 import {adviseCircuit} from './part-advice.mjs';
 import {samplingPlan} from './sampling.mjs';
 import {sweepTargets,stimulusSources,runAnalysis} from './analysis.mjs';
@@ -158,6 +160,31 @@ define('firmware.set',{summary:'Comprueba un sketch de Arduino y lo carga en una
 define('firmware.serial',{summary:'Lo que la placa escribió por el puerto serie en la última simulación, y si su programa se detuvo por un error.',ui:'Código → Monitor serie',params:{ref:'referencia de la placa',last:'últimos caracteres · por defecto 2000'},
  run:({ref,last=2000}={})=>{const c=boardOf(ref),r=page().result?.()||fail('Primero simulá el circuito con simulation.run.'),meta=r.readings?.[c.id]?.meta||{},text=meta.serialOutput||'';return {ref,output:text.slice(-whole(last,'last',{min:1,max:100000})),length:text.length,...(meta.runtimeError?{error:meta.runtimeError}:{})};}});
 
+// ---- the board of a KiCad project -----------------------------------------------------------
+const pcbOf=()=>page().board?.board()?page().board:fail('Este circuito no tiene una placa. La traen los proyectos de KiCad con su .kicad_pcb al lado; para elegir otra, board.open.');
+const simulatedBoard=async()=>{const session=pcbOf(),known=await session.load();if(!known.capture)fail('Simulá el circuito en el tiempo (simulation.run) para conocer las corrientes de la placa.');return {session,known};};
+define('board.describe',{summary:'La placa de KiCad del circuito y, si está simulado, cuánto lleva cada pista de lo que admite su ancho.',ui:'Panel inferior → Placa → Corriente en las pistas',params:{limit:'cantidad de pistas · por defecto 10'},
+ run:async({limit=10}={})=>{
+  const session=pcbOf(),b=session.board(),known=await session.load(),count=whole(limit,'limit',{min:1,max:500}),xs=b.outline.flatMap(l=>[l[0],l[2]]),ys=b.outline.flatMap(l=>[l[1],l[3]]),span=v=>v.length?tidy(v.reduce((a,x)=>Math.max(a,x),-Infinity)-v.reduce((a,x)=>Math.min(a,x),Infinity)):0,groups=new Map();
+  if(known.capture)b.tracks.forEach((t,i)=>{const current=known.capture.heat.tracks[i];if(!(current>0))return;const key=t[6]+' '+t[5]+' '+t[4],limit=trackLimit(t[4]*b.layers[t[5]].thickness);if(!groups.has(key)||groups.get(key).current<current)groups.set(key,{net:b.nets[t[6]],layer:b.layers[t[5]].name,width:t[4],current,limit});});
+  const tracks=[...groups.values()].sort((a,c)=>c.current/c.limit-a.current/a.limit).slice(0,count).map(t=>({...t,current:tidy(t.current),limit:tidy(t.limit)}));
+  return {board:b.name,layers:b.layers.map(l=>l.name),size:[span(xs),span(ys)],thickness:b.thickness,tracks:b.tracks.length,vias:b.vias.length,parts:known.parts,...(known.capture?{overloaded:known.capture.heat.over.length,mostLoaded:tracks,frequencies:known.capture.lines.slice(0,8).map(l=>({frequency:tidy(l.frequency),current:tidy(l.through[0]?.current||0),through:l.through[0]?.name}))}:{note:'Simulá el circuito en el tiempo para saber qué lleva cada pista.'})};
+ }});
+define('board.wires',{summary:'Los cables del esquema toman la medida de sus pistas en la placa: largo, ancho y lo más angosto. Se puede deshacer.',ui:'Panel inferior → Placa → Medidas a los cables',params:{fast:'true: también su inductancia y su capacidad; el cálculo es más lento · opcional'},
+ run:async({fast}={})=>{flag(fast,'fast');const session=pcbOf(),{wires,report}=await session.ask('wires',{project:current(),fast:fast?1:0});if(wires)edit(p=>{p.wires=wires;});return {wires:report.wires||0,nets:report.nets||0,notes:boardNotes(report)};}});
+define('board.load',{summary:'Pone en el circuito una placa de KiCad ya leída, y sus medidas en los cables. Para leerla de su archivo, board.open.',ui:'Panel inferior → Placa → Actualizar',params:{name:'nombre del archivo',text:'el texto del .kicad_pcb'},
+ run:async({name='',text}={})=>{if(typeof text!=='string')fail('Falta text.');if(!page().board)fail('Esta ventana no puede leer placas.');const {board,wires,report}=await page().board.link.read({name:String(name),text},current());page().board.put(board);if(wires)edit(p=>{p.wires=wires;});return {board:board.name,tracks:board.tracks.length,wires:report.wires||0,notes:boardNotes(report)};}});
+define('board.field',{summary:'Campo magnético sobre la placa con las corrientes de la última simulación: dónde es mayor, o en un punto, y qué piezas y redes lo producen.',ui:'Panel inferior → Placa → Campo magnético',params:{x:'mm, como en KiCad · opcional; sin x ni y, donde es mayor',y:'mm · opcional',height:'mm sobre la placa · por defecto 5',side:'top | bottom',frequency:'Hz; 0 es la corriente continua · por defecto la más fuerte'},
+ run:async({x,y,height=5,side='top',frequency}={})=>{
+  if(!['top','bottom'].includes(side))fail('side debe ser top o bottom.');if((x===undefined)!==(y===undefined))fail('Un punto lleva x e y.');const h=num(height,'height',{min:.5,max:1000}),{session,known}=await simulatedBoard(),f=frequency===undefined?known.capture.lines[0]?.frequency??0:num(frequency,'frequency',{min:0,max:1e9});let at=x===undefined?null:{x:num(x,'x'),y:num(y,'y')};
+  if(!at){const nx=80,ny=60,{map,frame}=await session.ask('map',{frequency:f,view:side,h,nx,ny});let best=0,most=-1;for(let i=0;i<nx*ny;i++){const v=strength(map.subarray(i*6,i*6+6));if(v>most){most=v;best=i;}}at={x:frame.x0+(frame.x1-frame.x0)*(best%nx+.5)/nx,y:frame.y0+(frame.y1-frame.y0)*(Math.floor(best/nx)+.5)/ny};}
+  const {field,from}=await session.ask('share',{...at,h,frequency:f,view:side});return {frequency:tidy(f),x:tidy(at.x),y:tidy(at.y),height:h,side,field:tidy(field),unit:'T',from:from.map(s=>({name:s.name,share:tidy(s.share)}))};
+ }});
+define('board.emission',{summary:'Qué irradia la placa, medido como en un ensayo: sus rayas más fuertes junto a un límite y las piezas por las que pasa la peor. No incluye los cables que se conecten a la placa.',ui:'Panel inferior → Placa → Emisión radiada',params:{limit:Object.entries(LIMITS).map(([k,l])=>k+': '+l.name).join(' · '),edge:'s, el flanco más rápido de las piezas reales · por defecto 5e-9',lines:'cantidad de rayas · por defecto 10'},
+ run:async({limit='fcc',edge=5e-9,lines=10}={})=>{
+  if(!Object.hasOwn(LIMITS,limit))fail('limit debe ser '+Object.keys(LIMITS).join(', ')+'.');const count=whole(lines,'lines',{min:1,max:300}),{session}=await simulatedBoard(),e=await session.emission({limit,edge:num(edge,'edge',{min:0,max:1})});if(e.still)return {note:'Ninguna corriente cambia: este circuito no irradia.'};
+  const line=l=>({frequency:tidy(l.frequency),level:tidy(l.level),...(l.limit===null?{}:{limit:l.limit,over:tidy(l.over)})});return {limit:e.rule.name,unit:'dBµV/m',upTo:tidy(e.most),worst:e.worst?{...line(e.worst),through:e.worst.through.map(t=>({name:t.name,current:tidy(t.current)}))}:null,lines:[...e.lines].sort((a,b)=>b.level-a.level).slice(0,count).map(line)};
+ }});
 // ---- simulation -----------------------------------------------------------------------------
 const engineOptions=project=>{const s=normalizeSimulation(project.simulation||{});return {integration:s.integration,semiconductors:s.semiconductors,initialConditions:s.initialConditions,timestep:s.timestep,temperature:s.temperature,automaticReference:s.automaticReference,...Object.fromEntries(FIDELITY.map(key=>[key,s[key]]))};};
 // What a level of fidelity sets, and the rest of what the calculation takes from the simulation menu.

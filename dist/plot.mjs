@@ -30,7 +30,7 @@ export function logTicks(min,max){
 }
 /** What a mark of an axis says, with the digits that tell it from the next one. */
 export function tickText(value,unit,step=0){
- if(unit==='dB'||unit==='°')return Number(value.toFixed(2))+'';
+ if(/^dB/.test(unit)||unit==='°')return Number(value.toFixed(2))+'';
  const digits=step>0&&value?Math.max(4,Math.min(8,Math.ceil(Math.log10(Math.abs(value)/step)+1e-9)+1)):4;return format(value,'',digits).replace(/\s+$/,'')||'0';
 }
 export function dataRange(traces,hidden,xmin,xmax){
@@ -125,6 +125,7 @@ export class Plot{
    for(const trace of panel.traces){
     const slot=this.slot(trace,index++);
     if(this.hidden.has(trace.name)||trace.marks)continue;
+    if(trace.stems){const log=this.data.x.scale==='log',far=v=>Math.abs(log?Math.log(v/x):v-x);let k=0;trace.x.forEach((v,i)=>{if(far(v)<far(trace.x[k]))k=i;});rows.push(`<div class="plot-tip-row"><i style="background:${seriesColor(slot)}"></i><span>${esc(trace.name)} a ${esc(format(trace.x[k],this.data.x.unit||''))}</span><b>${esc(this.value(trace.y[k],panel.unit))}</b></div>`);continue;}
     rows.push(`<div class="plot-tip-row"><i style="background:${seriesColor(slot)}"></i><span>${esc(trace.name)}</span><b>${esc(this.value(interpolateAt(trace,x),panel.unit))}</b></div>`);
    }
   }
@@ -133,7 +134,7 @@ export class Plot{
   const flip=p.x>this.geom.left+this.geom.width*.62;
   this.tip.style.left=flip?'':(p.x+14)+'px';this.tip.style.right=flip?(this.svg.clientWidth-p.x+14)+'px':'';this.tip.style.top=Math.max(4,p.y-10)+'px';
  }
- value(v,unit){return unit==='dB'||unit==='°'?v.toFixed(2)+' '+unit:format(v,unit);}
+ value(v,unit){return /^dB/.test(unit)||unit==='°'?v.toFixed(2)+' '+unit:format(v,unit);}
  slot(trace,index){return this.names.indexOf(trace.name)>=0?this.names.indexOf(trace.name):index;}
  draw(){
   if(!this.data)return;
@@ -161,9 +162,11 @@ export class Plot{
     if(this.hidden.has(trace.name))return;
     const color=panel.overlay?seriesColor(0):seriesColor(this.slot(trace,i));
     if(trace.marks)trace.x.forEach((x,k)=>{if(Number.isFinite(trace.y[k]))out+=`<circle class="plot-dot" cx="${scale.to(x)}" cy="${toY(trace.y[k])}" r="4" fill="${color}"/>`;});
+    // Lines of a spectrum: each one from the bottom to its height.
+    else if(trace.stems)out+=`<path class="plot-line plot-stems" stroke="${color}" d="${trace.x.map((x,k)=>`M${scale.to(x).toFixed(1)} ${y1}V${Math.min(y1-1,toY(trace.y[k])).toFixed(1)}`).join('')}"/>`;
     else if(panel.bars)trace.x.forEach((x,k)=>{out+=`<rect class="plot-bar" x="${scale.to(x)-5}" y="${Math.min(toY(trace.y[k]),y1-1)}" width="10" height="${Math.max(1,y1-toY(trace.y[k]))}" rx="2" fill="${color}"/>`;});
     else out+=`<path class="plot-line" stroke="${color}" ${panel.overlay?'stroke-opacity=".28" stroke-width="1"':''} d="${this.path(trace,scale,toY)}"/>`;
-    if(this.hover!==null&&!panel.overlay&&!trace.marks){const x=scale.from(this.hover),y=interpolateAt(trace,x);if(Number.isFinite(y))out+=`<circle class="plot-dot" cx="${this.hover}" cy="${toY(y)}" r="4" fill="${color}"/>`;}
+    if(this.hover!==null&&!panel.overlay&&!trace.marks&&!trace.stems){const x=scale.from(this.hover),y=interpolateAt(trace,x);if(Number.isFinite(y))out+=`<circle class="plot-dot" cx="${this.hover}" cy="${toY(y)}" r="4" fill="${color}"/>`;}
    });
    out+='</g>';
    if(index===count-1)for(const [n,x]of xTicks.major.entries())if(n%every===0)out+=`<text class="plot-label" x="${scale.to(x)}" y="${bottom+15}" text-anchor="middle">${esc(format(x,this.data.x.unit||''))}</text>`;

@@ -4,13 +4,12 @@
 import {terminalPads} from './board-wires.mjs';
 import {BoardTracks} from './tracks.mjs';
 import {trackLimit} from '../cables.mjs';
+import {coilShields} from '../parts.mjs';
 import {Wires,fieldAt,fieldMap,strength,radiated,component,peaks,decibels,LIMITS,limitAt,VACUUM} from '../emission.mjs';
 const COPPER=1.75e-8,OUTSIDE='Lo que entra por los conectores';
 /** How long a test receiver listens to: a filter of 120 kHz, which is what the limits are written for. */
 export const LISTEN=2/120e3; // s
 const CONNECTOR=/^(?:J|P|CN|CON|X|XT|USB|BT|BAT|TB|K|JP|SV|DC|PWR)[-_A-Z]*\d/i;
-/** How much of the energy of a coil is around it and not inside its core. */
-export const coilShields=[['Sin dato: semiblindada',.05],['Abierta, sin blindaje',.35],['Blindada',.01],['Toroidal',.003]];
 
 /** Which terminals of the circuit are on the board, with their pads, and where what is not there enters each net. */
 export function boardLinks(project,board){
@@ -33,9 +32,10 @@ export class BoardField{
   this.near=board.layers.map((q,i)=>Math.max(.05,Math.min(1.6,...board.layers.map((p,j)=>j===i?Infinity:Math.abs(p.depth-q.depth))))*1e-3);
   this.top=board.layers[0].depth;this.bottom=board.layers.at(-1).depth;this.known=new Map();if(capture)this.use(capture);
  }
- use(capture){this.capture=capture;this.known.clear();const {times}=capture,end=times.at(-1),start=times[0];this.window=[start+(end-start)/2,end];}
+ /** The second half of a capture is looked at, away from how it starts; or all of it, when a turn of its largest current takes too long. */
+ use(capture){this.capture=capture;this.known.clear();const {times}=capture,end=times.at(-1),start=times[0];this.window=[start+(end-start)/2,end];const [first]=this.lines({count:1});if(first&&first.frequency*(end-start)/2<4)this.window=[start,end];}
  /** The frequencies where the circuit has current, from the largest one. */
- lines({count=24,most=Infinity,weigh,window=this.window}={}){const {times,flows}=this.capture,live=flows.filter(v=>{let low=Infinity,high=-Infinity;for(const x of v){if(x<low)low=x;if(x>high)high=x;}return high-low>1e-12;});return live.length?peaks(times,live,{from:window[0],to:window[1],count,most,weigh}):[];}
+ lines({count=24,most=Infinity,weigh,window=this.window}={}){const {times,flows}=this.capture,live=flows.filter(v=>{let low=Infinity,high=-Infinity;for(const x of v){if(x<low)low=x;if(x>high)high=x;}return high-low>Math.max(1e-12,1e-6*Math.max(high,-low));});return live.length?peaks(times,live,{from:window[0],to:window[1],count,most,weigh}):[];}
  /** Who has current at a frequency, from the largest one: each part, and what comes in from outside. */
  through(frequency,window=this.window){
   const X=this.phasors(frequency,window),most=this.links.parts.map(p=>({name:p.ref,part:p.id,current:0}));this.links.terminals.forEach((t,i)=>{most[t.part].current=Math.max(most[t.part].current,Math.hypot(...X[i]));});
@@ -112,7 +112,7 @@ export class BoardField{
  frame(room=.12){const xs=[],ys=[];for(const [a,b,c,d]of this.board.outline)xs.push(a,c),ys.push(b,d);if(!xs.length)for(const p of this.board.pads)xs.push(p.x),ys.push(p.y);if(!xs.length)return {x0:0,y0:0,x1:100,y1:80};let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;for(const x of xs){x0=Math.min(x0,x);x1=Math.max(x1,x);}for(const y of ys){y0=Math.min(y0,y);y1=Math.max(y1,y);}const m=room*Math.max(x1-x0,y1-y0);return {x0:x0-m,y0:y0-m,x1:x1+m,y1:y1+m};}
  height(view,h){return (view==='bottom'?this.bottom+h:this.top-h)*1e-3;}
  /** The field over the board, at `h` millimetres from it. */
- map({frequency=0,view='top',h=5,box=this.frame(),nx=96,ny=72,edge=0}){const wires=this.wires(frequency,{view,edge});return fieldMap(wires,{x0:box.x0*1e-3,y0:box.y0*1e-3,x1:box.x1*1e-3,y1:box.y1*1e-3,z:this.height(view,h),nx,ny},frequency);}
+ map({frequency=0,view='top',h=5,box=this.frame(),nx=96,ny=72,edge=0,window=this.window}){const wires=this.wires(frequency,{view,edge,window});return fieldMap(wires,{x0:box.x0*1e-3,y0:box.y0*1e-3,x1:box.x1*1e-3,y1:box.y1*1e-3,z:this.height(view,h),nx,ny},frequency);}
  /** The field at a point over the board and who makes it: parts and nets, from the one that adds the most. */
  share({x,y,h=5,frequency=0,view='top',edge=0,wires=null,count=8}){
   const w=wires||this.wires(frequency,{view,edge}),at=wires?[x,y,h]:[x*1e-3,y*1e-3,this.height(view,h)],whole=fieldAt(...at,w,frequency),size=whole.reduce((s,v)=>s+v*v,0),owners=[...new Set(w.owner)];
@@ -128,6 +128,6 @@ export class BoardField{
   const list=[...bins.values()].sort((a,b)=>a.frequency-b.frequency).map(({frequency,window})=>{const wires=this.wires(frequency,{view:'far',edge,window}),{field}=radiated(wires,frequency,rule.distance),level=decibels(2*field),most=limitAt(rule,frequency);return {frequency,level,limit:most,over:most===null?null:level-most,window};});
   const inside=list.filter(l=>l.over!==null),worst=inside.reduce((best,l)=>!best||l.over>best.over?l:best,null);
   if(worst)worst.through=this.through(worst.frequency,worst.window).slice(0,6);
-  return {rule:{id:limit,name:rule.name,distance:rule.distance,bands:rule.bands},lines:list.map(({window,...l})=>l),worst:worst&&{...worst,window:undefined}};
+  return {rule:{id:limit,name:rule.name,distance:rule.distance,bands:rule.bands},lines:list.map(({window,...l})=>({...l,from:window[0]})),worst:worst&&{...worst,window:undefined}};
  }
 }

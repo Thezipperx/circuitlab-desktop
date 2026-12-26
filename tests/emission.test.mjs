@@ -33,6 +33,8 @@ test('las rayas de una señal salen con su tamaño y su fase, aunque sus filas n
  const times=[],values=[];for(let t=0;t<1.001e-3;t+=2e-7*(1+.8*Math.sin(t*1e5))){times.push(t);values.push(.3+2*Math.cos(2*Math.PI*2e4*t+.5)+.05*Math.sin(2*Math.PI*1.3e5*t));}
  const at=f=>component(times,values,f,1e-4,9e-4);near(at(0)[0],.3,1e-3);const [re,im]=at(2e4);near(Math.hypot(re,im),2,2e-3);near(Math.atan2(im,re),.5+2*Math.PI*2e4*1e-4-2*Math.PI*2,.02);near(Math.hypot(...at(1.3e5)),.05,.02);assert.ok(Math.hypot(...at(7e4))<2e-3);
  const found=peaks(times,[values],{from:1e-4,to:9e-4,most:1e6});near(found[0].frequency,2e4,2e-3);near(found[1].frequency,1.3e5,2e-3);near(found[0].size,2,.2);
+ // Two turns and a half next to a large mean are heard too.
+ const slow=peaks(times,[values.map((_,i)=>5+.1*Math.sin(2*Math.PI*2500*times[i]))],{from:0,to:1e-3});near(slow[0].frequency,2500,.1);
 });
 test('un pulso de flancos rectos tiene el espectro de un trapecio',()=>{
  // 1 A, 100 kHz, half on, 50 ns of rise, with a row at each corner and none between them.

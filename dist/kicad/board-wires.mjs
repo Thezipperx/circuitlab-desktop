@@ -3,7 +3,7 @@
 // the board has between their pads, as close as the ways of the drawing allow.
 import {pins} from '../catalog.mjs';
 import {topology} from '../engine.mjs';
-import {TRACK,validateCable} from '../cables.mjs';
+import {TRACK,validateCable,idealWires} from '../cables.mjs';
 import {BoardTracks,ResistiveNet} from './tracks.mjs';
 const COPPER=1.75e-8; // Ω·m at 20 °C
 const PULL=.003; // how much it costs to a wire to be longer or shorter than it is drawn, next to an error of 100 %
@@ -46,9 +46,10 @@ function stretches(wire,marks){
 
 /** The same project with its wires as the tracks of its board, and what there is to say about it. */
 export function wiresFromBoard(project,board,{tracks=new BoardTracks(board),fast=0}={}){
- const pads=terminalPads(project,board),top=topology(project),still=topology({...project,wires:[]}),nets=new Map(),report={wires:0,nets:0,apart:[],direct:0,error:0,missing:[],strange:[]};
+ // What is joined to what does not depend on the measures that the wires may already have.
+ const pads=terminalPads(project,board),plain=idealWires(project),top=topology(plain),still=topology({...plain,wires:[]}),nets=new Map(),report={wires:0,nets:0,apart:[],direct:0,error:0,missing:[],strange:[]};
  const netOf=k=>{if(!nets.has(k))nets.set(k,{wires:[],terminals:[]});return nets.get(k);};
- for(const w of project.wires){const k=top.index(w.points[0]);if(k!==undefined)netOf(k).wires.push(w);}
+ for(const w of plain.wires){const k=top.index(w.points[0]);if(k!==undefined)netOf(k).wires.push(w);}
  for(const c of project.components){const list=pins(c);list.forEach((p,i)=>{netOf(top.cp[c.id][i]).terminals.push({p,spot:still.cp[c.id][i],id:c.id+':'+i,ref:c.ref,pads:pads.get(c.id+':'+i)});});if(c.padList&&!c.inert&&!c.padList.some((_,i)=>pads.has(c.id+':'+i)))report.missing.push(c.ref);}
  const changed=new Map();let square=0,count=0;
  for(const {wires,terminals}of nets.values()){
@@ -84,10 +85,10 @@ export function wiresFromBoard(project,board,{tracks=new BoardTracks(board),fast
   for(const p of parts){if(!changed.has(p.wire.id))changed.set(p.wire.id,[]);changed.get(p.wire.id).push(p);}
  }
  const wires=project.wires.flatMap(w=>{
-  const list=changed.get(w.id);if(!list||!list.some(p=>p.cable))return [w];const {cable,...plain}=w;
+  const list=changed.get(w.id);if(!list||!list.some(p=>p.cable))return [w];const {cable,...bare}=w;
   // A wire stays whole when all of its stretches are the same thing.
-  if(list.length===1){report.wires++;return [{...plain,cable:list[0].cable}];}
-  return list.map((p,k)=>{if(p.cable)report.wires++;return {...plain,id:k?crypto.randomUUID():w.id,points:p.points,...(p.cable?{cable:p.cable}:{})};});
+  if(list.length===1){report.wires++;return [{...bare,cable:list[0].cable}];}
+  return list.map((p,k)=>{if(p.cable)report.wires++;return {...bare,id:k?crypto.randomUUID():w.id,points:p.points,...(p.cable?{cable:p.cable}:{})};});
  });
  report.error=count?Math.sqrt(square/count):0;
  return {project:{...project,wires},report};

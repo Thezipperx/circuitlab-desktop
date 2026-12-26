@@ -141,7 +141,7 @@ async function validateProjectContent(content) {
 // A KiCad schematic as the editor receives it: the main sheet and every one it references, each with its folder as seen
 // from the main one. Two folders may have a sheet of the same name. One that is not there is told by the editor.
 async function readKicadBundle(file) {
-  const base = file.replace(/\.kicad_(pro|sch)$/i, ''), name = path.basename(base);
+  const base = file.replace(/\.kicad_(pro|sch|pcb)$/i, ''), name = path.basename(base);
   const read = async target => { try { return await readProjectFile(target); } catch (error) { if (error.code === 'ENOENT') return undefined; throw error; } };
   const bundle = { name, sheets: [] }, root = path.dirname(path.resolve(base));
   const seen = new Set();
@@ -240,7 +240,7 @@ function installIPC() {
   handle('circuitlab:open-kicad', asked => withDialog(async () => {
     const given = asked === true ? pendingKicad : null; pendingKicad = null;
     if (asked === true && !given) return null;
-    const chosen = given ? { canceled: false, filePaths: [path.resolve(given)] } : await dialog.showOpenDialog(mainWindow, { title: 'Abrir esquema de KiCad', properties: ['openFile'], filters: [{ name: 'Esquema de KiCad', extensions: ['kicad_sch', 'kicad_pro'] }] });
+    const chosen = given ? { canceled: false, filePaths: [path.resolve(given)] } : await dialog.showOpenDialog(mainWindow, { title: 'Abrir esquema de KiCad', properties: ['openFile'], filters: [{ name: 'Esquema de KiCad', extensions: ['kicad_sch', 'kicad_pro', 'kicad_pcb'] }] });
     const { canceled, filePaths } = chosen;
     if (canceled || !filePaths[0]) return null;
     return readKicadBundle(filePaths[0]);
