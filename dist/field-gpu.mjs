@@ -18,9 +18,9 @@ void main(){
 }`;
 const WORK=2e8; // wires by points in one go: beyond it a slow card would leave the screen still
 export class FieldGpu{
- constructor({canvas=null}={}){this.canvas=canvas;this.ready=null;}
- /** Whether the graphics card can do it. It is tried once. */
- available(){if(this.ready===null)try{this.ready=this.start();}catch{this.ready=false;}return this.ready;}
+ constructor({canvas=null}={}){this.canvas=canvas;this.ready=null;this.enabled=true;}
+ /** Whether the graphics card can do it, and may: `enabled` is what the person chose. It is tried once. */
+ available(){if(!this.enabled)return false;if(this.ready===null)try{this.ready=this.start();}catch{this.ready=false;}return this.ready;}
  start(){
   this.canvas??=document.createElement('canvas');const gl=this.gl=this.canvas.getContext('webgl2',{antialias:false,depth:false,powerPreference:'high-performance'});if(!gl||!gl.getExtension('EXT_color_buffer_float'))return false;
   this.canvas.addEventListener?.('webglcontextlost',()=>{this.ready=false;});

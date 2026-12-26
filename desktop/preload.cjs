@@ -1,7 +1,7 @@
 'use strict';
 
 const { contextBridge, ipcRenderer } = require('electron');
-const commands = new Set(['new', 'open', 'save', 'save-as', 'save-and-close', 'export', 'help', 'examples', 'simulate', 'scope', 'undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'analysis', 'palette', 'open-kicad', 'assistant', 'open-given', 'open-kicad-given']);
+const commands = new Set(['new', 'open', 'save', 'save-as', 'save-and-close', 'export', 'help', 'examples', 'simulate', 'scope', 'undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'analysis', 'palette', 'open-kicad', 'assistant', 'open-given', 'open-kicad-given', 'settings']);
 
 // Only these narrow capabilities cross the isolated renderer boundary.
 contextBridge.exposeInMainWorld('circuitlabDesktop', Object.freeze({
@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('circuitlabDesktop', Object.freeze({
   signalReady: () => ipcRenderer.invoke('circuitlab:ready'),
   assistantSetup: () => ipcRenderer.invoke('circuitlab:assistant-setup'),
   allowAssistant: (value) => ipcRenderer.invoke('circuitlab:assistant-allow', value === true),
+  hardwareAcceleration: (value) => ipcRenderer.invoke('circuitlab:hardware-acceleration', typeof value === 'boolean' ? value : null),
   onAssistant: (callback) => { if (typeof callback === 'function') ipcRenderer.on('circuitlab:assistant', (_event, state) => callback(state)); },
   onCommand: (callback) => {
     if (typeof callback !== 'function') throw TypeError('Se requiere una función.');
