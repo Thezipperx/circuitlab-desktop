@@ -30,6 +30,13 @@ const distRoot = path.resolve(__dirname, '..', 'dist');
 const chosenProfile = app.commandLine.getSwitchValue('user-data-dir');
 const profileRoot = smokePath ? path.join(path.dirname(smokePath), '.smoke-profile') : chosenProfile ? path.resolve(chosenProfile) : path.join(app.getPath('appData'), 'CircuitLab Desktop');
 app.setPath('userData', profileRoot);
+// What the person chose for the program itself. Whether the window uses the graphics card is settled before Electron is ready.
+const preferencesPath = path.join(profileRoot, 'preferences.json');
+let preferences = {};
+try { const value = JSON.parse(require('node:fs').readFileSync(preferencesPath, 'utf8')); if (value && typeof value === 'object' && !Array.isArray(value)) preferences = value; } catch { /* None yet, or one that cannot be read: everything as it comes. */ }
+const accelerationWanted = () => preferences.hardwareAcceleration !== false;
+const accelerationActive = accelerationWanted();
+if (!accelerationActive) app.disableHardwareAcceleration();
 // The taskbar takes the icon and the name from the shortcut that has this same identifier: one of its own keeps
 // an old installation from lending it theirs.
 const appId = 'ar.circuitlab.studio';
@@ -260,6 +267,15 @@ function installIPC() {
     await atomicWrite(target, content);
     return { path: target, name: path.basename(target) };
   }));
+  // With a boolean it changes what is wanted, from the next start on; `active` is how this window was opened.
+  handle('circuitlab:hardware-acceleration', async value => {
+    if (typeof value === 'boolean') {
+      const next = { ...preferences, hardwareAcceleration: value };
+      await atomicWrite(preferencesPath, JSON.stringify(next));
+      preferences = next;
+    }
+    return { wanted: accelerationWanted(), active: accelerationActive };
+  });
   handle('circuitlab:assistant-setup', assistantSetup);
   handle('circuitlab:assistant-allow', async allowed => {
     assistantRefused = !allowed;
@@ -287,7 +303,7 @@ function installMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: '&Archivo', submenu: [item('Nuevo circuito', 'new', 'CmdOrCtrl+N'), item('Abrir…', 'open', 'CmdOrCtrl+O'), item('Abrir esquema de KiCad…', 'open-kicad'), { type: 'separator' }, item('Guardar', 'save', 'CmdOrCtrl+S'), item('Guardar como…', 'save-as', 'CmdOrCtrl+Shift+S'), item('Exportar…', 'export', 'CmdOrCtrl+E'), { type: 'separator' }, { label: 'Salir', accelerator: process.platform === 'win32' ? 'Alt+F4' : 'CmdOrCtrl+Q', click: () => mainWindow?.close() }] },
     { label: '&Edición', submenu: [item('Deshacer', 'undo', 'CmdOrCtrl+Z'), item('Rehacer', 'redo', 'CmdOrCtrl+Y'), { ...item('Rehacer', 'redo', 'CmdOrCtrl+Shift+Z'), visible: false }, { type: 'separator' }, item('Cortar', 'cut', 'CmdOrCtrl+X'), item('Copiar', 'copy', 'CmdOrCtrl+C'), item('Pegar', 'paste', 'CmdOrCtrl+V'), item('Seleccionar todo', 'selectAll', 'CmdOrCtrl+A')] },
-    { label: '&Ver', submenu: [item('Buscar comandos', 'palette', 'CmdOrCtrl+K'), { type: 'separator' }, item('Osciloscopio', 'scope', 'CmdOrCtrl+Shift+O'), item('Análisis', 'analysis', 'CmdOrCtrl+Shift+A'), { type: 'separator' }, { role: 'resetZoom', label: 'Tamaño normal de la interfaz' }, { role: 'zoomIn', label: 'Aumentar interfaz' }, { role: 'zoomOut', label: 'Reducir interfaz' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Pantalla completa' }] },
+    { label: '&Ver', submenu: [item('Buscar comandos', 'palette', 'CmdOrCtrl+K'), { type: 'separator' }, item('Osciloscopio', 'scope', 'CmdOrCtrl+Shift+O'), item('Análisis', 'analysis', 'CmdOrCtrl+Shift+A'), { type: 'separator' }, item('Ajustes…', 'settings', 'CmdOrCtrl+,'), { type: 'separator' }, { role: 'resetZoom', label: 'Tamaño normal de la interfaz' }, { role: 'zoomIn', label: 'Aumentar interfaz' }, { role: 'zoomOut', label: 'Reducir interfaz' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Pantalla completa' }] },
     { label: '&Simulación', submenu: [item('Iniciar / pausar', 'simulate', 'F5')] },
     { label: 'A&yuda', submenu: [item('Guía de CircuitLab Studio', 'help', 'F1'), item('Circuitos de ejemplo', 'examples'), { type: 'separator' }, item('Conectar un asistente (MCP)…', 'assistant'), { type: 'separator' }, { label: 'Acerca de CircuitLab Studio', click: () => dialog.showMessageBox(mainWindow, { type: 'info', title: 'CircuitLab Studio', message: 'CircuitLab Studio', detail: 'Versión ' + app.getVersion() + '\nDiseñá, simulá y explorá tus circuitos sin conexión.', buttons: ['Cerrar'] }) }] },
   ]));
