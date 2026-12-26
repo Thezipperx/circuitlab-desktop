@@ -5,16 +5,17 @@ import {copyData} from './values.mjs';
 import {beginPort,endPort,sendBytes,receive,quietPorts,finished} from './serial-line.mjs';
 import {fail} from './sketch-parser.mjs';
 import {allApis,portCall,takesFunction,NOT_A_NUMBER,constantsFor,looseConstants,numericType,bytesOf} from './sketch-compiler.mjs';
+import {espRegisters} from './sketch-registers.mjs';
 import {textOf,untilZero,putText,toInteger,toDecimal,inBase,textReaders,textWriters,format,fixedWidth} from './sketch-text.mjs';
 export {compileSketch,validateSketchLibraries} from './sketch-compiler.mjs';
 const MAX_ELEMENTS=4096,MAX_CELLS=16384,MAX_TEXT=8192,MAX_INPUT=8192;
 
 // ---- Values ----------------------------------------------------------------------------------------
-function scalar(value,type='int'){return {value,type};}
-const num=x=>typeof x==='object'&&x!==null&&Object.hasOwn(x,'value')?x.value:x;
-const isFloat=x=>['double','float'].includes(x?.type);
+export function scalar(value,type='int'){return {value,type};}
+export const num=x=>typeof x==='object'&&x!==null&&Object.hasOwn(x,'value')?x.value:x;
+export const isFloat=x=>['double','float'].includes(x?.type);
 const truth=v=>typeof v==='string'||!!v; // a text is a place in memory: it is never zero
-function cast(value,type){
+export function cast(value,type){
  if(type==='string'){const text=textOf(value);return text.length>MAX_TEXT?fail('El texto supera 8192 caracteres'):text;}
  if(type==='cstring'){const v=num(value);return v===0||v===null?null:textOf(value);}
  value=num(value);if(value===null)value=0;
@@ -32,7 +33,7 @@ function cast(value,type){
  }
  return value|0;
 }
-function initial(compiled,env){
+export function initial(compiled,env){
  const b=boardSpecs[compiled.board],globals=Object.fromEntries(Object.entries(constantsFor(b)).map(([name,value])=>{const type=numericType(Number.isInteger(value)?'int':'double',compiled.board);return [name,{value:cast(value,type),type,constant:true}];}));
  return {identity:compiled.identity,board:compiled.board,time:0,sleepUntil:null,frames:[{fn:'__init',pc:0,scopes:[{}],base:0}],stack:[],globals,phase:'init',pins:Object.fromEntries(b.gpios.map(p=>[p,{mode:'INPUT',digital:0,pwm:null,tone:null}])),ledc:{},channels:{},serialOutput:'',serialQueue:[],serialInputConsumed:'',error:null,halted:false,steps:0,budgetExhausted:false,...(env.eeprom?{eeprom:{...env.eeprom}}:{})};
 }
@@ -194,7 +195,7 @@ const analogReference=(s,b,env)=>{
  if(!b.avr)return b.voltage;const supply=env.referenceVoltage??b.voltage;
  return s.reference===3?(b.label==='MICRO'?2.56:1.1):s.reference===4?2.56:s.reference===0?env.arefVoltage??supply:supply;
 };
-function noticeIn(s,text){if(!(s.notices??=[]).includes(text)&&s.notices.length<8)s.notices.push(text);}
+export function noticeIn(s,text){if(!(s.notices??=[]).includes(text)&&s.notices.length<8)s.notices.push(text);}
 // Mathematics, texts and settings. Returns null for the functions that are not here.
 function softApi(name,args,a,s,env,board,{voltage,output,pin}){
  const b=boardSpecs[board],give=(v,type='int')=>scalar(cast(v,numericType(type,board)),numericType(type,board)),text=i=>typeof a[i]==='string'?a[i]:a[i]===null||a[i]===0?fail(`${name} recibió un texto nulo`):textOf(args[i]);
@@ -281,8 +282,8 @@ function eeprom(method,args,a,s,board){
 }
 
 // ---- Pins, time and ports --------------------------------------------------------------------------
-function pinNumber(board,value,analog=false){let p=num(value);if(!Number.isInteger(p))fail('El número de pin debe ser entero');if(analog&&!boardSpecs[board].analogPins.includes(p)&&boardSpecs[board].analogNames['A'+p]!==undefined)p=boardSpecs[board].analogNames['A'+p];if(!boardSpecs[board].gpios.includes(p))fail(`Pin ${p} no disponible en ${boardSpecs[board].name}`);return p;}
-function api(name,args,s,env,board){const b=boardSpecs[board],a=args.map(num);const p=()=>pinNumber(board,a[0]),output=pin=>{if(b.inputOnly.includes(pin))fail(`GPIO${pin} es sólo entrada`);s.pins[pin].mode='OUTPUT';};const voltage=pin=>{const v=typeof env.voltages==='function'?env.voltages(pin):env.voltages?.[pin];if(v!==undefined&&!Number.isFinite(v))fail(`Tensión no finita en pin ${pin}`);return v??(s.pins[pin].mode==='INPUT_PULLUP'?b.voltage:0);};let v=0,type=b.avr?'int16_t':'int32_t';const soft=softApi(name,args,a,s,env,board,{voltage,output,pin:p});if(soft)return soft;if(!/^(Serial\d?|__uart)\.(print(ln)?|write)$/.test(name)&&!takesFunction.test(name)&&a.some(v=>typeof v!=='number'||!Number.isFinite(v)))fail(`${name} necesita argumentos numéricos finitos`);
+export function pinNumber(board,value,analog=false){let p=num(value);if(!Number.isInteger(p))fail('El número de pin debe ser entero');if(analog&&!boardSpecs[board].analogPins.includes(p)&&boardSpecs[board].analogNames['A'+p]!==undefined)p=boardSpecs[board].analogNames['A'+p];if(!boardSpecs[board].gpios.includes(p))fail(`Pin ${p} no disponible en ${boardSpecs[board].name}`);return p;}
+export function api(name,args,s,env,board){const b=boardSpecs[board],a=args.map(num);const p=()=>pinNumber(board,a[0]),output=pin=>{if(b.inputOnly.includes(pin))fail(`GPIO${pin} es sólo entrada`);s.pins[pin].mode='OUTPUT';};const voltage=pin=>{const v=typeof env.voltages==='function'?env.voltages(pin):env.voltages?.[pin];if(v!==undefined&&!Number.isFinite(v))fail(`Tensión no finita en pin ${pin}`);return v??(s.pins[pin].mode==='INPUT_PULLUP'?b.voltage:0);};let v=0,type=b.avr?'int16_t':'int32_t';const soft=softApi(name,args,a,s,env,board,{voltage,output,pin:p});if(soft)return soft;if(!/^(Serial\d?|__uart)\.(print(ln)?|write)$/.test(name)&&!takesFunction.test(name)&&a.some(v=>typeof v!=='number'||!Number.isFinite(v)))fail(`${name} necesita argumentos numéricos finitos`);
  const line=portCall.exec(name);if(line){const software=name.startsWith('__uart'),port=software?a.shift():+line[1];if(software)args=args.slice(1);({v,type}=serialCall(line[2],port,args,a,s,env,board));if(line[2]==='wait'&&v>0){s.sleepUntil=s.time+v;s.waiting={port};v=0;}return scalar(cast(v,numericType(type,board)),numericType(type,board));}
  switch(name){case 'pinMode':{const pin=p();if(!(b.avr?[0,1,2]:[0,1,2,3]).includes(a[1]))fail('Modo de pin inválido');if(b.inputOnly.includes(pin)&&a[1]!==0)fail(`GPIO${pin} no soporta salida ni pull-up interno`);s.pins[pin].mode=['INPUT','OUTPUT','INPUT_PULLUP','INPUT_PULLDOWN'][a[1]];delete s.pins[pin].uart;if(a[1]!==1){s.pins[pin].pwm=null;s.pins[pin].tone=null;delete s.pins[pin].dac;}break;}case 'digitalWrite':{const pin=p(),d=a[1]?1:0;if(b.inputOnly.includes(pin))fail(`GPIO${pin} no tiene salida ni pull-up`);const q=s.pins[pin];if(q.uart)break; // the port has the pin
 // Two changes of a pin take time: without it the pulse would not exist in the circuit.
@@ -317,7 +318,7 @@ if(q.mode==='OUTPUT'&&q.digital!==d&&!q.pwm&&!q.tone){if(q.changed===s.time){s.s
  default:fail(`API no compatible: ${name}`);}if(typeof v!=='string'&&!Number.isFinite(v))fail('La API produjo un valor no finito');return scalar(cast(v,numericType(type,board)),numericType(type,board));}
 function finishFrame(s,compiled,value){const f=s.frames.pop();s.stack.length=f.base;if(f.interrupt){s.sleepUntil=f.interrupt.sleepUntil;s.waiting=f.interrupt.waiting;return;}if(s.frames.length){s.stack.push(scalar(cast(value,compiled.functions[f.fn].type==='void'?'int':compiled.functions[f.fn].type),compiled.functions[f.fn].type==='void'?'int':compiled.functions[f.fn].type));return;}if(s.phase==='init'){s.phase='setup';s.frames.push({fn:'setup',pc:0,scopes:[{}],base:0});}else{s.phase='loop';s.frames.push({fn:'loop',pc:0,scopes:[{}],base:0});}}
 // The text that print() makes of its arguments.
-function printed(args,a){let text='';if(a.length){if(a[0]===null)text='';else if(typeof a[0]==='string')text=a[0];else if(args[0]?.type==='char'&&a.length===1)text=String.fromCharCode(a[0]&255);else if(a.length===2){if(isFloat(args[0])){if(!Number.isInteger(a[1])||a[1]<0||a[1]>12)fail('Cantidad de decimales fuera de rango');text=a[0].toFixed(a[1]);}else{if(![2,8,10,16].includes(a[1]))fail('Base de impresión inválida');text=(a[1]===10?Math.trunc(a[0]):cast(a[0],'uint32_t')).toString(a[1]).toUpperCase();}}else text=isFloat(args[0])?a[0].toFixed(2):String(a[0]);if(isFloat(args[0])&&a[0]===NOT_A_NUMBER)text='nan';}return text;}
+export function printed(args,a){let text='';if(a.length){if(a[0]===null)text='';else if(typeof a[0]==='string')text=a[0];else if(args[0]?.type==='char'&&a.length===1)text=String.fromCharCode(a[0]&255);else if(a.length===2){if(isFloat(args[0])){if(!Number.isInteger(a[1])||a[1]<0||a[1]>12)fail('Cantidad de decimales fuera de rango');text=a[0].toFixed(a[1]);}else{if(![2,8,10,16].includes(a[1]))fail('Base de impresión inválida');text=(a[1]===10?Math.trunc(a[0]):cast(a[0],'uint32_t')).toString(a[1]).toUpperCase();}}else text=isFloat(args[0])?a[0].toFixed(2):String(a[0]);if(isFloat(args[0])&&a[0]===NOT_A_NUMBER)text='nan';}return text;}
 // Serial is also the monitor of the program: what it prints shows there, and what is typed there is
 // read from it. A port whose pins are connected to something is a real line besides.
 function serialCall(method,port,args,a,s,env,board){
@@ -340,7 +341,7 @@ function serialCall(method,port,args,a,s,env,board){
 // ---- The machine -----------------------------------------------------------------------------------
 // Constants never change: the copies share them. What a pin holds is always replaced whole, except for the
 // list of bytes of a serial line.
-function copyState(prior){
+export function copyState(prior){
  // Separating the two maps with a rest pattern leaves objects that are slow to walk: this runs once per step.
  const s={},globals={},pins={};for(const k in prior)s[k]=k==='globals'||k==='pins'?null:copyData(prior[k]);
  for(const k in prior.globals){const g=prior.globals[k];globals[k]=g.constant?g:copyData(g);}
@@ -389,43 +390,22 @@ function undisturbed(prior,until,level){
  for(const pin in prior.watch){const w=prior.watch[pin],now=level(pin);if(now!==w.last||w.mode===0&&!now)return false;}
  return true;
 }
-/** Advance deterministic bytecode to time in seconds. Prior state is never mutated. */
-export function advanceSketch(compiled,prior=null,env={}){
- const until=env.time??0;if(!Number.isFinite(until)||until<0)fail('Tiempo de simulación inválido');
- const same=prior&&prior.identity===compiled.identity;
- // Asleep, with nothing that wakes it before nor anything to note down: the state is the same one.
- const read=(pin,mode)=>{const v=typeof env.voltages==='function'?env.voltages(pin):env.voltages?.[pin];return v===undefined?mode==='INPUT_PULLUP':v>=.5*boardSpecs[compiled.board].voltage;};
- if(same&&(env.serialInput===undefined||String(env.serialInput)===prior.serialInputConsumed)&&undisturbed(prior,until,pin=>read(pin,prior.pins[pin].mode)))return prior;
- const s=same?copyState(prior):initial(compiled,env),board=compiled.board;
- if(until+1e-12<s.time)fail('El tiempo del microcontrolador no puede retroceder');
- if(s.halted)return s;
- if(prior&&s.budgetExhausted&&s.sleepUntil===null)s.time=until;
- const input=String(env.serialInput??s.serialInputConsumed);
- if(input!==s.serialInputConsumed){
-  const added=input.startsWith(s.serialInputConsumed)&&input.length>=(s.serialInputLength??0)?input.slice(s.serialInputLength??s.serialInputConsumed.length):input;
-  // All that a project may have written for it waits for the program to read it.
-  for(const c of added)s.serialQueue.push(c.charCodeAt(0));if(s.serialQueue.length>MAX_INPUT)s.serialQueue=s.serialQueue.slice(-MAX_INPUT);s.serialInputConsumed=input.slice(0,16384);s.serialInputLength=input.length;
- }
- // Pins are read once, with the levels of this instant.
- const level=pin=>read(pin,s.pins[pin].mode);
- const wake=()=>{s.time=Math.max(s.time,Math.min(until,s.sleepUntil));s.sleepUntil=null;s.waiting=null;};
- if(s.ports){receive(s,until,level);if(s.waiting?.port!==undefined&&(s.waiting.port===0?s.serialQueue:s.ports[s.waiting.port]?.queue||[]).length)wake();}
- if(s.waiting&&s.waiting.port===undefined&&level(s.waiting.pin)===!!s.waiting.level)wake();
- // Like the hardware, each pin keeps one request while interrupts are off.
- if(s.watch)for(const [pin,w]of Object.entries(s.watch)){const now=level(pin);if(w.mode===0?!now:now!==w.last&&(w.mode===1||w.mode===3===now)&&!s.pending?.some(q=>q.pin===pin))(s.pending??=[]).push({pin,fn:w.fn});w.last=now;}
- // An interrupt takes the place of the program between two instructions, or during a wait.
- const interrupt=(fn,at)=>{s.time=Math.max(s.time,Math.min(until,at));s.frames.push({fn,pc:0,scopes:[{}],base:s.stack.length,interrupt:{sleepUntil:s.sleepUntil,waiting:s.waiting??null}});s.sleepUntil=null;s.waiting=null;};
- const attend=()=>{
-  if(s.masked||s.phase==='init'||s.frames.some(f=>f.interrupt))return;
-  const limit=s.sleepUntil===null?s.time:Math.min(until,s.sleepUntil);
-  let first=null;for(const t of Object.values(s.timers||{}))if(t.next!==null&&t.next<=limit+1e-12&&(!first||t.next<first.next))first=t;
-  if(first){const at=first.next;first.next=first.once?null:at+Math.max(1,Math.floor((limit-at)/first.period/1000))*first.period;interrupt(first.fn,at);return;}
-  if(s.pending?.length)interrupt(s.pending.shift().fn,limit);
- };
- const notice=text=>noticeIn(s,text),stack=s.stack,pop=()=>{if(!stack.length)fail('Pila interna vacía');return stack.pop();},popMany=n=>stack.splice(stack.length-n,n);
- const budget=Math.max(1,Math.min(100000,Math.trunc(env.maxInstructions??4096)));
+// The registers of an ESP32 that move its pins: a bit for each one, from the 32 on in the second half.
+function pinRegisters(s,board,level){
+ const b=boardSpecs[board],each=(q,v,run)=>{for(let i=0;i<32;i++)if(v>>>i&1&&b.gpios.includes(q.from+i))run(q.from+i,s.pins[q.from+i]);},all=(q,test)=>{let w=0;for(let i=0;i<32;i++){const p=s.pins[q.from+i];if(p&&test(p,q.from+i))w|=1<<i;}return scalar(w>>>0,'uint32_t');};
+ const write=(q,d,does)=>{
+  // Two changes of a pin take time: without it the pulse would not exist in the circuit.
+  let soon=false;each(q,d,(n,p)=>{if(!p.uart&&p.mode==='OUTPUT'&&p.digital!==does(n)&&p.changed===s.time)soon=true;});if(soon){s.sleepUntil=s.time+1e-7;s.repeat=true;return;}
+  each(q,d,(n,p)=>{const v=does(n);if(p.uart)return;if(p.mode==='OUTPUT'&&p.digital!==v)p.changed=s.time;p.digital=v;p.pwm=null;p.tone=null;delete p.dac;});};
+ const give=(q,d,on)=>each(q,d,(n,p)=>{if(b.inputOnly.includes(n))return;if(on)p.mode='OUTPUT';else if(p.mode==='OUTPUT')p.mode='INPUT';});
+ return {getRegister:q=>q.does==='in'?all(q,(p,n)=>level(n)):q.does==='put'?all(q,p=>p.digital):q.does==='gives'?all(q,p=>p.mode==='OUTPUT'):scalar(0,'uint32_t'),
+  setRegister:(q,x)=>{const v=cast(x,'uint32_t');if(q.does==='set')write(q,v,()=>1);else if(q.does==='clear')write(q,v,()=>0);else if(q.does==='put')write(q,0xffffffff,n=>v>>>n-q.from&1);else if(q.does==='give')give(q,v,true);else if(q.does==='take')give(q,v,false);else if(q.does==='gives'){give(q,v,true);give(q,~v>>>0,false);}return scalar(v,'uint32_t');}};
+}
+/** What executes the instructions of a program on its state, one at a time. `call` does what the functions of Arduino do. */
+export function interpreter(compiled,s,env,call=api){
+ const board=compiled.board,notice=text=>noticeIn(s,text),stack=s.stack,pop=()=>{if(!stack.length)fail('Pila interna vacía');return stack.pop();},popMany=n=>stack.splice(stack.length-n,n),it={execute,idle:false};
  // quiet: this turn of loop() began here and changed nothing so far.
- let executed=0,lastLine=1,quiet=false,idle=false;s.budgetExhausted=false;
+ let quiet=false;
  const store=(r,v)=>{const old=quiet?num(readRef(s,r)):0,result=writeRef(s,r,v);if(quiet)quiet=keeps(s,r,old);return result;};
  function declare(f,ins,entry){
   const scope=ins.global?s.globals:f.scopes.at(-1);
@@ -487,8 +467,9 @@ export function advanceSketch(compiled,prior=null,env={}){
    case 'call':{
     const args=popMany(ins.count);
     if(!Object.hasOwn(compiled.functions,ins.name)){
-     if(!Object.hasOwn(allApis,ins.name))fail(`Función o API no compatible: ${ins.name}`);
-     const pin=quiet&&writing.test(ins.name)?s.pins[num(args[0])]:null,before=pinState(pin),waiting=quiet&&ins.name.endsWith('.read')?s.serialQueue.length+Object.values(s.ports||{}).reduce((n,p)=>n+p.queue.length,0):1,result=api(ins.name,args,s,env,board);
+     if(!Object.hasOwn(allApis,ins.name)&&!(compiled.calls&&Object.hasOwn(compiled.calls,ins.name)))fail(`Función o API no compatible: ${ins.name}`);
+     if(compiled.registers&&/^(REG_|(WRITE|READ|SET|CLEAR)_PERI_REG)/.test(ins.name)){const q=espRegisters(board).places.get(cast(args[0],'uint32_t'));if(!q)fail(`Ese registro no se simula: de un ESP32 están los de los pines (GPIO)`);if(/READ/.test(ins.name)){stack.push(env.getRegister(q));break;}quiet=false;const v=cast(args[1],'uint32_t'),old=/SET|CLEAR|CLR/.test(ins.name)?env.getRegister(q).value:0,w=env.setRegister(q,scalar(/CLEAR|CLR/.test(ins.name)?(old&~v)>>>0:(old|v)>>>0,'uint32_t'));if(s.repeat){s.repeat=false;stack.push(...args);f.pc--;}else stack.push(w);break;}
+     const pin=quiet&&writing.test(ins.name)?s.pins[num(args[0])]:null,before=pinState(pin),waiting=quiet&&ins.name.endsWith('.read')?s.serialQueue.length+Object.values(s.ports||{}).reduce((n,p)=>n+p.queue.length,0):1,result=call(ins.name,args,s,env,board);
      if(quiet&&!reading.test(ins.name))quiet=pin?s.sleepUntil===null&&pinState(pin).every((x,i)=>x===before[i]):waiting===0;
      if(s.repeat){s.repeat=false;stack.push(...args);f.pc--;}else stack.push(result);
      break;
@@ -498,22 +479,62 @@ export function advanceSketch(compiled,prior=null,env={}){
    }
    case 'return':
     finishFrame(s,compiled,pop());
-    if(s.frames.length===1&&s.frames[0].pc===0&&s.phase==='loop'){idle=quiet&&!s.timers&&!s.pending?.length;quiet=true;}
+    if(s.frames.length===1&&s.frames[0].pc===0&&s.phase==='loop'){it.idle=quiet&&!s.timers&&!s.pending?.length;quiet=true;}
     break;
+   // The registers of the chip, for the sketches that use them.
+   case 'getreg':if(ins.runs)quiet=false;stack.push(env.getRegister(ins));break;
+   case 'setreg':{quiet=false;const v=pop(),w=env.setRegister(ins,v);if(s.repeat){s.repeat=false;stack.push(v);f.pc--;}else stack.push(w);break;}
    default:fail('Instrucción interna no compatible');
   }
  }
+ return it;
+}
+/** Advance deterministic bytecode to time in seconds. Prior state is never mutated. */
+export function advanceSketch(compiled,prior=null,env={}){
+ const until=env.time??0;if(!Number.isFinite(until)||until<0)fail('Tiempo de simulación inválido');
+ const same=prior&&prior.identity===compiled.identity;
+ // Asleep, with nothing that wakes it before nor anything to note down: the state is the same one.
+ const read=(pin,mode)=>{const v=typeof env.voltages==='function'?env.voltages(pin):env.voltages?.[pin];return v===undefined?mode==='INPUT_PULLUP':v>=.5*boardSpecs[compiled.board].voltage;};
+ if(same&&(env.serialInput===undefined||String(env.serialInput)===prior.serialInputConsumed)&&undisturbed(prior,until,pin=>read(pin,prior.pins[pin].mode)))return prior;
+ const s=same?copyState(prior):initial(compiled,env),board=compiled.board;
+ if(until+1e-12<s.time)fail('El tiempo del microcontrolador no puede retroceder');
+ if(s.halted)return s;
+ if(prior&&s.budgetExhausted&&s.sleepUntil===null)s.time=until;
+ const input=String(env.serialInput??s.serialInputConsumed);
+ if(input!==s.serialInputConsumed){
+  const added=input.startsWith(s.serialInputConsumed)&&input.length>=(s.serialInputLength??0)?input.slice(s.serialInputLength??s.serialInputConsumed.length):input;
+  // All that a project may have written for it waits for the program to read it.
+  for(const c of added)s.serialQueue.push(c.charCodeAt(0));if(s.serialQueue.length>MAX_INPUT)s.serialQueue=s.serialQueue.slice(-MAX_INPUT);s.serialInputConsumed=input.slice(0,16384);s.serialInputLength=input.length;
+ }
+ // Pins are read once, with the levels of this instant.
+ const level=pin=>read(pin,s.pins[pin].mode);
+ const wake=()=>{s.time=Math.max(s.time,Math.min(until,s.sleepUntil));s.sleepUntil=null;s.waiting=null;};
+ if(s.ports){receive(s,until,level);if(s.waiting?.port!==undefined&&(s.waiting.port===0?s.serialQueue:s.ports[s.waiting.port]?.queue||[]).length)wake();}
+ if(s.waiting&&s.waiting.port===undefined&&level(s.waiting.pin)===!!s.waiting.level)wake();
+ // Like the hardware, each pin keeps one request while interrupts are off.
+ if(s.watch)for(const [pin,w]of Object.entries(s.watch)){const now=level(pin);if(w.mode===0?!now:now!==w.last&&(w.mode===1||w.mode===3===now)&&!s.pending?.some(q=>q.pin===pin))(s.pending??=[]).push({pin,fn:w.fn});w.last=now;}
+ // An interrupt takes the place of the program between two instructions, or during a wait.
+ const interrupt=(fn,at)=>{s.time=Math.max(s.time,Math.min(until,at));s.frames.push({fn,pc:0,scopes:[{}],base:s.stack.length,interrupt:{sleepUntil:s.sleepUntil,waiting:s.waiting??null}});s.sleepUntil=null;s.waiting=null;};
+ const attend=()=>{
+  if(s.masked||s.phase==='init'||s.frames.some(f=>f.interrupt))return;
+  const limit=s.sleepUntil===null?s.time:Math.min(until,s.sleepUntil);
+  let first=null;for(const t of Object.values(s.timers||{}))if(t.next!==null&&t.next<=limit+1e-12&&(!first||t.next<first.next))first=t;
+  if(first){const at=first.next;first.next=first.once?null:at+Math.max(1,Math.floor((limit-at)/first.period/1000))*first.period;interrupt(first.fn,at);return;}
+  if(s.pending?.length)interrupt(s.pending.shift().fn,limit);
+ };
+ const {stack}=s,budget=Math.max(1,Math.min(100000,Math.trunc(env.maxInstructions??4096)));
+ let executed=0,lastLine=1;s.budgetExhausted=false;const it=interpreter(compiled,s,compiled.registers?{...env,...pinRegisters(s,board,level)}:env);
  let name=null,fn=null;
  try{
-  while(executed<budget&&!idle){
+  while(executed<budget&&!it.idle){
    if(s.timers||s.pending?.length)attend();
    if(s.sleepUntil!==null){if(s.sleepUntil>until+1e-12)break;s.time=Math.min(until,s.sleepUntil);s.sleepUntil=null;s.waiting=null;}
    const f=s.frames[s.frames.length-1];if(f.fn!==name){name=f.fn;fn=compiled.functions[name];}
    const ins=fn.code[f.pc++];if(!ins)fail('Programa interno fuera de rango');
-   if(!fn.library)lastLine=ins.line;executed++;execute(ins,f);
+   if(!fn.library)lastLine=ins.line;executed++;it.execute(ins,f);
    if(stack.length>4096)fail('Pila del sketch demasiado grande');
   }
-  s.budgetExhausted=idle||executed>=budget;s.steps+=executed;
+  s.budgetExhausted=it.idle||executed>=budget;s.steps+=executed;
   if(s.budgetExhausted&&(s.sleepUntil===null||s.sleepUntil<=until)){s.time=until;s.sleepUntil=null;}
   for(const q of Object.values(s.pins))if(q.tone?.until!==null&&q.tone?.until!==undefined&&q.tone.until<=until)q.tone=null;
  }catch(e){s.error={message:e.message.replace(/ \(línea \d+\)$/,''),line:lastLine};s.halted=true;}

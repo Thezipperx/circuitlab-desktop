@@ -1,4 +1,4 @@
-import {nextMicrocontrollerEventTime,usesBus} from './microcontroller.mjs';
+import {countsCycles,nextMicrocontrollerEventTime,usesBus} from './microcontroller.mjs';
 import {maximumCaptureSteps} from './sampling.mjs';
 import {resistance} from './controls.mjs';
 import {byType,pins,pinKey,gateTypes,format} from './catalog.mjs';
@@ -387,7 +387,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  const paced=adaptive&&cs.some(c=>['capacitor','electrolytic','inductor'].includes(c.type));let pace=Infinity,shorter=Infinity;
  let protocolTime=startTime,protocolSteps=0,mcuSettlement=Infinity;const protocolLimit=100000;
  // A program written for its chip counts cycles: it has to see the edge of a source at its instant, not at the end of the step.
- const cycled=agendaMCU&&boards.some(c=>c.language);
+ const cycled=agendaMCU&&boards.some(countsCycles);
  const runProtocolTo=target=>{let cut=Infinity;const span=target-protocolTime;if(locating)newSpan(protocolTime,target);if(paced)pace=Math.min(pace,span);
   while(protocolTime<target){const tolerance=16*Number.EPSILON*Math.max(1,Math.abs(protocolTime),Math.abs(target));let event=Infinity;
    for(const part of protocolParts){if(broken(part))continue;const next=nextProtocolEventTime(part.c,stateOf(part),protocolTime,false);

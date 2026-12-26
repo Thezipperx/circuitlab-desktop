@@ -6,7 +6,7 @@ import {compileProgram,firstProgram} from './firmware-languages.mjs';
 import {advanceChip,serialAt} from './chip-runner.mjs';
 const compiledCache=new Map();
 const program=c=>remember(c,'program',()=>compiled(c));
-function compiled(c){const source=c.firmware??firstProgram(c.type,c.language),key=c.type+':'+(c.language?c.language+':'+(c.clock||'')+':':'')+source+':'+JSON.stringify(c.libraries||[]);if(compiledCache.has(key))return compiledCache.get(key);const p=compileProgram(c);compiledCache.set(key,p);if(compiledCache.size>32)compiledCache.delete(compiledCache.keys().next().value);return p;}
+function compiled(c){const source=c.firmware??firstProgram(c.type,c.language),key=c.type+':'+(c.language||'')+':'+(c.clock||'')+':'+source+':'+JSON.stringify(c.libraries||[]);if(compiledCache.has(key))return compiledCache.get(key);const p=compileProgram(c);compiledCache.set(key,p);if(compiledCache.size>32)compiledCache.delete(compiledCache.keys().next().value);return p;}
 function periodicLevel(time,frequency,duty){const cycles=time*frequency,whole=Math.round(cycles),tolerance=4*Number.EPSILON*Math.max(1,Math.abs(cycles)),phase=Math.abs(cycles-whole)<=tolerance?0:cycles-Math.floor(cycles);return phase<duty-tolerance?1:0;}
 export function gpioLevel(pin,time){if(pin.uart)return lineLevel(pin.uart,time);if(pin.dac!==null&&pin.dac!==undefined)return pin.dac;if(pin.tone){const t=pin.tone;if(t.until!==null&&t.until!==undefined&&time>=t.until)return 0;return periodicLevel(time-(t.started||0),t.frequency,.5);}if(pin.pwm){const {frequency,before,start=0}=pin.pwm,duty=before&&time<before.until-1e-12?before.duty:pin.pwm.duty;if(time<start-1e-12)return 0;return duty<=0?0:duty>=1?1:periodicLevel(time-start,frequency,duty);}return pin.digital?1:0;}
 // Preserve GPIO transitions at explicit waits and hardware PWM/tone edges.
@@ -46,6 +46,8 @@ export function nextMicrocontrollerEventTime(c,prior={},after,dc=false){
 }
 // Whether the sketch moves lines faster than the output samples.
 export const usesBus=(c,attached)=>{try{const p=program(c),b=boardSpecs[c.type];return p.machine||p.wired||p.serial&&(p.modules.includes('SoftwareSerial.h')||/Serial\d\s*\.\s*(begin\s*\([^;]*,|set[RT]X)/.test(p.source)||b.uarts.some(pins=>pins.some(pin=>pin!==null&&attached?.[b.gpioToTerminal[pin]])));}catch{return false;}};
+/** Whether the program of a board counts the cycles of its chip: then the edges that it hears have to come at their instant. */
+export const countsCycles=c=>{try{return !!program(c).machine;}catch{return false;}};
 // The solver asks several times for the same instant, always with the same frozen levels.
 const advanced=new WeakMap();
 function advanceOnce(c,compiled,runtime,sample,time,input,environment){const old=advanced.get(c);if(old&&runtime&&old.runtime===runtime&&old.compiled===compiled&&old.time===time&&old.input===input&&old.sample.length===sample.length&&old.sample.every((v,i)=>v===sample[i]))return old.result;const result=(compiled.machine?advanceChip:advanceSketch)(compiled,runtime,{time,serialInput:input,...environment()});if(runtime)advanced.set(c,{runtime,compiled,time,input,sample:sample.slice(),result});return result;}

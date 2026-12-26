@@ -1,7 +1,8 @@
 // The languages in which the program of a board can be written, and who turns each one into something that runs. A board that
 // says nothing has a sketch of Arduino; the others are for the chip itself.
 import {boardSpecs,defaultSketches} from './mcu-board.mjs';
-import {boardChips} from './avr/chips.mjs';
+import {boardChips,chipOf} from './avr/chips.mjs';
+import {SketchChip} from './avr/sketch.mjs';
 import {compileSketch} from './sketch-compiler.mjs';
 import {compileMachine,hashOf,machineExamples} from './avr/program.mjs';
 import {compileForEsp,espExample} from './esp/c.mjs';
@@ -24,7 +25,11 @@ export const clockOf=c=>isAvr(c.type)?c.clock||boardChips[c.type][1]:null;
 export const firstProgram=(type,language='arduino')=>language==='arduino'?defaultSketches[type]:isEsp(type)?language==='c'?espExample(type,boardSpecs[type].ledPin):'':machineExamples[language]?.(type)??'';
 /** Turns the program of a board into what runs. It tells, with its line, what is wrong with it. */
 export function compileProgram(c){
- const language=languageOf(c),source=c.firmware??firstProgram(c.type,language);if(language==='arduino')return compileSketch(source,c.type,{libraries:c.libraries||[]});
+ const language=languageOf(c),source=c.firmware??firstProgram(c.type,language);if(language==='arduino'){
+  const sketch=compileSketch(source,c.type,{libraries:c.libraries||[],clock:clockOf(c)});if(!sketch.onChip)return sketch;
+  // With registers, it is the chip that runs it.
+  const chip={...chipOf(c.type),clock:clockOf(c)};return programFor(c.type,new SketchChip(chip,sketch),{...sketch,identity:`chip:${chip.clock}:${sketch.identity}`,language});
+ }
  if(source.length>languages[language].longest)throw Error('Programa inválido: máximo '+languages[language].longest+' caracteres.');
  const libraries=c.libraries||[];if(!isEsp(c.type))return compileMachine(source,c.type,language,{clock:c.clock,libraries});
  const {machine,program,used,room}=compileForEsp(source,c.type,{libraries,led:boardSpecs[c.type].ledPin}),text=source+libraries.map(l=>l.name+l.source).join();
