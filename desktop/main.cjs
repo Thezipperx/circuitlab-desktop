@@ -7,7 +7,7 @@ const { fileURLToPath, pathToFileURL } = require('node:url');
 const { APP_URL, PROJECT_LIMIT, MIME_TYPES, CONTENT_SECURITY_POLICY, isAppURL,
   isAllowedExternalURL, insideDirectory, assetPath, safeFilename, exportOptions, readProjectFile, atomicWrite } = require('./security.cjs');
 const { createAutomation } = require('./automation.cjs');
-const { serverFor, clientsFor, keepHelper } = require('./assistant.cjs');
+const { serverFor, installedAt, clientsFor, keepHelper } = require('./assistant.cjs');
 const { revealWhenReady } = require('./reveal.cjs');
 
 // --mcp: an assistant talks to CircuitLab Studio over stdin and stdout. The window process cannot
@@ -267,10 +267,10 @@ function installIPC() {
 
 // What an assistant such as Claude needs in its configuration to drive this CircuitLab Studio.
 async function assistantSetup() {
-  const { access } = require('node:fs/promises'), portable = process.env.PORTABLE_EXECUTABLE_FILE;
+  const portable = process.env.PORTABLE_EXECUTABLE_FILE;
   const node = !!portable && await new Promise(resolve => require('node:child_process').execFile('node', ['--version'], { timeout: 4000, windowsHide: true }, (error, text) => resolve(!error && Number(/^v(\d+)/.exec(text)?.[1]) >= 18)));
   const helper = portable ? await keepHelper({ fs, folder: profileRoot, from: path.dirname(mcpScript()), version: app.getVersion() }).catch(() => null) : null;
-  const installed = '/usr/bin/circuitlab-studio', server = serverFor({ platform: process.platform, execPath: process.execPath, script: mcpScript(), env: process.env, packaged: app.isPackaged, installed: process.platform === 'linux' && await access(installed).then(() => true, () => false) ? installed : null, helper, node });
+  const server = serverFor({ platform: process.platform, execPath: process.execPath, script: mcpScript(), env: process.env, packaged: app.isPackaged, installed: process.platform === 'linux' ? await installedAt(process.env) : null, helper, node });
   return { ...assistantState(), portable: !!portable, clients: server.needs ? [] : clientsFor(server, process.platform), ...(server.needs ? { needs: server.needs } : {}) };
 }
 // The window says when an assistant is working in it, and lets the person send it away.

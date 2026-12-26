@@ -25,8 +25,9 @@ const brings=(reference,key)=>!/MIF-ERROR|unknown parameter \(r\)|Timestep too s
 test(`las fuentes que se importan dan la misma señal que en ngspice${version?' ('+version+')':''}`,only,async()=>{
  const signals=['PULSE(2 5 0 1n 1n 0.5m 1m)','PULSE(0 5 0.2m 0.1m 0.1m 0.3m 1m)','PULSE(0 5 0.2m 1u 1u 0.3m)','PULSE(0 5 0 1n 1n 0.2m 0.5m 2)','PULSE(-1 1 -0.25m 0.5m 0.5m 1p 1m)','PULSE(5 -1 0.1m 1n 1n 0.3m 1m)','PULSE(0 5 1.2m 10u 10u 0.1m 0.25m)','PULSE(0 5 0.8m 1n 1n 0.4m 1m)','SIN(1 2 1k)','SIN(1 2 1k 0.3m 500 30)','SIN(0 2 2k 0.5m)','DC 1 SIN(0 2 1k)','SIN(0 2 1k 0 0 90)','PWL(0 0 0.5m 5 1M 1)','PWL(0 0 0.5m 5 1m 0) r=0','PWL(0 0 0.2m 1 0.5m 5) r=0.2m td=0.1m','PWL(0.5m 3 1m 5)','EXP(0 5 0.2m 0.1m 1m 0.2m)','SFFM(0 1 5k 2 1k)','DC 5','3','AC 1 0 SIN(0 1 1k)','DC 2 AC 1 PULSE(0 5 0 1n 1n 0.5m 1m)'],decks={};
  for(const kind of ['V','I'])for(const signal of signals)for(const how of ['.tran 2u 2m 0 2u','.op'])decks[`${kind} ${signal} ${how}`]=deck(`${kind}1 a 0 ${signal}\nR1 a 0 1\n${how}`);
- const reference=await ngspice(decks);
- for(const [key,text]of Object.entries(decks)){if(!brings(reference,key))continue;const {project,skipped,notes}=importNetlist(text),p=validateProject(project);assert.deepEqual(skipped,[],key);assert.equal(notes.length,/ r=0\.2m/.test(key)?1:0,key+': '+notes);for(const [node,error]of Object.entries(apart(p,run(p),reference[key].value,['a'])))assert.ok(error<2e-3,`${key}: ${node} se aparta ${(error*100).toFixed(3)} %`);}
+ // ngspice 45 takes the two frequencies of SFFM the other way round. Without modulation, it is the carrier that is seen.
+ const reference=await ngspice({...decks,order:deck('V1 a 0 SFFM(0 1 5k 0 1k)\nR1 a 0 1\n.tran 2u 2m 0 2u')}),usual=Math.abs(reference.order.value('a',5e-5)-1)<.05;
+ for(const [key,text]of Object.entries(decks)){if(!brings(reference,key)||/SFFM/.test(key)&&!usual)continue;const {project,skipped,notes}=importNetlist(text),p=validateProject(project);assert.deepEqual(skipped,[],key);assert.equal(notes.length,/ r=0\.2m/.test(key)?1:0,key+': '+notes);for(const [node,error]of Object.entries(apart(p,run(p),reference[key].value,['a'])))assert.ok(error<2e-3,`${key}: ${node} se aparta ${(error*100).toFixed(3)} %`);}
 });
 const circuits={
  'diodos y rectificador':['b','V1 a 0 SIN(0 10 50)\nD1 a b DM\nR1 b 0 1k\nC1 b 0 10u\n.model DM D(IS=1e-14 RS=.5 N=1)\n.tran 20u 40m uic',2e-3],

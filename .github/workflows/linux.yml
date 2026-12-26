@@ -53,3 +53,11 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: 'pruebas-${{ matrix.nombre }}', path: salida-linux, retention-days: 7 }
+  # El paquete de Nix: las pruebas en su caja de arena, y el programa armado y abierto en una pantalla virtual.
+  nix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q && sudo apt-get install -y -q nix-bin
+      - run: sudo nix --extra-experimental-features 'nix-command flakes' flake check "path:$PWD" --print-build-logs
