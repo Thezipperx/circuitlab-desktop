@@ -19,7 +19,7 @@ import {controllerTiming,controllerSwitching,edgeOscillators} from './converter-
 import {crossingMargins,changedOutput,delayedTypes,hastyTypes,triggered} from './crossings.mjs';
 import {busTypes,nextBusEvent} from './bus-devices.mjs';
 import {withCables,cableEffects} from './cables.mjs';
-import {Recorder,EVENT,EDGE,SYNTHETIC} from './packed-series.mjs';
+import {Recorder,rowsOf,EVENT,EDGE,SYNTHETIC} from './packed-series.mjs';
 import {withFidelity,ACCURACY} from './fidelity.mjs';
 import {disturbance,disturbanceEdge,disturbanceStep,followed,reachOf} from './interference.mjs';
 const referenceTypes=['dc','battery','ac','pulse','clock','logic','funcgen'];
@@ -350,7 +350,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  const fullRow=()=>({time:lastSourceTime,nodes:expand(previous),readings:fullReadings()});
  const compactRow=()=>{const readings={};for(const part of parts)readings[part.c.id]=flat.compact(part);return {time:lastSourceTime,nodes:expand(previous),readings};};
  // Whoever asks for a packed trace gets its rows as columns of numbers, without an object for each reading.
- const recorder=packed&&mode==='transient'&&!project.wires.some(w=>w.cable)?new Recorder(cs.map(c=>c.id),whole.cp,whole.nodes.length,active,new Set(cs.filter(c=>c.type==='emi').map(c=>c.id))):null;
+ const recorder=packed&&mode==='transient'?new Recorder(cs.map(c=>c.id),whole.cp,whole.nodes.length,active,new Set(cs.filter(c=>c.type==='emi').map(c=>c.id))):null;
  const record=flags=>{if(recorder)recorder.add(lastSourceTime,flags,previous,flat.volts,flat.amps,flat.watts,flat.back,wear.energy,flat.flows);else series.push({...compactRow(),event:true,...(flags&EDGE?{edge:true}:{})});};
  // Preserve every electrical protocol edge while retaining only the requested
  // output rows. Every accepted interval advances storage and thermal state by
@@ -473,7 +473,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  if(noises.length&&!entry.nodes.length&&!entry.cables.size)warnings.push(noises.map(c=>c.ref).join(', ')+': el ruido no llega a ningún nodo.');
  // Heat that brings more current, and with it more heat, has no end that silicon stands.
  const lost=flat.hot.filter(h=>temperature+h.rise>=250).map(h=>h.part.c.ref);if(lost.length)warnings.push(`${lost.join(', ')}: el calor aumenta la corriente y la corriente, el calor, hasta pasar los 250 °C. Una pieza real se quema.`);
- const readings=recorder?fullReadings():series.at(-1).readings,cables=cableEffects(project,series,series.filter(r=>!r.synthetic));for(const [id,e]of cables)if(e.rms>e.limit)warnings.push(`Cable ${project.wires.findIndex(w=>w.id===id)+1}: ${format(Number(e.rms.toPrecision(3)),'A')} eficaces superan los ${format(Number(e.limit.toPrecision(2)),'A')} que admite su sección.`);
+ const captured=recorder?recorder.finish():series,passed=project.wires.some(w=>w.cable)?recorder?rowsOf(captured):series:[],readings=recorder?fullReadings():series.at(-1).readings,cables=passed.length?cableEffects(project,passed,passed.filter(r=>!r.synthetic)):new Map();for(const [id,e]of cables)if(e.rms>e.limit)warnings.push(`Cable ${project.wires.findIndex(w=>w.id===id)+1}: ${format(Number(e.rms.toPrecision(3)),'A')} eficaces superan los ${format(Number(e.limit.toPrecision(2)),'A')} que admite su sección.`);
  // Ampacity is checked only for wires with a declared limit.
  const wireReadings=wireCurrents(project,readings,wires),wireEffects=Object.fromEntries(project.wires.map(w=>cables.has(w.id)?[w.id,{...cables.get(w.id),cable:true,overloaded:cables.get(w.id).rms>cables.get(w.id).limit}]:[w.id,{current:wireReadings[w.id],limit:w.maxCurrent||null,overloaded:!!w.maxCurrent&&wireReadings[w.id]!==null&&wireReadings[w.id]>w.maxCurrent}]));
  // What another capture needs to go on from here.
@@ -481,7 +481,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  const solution=Array.from(previous.subarray(0,size)),matrix=linearize?linear.matrix().map(row=>Array.from(row)):null;
  // The small-signal current of a part: the row of its first node, or of the second when that one is the reference.
  const rows=linearize?Object.fromEntries(own.map(id=>{const part=partById.get(id),[a=-1,b=-1]=part?.ns||[],node=a>=0?a:b;return [id,part&&node>=0?{node,sign:a>=0?1:-1,row:flat.alone(part,previous)[node]}:null];})):null;
- return {series:recorder?recorder.finish():series,readings,wireEffects,topology:whole,warnings,mode,duration,steps,startTime,integration,semiconductors,solverStats:{factorizations:linear.factorizations,reuses:linear.reuses,substeps},...(floatingNodes.size?{floatingNodes:[...floatingNodes]}:{}),...(linearize?{linearization:{matrix,...(own.length?{own:rows}:{}),size,nodes:N,cp:top.cp,solution:solution.slice(),sources:vs.map(c=>c.id),physical,temperature,shunt:gshunt}}:{}),...(compactCapture?{historyPointLimit:Math.max(2000,Math.min(96000,Math.floor(450000/Math.max(1,cs.length,N))))}:{}),...(resolutionWarning?{resolutionWarning}:{}),...(protocolMode?{protocol:{internalSteps:protocolSteps,capturedEvents,captureLimited,limit:protocolLimit,reactiveStep:protocolReactive?50e-9:null}}:{}),
+ return {series:captured,readings,wireEffects,topology:whole,warnings,mode,duration,steps,startTime,integration,semiconductors,solverStats:{factorizations:linear.factorizations,reuses:linear.reuses,substeps},...(floatingNodes.size?{floatingNodes:[...floatingNodes]}:{}),...(linearize?{linearization:{matrix,...(own.length?{own:rows}:{}),size,nodes:N,cp:top.cp,solution:solution.slice(),sources:vs.map(c=>c.id),physical,temperature,shunt:gshunt}}:{}),...(compactCapture?{historyPointLimit:Math.max(2000,Math.min(96000,Math.floor(450000/Math.max(1,cs.length,N))))}:{}),...(resolutionWarning?{resolutionWarning}:{}),...(protocolMode?{protocol:{internalSteps:protocolSteps,capturedEvents,captureLimited,limit:protocolLimit,reactiveStep:protocolReactive?50e-9:null}}:{}),
   state:{key:stateKey,time:mode==='dc'?0:sampleTime(steps),...(mode==='transient'?{timeGrid:{origin:grid.origin,dt:outputDt,ticks:grid.ticks+steps},...(switchers.length?{subdivisions}:{})}:{}),history:{...history},integrator:{...integrator},devices,damage,solution,readings,...(flat.hot.length?{warmth:flat.warmth()}:{})}};
 }
 export function checkCircuit(p){

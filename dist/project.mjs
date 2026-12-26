@@ -1,5 +1,6 @@
 import {byType} from './catalog.mjs';
 import {validateCable} from './cables.mjs';
+import {validateCopper} from './kicad/board.mjs';
 import {ratingDefaults} from './ratings.mjs';
 import {normalizeSimulation} from './settings.mjs';
 import {modelDefinitions,validateModelProperty} from './model-definitions.mjs';
@@ -47,11 +48,12 @@ export function validateProperty(c,prop,value){
  if(prop==='rotation'&&![0,90,180,270].includes(value))throw Error('Orientación inválida.');validateModelProperty(c,prop,value);const next={...c,[prop]:value};if(['relay','contactor'].includes(next.type)&&next.dropout>next.pickup)throw Error('La liberación debe ser menor o igual a la atracción.');if(next.type==='servo'&&next.maximumPulse<=next.minimumPulse)throw Error('El pulso máximo debe superar al mínimo.');if(next.type==='hc14'&&next.highThreshold<=next.lowThreshold)throw Error('El umbral superior debe superar al inferior.');if(next.type==='hallswitch'&&next.releaseField>=next.value)throw Error('El campo de liberación debe ser menor que el de atracción.');validateStripParameters(next);return value;
 }
 export function validateRating(prop,value){if(prop==='color'?typeof value!=='string'||!/^#[0-9a-f]{6}$/i.test(value):!Number.isFinite(value)||value<=0||value>1e12)throw Error('Límite de componente inválido.');return value;}
-// The board stays KiCad text; it is parsed, with its own checks, when it is opened.
+// The board of an earlier version stays KiCad text, and that of an imported project is its copper.
 function validateBoardDocument(pcb){
- if(!pcb||typeof pcb!=='object'||typeof pcb.board!=='string')return {};
+ const copper=pcb&&typeof pcb==='object'&&pcb.copper?{copper:validateCopper(pcb.copper)}:{};
+ if(!pcb||typeof pcb!=='object'||typeof pcb.board!=='string')return copper.copper?{pcb:copper}:{};
  if(pcb.board.length>64e6||!pcb.board.trimStart().startsWith('(kicad_pcb'))throw Error('La placa del proyecto no es válida.');
- return {pcb:{board:pcb.board,rules:pcb.rules&&typeof pcb.rules==='object'?pcb.rules:undefined,...(typeof pcb.pro==='string'&&pcb.pro.length<4e6?{pro:pcb.pro}:{})}};
+ return {pcb:{...copper,board:pcb.board,rules:pcb.rules&&typeof pcb.rules==='object'?pcb.rules:undefined,...(typeof pcb.pro==='string'&&pcb.pro.length<4e6?{pro:pcb.pro}:{})}};
 }
 export function validateProject(p){
  if(!p||p.version!==1||typeof p.name!=='string'||p.name.length>100||typeof p.id!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(p.id)||!Array.isArray(p.components)||!Array.isArray(p.wires)||p.components.length>6000||p.wires.length>20000)throw Error('Archivo de proyecto inválido o demasiado grande.');

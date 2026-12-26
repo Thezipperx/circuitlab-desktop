@@ -158,6 +158,9 @@ async function readKicadBundle(file) {
     }
   };
   await visit(base + '.kicad_sch');
+  // The board of the same project gives the measures of its tracks. A file that is too large or cannot be read is not a reason to stop.
+  const board = await read(base + '.kicad_pcb').catch(() => undefined);
+  if (board) bundle.board = { name: name + '.kicad_pcb', text: board };
   return bundle;
 }
 
@@ -241,6 +244,10 @@ function installIPC() {
     const { canceled, filePaths } = chosen;
     if (canceled || !filePaths[0]) return null;
     return readKicadBundle(filePaths[0]);
+  }));
+  handle('circuitlab:open-board', () => withDialog(async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, { title: 'Elegir la placa de KiCad', properties: ['openFile'], filters: [{ name: 'Placa de KiCad', extensions: ['kicad_pcb'] }] });
+    return canceled || !filePaths[0] ? null : { name: path.basename(filePaths[0]), text: await readProjectFile(filePaths[0]) };
   }));
   handle('circuitlab:export-file', value => withDialog(async () => {
     const { name, extension, content } = exportOptions(value);

@@ -30,9 +30,15 @@ function reader(kind){
  }
  return READERS.get(kind);
 }
+// The size of a chip is not its value: "R1206_10K_1%" is 10 kΩ, not 0.1206 Ω.
+const SIZE='(?:01005|0201|0402|0603|0805|1008|1206|1210|1806|1808|1812|2010|2220|2225|2512)',SIZED=new RegExp(`(^|[\\s/_;|,(-])(?:(?:SMD|CHIP|R|C|L|RC|CC|CR)[\\s_-]?)?${SIZE}(?=$|[\\s/_;|,)-])`,'gi'),ONLY_SIZE=new RegExp(`^(?:(?:SMD|CHIP|R|C|L|RC|CC|CR)[\\s_-]?${SIZE}|0(?:1005|201|402|603|805))$`,'i');
 // Reads "4k7", "2R2", "R22", "100nF/50V", "10 k 1%" and "0R". Returns null for anything else,
 // because a part number must never pass for a value.
 export function readValue(text,kind){
+ const all=String(text??'').trim();if(ONLY_SIZE.test(all))return null;
+ const rest=all.replace(SIZED,' ');return (rest!==all?readNumber(rest.trim(),kind):null)??readNumber(all,kind);
+}
+function readNumber(text,kind){
  // "1 000" and "2 200 uF"; with nothing but digits, KiCad reads them all together.
  const said=String(text??'').trim().replace(/^\+/,''),whole=/^[\d ]+$/.test(said)?said.replace(/ /g,''):said.replace(/^\d{1,3}(?: \d{3})+(?!\d)/,m=>m.replace(/ /g,'')),{within,written}=reader(kind);
  // "2 x 10uF" are two parts, and not one of 10 µF.
