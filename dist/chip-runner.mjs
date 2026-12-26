@@ -58,14 +58,15 @@ export function advanceChip(program,prior,env){
  units.schedule(s);
  // From here it goes ahead by itself.
  const next=machine.copy(s);next.stop=false;next.edge=null;next.told=[];if(!next.error&&next.need===null)machine.run(next,next.cycle+span);units.attend?.(next);
- const at=next.edge??next.cycle,sig=sameSig(s.sig,r.sig)?r.sig:s.sig.slice(),out={...r,time:until,base:s,ahead:next,event:units.timeOf(next,at),span,levels,typed:input,sig,pins:sig===r.sig?r.pins:pinsOf(program,s),serialOutput:s.text,eeprom:s.ee,asleep:s.asleep?s.deep+1:0,cycles:s.cycle,restarts:s.restarts||0,hears:next.heard,compares:next.compares,places:program.places};
+ const at=next.edge??next.cycle,sig=sameSig(s.sig,r.sig)?r.sig:s.sig.slice(),out={...r,time:until,base:s,ahead:next,event:units.timeOf(next,at),span,levels,typed:input,sig,pins:sig===r.sig?r.pins:pinsOf(program,s),serialOutput:s.text,eeprom:s.ee,asleep:s.asleep&&!s.over?s.deep+1:0,guarded:s.watchdog<Infinity,cycles:s.cycle,restarts:s.restarts||0,hears:next.heard,compares:next.compares,places:program.places};
  const notes=[...s.notes||[],...(s.restarts?[`${program.chip.adc12?'El programa':'El perro guardián'} reinició el chip ${s.restarts===1?'una vez':s.restarts+' veces'}.`]:[])];if(notes.length)out.notices=notes;else delete out.notices;
  if(s.error){out.error={message:s.error,line:s.failed??program.lineOf?.(s.pc)??0};out.halted=true;out.event=Infinity;}
  return out;
 }
-/** What there is inside of the chip, for whoever follows the program: its registers, or the tasks of its system. */
-export function cpuOf(program,runtime){
- const s=runtime.base,{machine}=program;if(!s)return null;
+/** What there is inside of the chip at a time, for whoever follows the program: its registers, or the tasks of its system. */
+export function cpuOf(program,runtime,time){
+ const {machine,units}=program;let s=runtime.base;if(!s)return null;
+ const cycle=units.cycleAt(s,time);if(s.cycle<cycle&&!s.error){s=machine.copy(s);while(s.cycle<cycle&&!s.error&&s.need===null)machine.run(s,cycle);}
  if(s.tasks){const says={ready:'lista',idle:'espera',blocked:'espera',suspended:'suspendida'};return {tasks:s.tasks.filter(Boolean).map(t=>({name:t.name,priority:t.prio,state:t.id===s.now?'corre':says[t.state],line:machine.lineOf((t.id===s.now?s.v:t.v)?.pc??0)})),tick:machine.tick(s),free:machine.free(s)};}
  const out={sreg:s.sreg};if(s.m&&machine.code&&!s.v)Object.assign(out,{pc:s.pc,sp:s.m[0x5d]|s.m[0x5e]<<8,registers:[...s.m.subarray(0,32)],line:program.lineOf?.(s.pc)||0});else if(s.v)out.line=machine.lineOf(s.v.pc);else if(s.k)out.line=s.line||0;return out;
 }

@@ -1,6 +1,7 @@
 import {topology} from './engine.mjs';
 import {nodeAt} from './packed-series.mjs';
 import {pins,pinKey as key} from './catalog.mjs';
+import {terminalNames} from './terminals.mjs';
 const on=(p,a,b)=>(a.x===b.x&&p.x===a.x&&p.y>=Math.min(a.y,b.y)&&p.y<=Math.max(a.y,b.y))||(a.y===b.y&&p.y===a.y&&p.x>=Math.min(a.x,b.x)&&p.x<=Math.max(a.x,b.x));
 const views=new WeakMap();
 const geometrySignature=project=>JSON.stringify([project.components.map(c=>[c.id,c.type,c.x,c.y,c.rotation||0,c.ref,c.net||'',c.netPins]),project.wires.map(w=>[w.id,!!w.cable,w.points.map(p=>[p.x,p.y])])]);
@@ -35,7 +36,9 @@ export function normalizeAnchor(anchor){if(!anchor||typeof anchor!=='object')thr
 export function normalizeSignal(signal){if(signal?.kind!=='voltage')throw Error('Señal inválida');return {kind:'voltage',positive:normalizeAnchor(signal.positive),negative:normalizeAnchor(signal.negative)};}
 export function signalChoice(signal){return 'signal:'+JSON.stringify(normalizeSignal(signal));}
 export function choiceSignal(choice){if(!choice.startsWith('signal:'))return null;return normalizeSignal(JSON.parse(choice.slice(7)));}
-export function anchorLabel(anchor,project){if(anchor.kind==='reference')return project.components.some(c=>c.type==='ground')?'GND':'REF';if(anchor.kind==='wire'){const n=project.wires.findIndex(w=>w.id===anchor.wireId);return n<0?'Cable eliminado':'Cable '+(n+1);}const c=project.components.find(c=>c.id===anchor.componentId);return c?c.type==='netlabel'?c.net||c.ref:`${c.ref}.${anchor.terminal+1}`:'Terminal eliminado';}
+export function anchorLabel(anchor,project){if(anchor.kind==='reference')return project.components.some(c=>c.type==='ground')?'GND':'REF';if(anchor.kind==='wire'){const n=project.wires.findIndex(w=>w.id===anchor.wireId);return n<0?'Cable eliminado':'Cable '+(n+1);}const c=project.components.find(c=>c.id===anchor.componentId);return c?c.type==='netlabel'?c.net||c.ref:`${c.ref}.${pinLabel(c,anchor.terminal)}`:'Terminal eliminado';}
+// The terminals of an integrated circuit or a board go by their names; those of a small part, by their numbers.
+function pinLabel(c,i){const names=terminalNames(c);return names.length>3&&names[i]?names[i]:i+1;}
 // A net with a name says enough on its own; a terminal also says what its voltage is taken from.
 const namedNet=(anchor,project)=>anchor.kind==='terminal'&&project.components.some(c=>c.id===anchor.componentId&&c.type==='netlabel');
 export function signalLabel(signal,project){const positive=anchorLabel(signal.positive,project);return signal.negative.kind==='reference'&&namedNet(signal.positive,project)?`V(${positive})`:`V(${positive}, ${anchorLabel(signal.negative,project)})`;}

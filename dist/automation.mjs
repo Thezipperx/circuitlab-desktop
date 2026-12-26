@@ -17,7 +17,11 @@ import {normalizeSimulation} from './settings.mjs';
 import {parseValue} from './catalog.mjs';
 import {allExamples,findExamples,openExample} from './examples-ui.mjs';
 import {importNetlist} from './spice-import.mjs';
-import {boardSpecs} from './mcu-board.mjs';
+import {boardSpecs,sleepName} from './mcu-board.mjs';
+import {clockOf,compileProgram,imageOf,languageOf,languageOfFile,languages,languagesOf} from './firmware-languages.mjs';
+import {writeHex} from './avr/hex.mjs';
+import {listing} from './avr/disassembler.mjs';
+import {chipOf} from './avr/chips.mjs';
 import {buildProject,describeParts,addParts,connectPins,disconnectPins,removeParts,movePart,renamePart,setFields,editable,defaults,describeType,searchTypes,netNames,netLabels,longPrograms} from './circuit-builder.mjs';
 import {lawInputs} from './parts.mjs';
 import {fidelityLevels,levelOf} from './fidelity.mjs';
@@ -107,7 +111,7 @@ define('schematic.set',{summary:'Cambia valores de una parte, su pieza comercial
   const project=current(),wanted=parts??{[ref]:values};if(!wanted||typeof wanted!=='object'||!Object.keys(wanted).length)fail('Hace falta ref y values, o parts.');
   const next=new Map();for(const [r,v]of Object.entries(wanted)){const c=byRef(project,r);if(!v||typeof v!=='object'||!Object.keys(v).length)fail('values debe traer al menos una propiedad.');try{next.set(c.id,setFields(c,v));}catch(error){fail(`${r} ${error.message}`);}}
   edit(p=>{for(const [id,c]of next){const target=p.components.find(o=>o.id===id);for(const key of Object.keys(target))if(!(key in c))delete target[key];Object.assign(target,c);}});
-  const said=(r,v)=>Object.fromEntries(Object.keys(v).map(k=>[k,k==='firmware'?'cargado':next.get(byRef(current(),r).id)[k]]));
+  const said=(r,v)=>Object.fromEntries(Object.keys(v).map(k=>[k,k==='firmware'?'cargado':k==='language'?languageOf(next.get(byRef(current(),r).id)):next.get(byRef(current(),r).id)[k]]));
   return parts?{changed:Object.fromEntries(Object.entries(parts).map(([r,v])=>[r,said(r,v)]))}:{ref,values:said(ref,values)};
  }});
 /** Puts the circuit that an edit gives in the place of the current one, as one step of the history. */
@@ -154,9 +158,23 @@ define('edit.redo',{summary:'Rehace lo deshecho.',ui:'Edición → Rehacer (Ctrl
 
 // ---- programs of the boards -----------------------------------------------------------------
 const boardOf=ref=>{const c=byRef(current(),ref);return boardSpecs[c.type]?c:fail(`${ref} no lleva programa: solo las placas y los microcontroladores.`);};
-define('firmware.get',{summary:'Devuelve el programa de una placa y lo que recibe por el puerto serie.',ui:'Código',params:{ref:'referencia de la placa',from:'primera línea, para leer de a partes uno largo · opcional',lines:'cantidad de líneas · opcional'},run:({ref,from,lines}={})=>{const c=boardOf(ref),all=(c.firmware||'').split('\n'),first=from===undefined?1:whole(from,'from',{min:1,max:all.length}),count=lines===undefined?all.length:whole(lines,'lines',{min:1}),part=from!==undefined||lines!==undefined;return {ref,board:c.type,...(part?{from:first,to:Math.min(all.length,first+count-1),total:all.length}:{}),source:part?all.slice(first-1,first-1+count).join('\n'):c.firmware||'',...(c.serialInput?{serialInput:c.serialInput}:{}),...(c.libraries?.length?{libraries:c.libraries.map(l=>l.name)}:{})};}});
-define('firmware.set',{summary:'Comprueba un sketch de Arduino y lo carga en una placa. Si tiene un error, dice en qué línea y no cambia nada.',ui:'Código → Programar',params:{ref:'referencia de la placa',source:'el sketch',serialInput:'texto que recibirá por el puerto serie · opcional'},
- run:({ref,source,serialInput}={})=>{const c=boardOf(ref);if(source===undefined&&serialInput===undefined)fail('Falta source.');const next=setFields(c,{...(source!==undefined?{firmware:source}:{}),...(serialInput!==undefined?{serialInput}:{})});edit(p=>{Object.assign(p.components.find(o=>o.id===c.id),next);});return {ref,lines:next.firmware.split('\n').length,loaded:true};}});
+const someLines=(text,from,lines)=>{if(from===undefined&&lines===undefined)return {text};const all=text.split('\n'),first=from===undefined?1:whole(from,'from',{min:1,max:all.length}),count=lines===undefined?all.length:whole(lines,'lines',{min:1});return {from:first,to:Math.min(all.length,first+count-1),total:all.length,text:all.slice(first-1,first-1+count).join('\n')};};
+define('firmware.get',{summary:'Devuelve el programa de una placa, su lenguaje y lo que recibe por el puerto serie.',ui:'Código',params:{ref:'referencia de la placa',from:'primera línea, para leer de a partes uno largo · opcional',lines:'cantidad de líneas · opcional'},run:({ref,from,lines}={})=>{const c=boardOf(ref),{text,...part}=someLines(c.firmware||'',from,lines),own=languagesOf(c.type);return {ref,board:c.type,language:languageOf(c),...(own.length>1?{languages:own}:{}),...(clockOf(c)?{clock:clockOf(c)}:{}),...part,source:text,...(c.serialInput?{serialInput:c.serialInput}:{}),...(c.libraries?.length?{libraries:c.libraries.map(l=>l.name)}:{})};}});
+define('firmware.set',{summary:'Comprueba un programa y lo carga en una placa: un sketch de Arduino, C con los registros del chip (AVR) o con ESP-IDF (ESP32), ensamblador AVR o un .hex. Si tiene un error, dice en qué línea y no cambia nada.',ui:'Código → Programar',
+ params:{ref:'referencia de la placa',source:'el programa; sin él, language trae su ejemplo',language:Object.keys(languages).join(' | ')+' · por defecto el que ya tiene la placa. Un sketch también puede usar registros e ISR()',file:'nombre del archivo del que sale: su extensión dice el lenguaje · opcional',clock:'Hz, el reloj de un AVR · opcional',serialInput:'texto que recibirá por el puerto serie · opcional'},
+ run:({ref,source,language,file,clock,serialInput}={})=>{
+  const c=boardOf(ref),own=languagesOf(c.type);if([source,language,clock,serialInput].every(v=>v===undefined))fail('Falta source.');if(clock!==undefined&&!clockOf(c))fail(`${ref} no tiene un reloj para elegir: es de las placas AVR.`);
+  const chosen=language??(file!==undefined&&source!==undefined?languageOfFile(String(file),String(source)):undefined);if(chosen!==undefined&&!own.includes(chosen))fail(`${ref} no se programa en ${chosen}: ${own.join(', ')}.`);
+  const next=setFields(c,{...(clock!==undefined?{clock}:{}),...(chosen!==undefined?{language:chosen}:{}),...(source!==undefined?{firmware:source}:{}),...(serialInput!==undefined?{serialInput}:{})}),p=compileProgram(next);edit(p=>{const at=p.components.find(o=>o.id===c.id);Object.assign(at,next);if(next.language===undefined)delete at.language;});
+  return {ref,language:languageOf(next),lines:next.firmware.split('\n').length,...(p.size?{size:p.size}:{}),...(p.ram!==undefined?{ram:p.ram}:{}),...(p.onChip?{note:'Usa registros: corre sobre el chip, con sus ciclos.'}:{}),...(p.warnings?.length?{warnings:p.warnings.map(w=>typeof w==='object'?`Línea ${w.line}: ${w.text}`:w)}:{}),loaded:true};
+ }});
+define('firmware.listing',{summary:'Las instrucciones de un programa en ensamblador o compilado, con su dirección, sus palabras y el nombre de los registros. En hex, el archivo para programar un chip de verdad.',ui:'Código → Instrucciones del programa y Exportar .hex',params:{ref:'referencia de la placa',format:'lista | hex · por defecto lista',from:'primera línea · opcional',lines:'cantidad de líneas · opcional'},
+ run:({ref,format='lista',from,lines}={})=>{const c=boardOf(ref),language=languageOf(c);if(!['asm','hex'].includes(language))fail(`El programa de ${ref} está en ${languages[language].name(c.type)}: solo tienen instrucciones a la vista los que están en ensamblador o compilados.`);if(!['lista','hex'].includes(format))fail('format debe ser lista o hex.');const {flash,size}=imageOf(c.type,language,c.firmware||''),{text,...part}=someLines(format==='hex'?writeHex(flash,size):listing(flash,size,chipOf(c.type)),from,lines);return {ref,size,...part,text};}});
+define('firmware.processor',{summary:'Cómo quedó el procesador al final de la última simulación: ciclos, si duerme, sus registros y la línea por la que iba, o las tareas de FreeRTOS. Lo tienen los programas en C, en ensamblador y .hex, y los sketches que usan registros.',ui:'Código → Procesador',params:{ref:'referencia de la placa'},
+ run:({ref}={})=>{
+  const c=boardOf(ref),meta=(page().result?.()||fail('Primero simulá el circuito con simulation.run.')).readings?.[c.id]?.meta||{};if(!meta.cpu)return {ref,language:languageOf(c),note:meta.dcFirmwareStopped?'El análisis DC no ejecuta el programa: simulá en el tiempo.':'Este programa no corre sobre el chip instrucción por instrucción: es un sketch que no usa registros.'};
+  const {sreg,registers,...rest}=meta.cpu,flags='CZNVSHTI';return {ref,language:meta.language,cycles:Math.floor(meta.cycles),time:tidy(meta.uptime),...(meta.asleep?{asleep:sleepName(meta.asleep,!!meta.cpu.tasks)}:{}),...(meta.restarts?{restarts:meta.restarts}:{}),...rest,...(sreg!==undefined?{flags:[...flags].filter((_,i)=>sreg>>i&1).join('')}:{}),...(registers?{registers:Object.fromEntries(registers.map((v,i)=>['r'+i,v]))}:{}),...(meta.runtimeError?{error:meta.runtimeError}:{})};
+ }});
 define('firmware.serial',{summary:'Lo que la placa escribió por el puerto serie en la última simulación, y si su programa se detuvo por un error.',ui:'Código → Monitor serie',params:{ref:'referencia de la placa',last:'últimos caracteres · por defecto 2000'},
  run:({ref,last=2000}={})=>{const c=boardOf(ref),r=page().result?.()||fail('Primero simulá el circuito con simulation.run.'),meta=r.readings?.[c.id]?.meta||{},text=meta.serialOutput||'';return {ref,output:text.slice(-whole(last,'last',{min:1,max:100000})),length:text.length,...(meta.runtimeError?{error:meta.runtimeError}:{})};}});
 

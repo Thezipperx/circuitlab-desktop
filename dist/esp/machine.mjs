@@ -156,14 +156,16 @@ export class EspCMachine extends CMachine{
   const {units}=this;s.sleep={deep,until,tests};s.asleep=true;s.deep=deep?3:1;s.again=true;
   if(deep){Object.assign(s,{ledc:{timers:[],channels:[]},ledcDue:Infinity,uarts:[],i2c:[],spi:[],waves:[],timers:[],listens:{},dac:s.dac.map(()=>null)});const wakes=new Set(tests.flatMap(t=>t.pins));for(let n=0;n<this.chip.count;n++)if(!s.kept?.[n]){s.from[n]=-1;units.configure(s,n,0,wakes.has(n)?0xff&~(UP|DOWN|IN):0xff);}}
   else s.ledc={...s.ledc,timers:s.ledc.timers.map(t=>t&&t.paused===undefined?{...t,paused:s.cycle,slept:true}:t)};
-  for(const t of tests)for(const n of t.pins)s.heard[n>>3]|=1<<(n&7);units.schedule(s);
+  for(const t of tests)for(const n of t.pins)s.heard[n>>3]|=1<<(n&7);units.schedule(s);this.drawn(s);
  }
+ /** What it takes from its supply changes, and the circuit has to know when. */
+ drawn(s){if(!s.stop)s.edge=s.cycle;s.stop=true;}
  /** Goes on sleeping, or wakes up. */
  sleeping(s,until){
   const {deep,until:end,tests}=s.sleep;let by=s.cycle>=end?4:0,pins=0;if(!by)for(const t of tests){const on=t.pins.filter(n=>s.levels[n]===t.level);if(t.all?on.length===t.pins.length:on.length){by=t.cause;pins=on.reduce((m,n)=>m+2**n,0);break;}}
   if(!by){s.cycle=Math.min(until,Math.max(s.cycle+1,Math.min(end,s.next)));return;}
-  s.sleep=null;s.asleep=false;s.deep=0;s.wokenBy=by;s.wokenPins=pins;if(deep){this.restart(s,8);return;}
-  s.cycle+=us(300);s.ledc={...s.ledc,timers:s.ledc.timers.map(t=>t?.slept?{...t,from:t.from+s.cycle-t.paused,paused:undefined,slept:false}:t)};this.units.pwmChanged(s);
+  s.sleep=null;s.asleep=false;s.deep=0;s.wokenBy=by;s.wokenPins=pins;if(deep){this.restart(s,8);this.drawn(s);return;}
+  this.drawn(s);s.cycle+=us(300);s.ledc={...s.ledc,timers:s.ledc.timers.map(t=>t?.slept?{...t,from:t.from+s.cycle-t.paused,paused:undefined,slept:false}:t)};this.units.pwmChanged(s);
  }
 
  // ---- Running ----

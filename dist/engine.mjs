@@ -1,4 +1,4 @@
-import {countsCycles,nextMicrocontrollerEventTime,usesBus} from './microcontroller.mjs';
+import {countsCycles,nextMicrocontrollerEventTime,processorAt,usesBus} from './microcontroller.mjs';
 import {maximumCaptureSteps} from './sampling.mjs';
 import {resistance} from './controls.mjs';
 import {byType,pins,pinKey,gateTypes,format} from './catalog.mjs';
@@ -480,6 +480,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  const wireReadings=wireCurrents(project,readings,wires),wireEffects=Object.fromEntries(project.wires.map(w=>cables.has(w.id)?[w.id,{...cables.get(w.id),cable:true,overloaded:cables.get(w.id).rms>cables.get(w.id).limit}]:[w.id,{current:wireReadings[w.id],limit:w.maxCurrent||null,overloaded:!!w.maxCurrent&&wireReadings[w.id]!==null&&wireReadings[w.id]>w.maxCurrent}]));
  // What another capture needs to go on from here.
  charges.save(history,integrator);for(const part of parts){const {id}=part.c;if(part.state!==undefined)devices[id]=part.state;damage[id]=readings[id].effect;}
+ if(cycled)for(const c of boards){const cpu=processorAt(c,devices[c.id],sampleTime(steps)),{meta}=readings[c.id];if(cpu&&meta)meta.cpu=cpu;}
  const solution=Array.from(previous.subarray(0,size)),matrix=linearize?linear.matrix().map(row=>Array.from(row)):null;
  // The small-signal current of a part: the row of its first node, or of the second when that one is the reference.
  const rows=linearize?Object.fromEntries(own.map(id=>{const part=partById.get(id),[a=-1,b=-1]=part?.ns||[],node=a>=0?a:b;return [id,part&&node>=0?{node,sign:a>=0?1:-1,row:flat.alone(part,previous)[node]}:null];})):null;

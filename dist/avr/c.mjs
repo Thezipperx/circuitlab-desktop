@@ -43,7 +43,7 @@ export class AvrCMachine extends CMachine{
  }
  start(more={}){const s={m:new Uint8Array(this.size),pc:0,cycle:0,sreg:0,asleep:false,check:0,next:Infinity,stop:false,error:null};this.units.start(s,{...more,eeprom:{...this.first,...more.eeprom}});this.restart(s);s.cycle=60;return s;}
  // What the start of every program does: the first values of the variables, the stack, and main().
- restart(s){s.m.set(this.image.subarray(this.low),this.low);s.heap=null;s.token=0;s.prints=null;s.v=this.thread(this.main,this.size-1);s.v.floor=this.dataEnd;s.again=true;}
+ restart(s){s.over=false;s.m.set(this.image.subarray(this.low),this.low);s.heap=null;s.token=0;s.prints=null;s.v=this.thread(this.main,this.size-1);s.v.floor=this.dataEnd;s.again=true;}
  copy(s){const c={...s,m:s.m.slice(),v:this.copyThread(s.v)};this.units.copy(c);return c;}
  run(s,until){
   s.stop=false;const {units}=this;
@@ -65,7 +65,7 @@ export class AvrCMachine extends CMachine{
  }
  returned(s){s.sreg|=128;s.check=2;s.cycle+=EXIT;}
  /** After main() or exit() nothing else is done, not even the interrupts. */
- ended(s){s.sreg&=~128;s.asleep=true;s.deep=0;s.again=true;}
+ ended(s){s.over=true;s.sreg&=~128;s.asleep=true;s.deep=0;s.again=true;}
  busy(s,n){if(n<=8){s.cycle+=n;return;}s.v.wait=Math.max(s.v.wait,s.cycle)+n;}
  note(s,text){this.units.note(s,text);}
  heapFrom(){return this.dataEnd+(this.dataEnd&1);}

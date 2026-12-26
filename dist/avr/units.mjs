@@ -193,10 +193,12 @@ export class Units{
  bark(s){const v=s.m[this.wdt];if(v&64){s.m[this.wdt]|=128;this.arm(s);this.look(s);}else if(v&8)this.reset(s,8);else s.watchdog=Infinity;}
  sleeps(s){
   const {R,chip}=this,v=chip.small?s.m[R.MCUCR]:s.m[R.SMCR],on=chip.small?v&32:v&1,mode=chip.small?v>>3&3:v>>1&7;if(!on)return false;
-  s.deep=mode;if(mode){s.slept=s.cycle;if(mode===1)this.convert(s);else{s.adc.phase=0;s.adc.due=Infinity;}this.schedule(s);}return true;
+  this.drawn(s);s.deep=mode;if(mode){s.slept=s.cycle;if(mode===1)this.convert(s);else{s.adc.phase=0;s.adc.due=Infinity;}this.schedule(s);}return true;
  }
+ /** What it takes from its supply changes, and the circuit has to know when. */
+ drawn(s){if(!s.stop)s.edge=this.now??s.cycle;s.stop=true;}
  /** Out of a deep sleep the clock has to start again, and what counts with it did not advance. */
- wake(s){if(s.deep){s.lag+=s.cycle-s.slept;if(s.deep===2||s.deep===3)s.cycle+=this.chip.small?6:16384;s.lag+=s.deep===2||s.deep===3?this.chip.small?6:16384:0;s.deep=0;}s.asleep=false;this.schedule(s);}
+ wake(s){this.drawn(s);if(s.deep){s.lag+=s.cycle-s.slept;if(s.deep===2||s.deep===3)s.cycle+=this.chip.small?6:16384;s.lag+=s.deep===2||s.deep===3?this.chip.small?6:16384:0;s.deep=0;}s.asleep=false;this.schedule(s);}
 
  // ---- Registers ----
  install(machine){

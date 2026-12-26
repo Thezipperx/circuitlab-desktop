@@ -1,8 +1,8 @@
 import {compileSketch} from './sketch-compiler.mjs';
 import {boardSpecs} from './mcu-board.mjs';
-import {compileProgram,firstProgram,languageOf,languages,languagesOf,clockOf} from './firmware-languages.mjs';
-import {assemble} from './avr/assembler.mjs';
-import {readHex,writeHex,isHex} from './avr/hex.mjs';
+import {compileProgram,firstProgram,imageOf,languageOf,languageOfFile,languages,languagesOf} from './firmware-languages.mjs';
+import {sleepName} from './mcu-board.mjs';
+import {writeHex} from './avr/hex.mjs';
 import {listing} from './avr/disassembler.mjs';
 import {chipOf} from './avr/chips.mjs';
 import {terminalNames} from './terminals.mjs';
@@ -43,10 +43,10 @@ function described(p,language,type){
  if(language==='c')return `Verificación correcta: ${plain(p.ram)} bytes de variables, de ${plain(p.room)}.${first}`;if(language==='asm'||language==='hex')return `Verificación correcta: ${plain(p.size)} bytes de programa, de ${plain(chipOf(type).flash)}.${first}`;
  return p.onChip?'Verificación correcta. Usa registros: corre sobre el chip, con sus ciclos.':'Verificación correcta. Listo para programar.';
 }
-const FLAGS=['C','Z','N','V','S','H','T','I'],asleepNames=['','reposo (idle)','reducción de ruido del ADC','sueño profundo','sueño profundo','espera'];
+const FLAGS=['C','Z','N','V','S','H','T','I'];
 /** The registers of the chip, or the tasks of its system, as a small table. */
 function processor(meta){
- const {cpu}=meta;if(!cpu)return '';const rows=[`<p class="firmware-cpu-state">${plain(Math.floor(meta.cycles||0))} ciclos · ${meta.asleep?'dormido: '+(asleepNames[meta.asleep]||'sueño profundo'):'activo'}${meta.restarts?' · '+meta.restarts+(meta.restarts===1?' reinicio':' reinicios'):''}</p>`];
+ const {cpu}=meta;if(!cpu)return '';const rows=[`<p class="firmware-cpu-state">${plain(Math.floor(meta.cycles||0))} ciclos · ${meta.asleep?'dormido: '+sleepName(meta.asleep,!!cpu.tasks):'activo'}${meta.restarts?' · '+meta.restarts+(meta.restarts===1?' reinicio':' reinicios'):''}</p>`];
  if(cpu.tasks)rows.push(`<table class="firmware-tasks"><thead><tr><th>Tarea</th><th>Prioridad</th><th>Estado</th><th>Línea</th></tr></thead><tbody>${cpu.tasks.map(t=>`<tr><td>${escape(t.name)}</td><td>${t.priority}</td><td>${t.state||''}</td><td>${t.line||'—'}</td></tr>`).join('')}</tbody></table><p>Tick ${plain(cpu.tick)} · ${plain(Math.round(cpu.free/1024))} KB libres</p>`);
  else{
   if(cpu.registers)rows.push(`<div class="firmware-registers">${cpu.registers.map((v,i)=>`<span><b>r${i}</b>${hex(v)}</span>`).join('')}</div><p><b>PC</b> ${hex(cpu.pc,4)} · <b>SP</b> ${hex(cpu.sp,4)}${cpu.line?' · línea '+cpu.line:''}</p>`);else if(cpu.line)rows.push(`<p>En la línea ${cpu.line}</p>`);
@@ -86,14 +86,14 @@ export class FirmwareEditor {
  program(){const compiled=this.verify();if(!compiled)return;const c=this.components().find(c=>c.id===this.active);const text=this.element('firmware-diagnostic')?.textContent||'',note=/ Aviso.*$/.exec(text)?.[0]||'';this.apply(c.id,this.element('firmware-source').value,null,this.shown===languageOf(c)?{}:{language:this.shown==='arduino'?undefined:this.shown});this.chosen.delete(this.key(c.id));this.status('Programa cargado. Reinicia este micro al siguiente paso de simulación.'+note);this.refresh();}
  /** Shows a program that comes from a file, in its language. */
  take(c,name,text){
-  const end=(/\.\w+$/.exec(name)?.[0]||'').toLowerCase(),language=['.hex','.ihx','.ihex'].includes(end)||isHex(text)?'hex':['.asm','.s','.inc'].includes(end)?'asm':end==='.c'?'c':'arduino',own=languagesOf(c.type);if(!own.includes(language))throw Error(`${c.name} no se programa con archivos ${end}: admite ${own.map(l=>languages[l].file).join(', ')}.`);
-  if(text.length>languages[language].longest)throw Error('El archivo es demasiado grande.');if(language==='hex')readHex(text,chipOf(c.type).flash);this.remember();this.drafts.set(this.key(c.id)+':'+language,text.replace(/\r\n?/g,'\n'));this.chosen.set(this.key(c.id),language);this.show(c.id);this.status(name+' abierto. Programá la placa para usarlo.');
+  const language=languageOfFile(name,text),own=languagesOf(c.type);if(!own.includes(language))throw Error(`${c.name} no se programa con archivos ${languages[language].file}: admite ${own.map(l=>languages[l].file).join(', ')}.`);
+  if(text.length>languages[language].longest)throw Error('El archivo es demasiado grande.');if(language==='hex')imageOf(c.type,language,text);this.remember();this.drafts.set(this.key(c.id)+':'+language,text.replace(/\r\n?/g,'\n'));this.chosen.set(this.key(c.id),language);this.show(c.id);this.status(name+' abierto. Programá la placa para usarlo.');
  }
- list(){const c=this.components().find(c=>c.id===this.active),out=this.element('firmware-listing-text');if(!c||!out)return;try{const text=this.element('firmware-source').value,chip=chipOf(c.type),{flash,size}=this.shown==='asm'?assemble(text,c.type):readHex(text,chip.flash);out.textContent=size?listing(flash,size,chip):'Todavía no hay un programa.';}catch(e){out.textContent=e.message;}}
+ list(){const c=this.components().find(c=>c.id===this.active),out=this.element('firmware-listing-text');if(!c||!out)return;try{const {flash,size}=imageOf(c.type,this.shown,this.element('firmware-source').value);out.textContent=size?listing(flash,size,chipOf(c.type)):'Todavía no hay un programa.';}catch(e){out.textContent=e.message;}}
  save(c,text,name){if(this.download){this.download(text,name);return;}const url=URL.createObjectURL(new Blob([text],{type:'text/plain'})),a=this.document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  sendSerial(){const c=this.components().find(c=>c.id===this.active),t=this.element('firmware-input');if(!c||!t?.value)return;const input=(c.serialInput||'')+t.value+'\n';if(input.length>8192){this.status('La entrada serie llegó a 8192 caracteres. Programá de nuevo para empezar otra entrada.',true);return;}this.apply(c.id,null,input);t.value='';this.status('Texto enviado. Será recibido al avanzar la simulación.');}
  async click(e){const b=e.target.closest('button');if(!b)return;const c=this.components().find(c=>c.id===this.active),projectId=this.project().id;if(!c)return;const current=()=>this.project().id===projectId&&this.active===c.id&&this.element('dialog')?.open&&this.element('firmware-source')&&this.components().some(m=>m.id===c.id);try{if(b.id==='firmware-verify')this.verify();if(b.id==='firmware-program')this.program();if(b.id==='firmware-send')this.sendSerial();if(b.id==='firmware-clear'){this.cleared=(this.result()?.readings?.[c.id]?.meta?.serialOutput||'').length;this.refresh();}if(b.id==='firmware-download'){this.remember();this.save(c,this.element('firmware-source').value,c.ref+languages[this.shown].file);return;}
- if(b.id==='firmware-export'){const {flash,size}=assemble(this.element('firmware-source').value,c.type);this.save(c,writeHex(flash,size),c.ref+'.hex');return;}
+ if(b.id==='firmware-export'){const {flash,size}=imageOf(c.type,'asm',this.element('firmware-source').value);this.save(c,writeHex(flash,size),c.ref+'.hex');return;}
  if(b.id==='firmware-open'){const input=this.document.createElement('input');input.type='file';input.accept='.ino,.cpp,.c,.asm,.s,.S,.hex,.ihx,text/plain';input.onchange=async()=>{try{const f=input.files?.[0];if(!f||!current())return;if(f.size>2e6)throw Error('El archivo es demasiado grande.');const text=await f.text();if(current())this.take(c,f.name,text);}catch(err){if(current())this.status(err.message,true);}};input.click();return;}
  if(b.id==='firmware-board-index'){b.disabled=true;this.element('firmware-board-status').textContent='Consultando índice oficial…';const raw=await fetchText(boardIndexes[c.type],{limit:10000000});if(!current())return;const releases=boardReleases(JSON.parse(raw),c.type);this.element('firmware-board-status').textContent=releases.length?'Elegí una versión de referencia.':'No se encontraron versiones compatibles.';this.element('firmware-board-releases').innerHTML=releases.map(p=>`<button class="dialog-action" data-board-version="${p.version}">${p.version}</button>`).join('');}
  if(b.dataset.boardVersion){this.apply(c.id,null,null,{boardPackage:{fqbn:boardFqbn[c.type],version:b.dataset.boardVersion,index:boardIndexes[c.type]}});this.element('firmware-board-status').textContent='Referencia guardada: '+b.dataset.boardVersion;}

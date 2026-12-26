@@ -8,6 +8,8 @@ import {compileMachine,hashOf,machineExamples} from './avr/program.mjs';
 import {compileForEsp,espExample} from './esp/c.mjs';
 import {espChips} from './esp/units.mjs';
 import {programFor} from './chip-runner.mjs';
+import {isHex,readHex} from './avr/hex.mjs';
+import {assemble} from './avr/assembler.mjs';
 
 const isAvr=type=>Object.hasOwn(boardChips,type),isEsp=type=>Object.hasOwn(espChips,type);
 export const languages={
@@ -19,6 +21,13 @@ export const languages={
 /** Which of them a board takes, the one of Arduino first. */
 export const languagesOf=type=>!Object.hasOwn(boardSpecs,type)?[]:isAvr(type)?['arduino','c','asm','hex']:isEsp(type)?['arduino','c']:['arduino'];
 export const languageOf=c=>languagesOf(c.type).includes(c.language)?c.language:'arduino';
+/** The language of a program that comes from a file, by its name and by what it says: a sketch may be kept as a .c. */
+export function languageOfFile(name,text){
+ const end=(/\.\w+$/.exec(name)?.[0]||'').toLowerCase();if(/^\.(hex|ihx|ihex)$/.test(end)||isHex(text))return 'hex';if(/^\.(asm|s)$/.test(end))return 'asm';
+ return end==='.c'&&!(/\bvoid\s+setup\s*\(/.test(text)&&/\bvoid\s+loop\s*\(/.test(text))?'c':'arduino';
+}
+/** The memory of a chip as a program in assembler or a compiled one leaves it: {flash, size}. */
+export const imageOf=(type,language,source)=>language==='asm'?assemble(source,type):readHex(source,chipOf(type).flash);
 /** The clock of the chip of a board, for the programs that count its cycles. */
 export const clockOf=c=>isAvr(c.type)?c.clock||boardChips[c.type][1]:null;
 /** What a board runs while nobody has written another thing. */

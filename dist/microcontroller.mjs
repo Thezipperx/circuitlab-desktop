@@ -1,6 +1,6 @@
 import {answer,remember} from './device-core.mjs';
 import {advanceSketch} from './sketch-runtime.mjs';
-import {boardSpecs,boardPins} from './mcu-board.mjs';
+import {boardSpecs,boardPins,sleepCurrent} from './mcu-board.mjs';
 import {lineLevel,nextLineEdge,nextArrival} from './serial-line.mjs';
 import {compileProgram,firstProgram} from './firmware-languages.mjs';
 import {advanceChip,cpuOf,serialAt} from './chip-runner.mjs';
@@ -46,6 +46,8 @@ export function nextMicrocontrollerEventTime(c,prior={},after,dc=false){
 }
 // Whether the sketch moves lines faster than the output samples.
 export const usesBus=(c,attached)=>{try{const p=program(c),b=boardSpecs[c.type];return p.machine||p.wired||p.serial&&(p.modules.includes('SoftwareSerial.h')||/Serial\d\s*\.\s*(begin\s*\([^;]*,|set[RT]X)/.test(p.source)||b.uarts.some(pins=>pins.some(pin=>pin!==null&&attached?.[b.gpioToTerminal[pin]])));}catch{return false;}};
+/** The registers or the tasks of the chip of a board when a capture ends; null when its program does not run on the chip. */
+export const processorAt=(c,state,time)=>state?.runtime?.machine?cpuOf(program(c),state.runtime,Math.max(0,time-state.bootTime)):null;
 /** Whether the program of a board counts the cycles of its chip: then the edges that it hears have to come at their instant. */
 export const countsCycles=c=>{try{return !!program(c).machine;}catch{return false;}};
 // The solver asks several times for the same instant, always with the same frozen levels.
@@ -95,12 +97,12 @@ export function buildMicrocontroller(c,context){
  // A program error releases GPIO, but retains a visible diagnostic and circuit
  // measurements. It never executes arbitrary host code or silently advances.
  const runtimeError=runtime?.error?runtime.error.line?`Línea ${runtime.error.line}: ${runtime.error.message}`:runtime.error.message:null;
- d.consume(s,g,c.quiescentCurrent??b.consumption,powered);
+ const awake=c.quiescentCurrent??b.consumption;d.consume(s,g,active&&runtime.asleep?sleepCurrent(c.type,runtime.asleep,awake,{clock:compiled.chip.clock,guarded:runtime.guarded}):awake,powered);
  // The EEPROM outlives a reset and a cut of the supply.
  const eeprom=runtime?.eeprom??prior.eeprom;
  d.next={powered,reset,bootTime,runtime,programRevision:c.programRevision||0,...(eeprom?{eeprom}:{})};d.voltage={p:s,n:g};d.currentPin=s;
  if(warnings.length||runtimeError)d.notes=[...warnings,runtimeError];
- d.show=()=>({powered,reset,board:b.name,running:!!active&&!runtime?.halted,uptime:active&&runtime.machine?now:runtime?.time||0,...(runtime?.machine?{cycles:runtime.cycles,asleep:runtime.asleep,restarts:runtime.restarts,language:compiled.language,cpu:cpuOf(compiled,runtime)}:{}),serialOutput:runtime?.machine?serialAt(compiled,runtime,now):runtime?.serialOutput||'',runtimeError,pins:runtime?.pins||{},budgetExhausted:runtime?.budgetExhausted||false,led:!!(active&&runtime.pins?.[b.ledPin]&&gpioLevel(runtime.pins[b.ledPin],now)),warnings:[...new Set(warnings)],dcFirmwareStopped:!!dc});
+ d.show=()=>({powered,reset,board:b.name,running:!!active&&!runtime?.halted,uptime:active&&runtime.machine?now:runtime?.time||0,...(runtime?.machine?{cycles:runtime.halted?runtime.cycles:compiled.units.cycleAt(runtime.base,now),asleep:runtime.asleep,restarts:runtime.restarts,language:compiled.language}:{}),serialOutput:runtime?.machine?serialAt(compiled,runtime,now):runtime?.serialOutput||'',runtimeError,pins:runtime?.pins||{},budgetExhausted:runtime?.budgetExhausted||false,led:!!(active&&runtime.pins?.[b.ledPin]&&gpioLevel(runtime.pins[b.ledPin],now)),warnings:[...new Set(warnings)],dcFirmwareStopped:!!dc});
  // Its decisions come from the frozen levels, and what enters the equations changes only at a threshold.
  return d.describe(frozen?2:0);
 }
