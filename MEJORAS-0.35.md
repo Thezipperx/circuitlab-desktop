@@ -1,5 +1,93 @@
 # CircuitLab Studio 0.35
 
+## 0.35.2 · Los 79 issues de la 0.35.1
+
+**Ensamblador y .hex**
+
+- **`.dw` y `.word` ocupan dos bytes por número.** Antes la instrucción siguiente podía escribirse encima de los datos. El relleno de un `.db` impar es un cero, como dice el aviso.
+- **Un nombre de `.def` o `.set` vale desde donde está escrito.** Cambiarlo más abajo ya no altera lo anterior.
+- **`F_CPU` es el reloj de la placa** también con la sintaxis de avr-gcc.
+- **La EEPROM de `.eseg` está al simular,** y una dirección que el chip no tiene es un error. Si la placa ya tenía datos guardados, los conserva.
+- **Un `.hex` cortado o mal formado se rechaza.** Antes se cargaba lo que hubiera hasta ahí.
+
+**C**
+
+- **Números:** el tipo de un literal como `0xFFFF`, las cuentas de `#if` en 64 bits, los `case` de un `switch` de 64 bits y `NaN` en una condición salen como en avr-gcc y en gcc.
+- **`a ?: b`** calcula `a` una sola vez.
+- **Biblioteca:** `fmin`, `fmax`, `lrint`, `%i` y `%lld` de `sscanf`, el límite de `strtoul` y los de 64 bits, la precisión de los enteros en `printf`, y `%n`.
+
+**ESP32**
+
+- **UART:** lo que llega mientras se transmite espera en la cola, en vez de perderse.
+- **PWM (LEDC):** un canal que no existe da error y no toca a otro, un temporizador en pausa se puede desconfigurar, y sin su servicio un cambio gradual falla.
+- **Temporizadores:** la cuenta de un GPTimer tiene sus 64 bits, uno habilitado no se puede borrar, y `esp_timer_get_next_alarm` mira solo los de `esp_timer`.
+- **Pines:** `gpio_hold_en` deja la salida como estaba hasta soltarla, y `gpio_config` rechaza un pin que el chip no tiene.
+- **ADC y DAC** tienen un solo dueño.
+- **NVS:** abierta para leer, no se puede borrar. Pedir una clave con otro tipo responde que no está, como en el chip, y ahora además se avisa.
+
+**Sketches que tocan registros**
+
+- **El monitor serie** muestra todo lo que se imprime aunque estén llegando datos, y `Serial.flush()` termina con las interrupciones cortadas.
+- **La EEPROM** tarda 3.4 ms por escritura sin frenar a `micros()`, y `EEPROM.update` no escribe si el byte es el mismo.
+- **`analogReference`** usa las referencias de cada chip: en un Mega, `INTERNAL1V1` es 1.1 V.
+- **`analogReadResolution`, `analogWriteResolution`, `digitalToggle` y `avr/power.h`** valen también con registros. `analogWriteFreq` se avisa, porque un AVR no la tiene.
+
+**Netlists de SPICE**
+
+- **Temperatura:** cada valor corresponde a su `TNOM`, y los transistores y MOSFET cambian con la temperatura según las leyes de SPICE. Una `.temp` que no entra se cambia por la más cercana y se avisa.
+- **`SCALE` y `M`** valen en resistencias, capacitores, bobinas, fuentes de corriente y subcircuitos.
+- **`.ic`** fija la tensión con la que empieza un nodo, con `UIC` y sin él. También se exporta. Un capacitor tiene para eso una opción nueva en Avanzadas: **Al empezar desde el punto de operación**.
+- **Potencias seguidas:** `2**3**2` da 64, como en ngspice, y no 512.
+- **Lo que no se calcula se avisa:** el segundo coeficiente de `TC` y el comienzo de la captura, `TSTART`.
+
+**Análisis**
+
+- **Ruido:** una red no tiene ruido respecto de sí misma, el reparto por pieza sale de la misma cuenta que el total, y una resistencia ya no se puede elegir como estímulo.
+- **Thévenin** en Máxima incluye los cables que llegan a la carga.
+- **Sensibilidad** muestra los avisos de sus corridas, como una pieza demasiado caliente.
+- **Monte Carlo** calcula todas las corridas con el circuito que tenía al empezar, aunque lo edites mientras tanto. Si lo pide un asistente, el formulario muestra su distribución y sus tolerancias.
+- **Elegir otro análisis** corta el que está en marcha, y después de un error no queda nada viejo para exportar.
+- **El ajuste de la curva** de un MOSFET sale adelante aunque todos los puntos estén por debajo del umbral inicial. Si no hay valor que sirva, lo dice.
+- **Un barrido con dos variables** pedido por un asistente calcula las dos. Antes la segunda se ignoraba.
+
+**Osciloscopio**
+
+- **Una expresión se mide en su unidad:** `A*B` de una tensión y una corriente da watts, y `A/B`, ohms.
+- **Donde una expresión no tiene valor,** la curva se corta y se avisa. Antes quedaba en cero.
+- **El instante inicial** que solo dibuja el arranque no cuenta para el disparo, los cursores ni el CSV.
+- **Al quitar la señal del disparo,** el disparo se apaga. Y una sonda C suelta no impide sumar A y B.
+- **Una fórmula larga** se guarda entera.
+
+**Placas y esquemas de KiCad**
+
+- **Si la placa cambia mientras se mide,** los cables se miden otra vez.
+- **Una pista que cruza una zona angosta** está unida a ella en cualquier lugar.
+- **La corriente que admite un cable** es la que lleva cuando se pasa la primera de sus pistas en paralelo.
+- **El campo no depende del orden de los pads** en el archivo.
+- **Cada uso de una subhoja** tiene la unidad del símbolo que le toca.
+- **Los números de `Sim.Params`, los fusibles y las lámparas** se leen con `µ` y con coma decimal. Lo que no se entiende se avisa.
+- **Las alimentaciones locales** de dos hojas no se juntan al elegir la referencia.
+- **Un símbolo sin su definición** se nombra en un aviso y cuenta entre los que faltan.
+
+**Proyectos y programas**
+
+- **Un guardado lento** queda a nombre del circuito que se guardó, aunque ya haya otro en pantalla. Antes el segundo podía escribirse sobre el archivo del primero.
+- **Un asistente que consulta el proyecto** no hace que un cambio sin guardar figure como guardado.
+- **Un borrador de Código** es de su circuito y del programa sobre el que se escribió, y se ve como **Cambios sin programar**.
+- **`firmware.set` sin programa** ya no reemplaza el que había, y el lenguaje de un `.c` no sale de sus comentarios.
+- **En Windows, guardar sobre un archivo que otro programa está leyendo** se reintenta hasta seis segundos, en vez de dos. Uno de solo lectura se rechaza enseguida.
+- **La lista de materiales** separa las piezas del mismo valor con otra tolerancia, otro coeficiente térmico u otras pérdidas.
+
+**Puede dar distinto que en la 0.35.1**
+
+- Una netlist abierta a otra temperatura que 27 °C, con `M` en un subcircuito o en una fuente de corriente, o con potencias seguidas.
+- El límite de corriente de los cables que salen de una placa.
+- Un esquema de KiCad con alimentaciones locales, o con fusibles y lámparas escritos con coma.
+
+En los circuitos dibujados acá no cambia ninguna tensión, salvo donde corre un programa que toca registros o con ESP-IDF: ahí algunos instantes se corren unos microsegundos.
+
+Corrige #59 a #137.
+
 ## 0.35.1 · Los 21 issues de la 0.35.0
 
 **Placas de KiCad**

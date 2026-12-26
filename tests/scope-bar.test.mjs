@@ -101,7 +101,7 @@ test('donde una expresión no tiene valor no hay una medida de cero (issue 116)'
  }finally{f.finish();}
  // Only in part of the capture: the line stops there, and the figures are those of the rest.
  const {p,r,id}=bench([{type:'ac',ref:'V1',value:1,frequency:100,pins:['A','GND']},R('R1','A','GND')],{duration:.02,steps:200}),g=instrumentFixture(p,r,{a:id('V1'),b:id('R1')});try{
-  const m=formula(g,'sqrt(A)');assert.ok(m.missing>80&&m.missing<120,String(m.missing));assert.match(g.get('cursor-reading').textContent,/no tiene un valor definido en \d+ de las 200 muestras/);const [line]=[...g.get('scope').innerHTML.matchAll(/data-trace="M" d="([^"]*)"/g)].map(q=>q[1]);assert.doesNotMatch(line,/NaN/);assert.ok(line.split('M').length>2);assert.match(g.get('scope-measures').innerHTML,/<b>M<\/b> · RMS \d/);
+  const m=formula(g,'sqrt(A)');assert.ok(m.missing>80&&m.missing<120,String(m.missing));assert.match(g.get('cursor-reading').textContent,/ƒ sin valor en \d+ de 200 muestras/);const [line]=[...g.get('scope').innerHTML.matchAll(/data-trace="M" d="([^"]*)"/g)].map(q=>q[1]);assert.doesNotMatch(line,/NaN/);assert.ok(line.split('M').length>2);assert.match(g.get('scope-measures').innerHTML,/<b>M<\/b> · RMS \d/);
  }finally{g.finish();}
 });
 test('la fila que dibuja el arranque no es una medida (issue 117)',()=>{
