@@ -1,4 +1,4 @@
-import {channelRange} from './sampling.mjs';
+import {channelRange,waveRange} from './sampling.mjs';
 import {readingAt} from './packed-series.mjs';
 /** The current of one terminal is `i` and its number: i2 is the one that goes in by the second. */
 export const terminalQuantity=quantity=>{const m=/^i([1-9]\d{0,3})$/.exec(quantity||'');return m?Number(m[1])-1:null;};
@@ -56,3 +56,16 @@ export function sharedRanges(traces,scale=null,offset=0,currentScale=null){const
 import {choiceSignal,signalValues,signalLabel,anchorNode,netView} from './net-ui.mjs';
 import {compileExpression,incomplete,unitOf} from './expression.mjs';
 import {terminalNames,terminalTag} from './terminals.mjs';
+/** The range of each signal on the screen, by its key. Each channel has its own scale and position once somebody moves it; those
+ * in automatic share one for each unit, so that they can be compared. `common` is the scale of a circuit saved with a single one. */
+export function traceRanges(traces,vertical={},{volts=null,amps=null,offset=0}={}){
+ const out={},groups=new Map();
+ for(const t of traces){
+  const own=vertical[t.key],common=t.unit==='V'?volts:t.unit==='A'?amps:null;
+  if(own?.unit===t.unit&&typeof own.scale==='number'){out[t.key]=channelRange([],own.scale,own.center||0);continue;}
+  if(common!==null&&own?.scale!=='auto'){out[t.key]=channelRange([],common,t.unit==='V'?offset:0);continue;}
+  const group=t.unit+(t.coupling==='ac'?' ~':'');if(!groups.has(group))groups.set(group,[]);groups.get(group).push(t);
+ }
+ for(const list of groups.values()){const range=waveRange(list.flatMap(t=>t.missing||t.key==='M'?t.values.filter(Number.isFinite):t.values));for(const t of list)out[t.key]=range;}
+ return out;
+}

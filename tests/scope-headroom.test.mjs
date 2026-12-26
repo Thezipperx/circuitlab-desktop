@@ -10,7 +10,7 @@ test('Auto leaves headroom for positive and negative peaks exactly on a grid div
  for(const peak of [1e-6,.002,.5,5,10,100]){
   const range=channelRange([-peak,peak]);
   assert.ok(range.min<=-peak*1.1);assert.ok(range.max>=peak*1.1);
-  assert.equal(range.min,-range.max);assert.equal(range.max-range.min,4*range.voltsPerDiv);
+  assert.equal(range.min,-range.max);assert.equal(range.max-range.min,8*range.voltsPerDiv);
   const step=range.voltsPerDiv/10**Math.floor(Math.log10(range.voltsPerDiv));
   assert.ok([1,2,2.5,5,10].some(n=>Math.abs(step-n)<1e-9));
  }
@@ -31,10 +31,10 @@ test('The two channels share padding based on the larger peak, separately for vo
 });
 
 test('Manual scales and offsets retain their exact selected limits',()=>{
- assert.deepEqual(channelRange([-5,5],2.5),{min:-5,max:5,voltsPerDiv:2.5});
- assert.deepEqual(channelRange([-5,5],.5,2),{min:1,max:3,voltsPerDiv:.5});
+ assert.deepEqual(channelRange([-5,5],2.5),{min:-10,max:10,voltsPerDiv:2.5});
+ assert.deepEqual(channelRange([-5,5],.5,2),{min:0,max:4,voltsPerDiv:.5});
  const r=sharedRanges([{unit:'V',values:[-20,20]},{unit:'A',values:[-2,2]}],2.5,1,.1);
- assert.deepEqual(r.V,{min:-4,max:6,voltsPerDiv:2.5});assert.deepEqual(r.A,{min:-.2,max:.2,voltsPerDiv:.1});
+ assert.deepEqual(r.V,{min:-9,max:11,voltsPerDiv:2.5});assert.deepEqual(r.A,{min:-.4,max:.4,voltsPerDiv:.1});
 });
 
 test('RC sine peaks remain inside the drawing clip on small and maximized phone plots',()=>{

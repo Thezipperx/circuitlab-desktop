@@ -102,7 +102,7 @@ test('R5-10: real offset handler centers only manual V axes in XY for VA/AV and 
    d.get('volts-a').value=voltageScale;d.get('amps-div').value=currentScale;d.get('scope-layout').value=layout;
    for(const offset of [0,5,-5]){
     d.get('offset-a').value=d.get('offset-a').dataset.confirmedValue=String(offset);d.get('offset-a').onchange();
-    const fractionV=voltageScale==='auto'?.875:(5-offset+2)/4,fractionA=currentScale==='auto'?.875:.75;
+    const fractionV=voltageScale==='auto'?.75:(5-offset+4)/8,fractionA=currentScale==='auto'?.75:.625;
     const point=path(d.get('scope').innerHTML,'XY').match(/^M([^ ]+) ([^ L]+)/);assert.ok(point);const g=d.iv.geom;
     near(+point[1],g.left+(order==='VA'?fractionV:fractionA)*g.width,1e-4);
     near(+point[2],g.top+(1-(order==='VA'?fractionA:fractionV))*g.height,1e-4);
