@@ -95,12 +95,24 @@ export const nodeAt=(row,node)=>node<0?0:row instanceof PackedRow?row[PIECE].val
 /** What a part measured at a row, packed or not; undefined if it was not there. */
 export const readingAt=(row,id)=>row instanceof PackedRow?row.readings[id]:Object.hasOwn(row.readings,id)?row.readings[id]:undefined;
 
+/** The rows of a packed piece, for whoever goes over them. */
+export const rowsOf=packed=>{const piece=new Piece(packed);return Array.from({length:packed.rows},(_,r)=>new PackedRow(piece,r));};
+/** The current that goes into a terminal of a part all along a capture, without making an object for each row. */
+export function flowOf(series,id,terminal){
+ const out=new Float32Array(series.length);let piece=null,column=-1;
+ for(let r=0;r<series.length;r++){
+  const row=series[r];if(!(row instanceof PackedRow)){out[r]=(Object.hasOwn(row.readings,id)?row.readings[id].terminalCurrents?.[terminal]:0)||0;continue;}
+  if(row[PIECE]!==piece){piece=row[PIECE];const part=piece.ids.indexOf(id);column=part<0||terminal>=piece.pins[part]?-1:piece.nodes+SCALARS*piece.ids.length+piece.starts[part]+terminal;}
+  if(column>=0)out[r]=piece.value(column,row[ROW])||0;
+ }
+ return out;
+}
+
 // What a trace may hold in memory. Beyond it, the oldest rows go.
 const TRACE_BYTES=192e6,ROW_BYTES=160;
 /** The rows again, in the shape that everyone reads. The last one keeps the complete readings. */
 export function unpackResult(result){
  const packed=result.series;if(!packed?.packed)return result;
- const piece=new Piece(packed),series=Array.from({length:packed.rows},(_,r)=>new PackedRow(piece,r));
- const last=series.at(-1);series[series.length-1]={time:last.time,nodes:last.nodes,readings:result.readings};
+ const series=rowsOf(packed),last=series.at(-1);series[series.length-1]={time:last.time,nodes:last.nodes,readings:result.readings};
  return {...result,series,historyPointLimit:Math.max(2000,Math.min(96000,Math.floor(TRACE_BYTES/(packed.data.byteLength/packed.rows+ROW_BYTES))))};
 }

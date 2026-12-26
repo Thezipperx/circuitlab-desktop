@@ -11,7 +11,7 @@ import {realParts,realPart} from './part-data.mjs';
 import {useAdvice} from './part-advice.mjs';
 import {boardSpecs} from './mcu-board.mjs';
 import {validateFirmwareData} from './firmware-data.mjs';
-import {compileSketch} from './sketch-compiler.mjs';
+import {compileProgram,firstProgram,languageOf,languagesOf} from './firmware-languages.mjs';
 import {libraryItems} from './library-ui.mjs';
 import {relocateWires,GRID} from './geometry.mjs';
 import {componentBounds} from './labels.mjs';
@@ -72,7 +72,7 @@ const fits=(type,part)=>!!findPart(type,part)||(realParts[type]||[]).some(p=>p.p
 const number=(key,value,sample)=>typeof value==='string'&&typeof sample==='number'?Number(parseValue(value).toPrecision(15)):typeof value==='boolean'?Number(value):value;
 /** Sets values of a component, its commercial model, its limits or its program; it is checked before it changes. */
 export function setFields(c,fields){
- const next={...c},{part,ratings,firmware,serialInput,libraries,...values}=fields;
+ const next={...c},{part,ratings,firmware,language,serialInput,libraries,...values}=fields;
  if(part!==undefined){
   if(part===null||part===''){delete next.part;}
   else{if(!fits(c.type,part))throw Error(`no hay un ${part} de tipo ${c.type}.${commercial(c.type).length?' Hay: '+commercial(c.type).join(', ')+'.':' Ese tipo no tiene modelos comerciales.'}`);Object.assign(next,useAdvice(next,{part}));}
@@ -80,7 +80,7 @@ export function setFields(c,fields){
  if(!byType[c.type])throw Error('no se puede cambiar.');
  const allowed=editable(next),sample=defaults(c);
  const checks=[];for(const [key,raw]of Object.entries(values).sort(([a],[b])=>(b==='value')-(a==='value'))){
-  if(!allowed.includes(key))throw Error(`no tiene la propiedad ${key}. Tiene: ${[...allowed,...(commercial(c.type).length?['part']:[]),...(boardSpecs[c.type]?['firmware']:[]),'ratings'].join(', ')}.`);
+  if(!allowed.includes(key))throw Error(`no tiene la propiedad ${key}. Tiene: ${[...allowed,...(commercial(c.type).length?['part']:[]),...(boardSpecs[c.type]?['firmware','language']:[]),'ratings'].join(', ')}.`);
   let value;try{value=number(key,raw,sample[key]??next[key]??(TEXTS.has(key)?undefined:0));}catch(error){throw Error(`${key}: ${error.message}`);}
   const changed=key==='value'&&value!==next.value;next[key]=value;if(changed)valueChanged(next);checks.push(key);
  }
@@ -90,9 +90,11 @@ export function setFields(c,fields){
   const limits=Object.keys(ratingDefaults(c.type));if(!ratings||typeof ratings!=='object')throw Error('ratings debe ser un objeto, como {"maxPower":2}.');next.ratings={...next.ratings};
   for(const [key,raw]of Object.entries(ratings)){if(!limits.includes(key))throw Error(limits.length?`no tiene el límite ${key}. Tiene: ${limits.join(', ')}.`:'no tiene límites que ajustar.');const value=key==='color'?raw:number(key,raw,0);validateRating(key,value);next.ratings[key]=value;}
  }
- if(firmware!==undefined||libraries!==undefined||serialInput!==undefined){
+ if(firmware!==undefined||libraries!==undefined||serialInput!==undefined||language!==undefined){
   if(!boardSpecs[c.type])throw Error('no lleva programa: solo las placas y los microcontroladores.');
-  if(libraries!==undefined)next.libraries=libraries;if(firmware!==undefined){compileSketch(String(firmware),c.type,{libraries:next.libraries||[]});next.firmware=String(firmware);next.serialInput='';next.programRevision=((c.programRevision||0)+1)%1e9;}
+  if(libraries!==undefined)next.libraries=libraries;// Another language without a program starts with the example of that language.
+  const changed=language!==undefined&&language!==languageOf(c);if(changed){next.language=language;validateFirmwareData({...next,firmware:undefined});if(language==='arduino')delete next.language;}
+  if(firmware!==undefined||changed){next.firmware=String(firmware??firstProgram(c.type,languageOf(next)));if(changed&&firmware===undefined&&!next.firmware)throw Error('hace falta el programa: firmware.');compileProgram(next);next.serialInput='';next.programRevision=((c.programRevision||0)+1)%1e9;}
   if(serialInput!==undefined)next.serialInput=String(serialInput);
   // A project with more than a board admits could not be saved nor opened again.
   validateFirmwareData(next);
@@ -177,7 +179,7 @@ export function describeParts(project,refs,{programs=false}={}){
    for(const key of new Set([...editable(sample),...editable(c)]))if(key!=='value'){const now=c[key]??defaults(c)[key];if(now!==undefined&&now!==(sample[key]??defaults(c)[key]))out[key]=now;}
    const usual={...ratingDefaults(c.type),...sample.ratings},own=Object.entries({...ratingDefaults(c.type),...c.ratings}).filter(([k,v])=>k in usual&&v!==usual[k]);if(own.length)out.ratings=Object.fromEntries(own);
   }
-  if(boardSpecs[c.type]&&(programs||long(c)<=SHORT)){if(c.firmware&&c.firmware!==sample.firmware)out.firmware=c.firmware;if(c.libraries?.length)out.libraries=c.libraries;if(c.serialInput)out.serialInput=c.serialInput;}
+  if(boardSpecs[c.type]&&(programs||long(c)<=SHORT)){if(c.language)out.language=c.language;if(c.firmware&&c.firmware!==sample.firmware)out.firmware=c.firmware;if(c.libraries?.length)out.libraries=c.libraries;if(c.serialInput)out.serialInput=c.serialInput;}
   const keyOf=(n,i)=>c.type==='kicadpart'?c.pinList?.[i]||String(i+1):terminalKey(c,i,top.cp[c.id]);
   if(own.length<=3&&new Set(own).size===own.length&&nets.every(Boolean))out.pins=nets;else{out.pins={};own.forEach((n,i)=>{if(nets[i])out.pins[keyOf(n,i)]??=nets[i];});}
   return out;
@@ -191,7 +193,7 @@ export const longPrograms=project=>project.components.filter(c=>boardSpecs[c.typ
 // Here each end of a real cable is a place of its own: what is joined to one is not joined to the other.
 const symbolsOf=project=>project.components.filter(c=>c.type==='netlabel'||c.type==='ground');
 /** The terminals grouped as they are joined, by the name of each one: what a change has to respect. */
-function joints(project){const top=solved(project),out=new Map();for(const c of project.components)if(!drawing.has(c.type))top.cp[c.id].forEach((n,i)=>{out.set(c.id+':'+i,n);});return out;}
+function joints(project,join=topology){const top=join(project),out=new Map();for(const c of project.components)if(!drawing.has(c.type))top.cp[c.id].forEach((n,i)=>{out.set(c.id+':'+i,n);});return out;}
 function sameJoints(before,after,joined=[],apart=[]){
  const parent=new Map(),find=k=>{while(parent.get(k)!==k)k=parent.get(k);return k;},left=new Set(apart),first=new Map();
  for(const k of after.keys())parent.set(k,k);for(const [k,n]of before)if(after.has(k)&&!left.has(k)){if(first.has(n))parent.set(find(k),find(first.get(n)));else first.set(n,k);}
@@ -201,7 +203,7 @@ function sameJoints(before,after,joined=[],apart=[]){
 /** Draws connections over a circuit that has a drawing. `links` says which terminals, {c, index}, come to each net;
  * `news` are parts to be added, {c, nets}. What each net already has stays as it is. */
 function join(project,{news=[],links}){
- const top=solved(project),names=netNames(project,top),nodeOf=w=>top.index(w.points[0]),fresh=new Set(news.map(n=>n.c.id)),home=new Map([...netLabels(project,top),...[...names].map(([n,name])=>[name,n])]);
+ const top=topology(project),names=netNames(project,top),nodeOf=w=>top.index(w.points[0]),fresh=new Set(news.map(n=>n.c.id)),home=new Map([...netLabels(project,top),...[...names].map(([n,name])=>[name,n])]);
  // The nets that come together, each one with what it is made of: wires, terminals and maybe already its name.
  const target=new Map(),pieces=new Map();
  for(const [net,ends]of links){
@@ -219,16 +221,16 @@ function join(project,{news=[],links}){
 const copy=project=>({...project,components:project.components.map(c=>({...c})),wires:project.wires.map(w=>({...w,points:w.points.map(p=>({...p}))}))});
 /** The net that a name stands for: one of the circuit, a new one, or that of a terminal, as in R1.2. */
 function resolveNet(project,names,text){
- const at=String(text).indexOf('.');if(silent(String(text))&&at>0&&![...names.values()].includes(text)&&!project.components.some(c=>c.ref===String(text).slice(0,at)))throw Error(`No hay ninguna parte ${String(text).slice(0,at)} en el esquema.`);if(at>0&&project.components.some(c=>c.ref===String(text).slice(0,at)&&!drawing.has(c.type))){const {component,terminals}=findTerminal(project.components,text);return names.get(solved(project).cp[component.id][terminals[0]]);}
+ const at=String(text).indexOf('.');if(silent(String(text))&&at>0&&![...names.values()].includes(text)&&!project.components.some(c=>c.ref===String(text).slice(0,at)))throw Error(`No hay ninguna parte ${String(text).slice(0,at)} en el esquema.`);if(at>0&&project.components.some(c=>c.ref===String(text).slice(0,at)&&!drawing.has(c.type))){const {component,terminals}=findTerminal(project.components,text);return names.get(topology(project).cp[component.id][terminals[0]]);}
  // A net that came from two answers to both names.
- const name=netName(text),node=netLabels(project,solved(project)).get(name);return node===undefined?name:names.get(node);
+ const name=netName(text),node=netLabels(project,topology(project)).get(name);return node===undefined?name:names.get(node);
 }
 /** Adds parts to the circuit, next to what they connect to. A net may be new, one of the circuit, or a terminal. */
 export function addParts(before,specs){
  // On an empty sheet there is nothing to go next to: it is drawn as a new circuit.
  if(!before.components.some(c=>c.type!=='note')){const {project}=buildProject({name:before.name,description:before.description,parts:specs}),refs=project.components.filter(c=>!drawing.has(c.type)||c.type==='note').map(c=>c.ref);return {project:validateProject({...before,...project,id:before.id,components:[...before.components,...project.components]}),refs};}
  const wanted=Array.isArray(specs)?[...new Set(specs.map(s=>s?.sheet===undefined?'':String(s.sheet)))]:[''];if(wanted.some(Boolean))return addOnSheets(before,specs,wanted);
- const project=copy(before),names=netNames(project,solved(project)),news=makeParts(specs,project.components),top=solved(project),known=new Set(names.values());
+ const project=copy(before),names=netNames(project,topology(project)),news=makeParts(specs,project.components),top=topology(project),known=new Set(names.values());
  for(const item of news)item.nets=item.nets.map(net=>net?resolveNet(project,names,net):'');
  const ends=news.flatMap(item=>item.nets.flatMap((net,index)=>net?[{c:item.c,index,net}]:[])),links=new Map();for(const e of ends){if(!links.has(e.net))links.set(e.net,[]);links.get(e.net).push(e);}
  const next=join(project,{news,links}),checked=next&&validateProject(next);
@@ -246,7 +248,7 @@ function addOnSheets(before,specs,wanted){
  const made=makeParts(specs,before.components),refs=made.map(i=>i.c.ref);let project=before;
  for(const name of wanted){
   const own=specs.map((s,i)=>({...s,ref:refs[i]})).filter(s=>(s.sheet===undefined?'':String(s.sheet))===name).map(({sheet,...s})=>s);if(!name){project=addParts(project,own).project;continue;}
-  const page=pageOf(name),on=p=>p.x>=page.x&&p.x<=page.x+page.w&&p.y>=page.y&&p.y<=page.y+page.h,top=solved(project),names=netNames(project,top),labelled=new Set(netLabels(project,top).values()),here={...project,components:project.components.filter(on),wires:project.wires.filter(w=>on(w.points[0]))},mine=new Set(here.components.flatMap(c=>top.cp[c.id]));
+  const page=pageOf(name),on=p=>p.x>=page.x&&p.x<=page.x+page.w&&p.y>=page.y&&p.y<=page.y+page.h,top=topology(project),names=netNames(project,top),labelled=new Set(netLabels(project,top).values()),here={...project,components:project.components.filter(on),wires:project.wires.filter(w=>on(w.points[0]))},mine=new Set(here.components.flatMap(c=>top.cp[c.id]));
   // The nets of other sheets come by their name, which has to be written there.
   const resolved=own.map(spec=>{
    const nets=makePart(spec,project.components).nets.map(net=>{if(!net)return null;const said=resolveNet(project,names,net),node=[...names].find(([,n])=>n===said)?.[0];if(node===undefined||node===-1&&said==='GND')return said;if(mine.has(node)){const c=here.components.find(c=>!drawing.has(c.type)&&top.cp[c.id].includes(node));return c?`${c.ref}.${terminalTag(c,top.cp[c.id].indexOf(node)).split('.').slice(1).join('.')}`:said;}if(!labelled.has(node))throw Error(`${said} está en otra hoja y no tiene nombre: dáselo con schematic.connect y un net, y usá ese nombre.`);return said;});return {...spec,pins:nets};
@@ -272,7 +274,7 @@ function fitOn(page,here,parts,wires){
 }
 /** Joins terminals, given as R1.2 or U1.OUT, with each other and with a net if one is given. */
 export function connectPins(before,list,net){
- const project=copy(before),names=netNames(project,solved(project)),top=solved(project),found=list.flatMap(text=>{const {component,terminals}=findTerminal(project.components,text);return terminals.map(index=>({c:component,index,now:top.cp[component.id][index]}));});
+ const project=copy(before),names=netNames(project,topology(project)),top=topology(project),found=list.flatMap(text=>{const {component,terminals}=findTerminal(project.components,text);return terminals.map(index=>({c:component,index,now:top.cp[component.id][index]}));});
  if(!found.length||found.length<2&&net===undefined)throw Error('Hacen falta dos terminales, o un terminal y una red.');
  const uses=new Map();for(const c of project.components)for(const n of top.cp[c.id])uses.set(n,(uses.get(n)||0)+1);
  // The net that already has the most stays; the rest come to it.
@@ -282,7 +284,7 @@ export function connectPins(before,list,net){
  const drawn=join(project,{links:new Map([[target,ends]])}),next=drawn&&validateProject(drawn),key=e=>e.c.id+':'+e.index,hold=found.find(e=>e.now===home),joined=ends.slice(1).map(e=>[key(e),key(ends[0])]);
  let anchor=hold?key(hold):null;if(!anchor&&home!==undefined)for(const c of project.components)if(!drawing.has(c.type))top.cp[c.id].forEach((n,i)=>{if(n===home)anchor??=c.id+':'+i;});if(anchor)joined.push([key(ends[0]),anchor]);
  if(!next||!sameJoints(joints(before),joints(next),joined))throw Error('No hay lugar para ese cable sin tocar otros. Mové una de las partes con schematic.move y probá de nuevo.');
- const after=solved(next),node=after.cp[found[0].c.id][found[0].index],called=netNames(next,after).get(node),said=net===undefined||String(net).includes('.')?called:netName(net),others=[...new Set([called,...[...netLabels(next,after)].filter(([,n])=>n===node).map(([name])=>name)])].filter(name=>name!==said&&!silent(name));
+ const after=topology(next),node=after.cp[found[0].c.id][found[0].index],called=netNames(next,after).get(node),said=net===undefined||String(net).includes('.')?called:netName(net),others=[...new Set([called,...[...netLabels(next,after)].filter(([,n])=>n===node).map(([name])=>name)])].filter(name=>name!==said&&!silent(name));
  return {project:next,net:said,...(others.length?{alsoCalled:others}:{})};
 }
 
@@ -320,11 +322,11 @@ export function disconnectPins(before,list){
  for(const text of list){
   const {component,terminals}=findTerminal(project.components,text);
   for(const index of terminals){
-   const c=project.components.find(o=>o.id===component.id),p=pins(c)[index],key=c.id+':'+index,was=joints(project),wasIdeal=joints(idealWires(project));
+   const c=project.components.find(o=>o.id===component.id),p=pins(c)[index],key=c.id+':'+index,was=joints(project,solved),wasIdeal=joints(project);
    if(p.key!==undefined){c.netPins={...c.netPins};delete c.netPins[index];if(!Object.keys(c.netPins).length)delete c.netPins;continue;}
    const beside=project.components.filter(o=>o!==c&&!['netlabel','ground'].includes(o.type)&&pins(o).some(q=>q.key===undefined&&same(q,p)));if(beside.length)throw Error(`${text} está apoyado en un terminal de ${beside[0].ref}: mové una de las dos partes.`);
    // Free is that nothing touches it any more, not even a real cable, and that the rest stays as it was.
-   const free=next=>{const ideal=idealWires(next),top=solved(ideal),node=top.cp[c.id][index],left=joints(ideal);return !ideal.components.some(o=>(top.cp[o.id]||[]).some((n,i)=>n===node&&!(o.id===c.id&&i===index)))&&sameJoints(wasIdeal,left,[],[key])&&sameJoints(was,joints(next),[],[key]);};
+   const free=next=>{const ideal=idealWires(next),top=solved(ideal),node=top.cp[c.id][index],left=joints(ideal);return !ideal.components.some(o=>(top.cp[o.id]||[]).some((n,i)=>n===node&&!(o.id===c.id&&i===index)))&&sameJoints(wasIdeal,left,[],[key])&&sameJoints(was,joints(next,solved),[],[key]);};
    // The wires are cut as if the terminal were not there. If that parted the others, they are drawn again, or taken around it when
    // some of them is a real cable: a new one would not have its length.
    const ghost={...project,components:project.components.filter(o=>o!==c)},cut=prune(ghost,[{x:p.x,y:p.y}]);let next={...cut,components:project.components.filter(o=>o===c||cut.components.includes(o))};
@@ -378,8 +380,8 @@ export function renamePart(before,ref,to){
 /** What there is to know of a type to use it: its terminals, what can be set and the commercial parts. */
 export function describeType(type){
  const c=makeComponent(partType(type),0,0,[]),d=byType[type],definition=modelDefinitions[type],fields={};
- for(const key of editable(c)){if(key==='value')continue;const f=definition?.fields?.[key];const real=(realInputs[type]||[]).find(([k])=>k===key),law=(lawInputs[type]||[]).find(([k])=>k===key);if(law&&!f&&c[key]===undefined){fields[key]={means:law[1],optional:true};continue;}fields[key]=real&&!f?{means:real[1],default:c[key]??0}:f?{means:f.label,default:c[key]??f.value,...(f.unit?{unit:f.unit}:{}),...(f.min>1e-300?{min:f.min}:{}),...(f.max<1e12?{max:f.max}:{})}:{default:c[key]};}
- return {type,name:d.name,category:d.category,...(definition?{about:definition.summary}:{}),simulated:d.model!=='symbol',terminals:terminalNames(c),...(d.model!=='symbol'&&(d.value||d.unit)?{value:{means:d.unit||'valor',default:d.value}}:{}),...(Object.keys(fields).length?{properties:fields}:{}),limits:ratingDefaults(type),...(commercial(type).length?{parts:commercial(type)}:{}),...(boardSpecs[type]?{program:'firmware: texto de un sketch de Arduino'}:{})};
+ for(const key of editable(c)){if(key==='value')continue;const f=definition?.fields?.[key];const real=(realInputs[type]||[]).find(([k])=>k===key),law=(lawInputs[type]||[]).find(([k])=>k===key);if(law&&!f&&c[key]===undefined){fields[key]={means:law[1],optional:true};continue;}fields[key]=real&&!f?{means:real[1],default:c[key]??0,...(real[3]?{options:Object.fromEntries(real[3].map((name,i)=>[i,name]))}:{})}:f?{means:f.label,default:c[key]??f.value,...(f.unit?{unit:f.unit}:{}),...(f.min>1e-300?{min:f.min}:{}),...(f.max<1e12?{max:f.max}:{})}:{default:c[key]};}
+ return {type,name:d.name,category:d.category,...(definition?{about:definition.summary}:{}),simulated:d.model!=='symbol',terminals:terminalNames(c),...(d.model!=='symbol'&&(d.value||d.unit)?{value:{means:d.unit||'valor',default:d.value}}:{}),...(Object.keys(fields).length?{properties:fields}:{}),limits:ratingDefaults(type),...(commercial(type).length?{parts:commercial(type)}:{}),...(boardSpecs[type]?{program:'firmware: texto del programa',languages:languagesOf(type)}:{})};
 }
 export function searchTypes(text='',category){
  const found=kinds(text),numbers=byNumber(text),types=[...found,...numbers.keys()].filter((c,i,all)=>all.indexOf(c)===i&&(!category||c.category===category));

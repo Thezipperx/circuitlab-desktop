@@ -2,10 +2,14 @@
 // calculation it becomes its resistance and, when asked, the inductance and the capacitance that matter
 // to fast edges. The drawing does not change; what replaces the wire exists only inside the simulator.
 import {pins} from './catalog.mjs';
-export const cableKinds=['Hilo suelto','Par trenzado','Cable blindado'];
+export const cableKinds=['Hilo suelto','Par trenzado','Cable blindado','Pista de placa'];
+/** A track of a printed board is one more kind of cable: its section is its width by the thickness of the copper. */
+export const TRACK=3,MIL=.0254; // mm
 /** Usual sections: mm², the nearest AWG and the current that each one carries in free air (A). */
 export const cableSections=[[.05,30,.5],[.08,28,.8],[.14,26,1.5],[.22,24,3],[.34,22,5],[.5,20,7],[.75,18,10],[1,17,13],[1.5,15,16],[2.5,13,25],[4,11,32],[6,9,40],[10,7,57],[16,5,76],[25,3,101],[35,2,125],[50,0,151]];
 export const defaultCable={length:1,section:.5,kind:0,fast:0};
+/** 10 mils of 1 oz copper, 25 mm long, on a board without a ground plane. */
+export const defaultTrack={length:.025,section:.00889,kind:TRACK,fast:0,width:.254,thickness:.035,height:0};
 const COPPER=1.75e-8; // Ω·m at 20 °C
 // For each metre of one conductor: H and F, and how much it takes from a magnetic and from an electric field.
 const perMetre=[{inductance:1e-6,capacitance:1.5e-11,loop:1,surface:1},{inductance:3.5e-7,capacitance:5e-11,loop:.05,surface:.5},{inductance:2.5e-7,capacitance:1e-10,loop:.02,surface:.01}];
@@ -14,13 +18,33 @@ export function ampacity(section){
  const t=cableSections,k=Math.max(1,t.findIndex(([s])=>s>=section)),[s1,,i1]=section>t.at(-1)[0]?t.at(-2):t[k-1],[s2,,i2]=section>t.at(-1)[0]?t.at(-1):t[k];
  return i1*(section/s1)**(Math.log(i2/i1)/Math.log(s2/s1));
 }
-export function cableModel({length,section,kind=0}){
+const LIGHT=299792458,LAMINATE=4.4; // m/s, and how much the board slows a field
+/** What each metre of a track has. Over a ground plane it is a microstrip; alone, a flat wire in the air. */
+function trackMetre({length,width,thickness,height}){
+ if(!(height>0)){const size=(width+thickness)/1000/length;return {inductance:2e-7*Math.max(.5,Math.log(2/size)+.5+.2235*size),capacitance:2e-11,loop:.3,surface:.3};}
+ const u=width/height,impedance=u<=1?60*Math.log(8/u+u/4):120*Math.PI/(u+1.393+.667*Math.log(u+1.444)),slow=(LAMINATE+1)/2+(LAMINATE-1)/2/Math.sqrt(1+12/u);
+ return {inductance:impedance/LIGHT,capacitance:slow/(LIGHT*impedance),loop:height/1000,surface:.02};
+}
+/** The current that heats an outer track 20 °C, by the formula of IPC-2221. */
+export const trackLimit=section=>.048*20**.44*(section/MIL**2)**.725;
+export function cableModel({length,section,kind=0,width,thickness,height=0,narrow}){
+ if(kind===TRACK){const t=trackMetre({length,width,thickness,height});return {resistance:COPPER*length/(section*1e-6),inductance:t.inductance*length,capacitance:t.capacitance*length,loop:t.loop*length,surface:t.surface*length,limit:trackLimit(narrow?narrow*thickness:section)};}
  const t=perMetre[kind];return {resistance:COPPER*length/(section*1e-6),inductance:t.inductance*length,capacitance:t.capacitance*length,loop:t.loop*length,surface:t.surface*length,limit:ampacity(section)};
 }
 /** Checks the data of a real cable that comes from a file or from a field. */
 export function validateCable(cable){
  if(!cable||typeof cable!=='object')throw Error('Cable real inválido.');
  const {length=1,section=.5,kind=0,fast=0}=cable;
+ if(kind===TRACK){
+  const {width=defaultTrack.width,thickness=defaultTrack.thickness,height=0}=cable;
+  if(!Number.isFinite(length)||length<1e-5||length>10)throw Error('El largo de una pista va de 0.01 mm a 10 m.');
+  if(!Number.isFinite(width)||width<.01||width>1000)throw Error('El ancho de una pista va de 0.4 mil (0.01 mm) a 1 m.');
+  if(!Number.isFinite(thickness)||thickness<.001||thickness>5)throw Error('El grosor del cobre va de 0.001 a 5 mm.');
+  if(!Number.isFinite(height)||height<0||height>100)throw Error('La distancia al plano de masa va de 0 (no hay) a 100 mm.');
+  // What was read on a board is not equally wide all along: its narrowest part is the one that limits the current.
+  const {narrow}=cable;if(narrow!==undefined&&(!Number.isFinite(narrow)||narrow<.01||narrow>width))throw Error('La parte más angosta de una pista no puede ser más ancha que ella.');
+  return {length,section:Number((width*thickness).toPrecision(12)),kind,fast:fast?1:0,width,thickness,height,...(narrow!==undefined?{narrow}:{})};
+ }
  if(!Number.isFinite(length)||length<.001||length>10000)throw Error('El largo del cable va de 1 mm a 10 km.');
  if(!Number.isFinite(section)||section<.01||section>400)throw Error('La sección del cable va de 0.01 a 400 mm².');
  if(!cableKinds[kind])throw Error('Tipo de cable desconocido.');
@@ -73,6 +97,12 @@ export function cableEffects(project,series,rows=null){
 /** Where the length and the section of a real cable are written: over its longest stretch. */
 export function cableLabel(w,scale=1){
  if(!w.cable)return null;let best=null;for(let i=1;i<w.points.length;i++){const a=w.points[i-1],b=w.points[i],flat=a.y===b.y,size=Math.abs(a.x-b.x)+Math.abs(a.y-b.y)+(flat?60:0);if(!best||size>best.size)best={a,b,flat,size};}
- const {length,section,kind}=w.cable,text=`${length>=1000?Number((length/1000).toPrecision(4))+' km':length>=1?Number(length.toPrecision(4))+' m':Number((length*100).toPrecision(4))+' cm'} · ${section} mm²${['',' · trenzado',' · blindado'][kind]||''}`,width=text.length*5.4*scale,height=13*scale,x=(best.a.x+best.b.x)/2,y=(best.a.y+best.b.y)/2;
- const left=best.flat?x-width/2:x+7*scale,top=best.flat?y-height-4*scale:y-height/2;return {text,x:left,y:top,w:width,h:height,textX:left,textY:top+height-3*scale};
+ const {length,section,kind}=w.cable,text=`${length>=1000?Number((length/1000).toPrecision(4))+' km':length>=1?Number(length.toPrecision(4))+' m':length>=.1||kind!==TRACK?Number((length*100).toPrecision(4))+' cm':Number((length*1000).toPrecision(3))+' mm'} · ${kind===TRACK?`pista ${Number((w.cable.width/MIL).toPrecision(3))} mil`:`${section} mm²`}${['',' · trenzado',' · blindado'][kind]||''}`,width=text.length*5.4*scale,height=13*scale,x=(best.a.x+best.b.x)/2,y=(best.a.y+best.b.y)/2;
+ const left=best.flat?x-width/2:x+7*scale,top=best.flat?y-height-4*scale:y-height/2;return {text,x:left,y:top,w:width,h:height,textX:left,textY:top+height-3*scale,room:best.flat?best.size-60:0};
+}
+/** The labels that are drawn. With many cables, as when they come from a board, only those that fit along their wire and do
+ * not step on another one, and always that of the chosen wire. */
+export function cableLabels(wires,scale=1,chosen=null){
+ const own=wires.filter(w=>w.cable),out=new Map(),few=own.length<=12,first=w=>w.id===chosen?1e9:0,list=own.map(w=>({w,l:cableLabel(w,scale)}));if(!few)list.sort((a,b)=>first(b.w)+b.l.room-first(a.w)-a.l.room);
+ for(const {w,l}of list)if(few||w.id===chosen||l.room>=l.w&&![...out.values()].some(q=>q.x<l.x+l.w&&l.x<q.x+q.w&&q.y<l.y+l.h&&l.y<q.y+q.h))out.set(w.id,l);return out;
 }

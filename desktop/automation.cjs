@@ -9,7 +9,7 @@ const fs = require('node:fs/promises');
 const { rmSync } = require('node:fs');
 const path = require('node:path');
 
-const PROJECT = /\.(circuitlab|json)$/i, KICAD = /\.kicad_(pro|sch)$/i, SPICE = /\.(cir|sp|spice|net)$/i, SKETCH = /\.(ino|c|cpp|h|txt)$/i;
+const PROJECT = /\.(circuitlab|json)$/i, KICAD = /\.kicad_(pro|sch|pcb)$/i, BOARD = /\.kicad_pcb$/i, SPICE = /\.(cir|sp|spice|net)$/i, SKETCH = /\.(ino|c|cpp|h|txt|asm|s|hex|ihx)$/i, PROGRAM = /\.(ino|c|asm|s|hex)$/i;
 const BODY_LIMIT = 64e6;
 // These answer while another command is still working.
 const IMMEDIATE = new Set(['simulation.cancel', 'app.info', 'help']);
@@ -93,6 +93,11 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
         return { ...result, file };
       },
     },
+    'board.open': {
+      summary: 'Lee una placa de KiCad desde su archivo para el circuito que está abierto, y sus cables toman la medida de las pistas. Un proyecto de KiCad ya trae la suya con file.open.',
+      ui: 'Panel inferior → Placa → Actualizar', params: { path: 'ruta completa del .kicad_pcb' },
+      run: async ({ path: value }) => { const file = filePath(value, BOARD, 'un archivo .kicad_pcb'); return renderer('board.load', { name: path.basename(file), text: await read(file) }); },
+    },
     'file.openKicad': {
       summary: 'Abre un esquema de KiCad desde su ruta, con todas sus hojas. Es lo mismo que file.open.',
       ui: 'Archivo → Abrir esquema de KiCad', params: { path: 'ruta completa del .kicad_sch o .kicad_pro' },
@@ -128,9 +133,20 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
       },
     },
     'firmware.load': {
-      summary: 'Lee un sketch de Arduino desde un archivo, lo comprueba y lo carga en una placa.',
-      ui: 'Código → Programar', params: { ref: 'referencia de la placa', path: 'ruta completa del .ino, .c, .cpp o .txt' },
-      run: async ({ ref, path: value }) => renderer('firmware.set', { ref, source: await read(filePath(value, SKETCH, 'un archivo .ino, .c, .cpp o .txt')) }),
+      summary: 'Lee un programa desde un archivo, lo comprueba y lo carga en una placa. La extensión dice el lenguaje: .ino (Arduino), .c, .asm o .S (ensamblador AVR) y .hex (compilado).',
+      ui: 'Código → Abrir… y Programar', params: { ref: 'referencia de la placa', path: 'ruta completa del .ino, .cpp, .txt, .c, .asm, .S o .hex' },
+      run: async ({ ref, path: value }) => { const file = filePath(value, SKETCH, 'un archivo .ino, .cpp, .txt, .c, .asm, .S o .hex'); return renderer('firmware.set', { ref, source: await read(file), file: path.basename(file) }); },
+    },
+    'firmware.save': {
+      summary: 'Guarda el programa de una placa en un archivo. Uno en ensamblador también se guarda compilado, como .hex, para programar un chip de verdad.',
+      ui: 'Código → Guardar y Exportar .hex', params: { ref: 'referencia de la placa', path: 'ruta completa del .ino, .c, .asm, .S o .hex', overwrite: 'true reemplaza un archivo que ya exista · opcional' },
+      run: async ({ ref, path: value, overwrite = false } = {}) => {
+        const file = filePath(value, PROGRAM, 'una ruta terminada en .ino, .c, .asm, .S o .hex'), { language, source } = await renderer('firmware.get', { ref }), end = path.extname(file).toLowerCase(), kind = end === '.s' ? 'asm' : end === '.ino' ? 'arduino' : end.slice(1);
+        if (kind !== language && !(kind === 'hex' && language === 'asm')) throw Error(`El programa de ${ref} no se guarda como ${end}: es ${{ arduino: '.ino', c: '.c', asm: '.asm, y también .hex', hex: '.hex' }[language]}.`);
+        const content = kind === 'hex' ? (await renderer('firmware.listing', { ref, format: 'hex' })).text : source;
+        await write(file, content, { overwrite });
+        return { file, bytes: Buffer.byteLength(content) };
+      },
     },
     'view.capture': {
       summary: 'Imagen PNG de la ventana, del esquema o de un panel. El esquema se dibuja al tamaño pedido, sea cual sea el zoom. La guarda en path o la devuelve en base64.',

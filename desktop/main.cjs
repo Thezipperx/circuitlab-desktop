@@ -7,7 +7,7 @@ const { fileURLToPath, pathToFileURL } = require('node:url');
 const { APP_URL, PROJECT_LIMIT, MIME_TYPES, CONTENT_SECURITY_POLICY, isAppURL,
   isAllowedExternalURL, insideDirectory, assetPath, safeFilename, exportOptions, readProjectFile, atomicWrite } = require('./security.cjs');
 const { createAutomation } = require('./automation.cjs');
-const { serverFor, clientsFor, keepHelper } = require('./assistant.cjs');
+const { serverFor, installedAt, clientsFor, keepHelper } = require('./assistant.cjs');
 const { revealWhenReady } = require('./reveal.cjs');
 
 // --mcp: an assistant talks to CircuitLab Studio over stdin and stdout. The window process cannot
@@ -141,7 +141,7 @@ async function validateProjectContent(content) {
 // A KiCad schematic as the editor receives it: the main sheet and every one it references, each with its folder as seen
 // from the main one. Two folders may have a sheet of the same name. One that is not there is told by the editor.
 async function readKicadBundle(file) {
-  const base = file.replace(/\.kicad_(pro|sch)$/i, ''), name = path.basename(base);
+  const base = file.replace(/\.kicad_(pro|sch|pcb)$/i, ''), name = path.basename(base);
   const read = async target => { try { return await readProjectFile(target); } catch (error) { if (error.code === 'ENOENT') return undefined; throw error; } };
   const bundle = { name, sheets: [] }, root = path.dirname(path.resolve(base));
   const seen = new Set();
@@ -158,6 +158,9 @@ async function readKicadBundle(file) {
     }
   };
   await visit(base + '.kicad_sch');
+  // The board of the same project gives the measures of its tracks. A file that is too large or cannot be read is not a reason to stop.
+  const board = await read(base + '.kicad_pcb').catch(() => undefined);
+  if (board) bundle.board = { name: name + '.kicad_pcb', text: board };
   return bundle;
 }
 
@@ -237,10 +240,14 @@ function installIPC() {
   handle('circuitlab:open-kicad', asked => withDialog(async () => {
     const given = asked === true ? pendingKicad : null; pendingKicad = null;
     if (asked === true && !given) return null;
-    const chosen = given ? { canceled: false, filePaths: [path.resolve(given)] } : await dialog.showOpenDialog(mainWindow, { title: 'Abrir esquema de KiCad', properties: ['openFile'], filters: [{ name: 'Esquema de KiCad', extensions: ['kicad_sch', 'kicad_pro'] }] });
+    const chosen = given ? { canceled: false, filePaths: [path.resolve(given)] } : await dialog.showOpenDialog(mainWindow, { title: 'Abrir esquema de KiCad', properties: ['openFile'], filters: [{ name: 'Esquema de KiCad', extensions: ['kicad_sch', 'kicad_pro', 'kicad_pcb'] }] });
     const { canceled, filePaths } = chosen;
     if (canceled || !filePaths[0]) return null;
     return readKicadBundle(filePaths[0]);
+  }));
+  handle('circuitlab:open-board', () => withDialog(async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, { title: 'Elegir la placa de KiCad', properties: ['openFile'], filters: [{ name: 'Placa de KiCad', extensions: ['kicad_pcb'] }] });
+    return canceled || !filePaths[0] ? null : { name: path.basename(filePaths[0]), text: await readProjectFile(filePaths[0]) };
   }));
   handle('circuitlab:export-file', value => withDialog(async () => {
     const { name, extension, content } = exportOptions(value);
@@ -260,10 +267,10 @@ function installIPC() {
 
 // What an assistant such as Claude needs in its configuration to drive this CircuitLab Studio.
 async function assistantSetup() {
-  const { access } = require('node:fs/promises'), portable = process.env.PORTABLE_EXECUTABLE_FILE;
+  const portable = process.env.PORTABLE_EXECUTABLE_FILE;
   const node = !!portable && await new Promise(resolve => require('node:child_process').execFile('node', ['--version'], { timeout: 4000, windowsHide: true }, (error, text) => resolve(!error && Number(/^v(\d+)/.exec(text)?.[1]) >= 18)));
   const helper = portable ? await keepHelper({ fs, folder: profileRoot, from: path.dirname(mcpScript()), version: app.getVersion() }).catch(() => null) : null;
-  const installed = '/usr/bin/circuitlab-studio', server = serverFor({ platform: process.platform, execPath: process.execPath, script: mcpScript(), env: process.env, packaged: app.isPackaged, installed: process.platform === 'linux' && await access(installed).then(() => true, () => false) ? installed : null, helper, node });
+  const server = serverFor({ platform: process.platform, execPath: process.execPath, script: mcpScript(), env: process.env, packaged: app.isPackaged, installed: process.platform === 'linux' ? await installedAt(process.env) : null, helper, node });
   return { ...assistantState(), portable: !!portable, clients: server.needs ? [] : clientsFor(server, process.platform), ...(server.needs ? { needs: server.needs } : {}) };
 }
 // The window says when an assistant is working in it, and lets the person send it away.

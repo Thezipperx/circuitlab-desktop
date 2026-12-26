@@ -64,7 +64,7 @@ export function netlist(drawn){
  const said={
   R:(c,id,[a,b,wiper],s)=>c.type==='pot'?[`${id} ${a} ${wiper} ${num(c.value*share(c))}`,`${s.element('R','_B')} ${wiper} ${b} ${num(c.value*(1-share(c)))}`]:[`${id} ${a} ${b} ${['switch','button'].includes(c.type)?c.value?1e-3:1e12:resistance(c)}`],
   C(c,id,[a,b],s){const start=c.ic?` IC=${c.ic}`:'';if(!(c.esr>0))return [`${id} ${a} ${b} ${c.value}${start}`];const middle=s.node('_X');return [`${id} ${a} ${middle} ${c.value}${start}`,`${s.element('R','_ESR')} ${middle} ${b} ${c.esr}`];},
-  L:(c,id,[a,b])=>[...(c.coreSaturation>0?[`* ${id}: el núcleo satura en ${c.coreSaturation} A, y eso no se exporta`]:[]),`${id} ${a} ${b} ${c.value}${c.ic?` IC=${c.ic}`:''}`],
+  L(c,id,[a,b],s){const wire=c.windingResistance>0,middle=wire?s.node('_X'):b;return [...(c.coreSaturation>0?[`* ${id}: el núcleo satura en ${c.coreSaturation} A, y eso no se exporta`]:[]),`${id} ${a} ${middle} ${c.value}${c.ic?` IC=${c.ic}`:''}`,...(wire?[`${s.element('R','_DCR')} ${middle} ${b} ${c.windingResistance}`]:[])];},
   V(c,id,at,s){
    const [p,n]=c.type==='logic'?[at[1],at[0]]:at;if(c.type==='ammeter')return [`${id} ${p} ${n} 0`];if(['dc','battery','logic'].includes(c.type))return [`${id} ${p} ${n} DC ${c.value}`];return source(c,id,p,n,s,'V');
   },
@@ -73,7 +73,7 @@ export function netlist(drawn){
    const family=diodeFamilies[c.type],own=c.saturationCurrent>0,ideality=(own?c.ideality:0)||family.ideality,rs=c.seriesResistance||.5,{saturation}=diodeParameters({forwardVoltage:c.type==='zener'?.7:c.value,seriesResistance:rs,...family,...(own?{saturationCurrent:c.saturationCurrent,ideality}:{})});
    return [`${id} ${a} ${k} ${model('D_'+(c.part||c.type+'_'+c.value),`D(IS=${num(saturation)} N=${ideality} RS=${rs}${c.junctionCapacitance?' CJO='+c.junctionCapacitance:''}${c.transitTime?' TT='+c.transitTime:''}${c.type==='zener'?' BV='+c.value+' IBV=0.01':''})`)}`];
   },
-  Q:(c,id,[col,base,emitter])=>[`${id} ${col} ${base} ${emitter} ${model('Q_'+(c.part||c.type+'_'+c.value),`${c.type.toUpperCase()}(BF=${c.value} IS=${c.saturationCurrent??1e-14} VAF=${c.earlyVoltage??100}${c.cje?' CJE='+c.cje:''}${c.cjc?' CJC='+c.cjc:''}${c.transitTime?' TF='+c.transitTime:''}${c.reverseTransitTime?' TR='+c.reverseTransitTime:''})`)}`],
+  Q:(c,id,[col,base,emitter])=>[`${id} ${col} ${base} ${emitter} ${model('Q_'+(c.part||c.type+'_'+c.value),`${c.type.toUpperCase()}(BF=${c.value} XTB=1.5 IS=${c.saturationCurrent??1e-14} VAF=${c.earlyVoltage??100}${c.cje?' CJE='+c.cje:''}${c.cjc?' CJC='+c.cjc:''}${c.transitTime?' TF='+c.transitTime:''}${c.reverseTransitTime?' TR='+c.reverseTransitTime:''})`)}`],
   // The capacitances of the gate are for the whole transistor: in SPICE they are for each metre of its width.
   M:(c,id,[drain,gate,from])=>[`${id} ${drain} ${gate} ${from} ${from} ${model('M_'+(c.part||c.type+'_'+c.value),`${c.type.toUpperCase()}(LEVEL=1 VTO=${c.value} KP=${c.transconductance??.1} LAMBDA=${c.lambda??.01}${c.cgs?' CGSO='+c.cgs:''}${c.cgd?' CGDO='+c.cgd:''})`)} W=1 L=1`],
   J(c,id,[drain,gate,from]){const cut=c.type==='jfet'?c.value:-c.value;return [`${id} ${drain} ${gate} ${from} ${model('J_'+(c.part||c.type+'_'+c.value),`${c.type==='jfet'?'NJF':'PJF'}(VTO=${cut} BETA=${num((c.idss??.005)/(cut*cut))})`)}`];},

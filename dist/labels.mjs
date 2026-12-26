@@ -1,7 +1,7 @@
 import {resistance} from './controls.mjs';
 import {pins,format} from './catalog.mjs';
 import {symbolBounds,textWidth} from './symbol-layout.mjs';
-import {cableLabel} from './cables.mjs';
+import {cableLabels} from './cables.mjs';
 import {frameBoxes} from './art.mjs';
 const overlaps=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
 /** What a component covers before it is placed, turned or mirrored: its drawing and its terminals. */
@@ -81,7 +81,7 @@ export function labelLayout(project,readings={},scale=1){
  if(known){for(const {c,lines}of records)map[c.id]={...known[c.id],lines};kept.delete(signature);kept.set(signature,known);return map;}
  for(const r of records)r.b=componentBounds(r.c,scale);
  const manual=r=>({x:r.c.x+r.c.labelOffset.x,y:r.c.y+r.c.labelOffset.y,w:r.width,h:r.height});
- const taken=new Boxes([...records.map(r=>r.b),...records.filter(r=>r.c.labelOffset).map(manual),...project.wires.filter(w=>w.cable).map(w=>cableLabel(w,scale)),...(project.pages||[]).flatMap(frameBoxes)]),wires=new Boxes(project.wires.flatMap(w=>w.points.slice(1).map((p,i)=>{const a=w.points[i];return {x:Math.min(p.x,a.x)-2,y:Math.min(p.y,a.y)-2,w:Math.abs(p.x-a.x)+4,h:Math.abs(p.y-a.y)+4};}))),named=new Boxes(records.filter(r=>r.lines.length&&!['ground','netlabel','note'].includes(r.c.type)).map(r=>r.b)),sheet={taken,wires,named};
+ const taken=new Boxes([...records.map(r=>r.b),...records.filter(r=>r.c.labelOffset).map(manual),...cableLabels(project.wires,scale).values(),...(project.pages||[]).flatMap(frameBoxes)]),wires=new Boxes(project.wires.flatMap(w=>w.points.slice(1).map((p,i)=>{const a=w.points[i];return {x:Math.min(p.x,a.x)-2,y:Math.min(p.y,a.y)-2,w:Math.abs(p.x-a.x)+4,h:Math.abs(p.y-a.y)+4};}))),named=new Boxes(records.filter(r=>r.lines.length&&!['ground','netlabel','note'].includes(r.c.type)).map(r=>r.b)),sheet={taken,wires,named};
  for(const {c,lines,b,width,height} of records){
   if(!lines.length){map[c.id]={x:c.x,y:c.y,w:0,h:0,lines,scale};continue;}
   // Where there is no room next to the part, a smaller label there says more than a large one far away.

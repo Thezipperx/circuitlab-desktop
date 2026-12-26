@@ -11,9 +11,21 @@ function serverFor({ platform, execPath, script, env = {}, packaged = true, inst
   if (platform === 'win32' && env.PORTABLE_EXECUTABLE_FILE) return node && helper ? { command: 'node', args: [helper], env: { CIRCUITLAB_APP: env.PORTABLE_EXECUTABLE_FILE } } : { needs: 'node' };
   const image = appImageOf(env, execPath);
   if (image) return { command: image, args: ['--mcp'], env: {} };
-  if (platform === 'linux' && packaged) return { command: installed || execPath, args: ['--mcp'], env: {} };
+  // A package of Nix opens through a script of its own, which says where it is.
+  if (platform === 'linux' && packaged) return { command: installed || env.CIRCUITLAB_APP || execPath, args: ['--mcp'], env: {} };
   // The executable runs the server as plain Node: nothing but the protocol reaches stdout.
   return { command: execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: '1' } };
+}
+
+/** Where this program will still be after an update. Nix keeps each version in a folder of its own, and the profile where it
+ * was installed has a link to the one in use. */
+async function installedAt(env, { access, realpath } = require('node:fs/promises')) {
+  const own = env.CIRCUITLAB_APP, places = own ? [`${env.HOME}/.nix-profile/bin`, `${env.XDG_STATE_HOME || env.HOME + '/.local/state'}/nix/profile/bin`, `/etc/profiles/per-user/${env.USER}/bin`, '/run/current-system/sw/bin'] : ['/usr/bin'];
+  for (const place of places) {
+    const file = place + '/circuitlab-studio';
+    try { await access(file); if (!own || await realpath(file) === await realpath(own)) return file; } catch { /* Not in this one. */ }
+  }
+  return null;
 }
 
 const quoted = (text, platform) => platform === 'win32' ? '"' + text + '"' : /^[\w@%+=:,./-]+$/.test(text) ? text : "'" + text.replaceAll("'", "'\\''") + "'";
@@ -39,4 +51,4 @@ async function keepHelper({ fs, folder, from, version }) {
   return file;
 }
 
-module.exports = { serverFor, clientsFor, keepHelper };
+module.exports = { serverFor, installedAt, clientsFor, keepHelper };

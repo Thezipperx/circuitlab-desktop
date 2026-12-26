@@ -16,7 +16,7 @@ const all=[...host,...commandList()];
 const cell=v=>String(v??'').replace(/\|/g,'\\|').replace(/\n/g,' ');
 const groups=new Map();
 for(const c of all){const g=c.name.split('.')[0];if(!groups.has(g))groups.set(g,[]);groups.get(g).push(c);}
-const title={file:'Archivos',project:'Proyecto',library:'Biblioteca',schematic:'Esquema',edit:'Deshacer',simulation:'Simulación',firmware:'Programas de las placas',view:'Vista',app:'Estado',help:'Ayuda'};
+const title={file:'Archivos',project:'Proyecto',library:'Biblioteca',schematic:'Esquema',edit:'Deshacer',simulation:'Simulación',firmware:'Programas de las placas',board:'Placa de KiCad',view:'Vista',app:'Estado',help:'Ayuda'};
 let md='';
 for(const g of [...Object.keys(title).filter(g=>groups.has(g)),...[...groups.keys()].filter(g=>!title[g])]){
  const list=groups.get(g);

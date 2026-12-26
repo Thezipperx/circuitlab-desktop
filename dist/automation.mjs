@@ -5,7 +5,10 @@
 // whoever reads them has little room.
 import {simulate,topology,checkCircuit} from './engine.mjs';
 import {netlist,leftOut} from './spice-export.mjs';
-import {idealWires,validateCable,cableModel} from './cables.mjs';
+import {idealWires,validateCable,cableModel,defaultTrack,trackLimit,TRACK} from './cables.mjs';
+import {readLength,readSmall} from './cable-ui.mjs';
+import {boardNotes} from './board-link.mjs';
+import {strength,LIMITS} from './emission.mjs';
 import {adviseCircuit} from './part-advice.mjs';
 import {samplingPlan} from './sampling.mjs';
 import {sweepTargets,stimulusSources,runAnalysis} from './analysis.mjs';
@@ -14,9 +17,15 @@ import {normalizeSimulation} from './settings.mjs';
 import {parseValue} from './catalog.mjs';
 import {allExamples,findExamples,openExample} from './examples-ui.mjs';
 import {importNetlist} from './spice-import.mjs';
-import {boardSpecs} from './mcu-board.mjs';
+import {boardSpecs,sleepName} from './mcu-board.mjs';
+import {clockOf,compileProgram,imageOf,languageOf,languageOfFile,languages,languagesOf} from './firmware-languages.mjs';
+import {writeHex} from './avr/hex.mjs';
+import {listing} from './avr/disassembler.mjs';
+import {chipOf} from './avr/chips.mjs';
 import {buildProject,describeParts,addParts,connectPins,disconnectPins,removeParts,movePart,renamePart,setFields,editable,defaults,describeType,searchTypes,netNames,netLabels,longPrograms} from './circuit-builder.mjs';
 import {lawInputs} from './parts.mjs';
+import {fidelityLevels,levelOf} from './fidelity.mjs';
+const FIDELITY=['accuracy','heating','typical','cables'];
 import {terminalNames,terminalKey} from './terminals.mjs';
 import {findSignals,listSignals,valueAt,report,tidy} from './signal-report.mjs';
 import {materialGroups,materialsCSV} from './materials.mjs';
@@ -102,7 +111,7 @@ define('schematic.set',{summary:'Cambia valores de una parte, su pieza comercial
   const project=current(),wanted=parts??{[ref]:values};if(!wanted||typeof wanted!=='object'||!Object.keys(wanted).length)fail('Hace falta ref y values, o parts.');
   const next=new Map();for(const [r,v]of Object.entries(wanted)){const c=byRef(project,r);if(!v||typeof v!=='object'||!Object.keys(v).length)fail('values debe traer al menos una propiedad.');try{next.set(c.id,setFields(c,v));}catch(error){fail(`${r} ${error.message}`);}}
   edit(p=>{for(const [id,c]of next){const target=p.components.find(o=>o.id===id);for(const key of Object.keys(target))if(!(key in c))delete target[key];Object.assign(target,c);}});
-  const said=(r,v)=>Object.fromEntries(Object.keys(v).map(k=>[k,k==='firmware'?'cargado':next.get(byRef(current(),r).id)[k]]));
+  const said=(r,v)=>Object.fromEntries(Object.keys(v).map(k=>[k,k==='firmware'?'cargado':k==='language'?languageOf(next.get(byRef(current(),r).id)):next.get(byRef(current(),r).id)[k]]));
   return parts?{changed:Object.fromEntries(Object.entries(parts).map(([r,v])=>[r,said(r,v)]))}:{ref,values:said(ref,values)};
  }});
 /** Puts the circuit that an edit gives in the place of the current one, as one step of the history. */
@@ -128,12 +137,13 @@ define('schematic.netlist',{summary:'Redes del esquema con los terminales que un
   const all=[...nets.values()].filter(n=>!refs||n.pins.some(q=>refs.includes(q.slice(0,q.indexOf('.')))));
   return {total:all.length,nets:all.slice(0,whole(limit,'limit',{min:1}))};
  }});
-define('schematic.cable',{summary:'Convierte cables del dibujo en cables reales, con su resistencia, o los vuelve ideales. Se puede deshacer.',ui:'Panel Propiedades de un cable',params:{wires:'números de cable, como los nombra la interfaz · por defecto todos',length:'metros',section:'mm²',kind:'0 suelto, 1 trenzado, 2 blindado · opcional',fast:'true agrega inductancia y capacidad · opcional',ideal:'true los vuelve ideales · opcional'},
- run:({wires,length,section,kind,fast,ideal}={})=>{
+define('schematic.cable',{summary:'Convierte cables del dibujo en cables reales o en pistas de placa, con su resistencia, o los vuelve ideales. Se puede deshacer.',ui:'Panel Propiedades de un cable',params:{wires:'números de cable, como los nombra la interfaz · por defecto todos',length:'metros, o "40 cm"',section:'mm² de un cable suelto',kind:'0 suelto, 1 trenzado, 2 blindado · opcional',width:'ancho de una pista: "10 mil" o "0.25 mm"; un número son mils · la vuelve pista',thickness:'grosor del cobre: "0.035 mm", "35 µm" o "1 oz"; un número son mm · por defecto 0.035',height:'mm hasta el plano de masa, 0 si no hay · opcional',fast:'true agrega inductancia y capacidad · opcional',ideal:'true los vuelve ideales · opcional'},
+ run:({wires,length,section,kind,width,thickness,height,fast,ideal}={})=>{
   flag(fast,'fast');flag(ideal,'ideal');
   if(wires!==undefined&&!Array.isArray(wires))fail('wires debe ser una lista de números.');
   const p=current(),all=p.wires.map((_,i)=>i+1),chosen=wires?.map(Number)??all;for(const n of chosen)if(!all.includes(n))fail(`No existe el cable ${n}: hay ${all.length}.`);
-  const cable=ideal?null:validateCable({length,section,kind,fast});
+  const track=width!==undefined||thickness!==undefined||height!==undefined;if(track&&(section!==undefined||kind!==undefined))fail('Una pista tiene width y thickness, y no section ni kind.');
+  const size=(v,unit)=>v===undefined?undefined:readSmall(v,unit),long=typeof length==='string'?readLength(length):length,cable=ideal?null:validateCable(track?{kind:TRACK,length:long??defaultTrack.length,width:size(width,'mil'),thickness:size(thickness),height:size(height),fast}:{length:long,section,kind,fast});
   edit(p=>{for(const n of chosen){const w=p.wires[n-1];if(cable)w.cable={...cable};else delete w.cable;}});
   return {wires:chosen.length,...(cable?{cable,resistance:tidy(cableModel(cable).resistance),limit:tidy(cableModel(cable).limit)}:{})};
  }});
@@ -148,14 +158,65 @@ define('edit.redo',{summary:'Rehace lo deshecho.',ui:'Edición → Rehacer (Ctrl
 
 // ---- programs of the boards -----------------------------------------------------------------
 const boardOf=ref=>{const c=byRef(current(),ref);return boardSpecs[c.type]?c:fail(`${ref} no lleva programa: solo las placas y los microcontroladores.`);};
-define('firmware.get',{summary:'Devuelve el programa de una placa y lo que recibe por el puerto serie.',ui:'Código',params:{ref:'referencia de la placa',from:'primera línea, para leer de a partes uno largo · opcional',lines:'cantidad de líneas · opcional'},run:({ref,from,lines}={})=>{const c=boardOf(ref),all=(c.firmware||'').split('\n'),first=from===undefined?1:whole(from,'from',{min:1,max:all.length}),count=lines===undefined?all.length:whole(lines,'lines',{min:1}),part=from!==undefined||lines!==undefined;return {ref,board:c.type,...(part?{from:first,to:Math.min(all.length,first+count-1),total:all.length}:{}),source:part?all.slice(first-1,first-1+count).join('\n'):c.firmware||'',...(c.serialInput?{serialInput:c.serialInput}:{}),...(c.libraries?.length?{libraries:c.libraries.map(l=>l.name)}:{})};}});
-define('firmware.set',{summary:'Comprueba un sketch de Arduino y lo carga en una placa. Si tiene un error, dice en qué línea y no cambia nada.',ui:'Código → Programar',params:{ref:'referencia de la placa',source:'el sketch',serialInput:'texto que recibirá por el puerto serie · opcional'},
- run:({ref,source,serialInput}={})=>{const c=boardOf(ref);if(source===undefined&&serialInput===undefined)fail('Falta source.');const next=setFields(c,{...(source!==undefined?{firmware:source}:{}),...(serialInput!==undefined?{serialInput}:{})});edit(p=>{Object.assign(p.components.find(o=>o.id===c.id),next);});return {ref,lines:next.firmware.split('\n').length,loaded:true};}});
+const someLines=(text,from,lines)=>{if(from===undefined&&lines===undefined)return {text};const all=text.split('\n'),first=from===undefined?1:whole(from,'from',{min:1,max:all.length}),count=lines===undefined?all.length:whole(lines,'lines',{min:1});return {from:first,to:Math.min(all.length,first+count-1),total:all.length,text:all.slice(first-1,first-1+count).join('\n')};};
+define('firmware.get',{summary:'Devuelve el programa de una placa, su lenguaje y lo que recibe por el puerto serie.',ui:'Código',params:{ref:'referencia de la placa',from:'primera línea, para leer de a partes uno largo · opcional',lines:'cantidad de líneas · opcional'},run:({ref,from,lines}={})=>{const c=boardOf(ref),{text,...part}=someLines(c.firmware||'',from,lines),own=languagesOf(c.type);return {ref,board:c.type,language:languageOf(c),...(own.length>1?{languages:own}:{}),...(clockOf(c)?{clock:clockOf(c)}:{}),...part,source:text,...(c.serialInput?{serialInput:c.serialInput}:{}),...(c.libraries?.length?{libraries:c.libraries.map(l=>l.name)}:{})};}});
+define('firmware.set',{summary:'Comprueba un programa y lo carga en una placa: un sketch de Arduino, C con los registros del chip (AVR) o con ESP-IDF (ESP32), ensamblador AVR o un .hex. Si tiene un error, dice en qué línea y no cambia nada.',ui:'Código → Programar',
+ params:{ref:'referencia de la placa',source:'el programa; sin él, language trae su ejemplo',language:Object.keys(languages).join(' | ')+' · por defecto el que ya tiene la placa. Un sketch también puede usar registros e ISR()',file:'nombre del archivo del que sale: su extensión dice el lenguaje · opcional',clock:'Hz, el reloj de un AVR · opcional',serialInput:'texto que recibirá por el puerto serie · opcional'},
+ run:({ref,source,language,file,clock,serialInput}={})=>{
+  const c=boardOf(ref),own=languagesOf(c.type);if([source,language,clock,serialInput].every(v=>v===undefined))fail('Falta source.');if(clock!==undefined&&!clockOf(c))fail(`${ref} no tiene un reloj para elegir: es de las placas AVR.`);
+  const chosen=language??(file!==undefined&&source!==undefined?languageOfFile(String(file),String(source)):undefined);if(chosen!==undefined&&!own.includes(chosen))fail(`${ref} no se programa en ${chosen}: ${own.join(', ')}.`);
+  const next=setFields(c,{...(clock!==undefined?{clock}:{}),...(chosen!==undefined?{language:chosen}:{}),...(source!==undefined?{firmware:source}:{}),...(serialInput!==undefined?{serialInput}:{})}),p=compileProgram(next);edit(p=>{const at=p.components.find(o=>o.id===c.id);Object.assign(at,next);if(next.language===undefined)delete at.language;});
+  return {ref,language:languageOf(next),lines:next.firmware.split('\n').length,...(p.size?{size:p.size}:{}),...(p.ram!==undefined?{ram:p.ram}:{}),...(p.onChip?{note:'Usa registros: corre sobre el chip, con sus ciclos.'}:{}),...(p.warnings?.length?{warnings:p.warnings.map(w=>typeof w==='object'?`Línea ${w.line}: ${w.text}`:w)}:{}),loaded:true};
+ }});
+define('firmware.listing',{summary:'Las instrucciones de un programa en ensamblador o compilado, con su dirección, sus palabras y el nombre de los registros. En hex, el archivo para programar un chip de verdad.',ui:'Código → Instrucciones del programa y Exportar .hex',params:{ref:'referencia de la placa',format:'lista | hex · por defecto lista',from:'primera línea · opcional',lines:'cantidad de líneas · opcional'},
+ run:({ref,format='lista',from,lines}={})=>{const c=boardOf(ref),language=languageOf(c);if(!['asm','hex'].includes(language))fail(`El programa de ${ref} está en ${languages[language].name(c.type)}: solo tienen instrucciones a la vista los que están en ensamblador o compilados.`);if(!['lista','hex'].includes(format))fail('format debe ser lista o hex.');const {flash,size}=imageOf(c.type,language,c.firmware||''),{text,...part}=someLines(format==='hex'?writeHex(flash,size):listing(flash,size,chipOf(c.type)),from,lines);return {ref,size,...part,text};}});
+define('firmware.processor',{summary:'Cómo quedó el procesador al final de la última simulación: ciclos, si duerme, sus registros y la línea por la que iba, o las tareas de FreeRTOS. Lo tienen los programas en C, en ensamblador y .hex, y los sketches que usan registros.',ui:'Código → Procesador',params:{ref:'referencia de la placa'},
+ run:({ref}={})=>{
+  const c=boardOf(ref),meta=(page().result?.()||fail('Primero simulá el circuito con simulation.run.')).readings?.[c.id]?.meta||{};if(!meta.cpu)return {ref,language:languageOf(c),note:meta.dcFirmwareStopped?'El análisis DC no ejecuta el programa: simulá en el tiempo.':'Este programa no corre sobre el chip instrucción por instrucción: es un sketch que no usa registros.'};
+  const {sreg,registers,...rest}=meta.cpu,flags='CZNVSHTI';return {ref,language:meta.language,cycles:Math.floor(meta.cycles),time:tidy(meta.uptime),...(meta.asleep?{asleep:sleepName(meta.asleep,!!meta.cpu.tasks)}:{}),...(meta.restarts?{restarts:meta.restarts}:{}),...rest,...(sreg!==undefined?{flags:[...flags].filter((_,i)=>sreg>>i&1).join('')}:{}),...(registers?{registers:Object.fromEntries(registers.map((v,i)=>['r'+i,v]))}:{}),...(meta.runtimeError?{error:meta.runtimeError}:{})};
+ }});
 define('firmware.serial',{summary:'Lo que la placa escribió por el puerto serie en la última simulación, y si su programa se detuvo por un error.',ui:'Código → Monitor serie',params:{ref:'referencia de la placa',last:'últimos caracteres · por defecto 2000'},
  run:({ref,last=2000}={})=>{const c=boardOf(ref),r=page().result?.()||fail('Primero simulá el circuito con simulation.run.'),meta=r.readings?.[c.id]?.meta||{},text=meta.serialOutput||'';return {ref,output:text.slice(-whole(last,'last',{min:1,max:100000})),length:text.length,...(meta.runtimeError?{error:meta.runtimeError}:{})};}});
 
+// ---- the board of a KiCad project -----------------------------------------------------------
+const pcbOf=()=>page().board?.board()?page().board:fail('Este circuito no tiene una placa. La traen los proyectos de KiCad con su .kicad_pcb al lado; para elegir otra, board.open.');
+const simulatedBoard=async()=>{const session=pcbOf(),known=await session.load();if(!known.capture)fail('Simulá el circuito en el tiempo (simulation.run) para conocer las corrientes de la placa.');return {session,known};};
+define('board.describe',{summary:'La placa de KiCad del circuito y, si está simulado, cuánto lleva cada pista de lo que admite su ancho.',ui:'Panel inferior → Placa → Corriente en las pistas',params:{limit:'cantidad de pistas · por defecto 10'},
+ run:async({limit=10}={})=>{
+  const session=pcbOf(),b=session.board(),known=await session.load(),count=whole(limit,'limit',{min:1,max:500}),xs=b.outline.flatMap(l=>[l[0],l[2]]),ys=b.outline.flatMap(l=>[l[1],l[3]]),span=v=>v.length?tidy(v.reduce((a,x)=>Math.max(a,x),-Infinity)-v.reduce((a,x)=>Math.min(a,x),Infinity)):0,groups=new Map();
+  if(known.capture)b.tracks.forEach((t,i)=>{const current=known.capture.heat.tracks[i];if(!(current>0))return;const key=t[6]+' '+t[5]+' '+t[4],limit=trackLimit(t[4]*b.layers[t[5]].thickness);if(!groups.has(key)||groups.get(key).current<current)groups.set(key,{net:b.nets[t[6]],layer:b.layers[t[5]].name,width:t[4],current,limit});});
+  const tracks=[...groups.values()].sort((a,c)=>c.current/c.limit-a.current/a.limit).slice(0,count).map(t=>({...t,current:tidy(t.current),limit:tidy(t.limit)}));
+  return {board:b.name,layers:b.layers.map(l=>l.name),size:[span(xs),span(ys)],thickness:b.thickness,tracks:b.tracks.length,vias:b.vias.length,parts:known.parts,...(known.capture?{overloaded:known.capture.heat.over.length,mostLoaded:tracks,frequencies:known.capture.lines.slice(0,8).map(l=>({frequency:tidy(l.frequency),current:tidy(l.through[0]?.current||0),through:l.through[0]?.name}))}:{note:'Simulá el circuito en el tiempo para saber qué lleva cada pista.'})};
+ }});
+define('board.wires',{summary:'Los cables del esquema toman la medida de sus pistas en la placa: largo, ancho y lo más angosto. Se puede deshacer.',ui:'Panel inferior → Placa → Medidas a los cables',params:{fast:'true: también su inductancia y su capacidad; el cálculo es más lento · opcional'},
+ run:async({fast}={})=>{flag(fast,'fast');const session=pcbOf(),{wires,report}=await session.ask('wires',{project:current(),fast:fast?1:0});if(wires)edit(p=>{p.wires=wires;});return {wires:report.wires||0,nets:report.nets||0,notes:boardNotes(report)};}});
+define('board.load',{summary:'Pone en el circuito una placa de KiCad ya leída, y sus medidas en los cables. Para leerla de su archivo, board.open.',ui:'Panel inferior → Placa → Actualizar',params:{name:'nombre del archivo',text:'el texto del .kicad_pcb'},
+ run:async({name='',text}={})=>{if(typeof text!=='string')fail('Falta text.');if(!page().board)fail('Esta ventana no puede leer placas.');const {board,wires,report}=await page().board.link.read({name:String(name),text},current());page().board.put(board);if(wires)edit(p=>{p.wires=wires;});return {board:board.name,tracks:board.tracks.length,wires:report.wires||0,notes:boardNotes(report)};}});
+define('board.field',{summary:'Campo magnético sobre la placa con las corrientes de la última simulación: dónde es mayor, o en un punto, y qué piezas y redes lo producen.',ui:'Panel inferior → Placa → Campo magnético',params:{x:'mm, como en KiCad · opcional; sin x ni y, donde es mayor',y:'mm · opcional',height:'mm sobre la placa · por defecto 5',side:'top | bottom',frequency:'Hz; 0 es la corriente continua · por defecto la más fuerte'},
+ run:async({x,y,height=5,side='top',frequency}={})=>{
+  if(!['top','bottom'].includes(side))fail('side debe ser top o bottom.');if((x===undefined)!==(y===undefined))fail('Un punto lleva x e y.');const h=num(height,'height',{min:.5,max:1000}),{session,known}=await simulatedBoard(),f=frequency===undefined?known.capture.lines[0]?.frequency??0:num(frequency,'frequency',{min:0,max:1e9});let at=x===undefined?null:{x:num(x,'x'),y:num(y,'y')};
+  let near=null;if(!at){const nx=80,ny=60,{map,frame}=await session.ask('map',{frequency:f,view:side,h,nx,ny});near=[(frame.x1-frame.x0)/nx,(frame.y1-frame.y0)/ny];let best=0,most=-1;for(let i=0;i<nx*ny;i++){const v=strength(map.subarray(i*6,i*6+6));if(v>most){most=v;best=i;}}at={x:frame.x0+(frame.x1-frame.x0)*(best%nx+.5)/nx,y:frame.y0+(frame.y1-frame.y0)*(Math.floor(best/nx)+.5)/ny};}
+  const {field,from,...place}=await session.ask('share',{...at,h,frequency:f,view:side,near});return {frequency:tidy(f),x:tidy(place.x),y:tidy(place.y),height:h,side,field:tidy(field),unit:'T',from:from.map(s=>({name:s.name,share:tidy(s.share)}))};
+ }});
+define('board.emission',{summary:'Qué irradia la placa, medido como en un ensayo: sus rayas más fuertes junto a un límite y las piezas por las que pasa la peor. No incluye los cables que se conecten a la placa.',ui:'Panel inferior → Placa → Emisión radiada',params:{limit:Object.entries(LIMITS).map(([k,l])=>k+': '+l.name).join(' · '),edge:'s, el flanco más rápido de las piezas reales · por defecto 5e-9',lines:'cantidad de rayas · por defecto 10'},
+ run:async({limit='fcc',edge=5e-9,lines=10}={})=>{
+  if(!Object.hasOwn(LIMITS,limit))fail('limit debe ser '+Object.keys(LIMITS).join(', ')+'.');const count=whole(lines,'lines',{min:1,max:300}),{session}=await simulatedBoard(),e=await session.emission({limit,edge:num(edge,'edge',{min:0,max:1})});if(e.still)return {note:'Ninguna corriente cambia: este circuito no irradia.'};
+  const line=l=>({frequency:tidy(l.frequency),level:tidy(l.level),...(l.limit===null?{}:{limit:l.limit,over:tidy(l.over)})});return {limit:e.rule.name,unit:'dBµV/m',upTo:tidy(e.most),worst:e.worst?{...line(e.worst),through:e.worst.through.map(t=>({name:t.name,current:tidy(t.current)}))}:null,lines:[...e.lines].sort((a,b)=>b.level-a.level).slice(0,count).map(line)};
+ }});
 // ---- simulation -----------------------------------------------------------------------------
-const engineOptions=project=>{const s=normalizeSimulation(project.simulation||{});return {integration:s.integration,semiconductors:s.semiconductors,initialConditions:s.initialConditions,timestep:s.timestep,temperature:s.temperature,automaticReference:s.automaticReference};};
+const engineOptions=project=>{const s=normalizeSimulation(project.simulation||{});return {integration:s.integration,semiconductors:s.semiconductors,initialConditions:s.initialConditions,timestep:s.timestep,temperature:s.temperature,automaticReference:s.automaticReference,...Object.fromEntries(FIDELITY.map(key=>[key,s[key]]))};};
+// What a level of fidelity sets, and the rest of what the calculation takes from the simulation menu.
+const CHOICES={semiconductors:['ideal','physical'],accuracy:['normal','fine','finest'],cables:['ideal','drawn','all'],integration:['gear2','trapezoidal','euler'],timestep:['adaptive','fixed'],initialConditions:['zero','op']};
+const FLAGS=['typical','heating','faults','automaticReference'];
+define('simulation.settings',{summary:'Cómo se calcula: el nivel de fidelidad y cada cosa que incluye. Sin parámetros, dice lo que hay; con ellos, lo cambia.',ui:'Simulación → Fidelidad y Qué incluye',
+ params:{fidelity:`${Object.keys(fidelityLevels).join(' | ')} · ideal: umbrales fijos; standard: curvas reales; detailed: además, defectos comunes en las piezas genéricas, calentamiento y pasos más cortos; full: además, todos los cables cuentan`,temperature:'°C, de −55 a 175',...Object.fromEntries(Object.entries(CHOICES).map(([key,list])=>[key,list.join(' | ')])),typical:'true: las piezas genéricas tienen los defectos comunes de su tipo',heating:'true: los semiconductores cambian al calentarse',faults:'true: lo que se sobrecarga se daña',automaticReference:'true: sin GND, se elige una referencia'},
+ run:(args={})=>{
+  const p=current(),changes={};if(args.fidelity!==undefined)Object.assign(changes,(Object.hasOwn(fidelityLevels,args.fidelity)?fidelityLevels[args.fidelity]:fail(`fidelity debe ser ${Object.keys(fidelityLevels).join(', ')}.`)).set);
+  for(const [key,allowed]of Object.entries(CHOICES))if(args[key]!==undefined)changes[key]=allowed.includes(args[key])?args[key]:fail(`${key} debe ser ${allowed.join(', ')}.`);
+  for(const key of FLAGS)if(args[key]!==undefined)changes[key]=flag(args[key],key);if(args.temperature!==undefined)changes.temperature=num(args.temperature,'temperature',{min:-55,max:175});
+  if(Object.keys(changes).length){if(page().settings)page().settings(changes);else page().replace({...p,simulation:normalizeSimulation({...p.simulation,...changes})});}
+  const s=normalizeSimulation((page().document?.()??current()).simulation||{});return {fidelity:levelOf(s),temperature:s.temperature,...Object.fromEntries([...Object.keys(CHOICES),...FLAGS].map(key=>[key,s[key]]))};
+ }});
 /** The signals asked for, or the ones that the oscilloscope shows. */
 function chosen(project,names){
  if(names!==undefined)return findSignals(project,list(names,'signals'));const shown=(page().shown?.()||[]).filter(Boolean);

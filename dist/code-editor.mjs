@@ -1,3 +1,4 @@
+import {mnemonics} from './avr/assembler.mjs';
 // The editor of the sketches. The text stays in a textarea, with its own undo, selection and spelling of
 // the system; a painted copy behind it shows the words in colour, and a margin numbers the lines.
 const words={
@@ -8,11 +9,20 @@ const words={
 const kinds=new Map(Object.entries(words).flatMap(([kind,list])=>list.split(' ').map(w=>[w,kind])));
 const token=/(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$(?![\s\S])))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|(^[ \t]*#[ \t]*\w+)|(\b(?:0[xX][\da-fA-F]+|0[bB][01]+|\d+\.?\d*(?:[eE][+-]?\d+)?)[uUlLfF]*\b)|([A-Za-z_]\w*)/gm;
 const escape=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+// C for a chip has its own words, and its registers and constants are told by how they are written.
+const typesOfC=new Set('void int long short float double char unsigned signed _Bool bool struct union enum FILE'.split(' ')),keysOfC=new Set('if else while do for switch case default break continue return typedef const static volatile sizeof inline extern goto register ISR PROGMEM EEMEM IRAM_ATTR RTC_DATA_ATTR __attribute__'.split(' '));
+const inC=word=>keysOfC.has(word)?'key':typesOfC.has(word)||/_t$/.test(word)?'type':/^(?:true|false|NULL)$/.test(word)||/^[A-Z][A-Z\d_]*[A-Z\d]$/.test(word)?'value':null;
+const ofAssembler=/(;[^\n]*|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$(?![\s\S])))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])')|(^[ \t]*#[ \t]*\w+|\.[A-Za-z]\w*)|((?:\$|\b0[xX])[\da-fA-F]+\b|\b0[bB][01]+\b|\b\d+\b(?![fb]\b))|(^[ \t]*[A-Za-z_.$][\w.$]*(?=:))|([A-Za-z_]\w*)/gm;
+const names=new Set(mnemonics);
+function paintAssembler(source){
+ let out='',from=0;for(const m of source.matchAll(ofAssembler)){const [text,comment,quote,directive,number,label,word]=m,low=word?.toLowerCase(),kind=comment?'comment':quote?'quote':directive?'directive':number?'number':label?'call':names.has(low)?'key':/^(?:r[12]?\d|r3[01]|[xyz])$/.test(low)?'type':/^(?:low|high|lo8|hi8|pm|byte[1-4]|page|_BV|_SFR_IO_ADDR)$/i.test(word)?'call':/^[A-Z][A-Z\d_]*[A-Z\d]$/.test(word)?'value':null;if(!kind)continue;out+=escape(source.slice(from,m.index))+`<span class="code-${kind}">${escape(text)}</span>`;from=m.index+text.length;}
+ return out+escape(source.slice(from));
+}
 /** The text with its words wrapped by what they are: comment, text, number, type… */
-export function paint(source){
- let out='',from=0;
+export function paint(source,language='arduino'){
+ if(language==='asm')return paintAssembler(source);if(language==='hex')return escape(source);const own=language==='c'?inC:word=>kinds.get(word);let out='',from=0;
  for(const m of source.matchAll(token)){
-  const [text,comment,quote,directive,number,word]=m,kind=comment?'comment':quote?'quote':directive?'directive':number?'number':word?kinds.get(word)||(/^\s*\(/.test(source.slice(m.index+text.length,m.index+text.length+3))?'call':null):null;
+  const [text,comment,quote,directive,number,word]=m,kind=comment?'comment':quote?'quote':directive?'directive':number?'number':word?own(word)||(/^\s*\(/.test(source.slice(m.index+text.length,m.index+text.length+3))?'call':null):null;
   if(!kind)continue;
   out+=escape(source.slice(from,m.index))+`<span class="code-${kind}">${escape(text)}</span>`;from=m.index+text.length;
  }
@@ -25,8 +35,8 @@ export function newLine(text,at){
 }
 
 export class CodeEditor{
- constructor(area){
-  const document=area.ownerDocument,box=document.createElement('div'),view=document.createElement('div');
+ constructor(area,language='arduino'){
+  this.language=language;  const document=area.ownerDocument,box=document.createElement('div'),view=document.createElement('div');
   this.area=area;this.marked=null;box.className='code-editor';view.className='code-view';
   this.lines=document.createElement('pre');this.lines.className='code-lines';this.painted=document.createElement('pre');this.painted.className='code-paint';this.mark=document.createElement('div');this.mark.className='code-mark';this.mark.hidden=true;
   for(const e of [this.lines,this.painted,this.mark])e.setAttribute('aria-hidden','true');
@@ -36,7 +46,8 @@ export class CodeEditor{
  }
  refresh(){
   const text=this.area.value,count=text.split('\n').length;
-  this.painted.innerHTML=paint(text)+'\n';
+  // A very long text is shown as it is: to paint it would make each key wait.
+  const plain=text.length>120000;this.box.classList.toggle('plain',plain);this.painted.innerHTML=plain?'':paint(text,this.language)+'\n';
   if(count!==this.count){this.count=count;this.lines.textContent=Array.from({length:count},(_,i)=>i+1).join('\n');}
   this.flag(null);this.follow();
  }
@@ -68,11 +79,11 @@ export class CodeEditor{
   if(e.key==='Tab'){
    e.preventDefault();
    if(e.shiftKey)this.eachLine(rows=>rows.map(r=>r.replace(/^( {1,2}|\t)/,'')));else if(several)this.eachLine(rows=>rows.map(r=>r?'  '+r:r));else this.insert('  ');
-  }else if(e.key==='Enter'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();const {insert,back}=newLine(area.value,area.selectionStart);this.insert(insert,back);}
+  }else if(e.key==='Enter'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();const {insert,back}=this.language==='asm'?{insert:'\n'+(/^[ \t]*/.exec(area.value.slice(area.value.lastIndexOf('\n',area.selectionStart-1)+1,area.selectionStart))[0]||(/:\s*$/.test(area.value.slice(area.value.lastIndexOf('\n',area.selectionStart-1)+1,area.selectionStart))?'    ':'')),back:0}:newLine(area.value,area.selectionStart);this.insert(insert,back);}
   else if(e.key==='}'&&!several){
    // A closing brace alone in its line goes back one step.
    const start=area.value.lastIndexOf('\n',area.selectionStart-1)+1,before=area.value.slice(start,area.selectionStart);
    if(/^\s{2,}$/.test(before)&&area.selectionStart===area.selectionEnd){e.preventDefault();area.setSelectionRange(area.selectionStart-2,area.selectionStart);this.insert('}');}
-  }else if(e.key==='/'&&(e.ctrlKey||e.metaKey)){e.preventDefault();this.eachLine(rows=>rows.every(r=>!r.trim()||/^\s*\/\//.test(r))?rows.map(r=>r.replace(/^(\s*)\/\/ ?/,'$1')):rows.map(r=>r.trim()?r.replace(/^(\s*)/,'$1// '):r));}
+  }else if(e.key==='/'&&(e.ctrlKey||e.metaKey)){e.preventDefault();const mark=this.language==='asm'?'; ':'// ',has=this.language==='asm'?/^(\s*); ?/:/^(\s*)\/\/ ?/;this.eachLine(rows=>rows.every(r=>!r.trim()||has.test(r))?rows.map(r=>r.replace(has,'$1')):rows.map(r=>r.trim()?r.replace(/^(\s*)/,'$1'+mark):r));}
  }
 }

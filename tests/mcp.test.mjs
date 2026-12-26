@@ -7,7 +7,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {desktop,assistant,folder} from './assistant-fixture.mjs';
-const require=createRequire(import.meta.url),{createProtocol,MODERN,LEGACY}=require('../desktop/mcp-protocol.cjs'),{serverFor,clientsFor,keepHelper}=require('../desktop/assistant.cjs'),{withSession,appImageOf,windowEnv}=require('../desktop/mcp-session.cjs');
+const require=createRequire(import.meta.url),{createProtocol,MODERN,LEGACY}=require('../desktop/mcp-protocol.cjs'),{serverFor,installedAt,clientsFor,keepHelper}=require('../desktop/assistant.cjs'),{withSession,appImageOf,windowEnv}=require('../desktop/mcp-session.cjs');
 const M='io.modelcontextprotocol/';
 
 test('un asistente anterior empieza con initialize y recibe su versión',async()=>{
@@ -131,6 +131,14 @@ test('lo que un AppImage deja en el entorno no llega a la ventana ni se toma por
  for(const [env,file] of [[{APPIMAGE:'/home/ana/Cursor.AppImage',APPDIR:'/tmp/.mount_Cursor'},'/opt/CircuitLab Studio/circuitlab-studio'],[{APPIMAGE:'/home/ana/Cursor.AppImage',APPDIR:'/tmp/.mount_Cir'},'/tmp/.mount_Circui1/circuitlab-studio'],[{APPIMAGE:'/x.AppImage'},'/tmp/a'],[{},'/tmp/a']])assert.equal(appImageOf(env,file),null);
  const env={HOME:'/home/ana',DISPLAY:':0',APPIMAGE:'/home/ana/Cursor.AppImage',APPDIR:'/tmp/.mount_Cursor/',ARGV0:'Cursor',OWD:'/home/ana',ELECTRON_RUN_AS_NODE:'1',PORTABLE_EXECUTABLE_FILE:'D:\\otro.exe',PATH:'/tmp/.mount_Cursor:/tmp/.mount_Cursor/usr/sbin:/usr/bin:/tmp/.mount_Cursor2',LD_LIBRARY_PATH:'/tmp/.mount_Cursor/usr/lib',XDG_DATA_DIRS:'/tmp/.mount_Cursor/usr/share/:/usr/share/'};
  assert.deepEqual(windowEnv(env),{HOME:'/home/ana',DISPLAY:':0',PATH:'/usr/bin:/tmp/.mount_Cursor2',XDG_DATA_DIRS:'/usr/share/'});assert.equal(env.ELECTRON_RUN_AS_NODE,'1');assert.deepEqual(windowEnv({PATH:'C:\\a;C:\\b',ELECTRON_RUN_AS_NODE:'1'}),{PATH:'C:\\a;C:\\b'});
+});
+test('con Nix, la configuración apunta al perfil donde quedó instalado',async()=>{
+ const own='/nix/store/abc-circuitlab-studio-9/bin/circuitlab-studio',links={'/home/ana/.nix-profile/bin/circuitlab-studio':own,'/run/current-system/sw/bin/circuitlab-studio':'/nix/store/otro-circuitlab-studio-8/bin/circuitlab-studio','/usr/bin/circuitlab-studio':'/opt/CircuitLab Studio/circuitlab-studio'},files={access:async f=>{if(!Object.hasOwn(links,f))throw Error('no está');},realpath:async f=>links[f]??f},env={HOME:'/home/ana',USER:'ana',CIRCUITLAB_APP:own};
+ assert.equal(await installedAt(env,files),'/home/ana/.nix-profile/bin/circuitlab-studio');assert.equal(await installedAt({HOME:'/home/ana'},files),'/usr/bin/circuitlab-studio');
+ // Run without installing it, there is no better place than its own folder. The one of the system is another version.
+ const bare={...env,HOME:'/home/luz',USER:'luz'};assert.equal(await installedAt(bare,files),null);assert.deepEqual(serverFor({platform:'linux',execPath:'/nix/store/x-electron/libexec/electron/electron',script:'x',env:bare,installed:null}),{command:own,args:['--mcp'],env:{}});
+ // The package runs on the same Electron as the others.
+ const {devDependencies}=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')),major=devDependencies.electron.split('.')[0];for(const file of ['../flake.nix','../nix/package.nix'])assert.deepEqual([...new Set(fs.readFileSync(new URL(file,import.meta.url),'utf8').match(/electron_\d+/g))],['electron_'+major],file);
 });
 test('la configuración apunta a algo que sigue estando cuando el programa se cierra',async()=>{
  const win=serverFor({platform:'win32',execPath:'C:\\Program Files\\CircuitLab Studio\\CircuitLab Studio.exe',script:'C:\\x\\mcp.cjs'});assert.deepEqual([win.args,win.env],[['C:\\x\\mcp.cjs'],{ELECTRON_RUN_AS_NODE:'1'}]);

@@ -28,6 +28,7 @@ Lo que se copia depende de cómo esté instalado:
 | Windows, portátil | `node` y una copia del servidor en tu perfil. Hace falta Node.js 18 o posterior: el portátil se extrae en una carpeta temporal y no puede atender por sí solo. Si movés el archivo, copiá la configuración otra vez |
 | Linux, `.deb` | `/usr/bin/circuitlab-studio --mcp` |
 | Linux, AppImage | La ruta del AppImage, con `--mcp` |
+| Linux, Nix | El enlace del perfil donde quedó instalado, como `~/.nix-profile/bin/circuitlab-studio --mcp`. Con `nix run`, la carpeta de esa versión: deja de valer cuando Nix la limpia |
 
 En Windows también funciona `"CircuitLab Studio.exe" --mcp`. Esa forma deja una línea vacía al comienzo de la salida, que la mayoría de los asistentes descarta con un aviso en su registro.
 
@@ -88,6 +89,26 @@ El servidor habla la revisión 2026-07-28 de MCP y las anteriores hasta 2024-11-
 - `part` pone un modelo comercial, `ratings` cambia los límites y `sheet` reparte un circuito grande en hojas.
 
 `project.describe` devuelve el circuito abierto en ese mismo formato, y con él se vuelve a armar igual: valores propios, límites y terminales incluidos. Un programa largo de una placa no va, salvo que se pida con `programs: true`, y la respuesta lo dice. Un terminal que comparte su nombre con otro de otra red se escribe por su lugar: `#31`. Para cambiarlo están `schematic.set`, `add`, `connect`, `disconnect`, `remove`, `move` y `rename`: lo que ya estaba dibujado no se mueve, y si un cable no tiene por dónde pasar, el comando lo dice y no cambia nada.
+
+## Programar las placas
+
+`firmware.set` comprueba un programa y lo carga. Si tiene un error, dice en qué línea y no cambia nada.
+
+```json
+{ "command": "firmware.set", "args": { "ref": "U1", "language": "c", "source": "#include <avr/io.h>\nint main(void) { DDRB = 32; for (;;) PORTB ^= 32; }" } }
+```
+
+| `language` | En qué placas | Qué es |
+|---|---|---|
+| `arduino` | Todas | Un sketch. En un AVR también puede usar registros e `ISR()` |
+| `c` | AVR (Uno, Mega, Leonardo, ATmega328P, ATtiny85) | C con avr-libc. Empieza en `main()` |
+| `c` | ESP32, ESP32-C3, ESP32-S3 | C con ESP-IDF 5. Empieza en `app_main()` |
+| `asm` | AVR | Ensamblador, con la sintaxis de Microchip o la de avr-gcc |
+| `hex` | AVR | Un programa ya compilado, en formato Intel HEX |
+
+Sin `source`, `language` trae el ejemplo de ese lenguaje. Al armar un circuito, los mismos `language` y `firmware` van en la parte. Desde un archivo se usa `firmware.load`, que toma el lenguaje de la extensión.
+
+Después de simular, `firmware.serial` devuelve lo que la placa escribió, y `firmware.processor`, sus ciclos, si duerme, los registros y la línea por la que va, o las tareas de FreeRTOS. `firmware.listing` muestra las instrucciones de un programa en ensamblador o compilado, y `firmware.save` lo guarda, también como `.hex`.
 
 ## Señales
 
@@ -193,7 +214,7 @@ node qa/automation/asistente.mjs --salida=prueba -- circuitlab-studio --mcp
 | `schematic.move` | Mueve o gira una parte con sus cables. Se puede deshacer. | Arrastrar en el esquema · Rotar (R) · Espejar | `ref`: referencia<br>`x`: posición · opcional<br>`y`: posición · opcional<br>`rotation`: 0, 90, 180 o 270 · opcional<br>`mirror`: true o false · opcional |
 | `schematic.rename` | Cambia la referencia de una parte. Se puede deshacer. | Panel Propiedades → Referencia | `ref`: referencia<br>`to`: referencia nueva |
 | `schematic.netlist` | Redes del esquema con los terminales que une cada una. | Resaltar una red con un clic en su cable | `refs`: solo redes que tocan estas partes · opcional<br>`limit`: cantidad máxima de redes · opcional |
-| `schematic.cable` | Convierte cables del dibujo en cables reales, con su resistencia, o los vuelve ideales. Se puede deshacer. | Panel Propiedades de un cable | `wires`: números de cable, como los nombra la interfaz · por defecto todos<br>`length`: metros<br>`section`: mm²<br>`kind`: 0 suelto, 1 trenzado, 2 blindado · opcional<br>`fast`: true agrega inductancia y capacidad · opcional<br>`ideal`: true los vuelve ideales · opcional |
+| `schematic.cable` | Convierte cables del dibujo en cables reales o en pistas de placa, con su resistencia, o los vuelve ideales. Se puede deshacer. | Panel Propiedades de un cable | `wires`: números de cable, como los nombra la interfaz · por defecto todos<br>`length`: metros, o "40 cm"<br>`section`: mm² de un cable suelto<br>`kind`: 0 suelto, 1 trenzado, 2 blindado · opcional<br>`width`: ancho de una pista: "10 mil" o "0.25 mm"; un número son mils · la vuelve pista<br>`thickness`: grosor del cobre: "0.035 mm", "35 µm" o "1 oz"; un número son mm · por defecto 0.035<br>`height`: mm hasta el plano de masa, 0 si no hay · opcional<br>`fast`: true agrega inductancia y capacidad · opcional<br>`ideal`: true los vuelve ideales · opcional |
 | `schematic.check` | Revisa el circuito: terminales sueltos, falta de GND y partes sin modelo. | Pestaña Problemas | — |
 | `schematic.signals` | Señales que se pueden medir, fuentes que sirven de estímulo y parámetros que se pueden barrer. | Análisis → Señales | — |
 | `schematic.materials` | Lista de materiales: piezas iguales juntas, con su valor y sus referencias. | Lista de materiales | `format`: lista \| csv · por defecto lista |
@@ -210,6 +231,7 @@ node qa/automation/asistente.mjs --salida=prueba -- circuitlab-studio --mcp
 
 | Comando | Qué hace | Control de la interfaz | Parámetros |
 |---|---|---|---|
+| `simulation.settings` | Cómo se calcula: el nivel de fidelidad y cada cosa que incluye. Sin parámetros, dice lo que hay; con ellos, lo cambia. | Simulación → Fidelidad y Qué incluye | `fidelity`: ideal \| standard \| detailed \| full · ideal: umbrales fijos; standard: curvas reales; detailed: además, defectos comunes en las piezas genéricas, calentamiento y pasos más cortos; full: además, todos los cables cuentan<br>`temperature`: °C, de −55 a 175<br>`semiconductors`: ideal \| physical<br>`accuracy`: normal \| fine \| finest<br>`cables`: ideal \| drawn \| all<br>`integration`: gear2 \| trapezoidal \| euler<br>`timestep`: adaptive \| fixed<br>`initialConditions`: zero \| op<br>`typical`: true: las piezas genéricas tienen los defectos comunes de su tipo<br>`heating`: true: los semiconductores cambian al calentarse<br>`faults`: true: lo que se sobrecarga se daña<br>`automaticReference`: true: sin GND, se elige una referencia |
 | `simulation.run` | Simula el circuito en la ventana y mide las señales: mínimo, máximo, media, eficaz, final y frecuencia. Las deja en el osciloscopio. | Simular (F5) y Osciloscopio | `mode`: transient \| dc · por defecto transient<br>`duration`: segundos, como 0.005 o "5m" · por defecto, la del proyecto<br>`steps`: muestras como mínimo, 2 a 2000 · opcional<br>`signals`: señales a medir: V(OUT), V(U1.OUT), V(A,B), V(R1), I(R1), P(R1) · por defecto, las del osciloscopio<br>`refs`: partes a medir · opcional<br>`points`: muestras de cada señal · por defecto ninguna, solo sus medidas<br>`from`: inicio del tramo a medir, en segundos · opcional<br>`to`: fin del tramo · opcional<br>`wait`: segundos que se espera la respuesta · por defecto 45; si el cálculo sigue, se pide con simulation.result |
 | `simulation.result` | Mide otra vez sobre la última simulación, sin repetirla: otras señales, otro tramo o más puntos. Si hay un cálculo en curso, lo espera. | Osciloscopio y Mediciones | `signals`: señales a medir: V(OUT), V(U1.OUT), V(A,B), V(R1), I(R1), P(R1) · por defecto, las del osciloscopio<br>`refs`: partes a medir · opcional<br>`points`: muestras de cada señal · por defecto ninguna, solo sus medidas<br>`from`: inicio del tramo a medir, en segundos · opcional<br>`to`: fin del tramo · opcional<br>`wait`: segundos que se espera · por defecto 45 |
 | `simulation.table` | Las muestras de la última simulación como tabla CSV. Es larga: para guardarla en un archivo, file.export. | Osciloscopio → Guardar estas señales (CSV) | `signals`: señales · por defecto, las del osciloscopio<br>`format`: csv |
@@ -222,10 +244,24 @@ node qa/automation/asistente.mjs --salida=prueba -- circuitlab-studio --mcp
 
 | Comando | Qué hace | Control de la interfaz | Parámetros |
 |---|---|---|---|
-| `firmware.load` | Lee un sketch de Arduino desde un archivo, lo comprueba y lo carga en una placa. | Código → Programar | `ref`: referencia de la placa<br>`path`: ruta completa del .ino, .c, .cpp o .txt |
-| `firmware.get` | Devuelve el programa de una placa y lo que recibe por el puerto serie. | Código | `ref`: referencia de la placa<br>`from`: primera línea, para leer de a partes uno largo · opcional<br>`lines`: cantidad de líneas · opcional |
-| `firmware.set` | Comprueba un sketch de Arduino y lo carga en una placa. Si tiene un error, dice en qué línea y no cambia nada. | Código → Programar | `ref`: referencia de la placa<br>`source`: el sketch<br>`serialInput`: texto que recibirá por el puerto serie · opcional |
+| `firmware.load` | Lee un programa desde un archivo, lo comprueba y lo carga en una placa. La extensión dice el lenguaje: .ino (Arduino), .c, .asm o .S (ensamblador AVR) y .hex (compilado). | Código → Abrir… y Programar | `ref`: referencia de la placa<br>`path`: ruta completa del .ino, .cpp, .txt, .c, .asm, .S o .hex |
+| `firmware.save` | Guarda el programa de una placa en un archivo. Uno en ensamblador también se guarda compilado, como .hex, para programar un chip de verdad. | Código → Guardar y Exportar .hex | `ref`: referencia de la placa<br>`path`: ruta completa del .ino, .c, .asm, .S o .hex<br>`overwrite`: true reemplaza un archivo que ya exista · opcional |
+| `firmware.get` | Devuelve el programa de una placa, su lenguaje y lo que recibe por el puerto serie. | Código | `ref`: referencia de la placa<br>`from`: primera línea, para leer de a partes uno largo · opcional<br>`lines`: cantidad de líneas · opcional |
+| `firmware.set` | Comprueba un programa y lo carga en una placa: un sketch de Arduino, C con los registros del chip (AVR) o con ESP-IDF (ESP32), ensamblador AVR o un .hex. Si tiene un error, dice en qué línea y no cambia nada. | Código → Programar | `ref`: referencia de la placa<br>`source`: el programa; sin él, language trae su ejemplo<br>`language`: arduino \| c \| asm \| hex · por defecto el que ya tiene la placa. Un sketch también puede usar registros e ISR()<br>`file`: nombre del archivo del que sale: su extensión dice el lenguaje · opcional<br>`clock`: Hz, el reloj de un AVR · opcional<br>`serialInput`: texto que recibirá por el puerto serie · opcional |
+| `firmware.listing` | Las instrucciones de un programa en ensamblador o compilado, con su dirección, sus palabras y el nombre de los registros. En hex, el archivo para programar un chip de verdad. | Código → Instrucciones del programa y Exportar .hex | `ref`: referencia de la placa<br>`format`: lista \| hex · por defecto lista<br>`from`: primera línea · opcional<br>`lines`: cantidad de líneas · opcional |
+| `firmware.processor` | Cómo quedó el procesador al final de la última simulación: ciclos, si duerme, sus registros y la línea por la que iba, o las tareas de FreeRTOS. Lo tienen los programas en C, en ensamblador y .hex, y los sketches que usan registros. | Código → Procesador | `ref`: referencia de la placa |
 | `firmware.serial` | Lo que la placa escribió por el puerto serie en la última simulación, y si su programa se detuvo por un error. | Código → Monitor serie | `ref`: referencia de la placa<br>`last`: últimos caracteres · por defecto 2000 |
+
+### Placa de KiCad
+
+| Comando | Qué hace | Control de la interfaz | Parámetros |
+|---|---|---|---|
+| `board.open` | Lee una placa de KiCad desde su archivo para el circuito que está abierto, y sus cables toman la medida de las pistas. Un proyecto de KiCad ya trae la suya con file.open. | Panel inferior → Placa → Actualizar | `path`: ruta completa del .kicad_pcb |
+| `board.describe` | La placa de KiCad del circuito y, si está simulado, cuánto lleva cada pista de lo que admite su ancho. | Panel inferior → Placa → Corriente en las pistas | `limit`: cantidad de pistas · por defecto 10 |
+| `board.wires` | Los cables del esquema toman la medida de sus pistas en la placa: largo, ancho y lo más angosto. Se puede deshacer. | Panel inferior → Placa → Medidas a los cables | `fast`: true: también su inductancia y su capacidad; el cálculo es más lento · opcional |
+| `board.load` | Pone en el circuito una placa de KiCad ya leída, y sus medidas en los cables. Para leerla de su archivo, board.open. | Panel inferior → Placa → Actualizar | `name`: nombre del archivo<br>`text`: el texto del .kicad_pcb |
+| `board.field` | Campo magnético sobre la placa con las corrientes de la última simulación: dónde es mayor, o en un punto, y qué piezas y redes lo producen. | Panel inferior → Placa → Campo magnético | `x`: mm, como en KiCad · opcional; sin x ni y, donde es mayor<br>`y`: mm · opcional<br>`height`: mm sobre la placa · por defecto 5<br>`side`: top \| bottom<br>`frequency`: Hz; 0 es la corriente continua · por defecto la más fuerte |
+| `board.emission` | Qué irradia la placa, medido como en un ensayo: sus rayas más fuertes junto a un límite y las piezas por las que pasa la peor. No incluye los cables que se conecten a la placa. | Panel inferior → Placa → Emisión radiada | `limit`: fcc: FCC parte 15, clase B, a 3 m · cispr: CISPR 32, clase B, a 10 m · cispr3: CISPR 32, clase B, a 3 m<br>`edge`: s, el flanco más rápido de las piezas reales · por defecto 5e-9<br>`lines`: cantidad de rayas · por defecto 10 |
 
 ### Vista
 

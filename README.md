@@ -1,6 +1,6 @@
-# CircuitLab Studio 0.34.4
+# CircuitLab Studio 0.35.0
 
-Aplicación de escritorio para Windows y Linux de 64 bits para dibujar y simular circuitos analógicos, digitales y de potencia, que también abre esquemas de KiCad: 322 componentes con partes comerciales, recomendación de piezas reales según lo que mide cada circuito, con su velocidad y sus fallas, cables con largo y sección, ruido externo, osciloscopio de cuatro canales, análisis AC, ruido, Fourier, barridos, Monte Carlo y peor caso, 365 ejemplos, programación de Arduino, ESP32, ESP8266, Raspberry Pi Pico y STM32 con interrupciones, puerto serie, SPI, I2C y 1-Wire, pantallas LCD, tiras WS2811/WS2812 y electromecánica. Un asistente como Claude o Codex puede armar, simular y medir circuitos en su ventana. Novedades y límites: [MEJORAS-0.34.md](MEJORAS-0.34.md).
+Aplicación de escritorio para Windows y Linux de 64 bits para dibujar y simular circuitos analógicos, digitales y de potencia, que también abre esquemas de KiCad: 322 componentes con partes comerciales, recomendación de piezas reales según lo que mide cada circuito, con su velocidad y sus fallas, su curva y su temperatura, cuatro niveles de fidelidad, cables con largo y sección o como pistas de placa, ruido externo, osciloscopio de cuatro canales, análisis AC, ruido, Fourier, barridos, Monte Carlo y peor caso, 371 ejemplos, programación de Arduino, ESP32, ESP8266, Raspberry Pi Pico y STM32 con sketches, y de los AVR y los ESP32 también en C, en ensamblador y con ESP-IDF, con interrupciones, puerto serie, SPI, I2C y 1-Wire, pantallas LCD, tiras WS2811/WS2812 y electromecánica. Un asistente como Claude o Codex puede armar, simular y medir circuitos en su ventana. Novedades y límites: [MEJORAS-0.35.md](MEJORAS-0.35.md).
 
 ## Circuitos grandes de ejemplo
 
@@ -10,13 +10,14 @@ En **Ejemplos → Circuitos grandes** hay dieciséis proyectos completos, con su
 
 En Windows:
 
-- **Instalador:** `release/CircuitLab-Studio-0.34.4-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
-- **Sin instalación:** `release/CircuitLab-Studio-0.34.4-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
+- **Instalador:** `release/CircuitLab-Studio-0.35.0-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
+- **Sin instalación:** `release/CircuitLab-Studio-0.35.0-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
 
 En Linux:
 
-- **Ubuntu, Debian y derivadas:** `sudo apt install ./CircuitLab-Studio-0.34.4-Linux-amd64.deb`. Queda en el menú de aplicaciones y abre los archivos `.circuitlab`. Con los paquetes recomendados desactivados, instalá también `xdg-desktop-portal-gtk` si tu escritorio no trae un portal de archivos: sin él, Enter y el doble clic no sirven en los diálogos de abrir y guardar.
-- **Cualquier distribución:** `chmod +x CircuitLab-Studio-0.34.4-Linux-x86_64.AppImage` y abrirlo. No se instala.
+- **Ubuntu, Debian y derivadas:** `sudo apt install ./CircuitLab-Studio-0.35.0-Linux-amd64.deb`. Queda en el menú de aplicaciones y abre los archivos `.circuitlab`. Con los paquetes recomendados desactivados, instalá también `xdg-desktop-portal-gtk` si tu escritorio no trae un portal de archivos: sin él, Enter y el doble clic no sirven en los diálogos de abrir y guardar.
+- **Cualquier distribución:** `chmod +x CircuitLab-Studio-0.35.0-Linux-x86_64.AppImage` y abrirlo. No se instala.
+- **Nix, con flakes:** `nix run github:Thezipperx/circuitlab-desktop` lo abre y `nix profile install github:Thezipperx/circuitlab-desktop` lo instala. Mientras el repositorio sea privado hace falta una cuenta con acceso; con una clave SSH, la dirección es `git+ssh://git@github.com/Thezipperx/circuitlab-desktop`.
 
 Todas las variantes incluyen todo lo necesario: no requieren Node.js, terminal, navegador ni un servidor en ejecución. Diseñar y simular funciona sin conexión. Consultar índices de placas o importar una biblioteca desde una URL sí requiere Internet. 
 
@@ -25,6 +26,8 @@ Los ejecutables son compilaciones locales sin certificado de firma digital. Las 
 ## Esquemas de KiCad
 
 **Archivo → Abrir esquema de KiCad** abre un `.kicad_sch` de KiCad 6 a 10 con todas sus hojas, asigna un modelo de simulación a las partes que reconoce y avisa cuáles quedan abiertas. El archivo de KiCad no se modifica.
+
+Si al lado está su `.kicad_pcb`, los cables del esquema toman la medida de sus pistas, y la pestaña **Placa** muestra la corriente de cada una, el campo magnético y la emisión radiada. El detalle está en [MEJORAS-0.35.md](MEJORAS-0.35.md).
 
 Desde la versión 0.22 CircuitLab Studio ya no diseña placas. Un proyecto guardado con una versión anterior conserva su placa dentro del archivo, aunque no se muestre. El detalle y los límites están en [MEJORAS-0.22.md](MEJORAS-0.22.md).
 
@@ -36,7 +39,7 @@ Los mismos comandos sirven desde un guion o desde otro programa. La referencia c
 
 ## Archivos y proyectos anteriores
 
-**Archivo → Abrir** (`Ctrl+O`) admite proyectos `.circuitlab` y los `.json` exportados por la versión web. **Guardar** (`Ctrl+S`) crea un archivo o actualiza el que abriste; **Guardar como** (`Ctrl+Shift+S`) crea otra copia. Las exportaciones conservan JSON, SVG, SPICE, CSV y sketches `.ino`.
+**Archivo → Abrir** (`Ctrl+O`) admite proyectos `.circuitlab` y los `.json` exportados por la versión web. **Guardar** (`Ctrl+S`) crea un archivo o actualiza el que abriste; **Guardar como** (`Ctrl+Shift+S`) crea otra copia. Las exportaciones conservan JSON, SVG, SPICE, CSV y los programas de las placas: `.ino`, `.c`, `.asm` y `.hex`.
 
 Las copias automáticas y la colección **Proyectos** pertenecen a esta aplicación. Para trasladar un circuito del navegador, exportalo allí como JSON y abrilo en CircuitLab Studio. No se importan automáticamente los datos privados del navegador.
 
@@ -75,6 +78,8 @@ npm run build
 ```
 
 `npm run start:web` mantiene disponible la variante de navegador para desarrollo. `npm run pack` genera la carpeta ejecutable y `npm run build:linux`, en Linux, los paquetes de Linux. El proceso de compilación no publica archivos a Internet.
+
+Con Nix, `nix develop` abre un entorno con Node.js, ngspice y Electron: `npm start` y `npm test` andan sin instalar nada más. `nix flake check` corre las pruebas y abre el programa armado.
 
 Los paquetes de Linux se arman y se prueban en máquinas de GitHub con `.github/workflows/linux.yml`: autodiagnóstico, archivos y diálogos, y una sesión completa como asistente, en X y en Wayland.
 

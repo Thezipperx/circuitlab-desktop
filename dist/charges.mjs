@@ -6,8 +6,9 @@
 // discontinuous.
 const KEPT=['value','known','older','step','slope','moving'];
 export class Charges{
- constructor(ids,method,adaptive){
-  const n=ids.length,list=()=>new Float64Array(n);this.ids=ids;this.method=method;this.adaptive=adaptive;
+ /** `tolerance` is how far, as a fraction, a value may be from where it was heading before the step is too long. */
+ constructor(ids,method,adaptive,tolerance=.02){
+  const n=ids.length,list=()=>new Float64Array(n);this.ids=ids;this.method=method;this.adaptive=adaptive;this.tolerance=tolerance;
   this.value=list();this.known=new Uint8Array(n); // y at the last step, if there was one
   this.older=list();this.step=list();this.slope=list();this.moving=new Uint8Array(n); // and how it got there
   this.alpha=list();this.beta=list();this.largest=list();
@@ -48,7 +49,7 @@ export class Charges{
   if(this.adaptive){
    const size=Math.abs(y);let largest=this.largest[i];if(size>largest)this.largest[i]=largest=size;
    if(this.moving[i]!==0&&!this.restarted){
-    const predicted=old+(old-this.older[i])*dt/this.step[i],error=weight*Math.abs(y-predicted)/(.02*Math.max(size,.05*largest)+1e-9);
+    const predicted=old+(old-this.older[i])*dt/this.step[i],error=weight*Math.abs(y-predicted)/(this.tolerance*Math.max(size,.05*largest)+1e-9);
     if(error>this.error)this.error=error;
    }
   }

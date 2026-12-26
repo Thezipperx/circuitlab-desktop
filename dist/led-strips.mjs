@@ -5,7 +5,7 @@ const CELL_NS=1250,PRE_NS=300000,TAIL_NS=1250,TOL=2e-9;
 const types=new Set(['rgbstrip','ws2812','ws2811','wscontroller']);
 // Profiles are tied to explicit Worldsemi datasheets, not all similarly named IC revisions.
 export const wsProfiles={
- ws2812:{order:[1,0,2],bitOrder:'GRB · MSB',reset:.0003,high:[300,650],highBounds:[[220,380],[580,1000]],lowBounds:[[580,1000],[580,1000]],low:.7,highLevel:2.7},
+ ws2812:{order:[1,0,2],bitOrder:'GRB · MSB',reset:.0003,high:[300,650],highBounds:[[220,380],[580,1000]],lowBounds:[[580,1000],[280,1000]],low:.7,highLevel:2.7},
  ws2811:{order:[0,1,2],bitOrder:'RGB · MSB',reset:.00005,high:[250,600],highBounds:[[175,325],[525,675]],lowBounds:[[925,1075],[575,725]],low:1.5,highLevel:3.5}
 };
 export const stripSignalBounds=c=>wsProfiles[c.type==='ws2811'?'ws2811':'ws2812'];

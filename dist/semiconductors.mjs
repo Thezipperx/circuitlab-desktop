@@ -14,6 +14,13 @@ const REFERENCE_KELVIN=300.15,BANDGAP=1.11,XTI=3;
 // much faster than the thermal voltage.
 export function saturationAt(saturation,celsius=27,ideality=1){const kelvin=celsius+273.15;return saturation*(kelvin/REFERENCE_KELVIN)**(XTI/ideality)*Math.exp(BANDGAP/(ideality*BOLTZMANN_OVER_CHARGE)*(1/REFERENCE_KELVIN-1/kelvin));}
 
+/** The gain of a bipolar transistor and the channel of a MOSFET at another temperature: the first grows, and the second opens
+ * sooner and conducts less. */
+export const gainAt=(beta,celsius=27)=>celsius===27?beta:beta*((celsius+273.15)/REFERENCE_KELVIN)**1.5;
+export const channelAt=(channel,celsius=27)=>celsius===27?channel:{...channel,threshold:channel.threshold*(1-.0022*(celsius-27)),transconductance:channel.transconductance*((celsius+273.15)/REFERENCE_KELVIN)**-1.5};
+/** The breakdown of a zener: under 5 V it falls with heat, and over it, it rises about 1 mV/K for each volt. */
+export const breakdownAt=(voltage,celsius=27)=>celsius===27?voltage:voltage+(voltage-5)*1e-3*(celsius-27);
+
 // w such that w + ln(w) = x, i.e. the Wright omega function W(e^x). Evaluating
 // the Lambert solution in the log domain never overflows, however large x is.
 export function wrightOmega(x){
@@ -38,15 +45,16 @@ function refineOmega(start,x){
 //   I + Is = (n Vt / Rs) W((Is Rs / n Vt) exp((V + Is Rs) / n Vt))
 // The current is bounded by (V / Rs) at high bias, so the iteration needs no
 // voltage limiting and an overshooting Newton step cannot overflow.
-export function diodeParameters({forwardVoltage,referenceCurrent=.01,ideality=1.8,seriesResistance=.5,temperature=27,saturationCurrent=0}){
+export function diodeParameters({forwardVoltage,referenceCurrent=.01,ideality=1.8,seriesResistance=.5,temperature=27,saturationCurrent=0,given=27}){
  const rs=Math.max(seriesResistance,1e-4),nvt=ideality*thermalVoltage(temperature);
  // Forward voltage is specified at the terminals, so subtract the ohmic drop. Where the resistance would
  // take a large part of it, as in the gate of a JFET, the voltage is that of a smaller current: otherwise
  // nothing would be left for the junction, which would conduct both ways.
  const share=referenceCurrent*rs/forwardVoltage,reference=share>.25?referenceCurrent*(.25/share)**2:referenceCurrent;
  const junction=Math.max(.05,forwardVoltage-reference*rs);
- const base=saturationCurrent>0?saturationCurrent:reference/Math.expm1(junction/(ideality*thermalVoltage(27)));
- return {saturation:saturationAt(base,temperature,ideality),nvt,rs};
+ // `given` is the temperature at which the voltage is known.
+ const base=saturationCurrent>0?saturationCurrent:reference/Math.expm1(junction/(ideality*thermalVoltage(given)));
+ return {saturation:given===temperature?base:saturationAt(base,temperature,ideality),nvt,rs};
 }
 function junctionLaw(voltage,{saturation,nvt},rs){
  const scale=nvt/rs,argument=Math.log(saturation/scale)+(voltage+saturation*rs)/nvt,w=wrightOmega(argument);

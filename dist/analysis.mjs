@@ -6,6 +6,7 @@
 
 import {simulate,topology} from './engine.mjs';
 import {withCables} from './cables.mjs';
+import {withFidelity} from './fidelity.mjs';
 import {LinearSolver,solveComplex} from './solver.mjs';
 import {resistance} from './controls.mjs';
 import {format,byType} from './catalog.mjs';
@@ -112,7 +113,7 @@ function reactivePatches(project,top,size,readings={},temperature=27){
   }
   if(['nmos','pmos'].includes(c.type)&&(c.cgs>0||c.cgd>0))add((re,im,w)=>{stampAdmittance(re,im,size,ns[1],ns[2],0,w*(c.cgs||0));stampAdmittance(re,im,size,ns[1],ns[0],0,w*(c.cgd||0));});
   if(['capacitor','electrolytic'].includes(c.type))add(c.esr>0?(re,im,w)=>{const [yr,yi]=reciprocal(c.esr,-1/(w*c.value));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);}:(re,im,w)=>stampAdmittance(re,im,size,ns[0],ns[1],0,w*c.value));
-  else if(c.type==='inductor'){const slope=c.coreSaturation>0?saturatedCurrent(fluxOf(readings[c.id]?.current||0,c.coreSaturation),c.coreSaturation).slope:1;add((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-1e6,0);stampAdmittance(re,im,size,ns[0],ns[1],0,-slope/(w*c.value));});}
+  else if(c.type==='inductor'){const slope=c.coreSaturation>0?saturatedCurrent(fluxOf(readings[c.id]?.current||0,c.coreSaturation),c.coreSaturation).slope:1,wire=c.windingResistance>0?c.windingResistance:0;add((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-(wire?1/wire:1e6),0);const [yr,yi]=wire?reciprocal(wire,w*c.value/slope):[0,-slope/(w*c.value)];stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});}
   else if(c.type==='ferrite')add((re,im,w)=>{const dc=c.dcResistance??.1,x=w*c.value/(TWO_PI*(c.cornerFrequency??3e7)),norm=c.value**2+x*x,[yr,yi]=reciprocal(dc+c.value*x*x/norm,c.value**2*x/norm);stampAdmittance(re,im,size,ns[0],ns[1],yr-1/dc,yi);});
   else if(c.type==='speaker')add((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-1/c.value,0);const [yr,yi]=reciprocal(c.value,w*(c.inductance??.0002));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});
   else if(c.type==='relay')add((re,im,w)=>{const r=c.windingResistance??400;stampAdmittance(re,im,size,ns[0],ns[1],-1/r,0);const [yr,yi]=reciprocal(r,w*(c.inductance??.5));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});
@@ -265,13 +266,18 @@ function panelsByUnit(traces,outputs){
  return units.map(unit=>({label:unit==='A'?'Corriente':unit==='W'?'Potencia':'Tensión',unit,traces:traces.filter(t=>t.unit===unit)}));
 }
 
-export function dcSweep(project,{target,start,stop,points=101,scale='linear',second=null,outputs=[],simulation={}}={}){
+/** The same analysis in pieces that do not need each other: `count` says how many, `run` does one and `finish` puts all of them
+ * together, in order. What comes out is the same on one thread and on several. */
+const inOrder=plan=>plan.finish(Array.from({length:plan.count},(_,i)=>plan.run(i)));
+export const dcSweep=(project,request)=>inOrder(dcPlan(project,request));
+function dcPlan(project,{target,start,stop,points=101,scale='linear',second=null,outputs=[],simulation={}}={}){
  if(!target?.component||!target?.property)throw Error('Elegí qué valor barrer.');
  target=described(project,target);second=described(project,second);
  if(!outputs.length)throw Error('Elegí al menos una señal de salida.');
- const inner=sweepValues(start,stop,points,scale),outer=second?sweepValues(second.start,second.stop,second.points||5,'linear'):[null],traces=[],warnings=new Set();
- for(const level of outer){
-  const base=level===null?project:withValue(project,second.component,second.property,level);
+ const inner=sweepValues(start,stop,points,scale),outer=second?sweepValues(second.start,second.stop,second.points||5,'linear'):[null];
+ // Each point starts from the one before it: a curve is one piece.
+ const run=k=>{
+  const level=outer[k],warnings=new Set(),base=level===null?project:withValue(project,second.component,second.property,level);
   const rows=outputs.map(()=>[]);let guess=null;
   for(const value of inner){
    const variant=withValue(base,target.component,target.property,value),point=simulate(variant,{...simulation,...temperatureOf(variant),mode:'dc',faults:false,initialGuess:guess});
@@ -279,15 +285,18 @@ export function dcSweep(project,{target,start,stop,points=101,scale='linear',sec
    outputs.forEach((output,i)=>rows[i].push(readOutput(output,point.readings)));
    for(const w of point.warnings)warnings.add(w);
   }
-  outputs.forEach((output,i)=>traces.push({name:output.label+(level===null?'':' · '+format(level,second.unit||'')),x:inner,y:rows[i],unit:output.unit}));
- }
- return {
+  return {rows,warnings:[...warnings]};
+ };
+ return {count:outer.length,run,finish:runs=>{
+  const traces=runs.flatMap(({rows},k)=>outputs.map((output,i)=>({name:output.label+(outer[k]===null?'':' · '+format(outer[k],second.unit||'')),x:inner,y:rows[i],unit:output.unit}))),warnings=new Set(runs.flatMap(r=>r.warnings));
+  return {
   type:'dc',title:'Barrido DC',
   x:{label:target.label||target.property,unit:target.unit||'',scale},
   panels:panelsByUnit(traces,outputs),
   metrics:traces.length===1?scalarMetrics(traces[0]):[],
   warnings:[...warnings],
- };
+  };
+ }};
 }
 function scalarMetrics(trace){
  let low=Infinity,high=-Infinity;
@@ -323,16 +332,19 @@ function axisFor(analysis){
  return {label:'Tiempo',unit:'s',scale:'linear'};
 }
 
-export function parameterSweep(project,{target,values,analysis,outputs=[],simulation={}}={}){
+export const parameterSweep=(project,request)=>inOrder(parameterPlan(project,request));
+function parameterPlan(project,{target,values,analysis,outputs=[],simulation={}}={}){
  if(!target?.component||!target?.property)throw Error('Elegí qué parámetro variar.');
  if(!Array.isArray(values)||values.length<1||values.length>40)throw Error('Usá entre 1 y 40 valores.');
  if(!outputs.length)throw Error('Elegí al menos una señal de salida.');
  target=described(project,target);
- const ac=analysis.type==='ac',dc=analysis.type==='dc',several=outputs.length>1,name=(output,tag)=>(several?output.label+' · ':'')+tag,traces=[],summary=[],warnings=new Set();
+ const ac=analysis.type==='ac',dc=analysis.type==='dc',several=outputs.length>1,name=(output,tag)=>(several?output.label+' · ':'')+tag;
  // At rest each value gives one point: together they are a curve against what was moved.
- const list=dc?[...values].sort((a,b)=>a-b):values,levels=outputs.map(()=>[]);
- for(const value of list){
-  const run=runOnce(withValue(project,target.component,target.property,value),analysis,outputs,simulation),tag=format(value,target.unit||'');for(const w of run.warnings||[])warnings.add(w);
+ const list=dc?[...values].sort((a,b)=>a-b):values,run=k=>runOnce(withValue(project,target.component,target.property,list[k]),analysis,outputs,simulation);
+ return {count:list.length,run,finish:runs=>{
+ const traces=[],summary=[],warnings=new Set(),levels=outputs.map(()=>[]);
+ for(const [k,run]of runs.entries()){
+  const tag=format(list[k],target.unit||'');for(const w of run.warnings||[])warnings.add(w);
   outputs.forEach((output,i)=>{
    if(dc)levels[i].push(run.columns[i][0]);else traces.push({name:name(output,tag),x:run.x,y:run.columns[i],unit:ac?'dB':output.unit});
    const level=run.metrics[i];if(!i||dc)summary.push({label:(ac?'Corte superior · ':dc?'':'Valor final · ')+name(output,tag),value:Number.isFinite(level)?format(level,ac?'Hz':output.unit):'—'});
@@ -345,11 +357,14 @@ export function parameterSweep(project,{target,values,analysis,outputs=[],simula
   panels:ac?[{label:'Magnitud',unit:'dB',traces}]:panelsByUnit(traces,outputs),
   metrics:summary,warnings:[...warnings],
  };
+ }};
 }
 
-function seededRandom(seed){
- let state=seed>>>0;
- return ()=>{state=state+0x6D2B79F5>>>0;let t=state;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296;};
+const DRAW=0x6D2B79F5;
+/** Random numbers that repeat with their seed. `skip` starts after that many of them. */
+function seededRandom(seed,skip=0){
+ let state=(seed>>>0)+Math.imul(skip,DRAW)>>>0;
+ return ()=>{state=state+DRAW>>>0;let t=state;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296;};
 }
 function normal(random){
  // Box-Muller; 1-u keeps the logarithm finite.
@@ -357,17 +372,22 @@ function normal(random){
 }
 const toleranceGroups={resistor:'resistor',pot:'resistor',capacitor:'capacitor',electrolytic:'capacitor',inductor:'inductor'};
 
-export function monteCarlo(project,{runs=50,tolerances={resistor:.05,capacitor:.1,inductor:.1},distribution='gaussian',seed=1,analysis,outputs=[],simulation={}}={}){
+export const monteCarlo=(project,request)=>inOrder(monteCarloPlan(project,request));
+function monteCarloPlan(project,{runs=50,tolerances={resistor:.05,capacitor:.1,inductor:.1},distribution='gaussian',seed=1,analysis,outputs=[],simulation={}}={}){
  if(!Number.isInteger(runs)||runs<2||runs>500)throw Error('Usá entre 2 y 500 corridas.');
  if(!outputs.length)throw Error('Elegí al menos una señal de salida.');
- const random=seededRandom(seed),ac=analysis.type==='ac',dc=analysis.type==='dc',several=outputs.length>1,traces=outputs.map(()=>[]),metrics=outputs.map(()=>[]),warnings=new Set();
- const vary=value=>tolerance=>{
+ const ac=analysis.type==='ac',dc=analysis.type==='dc',several=outputs.length>1,toleranceOf=c=>{const group=toleranceGroups[c.type];return !group?0:c.tolerance>0?c.tolerance/100:tolerances[group]>0?tolerances[group]:0;};
+ // Every run takes the same amount of random numbers: each one can be done without those before it.
+ const draws=project.components.filter(toleranceOf).length*(distribution==='uniform'?1:2);
+ const vary=(value,tolerance,random)=>{
   const factor=distribution==='uniform'?(2*random()-1):Math.max(-1,Math.min(1,normal(random)/3));
   return value*(1+tolerance*factor);
  };
- for(let run=0;run<runs;run++){
-  const sample={...project,components:project.components.map(c=>{const group=toleranceGroups[c.type],tolerance=tolerances[group];return group&&tolerance>0?{...c,value:vary(c.value)(tolerance)}:c;})};
-  const result=runOnce(sample,analysis,outputs,simulation);for(const w of result.warnings||[])warnings.add(w);
+ const run=k=>{const random=seededRandom(seed,k*draws);return runOnce({...project,components:project.components.map(c=>{const tolerance=toleranceOf(c);return tolerance?{...c,value:vary(c.value,tolerance,random)}:c;})},analysis,outputs,simulation);};
+ return {count:runs,run,finish:results=>{
+ const traces=outputs.map(()=>[]),metrics=outputs.map(()=>[]),warnings=new Set();
+ for(const [run,result]of results.entries()){
+  for(const w of result.warnings||[])warnings.add(w);
   outputs.forEach((_,i)=>{if(!dc)traces[i].push({name:'Corrida '+(run+1),x:result.x,y:result.columns[i]});metrics[i].push(result.metrics[i]);});
  }
  const what=ac?' (corte superior)':dc?'':' (valor final)',kind=unit=>ac?'Magnitud':unit==='A'?'Corriente':unit==='W'?'Potencia':'Tensión',figures=outputs.flatMap((output,i)=>{
@@ -384,6 +404,7 @@ export function monteCarlo(project,{runs=50,tolerances={resistor:.05,capacitor:.
   histogram:metrics[0].filter(Number.isFinite),histogramUnit:ac?'Hz':outputs[0].unit,
   warnings:[...warnings],
  };
+ }};
 }
 
 // ---- Port equivalents ------------------------------------------------------
@@ -510,20 +531,23 @@ export function fourierAnalysis(project,{output,fundamental,harmonics=9,settle=5
 const toleranceTypes={resistor:.05,pot:.05,capacitor:.1,electrolytic:.2,inductor:.1};
 // Normalized sensitivity (dM/M)/(dp/p) of a DC output to every passive value,
 // and the extreme result when all of them move the unfavourable way.
-export function sensitivityAnalysis(project,{output,tolerances=null,measure='dc',frequency=1000,source=null,simulation={}}={}){
+export const sensitivityAnalysis=(project,request)=>inOrder(sensitivityPlan(project,request));
+function sensitivityPlan(project,{output,tolerances=null,measure='dc',frequency=1000,source=null,simulation={}}={}){
  if(!output)throw Error('Elegí una señal de salida.');
  const measureOf=candidate=>{
   if(measure==='ac'){const r=acAnalysis(candidate,{source,start:frequency,stop:frequency*1.0001,points:2,outputs:[output],simulation});return r.panels[0].traces[0].y[0];}
   return readOutput(output,simulate(candidate,{...simulation,mode:'dc',faults:false}).readings);
  };
- const nominal=measureOf(project),rows=[];
- for(const c of project.components){
-  const tolerance=tolerances?.[c.type]??toleranceTypes[c.type];
-  if(tolerance===undefined||!(c.value>0))continue;
-  const step=.01,up=measureOf(withValue(project,c.id,'value',c.value*(1+step))),down=measureOf(withValue(project,c.id,'value',c.value*(1-step))),slope=(up-down)/(2*step);
+ const step=.01,toleranceOf=c=>toleranceTypes[c.type]!==undefined&&c.tolerance>0?c.tolerance/100:tolerances?.[c.type]??toleranceTypes[c.type],moved=project.components.filter(c=>toleranceOf(c)!==undefined&&c.value>0);
+ if(!moved.length)throw Error('El circuito no tiene resistencias, capacitores ni inductores que variar.');
+ // First as it is, and then each part a little up and a little down.
+ const run=k=>{if(!k)return measureOf(project);const c=moved[k-1>>1];return measureOf(withValue(project,c.id,'value',c.value*(k%2?1+step:1-step)));};
+ return {count:1+2*moved.length,run,finish:results=>{
+ const nominal=results[0],rows=[];
+ for(const [k,c]of moved.entries()){
+  const tolerance=toleranceOf(c),up=results[1+2*k],down=results[2+2*k],slope=(up-down)/(2*step);
   rows.push({ref:c.ref,value:format(c.value,String(c.unit||'')),tolerance,slope,sensitivity:Math.abs(nominal)>1e-15?slope/nominal:NaN,swing:Math.abs(slope)*tolerance});
  }
- if(!rows.length)throw Error('El circuito no tiene resistencias, capacitores ni inductores que variar.');
  rows.sort((a,b)=>b.swing-a.swing);
  const swing=rows.reduce((sum,r)=>sum+r.swing,0),unit=measure==='ac'?'dB':output.unit||'V',show=v=>measure==='ac'?v.toFixed(2)+' dB':format(v,unit);
  return {
@@ -532,9 +556,18 @@ export function sensitivityAnalysis(project,{output,tolerances=null,measure='dc'
   table:{head:['Componente','Valor','Tolerancia','Sensibilidad','Variación'],rows:rows.map(r=>[r.ref,r.value,'±'+(r.tolerance*100).toFixed(0)+' %',Number.isFinite(r.sensitivity)?r.sensitivity.toFixed(3):'—','±'+show(r.swing).replace(/^-/,'')])},
   warnings:[],
  };
+ }};
 }
 
-export function runAnalysis(project,request){
+const plans={dc:dcPlan,parameter:parameterPlan,montecarlo:monteCarloPlan,sensitivity:sensitivityPlan};
+/** The analysis in pieces, or nothing when it is a single calculation. */
+export const planAnalysis=(project,request)=>Object.hasOwn(plans,request.type)?plans[request.type](...asReal(project,request)):null;
+/** The circuit that the level of fidelity asks for: from there on it is a circuit like any other. */
+function asReal(project,request){
+ const {typical,cables,...simulation}=request.simulation||{};return [withFidelity(project,{typical,cables}),{...request,simulation}];
+}
+export function runAnalysis(drawn,asked){
+ const [project,request]=asReal(drawn,asked);
  switch(request.type){
   case 'noise':return noiseAnalysis(project,request);
   case 'fourier':return fourierAnalysis(project,request);

@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('circuitlabDesktop', Object.freeze({
   exportFile: (value) => ipcRenderer.invoke('circuitlab:export-file', value),
   exportPdf: (value) => ipcRenderer.invoke('circuitlab:export-pdf', value),
   openKicad: (given) => ipcRenderer.invoke('circuitlab:open-kicad', given === true),
+  openBoard: () => ipcRenderer.invoke('circuitlab:open-board'),
   setDocument: (value) => ipcRenderer.invoke('circuitlab:set-document', value),
   signalReady: () => ipcRenderer.invoke('circuitlab:ready'),
   assistantSetup: () => ipcRenderer.invoke('circuitlab:assistant-setup'),
