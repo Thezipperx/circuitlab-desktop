@@ -1,5 +1,47 @@
 # CircuitLab Studio 0.34
 
+## 0.34.4 · Los 32 issues que faltaban
+
+**Netlists de SPICE**
+
+- **Abrir una** ya no cambia el circuito: cada fuente conserva niveles, tiempos, tipo y valor en continua; las redes no dependen de las mayúsculas ni se juntan por tener nombres parecidos, y un subcircuito solo se abre donde se usa. Lo que no se pudo leer se dice por su nombre.
+- **Exportar** saca cada señal tal como es, también barridos, AM, FM, ruido y tensiones a tramos. Se suman interruptores, potenciómetros, transformadores, fuentes por fórmula y corrientes con forma de onda. El resultado se compara con ngspice en cada versión.
+
+**Esquemas de KiCad**
+
+- **Las redes son las del esquema:** los nombres unen lo mismo que en KiCad, por hoja, por alcance y en los buses. Los 34 proyectos de ejemplo de KiCad 10 dan las mismas redes, pin por pin.
+- **Cada hoja se busca en su carpeta** y las que faltan se avisan. También se avisan los símbolos sin numerar o repetidos.
+- **Los valores** con espacio, con separador de miles o con la unidad en minúscula se leen bien, y los pulsos empiezan cuando dice el esquema.
+
+**Mediciones**
+
+- **Cables con derivaciones:** la caída y las pérdidas se suman por tramo. Antes salían de más.
+- **Señales rápidas y pulsos angostos:** si la cantidad de muestras no alcanza para verlos, se usan más o se avisa.
+- **Distorsión y espectro:** una senoide pura da 0 % con cualquier cantidad de ciclos, y el espectro usa todas las muestras.
+- **Corriente por terminal** en el osciloscopio: en un transistor, la de colector, la de base y la de emisor.
+- **Barridos y Monte Carlo** muestran todas las señales que elijas, cada una en su unidad.
+- **0 °C** ya es una temperatura: antes se calculaba a 27 °C.
+
+**Editor**
+
+- **Mover, girar o espejar un grupo no suelta nada.** Lo que cuelga de un cable que se mueve lo sigue. Un cable solo también se corre: elegilo y usá las flechas. Sus puntas quedan donde están.
+- **Elegir de derecha a izquierda** toma todo lo que el rectángulo toca, también un cable sin sus puntas.
+- Las fuentes tienen un **retardo al empezar**.
+
+**Arduino**
+
+- `Serial.find` encuentra un texto aunque empiece más adelante, cada puerto tiene su tiempo de espera y no se pierde el principio de una entrada larga.
+
+**Asistentes**
+
+- **Describir un circuito y volver a armarlo da el mismo circuito:** valores propios, límites, programas y terminales con el mismo nombre incluidos.
+- **Soltar un terminal de un cable real** lo suelta de verdad, o dice que no pudo.
+- **Una red contesta por todos sus nombres,** y una parte se agrega en la hoja que se pide.
+- **Con la aplicación ya abierta,** `--automation-port` y `--automation-script` valen para esa ventana.
+- Los errores dicen qué falta: un lote sin comandos, un valor del tipo equivocado o un programa que no entra en la respuesta.
+
+Corrige #4 a #14, #16 y #18 a #37.
+
 ## 0.34.3 · Tu trabajo queda a salvo
 
 - **Deshacer después de abrir otro circuito** volvía al anterior, pero «Guardar» seguía apuntando al archivo del segundo y lo reemplazaba. Ahora cada circuito vuelve con su archivo. Si no tenía, «Guardar» pregunta dónde.
@@ -57,8 +99,8 @@ CircuitLab Studio ahora también es para Linux de 64 bits, en dos formatos:
 
 | Archivo | Para |
 |---|---|
-| `CircuitLab-Studio-0.34.3-Linux-amd64.deb` | Ubuntu, Debian y derivadas. Se instala con `sudo apt install ./archivo.deb` |
-| `CircuitLab-Studio-0.34.3-Linux-x86_64.AppImage` | Cualquier distribución, sin instalar. Dale permiso de ejecución y abrilo |
+| `CircuitLab-Studio-0.34.4-Linux-amd64.deb` | Ubuntu, Debian y derivadas. Se instala con `sudo apt install ./archivo.deb` |
+| `CircuitLab-Studio-0.34.4-Linux-x86_64.AppImage` | Cualquier distribución, sin instalar. Dale permiso de ejecución y abrilo |
 
 - Con el `.deb`, un archivo `.circuitlab` se abre con doble clic. Un esquema de KiCad se abre con «Abrir con» o desde el menú Archivo.
 - Lo que se guarda sin escribir la extensión la recibe, y se pregunta antes de reemplazar otro archivo.
