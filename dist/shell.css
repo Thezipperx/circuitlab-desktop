@@ -341,3 +341,19 @@ html:root body .board-scale i{display:block;position:static;width:100%;height:7p
 .board-part{padding:0;border:0;background:none;color:var(--ui-accent);font:inherit;cursor:pointer}.board-part:hover{text-decoration:underline}
 .plot-stems{stroke-width:1.6;stroke-linecap:butt}
 .board-window .analysis-fields>label.cable-check{flex-direction:row;align-items:center;gap:7px;font-size:12px}.board-window .cable-check input{flex:none;margin:0}
+
+/* ───────── Piezas dañadas ───────── */
+.damage-notice{--damage:#c02d22;position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:6;display:flex;align-items:center;gap:10px;width:max-content;max-width:calc(100% - 24px);padding:8px 8px 8px 12px;background:color-mix(in srgb,var(--damage) 8%,var(--ui-surface));border:1px solid var(--damage);border-radius:8px;box-shadow:var(--ui-sh2);color:var(--ui-ink);font-size:13px}
+[data-theme=dark] .damage-notice{--damage:#e5675c}
+.damage-notice[hidden]{display:none}
+.damage-notice svg{flex:none;width:20px;height:20px;fill:none;stroke:var(--damage);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.damage-text{display:grid;min-width:0;line-height:1.35;overflow-wrap:anywhere}
+.damage-reason{color:var(--ui-sub);font-size:12px}
+html:root body .damage-notice button{flex:none;height:34px;margin-left:6px;padding:0 14px;border:0;border-radius:6px;background:#c02d22;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+html:root body .damage-notice button:hover{background:#a3241b}
+.damage-notice button:focus-visible{outline:2px solid var(--ui-accent);outline-offset:2px}
+/* El avance del cálculo y los avisos breves salen en el mismo sitio: cada uno deja lugar al otro. */
+.canvas-wrap:has(.run-progress:not([hidden])) .damage-notice{top:74px}
+body:has(.damage-notice:not([hidden])) #toast{margin-top:66px}
+body:has(.damage-notice:not([hidden])):has(.run-progress:not([hidden])) #toast{margin-top:128px}
+html:root body .simulation-panel .restart{width:100%;height:34px;margin-top:10px;border:1px solid var(--ui-border-strong);border-radius:6px;color:var(--ui-ink);font-size:13px;font-weight:600}
