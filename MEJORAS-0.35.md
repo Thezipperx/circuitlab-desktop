@@ -1,5 +1,53 @@
 # CircuitLab Studio 0.35
 
+## 0.35.1 · Los 21 issues de la 0.35.0
+
+**Placas de KiCad**
+
+- **Si abrís otro circuito mientras se lee una placa,** la lectura se descarta y se avisa. Antes sus cables podían reemplazar a los del circuito nuevo.
+- **Una placa actualizada queda por guardar** aunque el esquema sea el mismo. Antes la ventana se cerraba sin preguntar, y el archivo seguía con la placa anterior.
+- **Un archivo cortado se rechaza,** y la placa que había sigue en su lugar. Lo mismo con un esquema.
+- **Si una pista ya no está, su cable vuelve a ser ideal.** Las medidas que escribiste vos se quedan, y el Registro las nombra. También las de un proyecto guardado con la 0.35.0, que no dice de dónde salió cada una.
+- **El cobre que se toca por el borde está unido:** una pista, una vía u otra zona al costado de una zona. De paso, una placa grande se lee hasta 14 veces más rápido.
+- **Los pads de un mismo pin son una sola pieza.** Antes su orden en el archivo cambiaba la resistencia y podía inventar una sobrecarga.
+- **La corriente que admite un cable** sale del cobre de su capa y de su tramo más angosto, y es la misma que muestra la pestaña Placa.
+- **Una corriente continua** ya no aparece con componentes a 1 o 2 kHz en el campo.
+- **El CSV de la emisión** trae sus datos. Antes el nombre y el contenido estaban cambiados.
+
+**Análisis**
+
+- **Respuesta en frecuencia:** cada diodo y cada transistor responde según su propia temperatura, y con su resistencia por delante. Con mucha corriente, un diodo podía dar 70 dB de más o de menos. Ahora los diodos coinciden con ngspice, y los transistores quedan a alrededor de 1 dB.
+- **Ruido:** el de cada resistencia sale de lo que vale a esa temperatura, y cada pieza usa la suya. Se suman la ESR, los bobinados, los cables y las resistencias internas de los semiconductores.
+- **Fidelidad Máxima:** cada terminal se mide en su lugar. Antes `V(R1.1)` y `V(R1.2)` daban la tensión de la etiqueta de su red.
+- **Barridos en Detallada:** los defectos comunes de una pieza cambian con cada valor.
+- **Monte Carlo** mide la dispersión de los cortes sin redondearlos, y **Sensibilidad** muestra las tolerancias menores que 1 %.
+
+**Netlists de SPICE**
+
+- **Exportar** incluye la temperatura, los coeficientes de las resistencias y la fidelidad. De −20 a 127 °C, el punto de operación en ngspice es el de acá.
+- **Abrir:** el nodo interno de un subcircuito no se une con una red de afuera que se llame parecido. También se leen los coeficientes de temperatura, y un Schottky con tensión de ruptura conserva su caída directa.
+
+**Curva de una pieza**
+
+- **Un valor que el proyecto no admite** se rechaza al escribirlo. Antes entraba, y el proyecto dejaba de ser válido.
+- **Un punto imposible,** como la impedancia de un capacitor a 0 Hz, se explica en vez de confirmar un error infinito.
+- **En Detallada y Máxima** la curva tiene las mismas pérdidas que el cálculo, y dice cuáles son.
+- **Los puntos de VGS o VBE** de un transistor van en su propio gráfico, con su curva.
+- **Con Análisis y Curva abiertos,** un gráfico recortaba al otro.
+
+**Zener de más de 33 V**
+
+- Con el modelo físico no conducían nunca, y tampoco un LED de muchos volts. Ahora recortan a su tensión. Si un circuito tuyo tiene uno, su resultado cambia: en el ejemplo **Fuente flyback de red**, el pico del interruptor pasa de 351 a 306 V, porque su zener de 150 V ya trabaja.
+
+**Archivos**
+
+- **Un programa en ensamblador o en `.hex`** se guarda con su extensión. Antes quedaba `.asm.txt`.
+- **En Windows, guardar mientras otro programa lee el archivo,** como un antivirus o una copia en la nube, se reintenta durante dos segundos. Antes fallaba, y un guion pedido desde otra instancia podía quedar esperando para siempre.
+
+Corrige #38 a #58.
+
+## 0.35.0 · Programar el chip, y la placa dentro de la simulación
+
 Las placas se programan también en C y en ensamblador, la simulación tiene niveles de fidelidad, cada pieza muestra su curva y la placa de un proyecto de KiCad participa del cálculo.
 
 ## Programar el chip, y no solo la placa
