@@ -39,3 +39,32 @@ test('un ESP32 mueve sus pines por registros',()=>{
  const q=circuit({IO4:'A',IO5:'S'},[R('RA','A','GND'),{type:'pulse',ref:'V2',value:3.3,frequency:1000,duty:.5,pins:['S','GND']}],'void setup(){pinMode(4,OUTPUT);pinMode(5,INPUT);Serial.begin(115200);for(int i=0;i<3;i++){GPIO.out_w1ts=(1<<4);REG_WRITE(GPIO_OUT_W1TC_REG,BIT(4));}GPIO.enable1_w1ts.val=2;GPIO.out1_w1ts.val=2;Serial.println((GPIO.out1.val>>1)&1);delayMicroseconds(5);}void loop(){if((GPIO.in>>5)&1)GPIO.out_w1ts=BIT4;else GPIO.out_w1tc=BIT4;}',{type:'esp32',duration:.004});assert.equal(q.text,'1');near(q.gaps('RA').slice(1,4),[.1,.1,.1],.002);near(q.gaps('RA').slice(-2),[500,500],1);
  assert.throws(()=>{const {meta}=circuit({},[],'void setup(){REG_WRITE(0x3ff5f000,1);}void loop(){}',{type:'esp32',duration:.001});if(meta.runtimeError)throw Error(meta.runtimeError);},/no se simula/);
 });
+
+// ---- One by one, what a sketch with registers did not do like the library of Arduino ----
+const lines=q=>q.text.split('\n'),pwm=(body,more={})=>circuit({D9:'P'},[R('R1','P','GND')],`void setup(){${body}}void loop(){}`,{duration:.012,steps:600,...more});
+test('lo que se imprime sale entero aunque estén llegando datos (issue 120)',()=>{
+ const {project}=buildProject({name:'Serie',parts:[{type:'dc',ref:'V1',value:5,pins:['VCC','GND']},{type:'arduino',ref:'U1',pins:{'5V':'VCC',GND:'GND'}}]}),u=project.components.find(c=>c.ref==='U1');u.firmware='void setup(){Serial.begin(115200);GPIOR0=1;Serial.println("1234567890");Serial.println("fin");}void loop(){}';
+ for(const serialInput of ['xx','x','']){u.serialInput=serialInput;const r=simulate(project,{mode:'transient',duration:.03,steps:300,semiconductors:'physical',integration:'gear2',timestep:'adaptive',initialConditions:'zero'});assert.equal(r.readings[u.id].meta.serialOutput.replaceAll('\r','').trim(),'1234567890\nfin',`con «${serialInput}»`);}
+});
+test('Serial.flush termina con las interrupciones cortadas (issue 121)',()=>says('void setup(){Serial.begin(115200);GPIOR0=1;noInterrupts();Serial.println("1234567890");Serial.flush();interrupts();Serial.println("fin");}void loop(){}','1234567890\nfin'));
+test('cada chip tiene sus referencias del conversor (issue 122)',()=>{
+ const q=circuit({A0:'S'},[{type:'dc',ref:'V2',value:1,pins:['S','GND']}],'void setup(){Serial.begin(115200);analogReference(INTERNAL1V1);Serial.println(analogRead(A0));Serial.println(ADMUX,HEX);analogReference(INTERNAL2V56);Serial.println(analogRead(A0));Serial.println(ADMUX,HEX);}void loop(){}',{type:'arduinomega'}),[a,b,c,d]=lines(q);near([+a,+c],[930,400],4);assert.deepEqual([b,d],['80','C0']);
+});
+test('la EEPROM tarda lo suyo, y micros() lo sabe (issues 123 y 124)',()=>{
+ const run=body=>lines(circuit({},[],`#include <EEPROM.h>\nvoid setup(){Serial.begin(115200);TCCR1A=0;TCCR1B=2;TCNT1=0;unsigned long t=micros();for(int i=0;i<5;i++)${body};unsigned int ticks=TCNT1;unsigned long dt=micros()-t;Serial.println(ticks/2);Serial.println(dt);}void loop(){}`,{duration:.04,steps:400})).map(Number);
+ // Each write waits for the one before it: five of them are four waits of 3.4 ms.
+ const [a,b]=run('EEPROM.write(0,i)');near([a],[13600],250);near([a],[b],60);assert.ok(run('EEPROM.update(0,i)')[0]>13300);assert.ok(run('EEPROM.update(0,255)')[0]<100,'lo que ya está no se escribe');
+});
+test('analogReadResolution vale con registros (issue 125)',()=>{for(const more of ['GPIOR0=1;',''])near([Number(circuit({A0:'S'},[{type:'dc',ref:'V2',value:2.5,pins:['S','GND']}],`void setup(){Serial.begin(115200);${more}analogReadResolution(8);Serial.println(analogRead(A0));}void loop(){}`).text)],[128],1);});
+test('avr/power.h apaga y prende cada módulo en su registro (issue 126)',()=>{
+ says('#include <avr/power.h>\nvoid setup(){Serial.begin(115200);power_adc_disable();Serial.println(PRR,BIN);power_adc_enable();Serial.println(PRR,BIN);power_timer1_disable();power_spi_disable();Serial.println(PRR,HEX);}void loop(){}','1\n0\nC');
+ says('#include <avr/power.h>\nvoid setup(){Serial.begin(115200);power_usart1_disable();power_timer3_disable();Serial.print(PRR0,HEX);Serial.print(" ");Serial.println(PRR1,HEX);}void loop(){}','0 9',.1,{type:'arduinomega'});
+});
+test('analogWriteResolution vale con registros, y analogWriteFreq se avisa (issue 127)',()=>{
+ for(const more of ['GPIOR0=1;','']){const [on,off]=pwm(more+'analogWriteResolution(10);analogWrite(9,512);').gaps('R1').slice(2);assert.ok(Math.abs(Math.min(on,off)/(on+off)-.5)<.02,`${on} y ${off}`);}
+ const q=pwm('GPIOR0=1;analogWriteFreq(1000);analogWrite(9,128);');assert.match(q.r.warnings.join('\n'),/analogWriteFreq/);
+});
+test('digitalToggle saca el pin del PWM, como digitalWrite (issue 128)',()=>{
+ for(const more of ['GPIOR0=1;','']){const {project}=buildProject({name:'PWM',parts:[{type:'dc',ref:'V1',value:5,pins:['VCC','GND']},{type:'arduino',ref:'U1',pins:{'5V':'VCC',GND:'GND',D9:'P'}},R('R1','P','GND')]}),id=ref=>project.components.find(c=>c.ref===ref).id;project.components.find(c=>c.ref==='U1').firmware=`void setup(){${more}analogWrite(9,128);digitalToggle(9);}void loop(){}`;
+  const r=simulate(project,{mode:'transient',duration:.012,steps:600,semiconductors:'physical',integration:'gear2',timestep:'adaptive',initialConditions:'zero',captureEvents:true}),level=r.series.at(-1).readings[id('R1')].voltage;assert.ok(level>4.5,`${more} ${level}`);assert.ok(r.series.filter(s=>s.time>.002).every(s=>s.readings[id('R1')].voltage>4.5),'queda quieto');}
+});

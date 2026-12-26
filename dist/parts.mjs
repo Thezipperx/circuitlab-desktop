@@ -43,15 +43,16 @@ export const findPart=(type,part)=>partsFor(type).find(item=>item.part===part)||
 // starts from there.
 export const slowFields=['junctionCapacitance','cje','cjc','transitTime','reverseTransitTime','cgs','cgd','delay','storageTime','tailTime','responseTime'];
 // Numeric parameters a part may set, for import validation.
-export const partFields=['saturationCurrent','ideality','seriesResistance','slewRate','esr','coreSaturation','windingResistance','tolerance','shield',...slowFields];
+export const partFields=['saturationCurrent','ideality','seriesResistance','slewRate','esr','coreSaturation','windingResistance','tolerance','shield','icHeld',...slowFields];
 /** How a coil is closed, and what part of its energy stays outside of it: that is the field that comes out of it. */
 export const coilShields=[['Sin dato: semiblindado',.05],['Abierto, sin blindaje',.35],['Blindado',.01],['Toroidal',.003]];
 /** What can be set by hand to make a component as real as it is wanted; zero, or nothing, is the ideal one. */
 const charge=[['transitTime','Tiempo de tránsito: carga que guarda al conducir (s, 0 = corta al instante)','s']],esr=[['esr','Resistencia serie, ESR (Ω, 0 = ideal)','Ω']],gate=[['cgs','Capacidad puerta–fuente (F)','F'],['cgd','Capacidad puerta–drenador (F)','F']],base=[['transitTime','Tiempo de tránsito directo (s, 0 = ideal)','s'],['reverseTransitTime','Tiempo de tránsito inverso: demora en cortar (s, 0 = ideal)','s']];
 const wait=[['delay','Retardo al empezar (s)','s']];
 const core=[['shield','Núcleo: el campo que sale de la bobina','',coilShields.map(([name])=>name)]];
+const kept=[['icHeld','Al empezar desde el punto de operación','',['Con la carga que resulte','Con su tensión inicial']]];
 const spread=[['tolerance','Tolerancia (%, 0 = la que diga el análisis)','']];
-export const realInputs={resistor:[['temperatureCoefficient','Coeficiente de temperatura (ppm/°C)',''],...spread],pot:spread,ac:wait,pulse:wait,clock:wait,funcgen:wait,isource:wait,pwl:wait,diode:charge,schottky:charge,zener:charge,npn:base,pnp:base,nmos:gate,pmos:gate,capacitor:[...esr,...spread],electrolytic:[...esr,...spread],inductor:[...spread,['windingResistance','Resistencia del bobinado (Ω, 0 = ideal)','Ω'],['coreSaturation','Corriente en que satura el núcleo (A, 0 = no satura)','A'],...core],transformer:core,comparator:[['delay','Retardo (s, 0 = al instante)','s']],opamp:[['slewRate','Velocidad de respuesta (V/s, 0 = sin límite)','']]};
+export const realInputs={resistor:[['temperatureCoefficient','Coeficiente de temperatura (ppm/°C)',''],...spread],pot:spread,ac:wait,pulse:wait,clock:wait,funcgen:wait,isource:wait,pwl:wait,diode:charge,schottky:charge,zener:charge,npn:base,pnp:base,nmos:gate,pmos:gate,capacitor:[...esr,...kept,...spread],electrolytic:[...esr,...kept,...spread],inductor:[...spread,['windingResistance','Resistencia del bobinado (Ω, 0 = ideal)','Ω'],['coreSaturation','Corriente en que satura el núcleo (A, 0 = no satura)','A'],...core],transformer:core,comparator:[['delay','Retardo (s, 0 = al instante)','s']],opamp:[['slewRate','Velocidad de respuesta (V/s, 0 = sin límite)','']]};
 /** What else says how a part behaves. Nobody has to write it: a commercial model or a netlist brings it, and without it the part
  * is the usual one for its value. */
 const junction=[['saturationCurrent','Corriente de saturación (A)','A'],['ideality','Factor de idealidad',''],['seriesResistance','Resistencia serie (Ω)','Ω'],['junctionCapacitance','Capacidad de la juntura (F)','F']],bipolar=[['cje','Capacidad base–emisor (F)','F'],['cjc','Capacidad base–colector (F)','F']],resting=[['dcValue','Valor en el punto de operación',''],],charged=[['ic','Tensión inicial (V)','V']];

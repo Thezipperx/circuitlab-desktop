@@ -28,6 +28,7 @@ const OPEN_PART=1e-9;
 // How a stamp enters the equations, and what changes a conductance from one step to the next.
 const CONDUCT=1,CURRENT=2,CORE=3,DIODE=4,ZENER=5,BJT=6,MOS=7,MODEL=8,BROKEN=9;
 const FIXED=0,CABLE=1,CAPACITOR=2,COIL=3,NOISE=4;
+const HOLD=1e6; // what keeps a capacitor at its first voltage while the rest of the circuit settles, in siemens
 // How a part is read.
 const IDLE=0,RESISTANCE=1,SWITCH=2,SUPPLY=3,SOURCE=4,CAPACITY=5,WINDING=6,RECTIFIER=7,REGULATOR=8,LOGIC=9,GATE=10,DIVIDER=11,BIPOLAR=12,CHANNEL=13,OUTSIDE=14,CHIP=15; // up to REGULATOR, one current from the first terminal to the second
 const readAs=new Map(Object.entries({resistor:RESISTANCE,ldr:RESISTANCE,thermistor:RESISTANCE,fuse:RESISTANCE,lamp:RESISTANCE,switch:SWITCH,button:SWITCH,current:SOURCE,logic:LOGIC,capacitor:CAPACITY,electrolytic:CAPACITY,inductor:WINDING,diode:RECTIFIER,schottky:RECTIFIER,led:RECTIFIER,zener:REGULATOR,pot:DIVIDER,npn:BIPOLAR,pnp:BIPOLAR,nmos:CHANNEL,pmos:CHANNEL,emi:OUTSIDE,opamp:GATE,comparator:GATE}));
@@ -122,7 +123,7 @@ export class FlatCircuit{
     case RESISTANCE:conduct(p,n,1/part.resistance,this.exposed.has(part)?CABLE:FIXED,index,part);break;
     case DIVIDER:conduct(p,z,1/(c.value*share(c)));conduct(z,n,1/(c.value*(1-share(c))));break;
     case SWITCH:conduct(p,n,c.value?1000:1e-12);break;
-    case CAPACITY:if(!dc)conduct(p,n,0,CAPACITOR,charge[index],part);break;
+    case CAPACITY:if(!dc)conduct(p,n,0,CAPACITOR,charge[index],part);else if(part.held!==null){conduct(p,n,HOLD);ops.at(-1).j=-HOLD*part.held;}break;
     case WINDING:if(dc)conduct(p,n,part.winding?1/part.winding:1e6);else if(part.core)plain(CORE);else conduct(p,n,0,COIL,charge[index],part);break;
     case SOURCE:plain(CURRENT);break;
     case RECTIFIER:plain(DIODE);break;
@@ -140,7 +141,7 @@ export class FlatCircuit{
   }
   const list=pick=>Int32Array.from(ops,pick);
   this.kind=Uint8Array.from(ops,o=>o.kind);this.opP=list(o=>o.p);this.opN=list(o=>o.n);this.opZ=list(o=>o.z);this.who=list(o=>o.index);this.owner=list(o=>o.owner);
-  this.g=Float64Array.from(ops,o=>o.g);this.j=new Float64Array(ops.length);this.slots=new Int32Array(4*ops.length).fill(-1);
+  this.g=Float64Array.from(ops,o=>o.g);this.j=Float64Array.from(ops,o=>o.j||0);this.slots=new Int32Array(4*ops.length).fill(-1);
   this.moving=ops.flatMap((o,at)=>o.rule===FIXED?[]:[{at,rule:o.rule,index:o.index,what:o.what}]);
   this.arranged=true;
  }
@@ -362,7 +363,7 @@ export class FlatCircuit{
     case SOURCE:I=parts[i].c.value;break;
     case SUPPLY:I=x[unknown[i]];break;
     case CAPACITY:{
-     if(dc){charges.rest(k,v);break;}const {c,esr}=parts[i];
+     const {c,esr,held}=parts[i];if(dc){if(held!==null)I=HOLD*(v-held);charges.rest(k,v);break;}
      if(esr){I=c.value*(alpha[k]*v+beta[k])/(1+alpha[k]*c.value*esr);charges.accept(k,v-esr*I);}else{I=c.value*(alpha[k]*v+beta[k]);charges.accept(k,v);}break;
     }
     case WINDING:{

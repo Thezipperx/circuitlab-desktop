@@ -23,14 +23,16 @@ export const same=(a,b)=>a===b||a.k===b.k&&(a.k==='i'?a.size===b.size&&a.u===b.u
 /** How the machine keeps a value of a type: the same number is in the operand of its instructions. */
 export const CLASS={none:0,i16:1,u16:2,i32:3,u32:4,i64:5,u64:6,f32:7,i8:8,u8:9,bool:10,f64:0};
 export const classOf=t=>t.k==='p'||t.k==='fn'?t.size===2?CLASS.u16:CLASS.u32:t.k==='f'?t.size===4?CLASS.f32:CLASS.f64:t.bool?CLASS.bool:t.size===1?t.u?CLASS.u8:CLASS.i8:t.size===2?t.u?CLASS.u16:CLASS.i16:t.size===4?t.u?CLASS.u32:CLASS.i32:t.u?CLASS.u64:CLASS.i64;
+/** Whether a value counts as true: everything that is not zero, and NaN is not. */
+export const holds=v=>v?true:v!==v;
 /** Brings a number to what a class can hold. */
 export function wrap(v,c){
- switch(c){case 0:return v;case 1:return v<<16>>16;case 2:return v&65535;case 3:return v|0;case 4:return v>>>0;case 5:return BigInt.asIntN(64,v);case 6:return BigInt.asUintN(64,v);case 7:return Math.fround(v);case 8:return v<<24>>24;case 9:return v&255;case 10:return v?1:0;}
+ switch(c){case 0:return v;case 1:return v<<16>>16;case 2:return v&65535;case 3:return v|0;case 4:return v>>>0;case 5:return BigInt.asIntN(64,v);case 6:return BigInt.asUintN(64,v);case 7:return Math.fround(v);case 8:return v<<24>>24;case 9:return v&255;case 10:return holds(v)?1:0;}
 }
 const wide=c=>c===5||c===6,real=c=>c===0||c===7;
 /** From a value of one class to another one, as a cast of C. */
 export function convert(v,from,to){
- if(from===to)return v;if(to===10)return v?1:0;if(real(to))return wrap(Number(v),to);
+ if(from===to)return v;if(to===10)return holds(v)?1:0;if(real(to))return wrap(Number(v),to);
  if(wide(to))return wrap(typeof v==='bigint'?v:BigInt(Number.isFinite(v)?Math.trunc(v):0),to);
  if(typeof v==='bigint')v=Number(BigInt.asIntN(32,v));else if(real(from)){if(!Number.isFinite(v))v=0;v=Math.trunc(v);
   // What does not fit is left at the end, as the libraries of these chips do.

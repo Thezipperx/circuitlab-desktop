@@ -24,10 +24,10 @@ export class EspCMachine extends CMachine{
   // The slow memory goes on through a deep sleep; its last part, also through the other resets.
   this.slow=new Uint8Array(8192);if(program.memory.kept.at>KEPT+LASTING||program.memory.lasting.at>KEPT+8192)throw Error('Las variables RTC no entran: hay 8 KB');for(const w of program.writes)if(w.where==='kept'||w.where==='lasting')this.slow.set(w.bytes,w.at-KEPT);this.units.answered=(s,need,code)=>this.converted(s,need,code);
  }
- start(more={}){const s={cycle:0,next:Infinity,stop:false,error:null,check:0,asleep:false,deep:0,restarts:0,wokenBy:0,wokenPins:0,rtc:this.slow.slice()};this.units.start(s,more);this.boot(s);return s;}
+ start(more={}){const s={cycle:0,next:Infinity,stop:false,error:null,check:0,asleep:false,deep:0,restarts:0,wokenBy:0,wokenPins:0,held:null,rtc:this.slow.slice()};this.units.start(s,more);this.boot(s);return s;}
  /** What is new each time that the chip starts. */
  boot(s){
-  Object.assign(s,{m:this.image.slice(),heap:[],token:0,tasks:[],now:-1,v:null,objects:[],calls:[],locked:0,inIsr:false,yields:false,woken:false,resched:true,rotate:false,wakeAt:Infinity,later:Infinity,turns:0,isr:{},isrAll:null,isrService:false,status:[0,0],service:{},random:0,series:null,rested:s.cycle,again:false,bootAt:s.cycle,sleep:null,least:Infinity,line:[],lineAt:0,loose:false,blocking:false,logs:{'*':3},legacy:null,fades:false,i2cs:null,buses:null,kept:null,wakes:null,wakePins:null,nvs:false,idleStack:0});
+  Object.assign(s,{m:this.image.slice(),heap:[],token:0,tasks:[],now:-1,v:null,objects:[],calls:[],locked:0,inIsr:false,yields:false,woken:false,resched:true,rotate:false,wakeAt:Infinity,later:Infinity,turns:0,isr:{},isrAll:null,isrService:false,status:[0,0],service:{},random:0,series:null,rested:s.cycle,again:false,bootAt:s.cycle,sleep:null,least:Infinity,line:[],lineAt:0,loose:false,blocking:false,logs:{'*':3},legacy:null,fades:false,i2cs:null,buses:null,claims:{},wakes:null,wakePins:null,nvs:false,idleStack:0});
   this.task(s,this.main,'main',3584,1,[]);
  }
  restart(s,cause){const {text,ee,notes,watch,ext,heard,cycle,rtc,typed}=s;this.units.start(s,{eeprom:ee,watch,cause});Object.assign(s,{text,ext,heard,notes,rtc,typed,typedAt:cycle,asleep:false,deep:0});if(cause!==8){s.rtc=this.slow.slice();s.rtc.set(rtc.subarray(LASTING),LASTING);s.wokenBy=0;s.wokenPins=0;}this.boot(s);s.restarts+=cause===8?0:1;s.edge=cycle;s.stop=true;s.again=true;}
@@ -136,7 +136,7 @@ export class EspCMachine extends CMachine{
  quiet(s,key){const n=s.timers.findIndex(t=>t?.key===key);if(n>=0){this.units.set(s,'timers',n,null);this.units.schedule(s);}}
  sounds(s,key){return !!s.timers.find(t=>t?.key===key)?.on;}
  collect(s,port){
-  let u=s.uarts[port];if(!u?.driver||!u.got.length)return;this.quiet(s,'quiet'+port);const {got}=u,lost=u.ring.length+got.length>u.size;u=this.units.set(s,'uarts',port,{...u,ring:[...u.ring,...got].slice(0,u.size),got:[]});if(lost)this.note(s,`UART${port}: se perdieron datos, porque nadie los leyó a tiempo.`);
+  let u=s.uarts[port];if(!u?.driver||!u.got.length)return;this.quiet(s,'quiet'+port);const {got}=u,lost=u.ring.length+got.length>u.keeps;u=this.units.set(s,'uarts',port,{...u,ring:[...u.ring,...got].slice(0,u.keeps),got:[]});if(lost)this.note(s,`UART${port}: se perdieron datos, porque nadie los leyó a tiempo.`);
   if(u.queueHandle)this.post(s,u.queueHandle,[...this.words([lost?2:0,got.length]),1,0,0,0]);
   for(;;){const t=this.waiting(s,on=>on.kind==='uart'&&on.port===port);u=s.uarts[port];if(!t||u.ring.length<t.on.need)break;const {on}=t;this.put(s,on.to,u.ring.slice(0,on.need));this.units.set(s,'uarts',port,{...u,ring:u.ring.slice(on.need)});this.ready(s,t.id,on.need);}
   if(port===0)this.again(s,on=>on.kind==='console');
@@ -154,7 +154,7 @@ export class EspCMachine extends CMachine{
  // ---- Sleep: the whole chip stops until its time comes, or a pin wakes it ----
  fallAsleep(s,deep,until,tests){
   const {units}=this;s.sleep={deep,until,tests};s.asleep=true;s.deep=deep?3:1;s.again=true;
-  if(deep){Object.assign(s,{ledc:{timers:[],channels:[]},ledcDue:Infinity,uarts:[],i2c:[],spi:[],waves:[],timers:[],listens:{},dac:s.dac.map(()=>null)});const wakes=new Set(tests.flatMap(t=>t.pins));for(let n=0;n<this.chip.count;n++)if(!s.kept?.[n]){s.from[n]=-1;units.configure(s,n,0,wakes.has(n)?0xff&~(UP|DOWN|IN):0xff);}}
+  if(deep){Object.assign(s,{ledc:{timers:[],channels:[]},ledcDue:Infinity,uarts:[],i2c:[],spi:[],waves:[],timers:[],listens:{},dac:s.dac.map(()=>null)});const wakes=new Set(tests.flatMap(t=>t.pins));for(let n=0;n<this.chip.count;n++){s.from[n]=-1;units.configure(s,n,0,wakes.has(n)?0xff&~(UP|DOWN|IN):0xff);}}
   else s.ledc={...s.ledc,timers:s.ledc.timers.map(t=>t&&t.paused===undefined?{...t,paused:s.cycle,slept:true}:t)};
   for(const t of tests)for(const n of t.pins)s.heard[n>>3]|=1<<(n&7);units.schedule(s);this.drawn(s);
  }

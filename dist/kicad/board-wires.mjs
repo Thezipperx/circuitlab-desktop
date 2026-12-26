@@ -3,7 +3,7 @@
 // the board has between their pads, as close as the ways of the drawing allow.
 import {pins} from '../catalog.mjs';
 import {topology} from '../engine.mjs';
-import {TRACK,validateCable,idealWires} from '../cables.mjs';
+import {TRACK,validateCable,idealWires,trackLimit} from '../cables.mjs';
 import {BoardTracks,ResistiveNet,PLATING} from './tracks.mjs';
 const COPPER=1.75e-8; // Ω·m at 20 °C
 const PULL=.003; // how much it costs to a wire to be longer or shorter than it is drawn, next to an error of 100 %
@@ -66,10 +66,10 @@ export function wiresFromBoard(project,board,{tracks=new BoardTracks(board),fast
   const list=[...ports].filter(([k])=>index.has(k)),n=list.length,jumps=n<=45?Array.from({length:n},(_,k)=>k+1):[1,2,3,5,8,13,21,34,55,89].filter(k=>k<n),links=parts.filter(p=>p.a!==p.b);if(n<2||!links.length)continue;
   const boardSide=list.map(([,l])=>{const b=new Float64Array(network.count);for(const i of l)b[i]+=1/l.length;const v=network.solve(b);return {v,flow:Float64Array.from(network.flows(v)),at:l[0]};}),pairs=[];
   for(let i=0;i<n;i++)for(const jump of jumps){const j=i+jump;if(j>=n)break;const A=boardSide[i],B=boardSide[j];if(network.cluster[A.at]!==network.cluster[B.at]){const pin=k=>{const t=known.find(t=>t.spot===list[k][0]);return `${t.ref}.${Number(t.id.split(':').at(-1))+1}`;},pair=`${pin(i)} con ${pin(j)}`;if(!report.apart.includes(pair))report.apart.push(pair);continue;}
-   // Of the way between two pads: how long it is, in copper of which thickness, the smallest section on it, and how far it is from the
-   // plane that it has below.
-   let resistance=0,length=0,thin=Infinity,over=0,far=0;const metal=new Map();for(let e=0;e<pieces.length;e++){const f=Math.abs(A.flow[e]-B.flow[e]);if(f<1e-6)continue;const p=pieces[e];resistance+=f*f*p.resistance;length+=f*p.length;if(p.track!==undefined){const h=tracks.above(p);if(h){over+=f*p.length;far+=f*p.length*h;}}const thick=p.via===undefined?board.layers[p.from].thickness:PLATING;if(p.via===undefined)metal.set(thick,(metal.get(thick)||0)+f*p.length);if(f>.5&&p.width*thick<thin)thin=p.width*thick;}
-   if(resistance>0)pairs.push({i,j,resistance,length:Math.max(length,.01),thin,metal,height:over>length*.6?far/over:0});}
+   // Of the way between two pads: how long it is, in copper of which thickness, how far it is from the plane that it has below, and the
+   // current that takes the first of its tracks to its limit, with the section of that one: where the way divides, each one has a part.
+   let resistance=0,length=0,thin=Infinity,most=Infinity,over=0,far=0;const metal=new Map();for(let e=0;e<pieces.length;e++){const f=Math.abs(A.flow[e]-B.flow[e]);if(f<1e-6)continue;const p=pieces[e];resistance+=f*f*p.resistance;length+=f*p.length;if(p.track!==undefined){const h=tracks.above(p);if(h){over+=f*p.length;far+=f*p.length*h;}}const thick=p.via===undefined?board.layers[p.from].thickness:PLATING;if(p.via===undefined)metal.set(thick,(metal.get(thick)||0)+f*p.length);if(p.track!==undefined||f>.5){const limit=trackLimit(p.width*thick)/f;if(limit<most){most=limit;thin=p.width*thick;}}}
+   if(resistance>0)pairs.push({i,j,resistance,length:Math.max(length,.01),thin,most,metal,height:over>length*.6?far/over:0});}
   if(!pairs.length)continue;
   // What each wire is worth: first as long as it is drawn, and then what the pairs say.
   const drawn=new ResistiveNet(index.size,links.map(p=>({a:p.a,b:p.b,resistance:p.drawn}))),loops=links.length-(index.size-drawn.clusters)>0,middle=v=>v.sort((a,b)=>a-b)[v.length>>1];
@@ -80,10 +80,10 @@ export function wiresFromBoard(project,board,{tracks=new BoardTracks(board),fast
   for(let turn=0;turn<(loops?10:1);turn++){const before=r;r=fitPositive(kept.map(k=>rows[k].map(([e,f])=>[e,f*f])),targets,weights,r);if(!loops||r.every((v,e)=>Math.abs(v/before[e]-1)<.01))break;rows=ways(new ResistiveNet(index.size,links.map((p,e)=>({a:p.a,b:p.b,resistance:r[e]}))));}
   // The section of each one is that of the ways that go through it, all along; its thickness, that of the copper where they are the longest,
   // and its length, the one that gives its resistance.
-  const thin=links.map(()=>0),used=new Uint8Array(links.length),sums=links.map(()=>[0,0,0,0]),metals=links.map(()=>new Map());for(const k of kept){const p=pairs[k],section=COPPER*p.length*1e3/p.resistance;for(const [e,f]of rows[k])if(f>.25){used[e]=1;thin[e]=Math.max(thin[e],p.thin);const s=sums[e],w=f*r[e]*f/p.resistance;s[0]+=w*Math.log(section);s[1]+=w;s[2]+=w*p.height;s[3]+=p.height?w:0;for(const [thick,l]of p.metal)metals[e].set(thick,(metals[e].get(thick)||0)+w*l/p.length);}}
+  const thin=links.map(()=>0),most=links.map(()=>0),used=new Uint8Array(links.length),sums=links.map(()=>[0,0,0,0]),metals=links.map(()=>new Map());for(const k of kept){const p=pairs[k],section=COPPER*p.length*1e3/p.resistance;for(const [e,f]of rows[k])if(f>.25){used[e]=1;thin[e]=Math.max(thin[e],p.thin);most[e]=Math.max(most[e],p.most*f);const s=sums[e],w=f*r[e]*f/p.resistance;s[0]+=w*Math.log(section);s[1]+=w;s[2]+=w*p.height;s[3]+=p.height?w:0;for(const [thick,l]of p.metal)metals[e].set(thick,(metals[e].get(thick)||0)+w*l/p.length);}}
   kept.forEach((k)=>{const now=rows[k].reduce((s,[e,f])=>s+f*f*r[e],0);square+=((now-pairs[k].resistance)/Math.max(pairs[k].resistance,biggest*.2))**2;count++;});
   let some=false;
-  links.forEach((p,e)=>{if(!used[e])return;const [log,w,far,covered]=sums[e],[thickness]=[...metals[e]].sort((a,b)=>b[1]-a[1]||b[0]-a[0])[0]||[board.layers[0].thickness],width=Number(Math.max(.05,Math.min(200,Math.exp(log/w)/thickness)).toPrecision(4)),length=Math.max(.01,r[e]*width*thickness/(COPPER*1e3)),least=thin[e]/thickness<width*.98?thin[e]/thickness:0;p.cable=validateCable({kind:TRACK,board:1,length:Number((length/1000).toPrecision(4)),width,thickness,height:covered>w/2?Number((far/covered).toPrecision(4)):0,fast,...(least?{narrow:Number(least.toPrecision(4))}:{})});some=true;});
+  links.forEach((p,e)=>{if(!used[e])return;const [log,w,far,covered]=sums[e],[thickness]=[...metals[e]].sort((a,b)=>b[1]-a[1]||b[0]-a[0])[0]||[board.layers[0].thickness],width=Number(Math.max(.05,Math.min(200,Math.exp(log/w)/thickness)).toPrecision(4)),length=Math.max(.01,r[e]*width*thickness/(COPPER*1e3)),least=thin[e]/thickness<width*.98?thin[e]/thickness:0,limit=Number.isFinite(most[e])&&Math.abs(most[e]/trackLimit((least||width)*thickness)-1)>.02?Number(most[e].toPrecision(4)):0;p.cable=validateCable({kind:TRACK,board:1,length:Number((length/1000).toPrecision(4)),width,thickness,height:covered>w/2?Number((far/covered).toPrecision(4)):0,fast,...(least?{narrow:Number(least.toPrecision(4))}:{}),...(limit?{limit}:{})});some=true;});
   if(!some)continue;report.nets++;
   for(const p of parts){if(!changed.has(p.wire.id))changed.set(p.wire.id,[]);changed.get(p.wire.id).push(p);}
  }

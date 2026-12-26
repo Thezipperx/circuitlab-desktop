@@ -27,8 +27,8 @@ function trackMetre({length,width,thickness,height}){
 }
 /** The current that heats an outer track 20 °C, by the formula of IPC-2221. */
 export const trackLimit=section=>.048*20**.44*(section/MIL**2)**.725;
-export function cableModel({length,section,kind=0,width,thickness,height=0,narrow}){
- if(kind===TRACK){const t=trackMetre({length,width,thickness,height});return {resistance:COPPER*length/(section*1e-6),inductance:t.inductance*length,capacitance:t.capacitance*length,loop:t.loop*length,surface:t.surface*length,limit:trackLimit(narrow?narrow*thickness:section)};}
+export function cableModel({length,section,kind=0,width,thickness,height=0,narrow,limit}){
+ if(kind===TRACK){const t=trackMetre({length,width,thickness,height});return {resistance:COPPER*length/(section*1e-6),inductance:t.inductance*length,capacitance:t.capacitance*length,loop:t.loop*length,surface:t.surface*length,limit:limit??trackLimit(narrow?narrow*thickness:section)};}
  const t=perMetre[kind];return {resistance:COPPER*length/(section*1e-6),inductance:t.inductance*length,capacitance:t.capacitance*length,loop:t.loop*length,surface:t.surface*length,limit:ampacity(section)};
 }
 /** Checks the data of a real cable that comes from a file or from a field. */
@@ -41,9 +41,10 @@ export function validateCable(cable){
   if(!Number.isFinite(width)||width<.01||width>1000)throw Error('El ancho de una pista va de 0.4 mil (0.01 mm) a 1 m.');
   if(!Number.isFinite(thickness)||thickness<.001||thickness>5)throw Error('El grosor del cobre va de 0.001 a 5 mm.');
   if(!Number.isFinite(height)||height<0||height>100)throw Error('La distancia al plano de masa va de 0 (no hay) a 100 mm.');
-  // What was read on a board is not equally wide all along: its narrowest part is the one that limits the current.
-  const {narrow}=cable;if(narrow!==undefined&&(!Number.isFinite(narrow)||narrow<.01||narrow>width))throw Error('La parte más angosta de una pista no puede ser más ancha que ella.');
-  return {length,section:Number((width*thickness).toPrecision(12)),kind,fast:fast?1:0,width,thickness,height,...(narrow!==undefined?{narrow}:{}),...(cable.board?{board:1}:{})}; // `board`: its measures were read there, and not written by somebody
+  // What was read on a board is not equally wide all along: its narrowest part is the one that limits the current. When it divides into
+  // several tracks, `limit` says up to which current none of them has too much.
+  const {narrow,limit}=cable;if(limit!==undefined&&(!Number.isFinite(limit)||limit<=0||limit>1e6))throw Error('La corriente que admite una pista no es válida.');if(narrow!==undefined&&(!Number.isFinite(narrow)||narrow<.01||narrow>width))throw Error('La parte más angosta de una pista no puede ser más ancha que ella.');
+  return {length,section:Number((width*thickness).toPrecision(12)),kind,fast:fast?1:0,width,thickness,height,...(narrow!==undefined?{narrow}:{}),...(limit!==undefined?{limit}:{}),...(cable.board?{board:1}:{})}; // `board`: its measures were read there, and not written by somebody
  }
  if(!Number.isFinite(length)||length<.001||length>10000)throw Error('El largo del cable va de 1 mm a 10 km.');
  if(!Number.isFinite(section)||section<.01||section>400)throw Error('La sección del cable va de 0.01 a 400 mm².');

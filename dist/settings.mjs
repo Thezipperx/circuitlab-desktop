@@ -18,7 +18,8 @@ export function normalizeSimulation(input={}){
   else out[key]=Number.isFinite(v)&&Math.abs(v)<=1e12?v:fallback;
  }
  if(!(out.duration>0&&out.duration<=10))out.duration=.02;if(!Number.isInteger(out.steps)||out.steps<2||out.steps>2000)out.steps=400;
- out.mathExpression=typeof input.mathExpression==='string'&&input.mathExpression?input.mathExpression.slice(0,120):'A*B';
+ // One that is too long to be worked out stays as it was written: cut, it would be another formula.
+ out.mathExpression=typeof input.mathExpression==='string'&&input.mathExpression?input.mathExpression.slice(0,4000):'A*B';
  if(!(out.temperature>=-55&&out.temperature<=175))out.temperature=27;
  for(const key of ['channelA','channelB','channelC','channelD'])out[key]=typeof input[key]==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,24}$/.test(input[key])?input[key]:'';
  for(const key of ['signalA','signalB','signalC','signalD'])if(input[key]!==undefined)out[key]=normalizeSignal(input[key]);

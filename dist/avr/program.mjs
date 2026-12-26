@@ -17,7 +17,7 @@ export function compileMachine(source,board,language,{clock,libraries=[]}={}){
  const chip=chipOf(board);if(!chip||!['c','asm','hex'].includes(language))throw Error('Esa placa no se programa de esa manera.');
  const text=String(source),identity=`${language}:${board}:${hashOf(text+libraries.map(l=>l.name+l.source).join())}:${text.length}:${clock||''}`;
  if(language==='c'){const {machine,program,used,room}=compileForAvr(text,board,{clock,libraries});return programFor(board,machine,{identity,language,source:text,ram:used,room,warnings:program.warnings,lineOf:pc=>machine.lineOf(pc)});}
- const built=language==='asm'?assemble(text,board):readHex(text,chip.flash),{flash,size,lines,...more}=built;
+ const built=language==='asm'?assemble(text,board,{clock}):readHex(text,chip.flash),{flash,size,lines,...more}=built;
  return machineFor(board,flash,{clock:clock||chip.clock,identity,language,size,source:text,...more,lines,lineOf:pc=>lines?.get(pc)??0});
 }
 const ledOf=board=>({attiny85:['B',1],arduinomega:['B',7],arduinomicro:['C',7]}[board]||['B',5]);

@@ -56,6 +56,6 @@ test('una placa que cambia queda por guardar aunque el esquema sea el mismo (iss
  let finish;f.api.saveProject=()=>new Promise(done=>{finish=done;});const saving=f.session.save();board={copper:{name:'C'}};finish({name:'x.circuitlab'});await saving;assert.equal(f.session.dirty,true);
 });
 test('lo que se edita mientras otro escribe el archivo sigue sin guardar',()=>{
- const f=fixture();assert.equal(f.session.hand().name,'Prueba');f.project().name='Editado';f.session.wrote({name:'x.circuitlab',path:'x'});assert.equal(f.session.dirty,true);assert.equal(f.session.file.path,'x');
- f.session.hand();f.session.wrote({name:'x.circuitlab',path:'x'});assert.equal(f.session.dirty,false);
+ const f=fixture(),{document,ticket}=f.session.hand();assert.equal(document.name,'Prueba');f.project().name='Editado';assert.equal(f.session.wrote({name:'x.circuitlab',path:'x'},ticket),true);assert.equal(f.session.dirty,true);assert.equal(f.session.file.path,'x');
+ f.session.wrote({name:'x.circuitlab',path:'x'},f.session.hand().ticket);assert.equal(f.session.dirty,false);
 });

@@ -124,6 +124,8 @@ export function netlist(drawn){
  for(const {name,text}of written.values())lines.push(`.model ${name} ${text}`);
  if(amplifiers)lines.push(...opamp);
  if(celsius!==27)lines.push('.temp '+celsius);
+ // What a capacitor keeps while the rest settles goes by the voltage of its nodes.
+ if(sim.mode==='transient'&&sim.initialConditions==='op')for(const c of project.components)if(c.icHeld===1&&['capacitor','electrolytic'].includes(c.type)&&ids.get(c.id)){const [a,b]=top.cp[c.id].map(node);if(a==='0'||b==='0')lines.push(`.ic V(${b==='0'?a:b})=${b==='0'?c.ic||0:-(c.ic||0)}`);else lines.push(`* ${ids.get(c.id)}: arranca con ${c.ic||0} V entre dos nodos, y eso .ic no lo dice`);}
  if(sim.mode==='transient')lines.push(`.tran ${num(time/(sim.steps>1?sim.steps:400))} ${num(time)} 0 ${num(time/(sim.steps>1?sim.steps:400))}${sim.initialConditions==='op'?'':' uic'}`);else lines.push('.op');
  lines.push('.end');return lines.join('\n');
 }

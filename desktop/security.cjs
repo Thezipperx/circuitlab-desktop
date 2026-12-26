@@ -100,12 +100,13 @@ async function readProjectFile(filePath) {
 }
 
 /** On Windows a file cannot take the place of one that somebody is reading: an antivirus, a copy to the cloud, or whoever waits for an
- * answer in it. That lasts an instant, so it is tried again for a couple of seconds. */
-async function takePlace(from, to) {
-  const until = Date.now() + 2000;
-  for (let pause = 5; ; pause = Math.min(100, pause * 2)) {
+ * answer in it. That lasts an instant, or a couple of seconds in a computer with a lot to do, so it is tried again for a while. One
+ * that can only be read will not be free later either. */
+async function takePlace(from, to, readOnly) {
+  const until = Date.now() + (readOnly ? 0 : 6000);
+  for (let pause = 5; ; pause = Math.min(50, pause * 2)) {
     try { return await fs.rename(from, to); } catch (error) {
-      if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || Date.now() > until) throw error;
+      if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || Date.now() >= until) throw error;
     }
     await new Promise(done => setTimeout(done, pause));
   }
@@ -115,7 +116,7 @@ async function takePlace(from, to) {
  * gets those of any file, unless `mode` says otherwise. */
 async function atomicWrite(chosenPath, content, { mode } = {}) {
   const filePath = await fs.realpath(chosenPath).catch(() => chosenPath);
-  const kept = mode ?? await fs.stat(filePath).then(found => found.mode & 0o777, () => undefined);
+  const before = await fs.stat(filePath).then(found => found.mode & 0o777, () => undefined), kept = mode ?? before;
   const temporary = path.join(path.dirname(filePath), '.' + path.basename(filePath) + '.' + randomUUID() + '.tmp');
   let handle;
   try {
@@ -126,7 +127,7 @@ async function atomicWrite(chosenPath, content, { mode } = {}) {
     await handle.close();
     handle = null;
     // Rename replaces the destination atomically; a failed write leaves the existing project intact.
-    await takePlace(temporary, filePath);
+    await takePlace(temporary, filePath, before !== undefined && !(before & 0o222));
   } finally {
     if (handle) await handle.close().catch(() => {});
     await fs.unlink(temporary).catch(() => {});

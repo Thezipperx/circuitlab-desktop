@@ -85,7 +85,35 @@ function closure(tree){
  return made(binary[tree.op][1](a,b),a,b);
 }
 /** The formula as a function of an object with its variables. */
-export function compileExpression(text,variables=[]){const {tree,uses}=parseExpression(text,variables),root=closure(tree);root.uses=uses;return root;}
+export function compileExpression(text,variables=[]){const {tree,uses}=parseExpression(text,variables),root=closure(tree);root.uses=uses;root.tree=tree;return root;}
+
+/** The first function that has fewer arguments than it needs, with how many those are: what comes out of it is not a number. */
+export function incomplete(tree){
+ const least=name=>['min','max'].includes(name)?1:functions[name].length;if(tree.call&&tree.args.length<least(tree.call))return {name:tree.call,needs:least(tree.call)};
+ for(const part of tree.args||[]){const found=incomplete(part);if(found)return found;}return null;
+}
+
+// ---- What a formula is measured in ----
+// Every unit is a power of the volt, the ampere and the second. A number has none, and takes that of what it is added to.
+const NAMED={V:[1,0,0],A:[0,1,0],s:[0,0,1],W:[1,1,0],'Ω':[1,-1,0],S:[-1,1,0],J:[1,1,1],C:[0,1,1],Wb:[1,0,1],F:[-1,1,1],H:[1,-1,1],Hz:[0,0,-1]};
+const NUMBER=null,MIXED=false,keeps=new Set(['abs','floor','ceil','round','int','nint','uramp','min','max','limit']);
+const together=(a,b)=>a===MIXED||b===MIXED?MIXED:a===NUMBER?b:b===NUMBER||a.every((v,i)=>v===b[i])?a:MIXED;
+const times=(a,b,way)=>{if(a===MIXED||b===MIXED)return MIXED;const out=[0,1,2].map(i=>(a?.[i]||0)+way*(b?.[i]||0));return out.some(Boolean)?out:NUMBER;};
+const raised=(a,k)=>a===NUMBER||a===MIXED?a:!Number.isFinite(k)?MIXED:k===0?NUMBER:a.map(v=>v*k);
+function dimensionOf(tree,units){
+ if(tree.name!==undefined)return NAMED[units[tree.name]]||NUMBER;if(tree.value!==undefined)return NUMBER;
+ const {call,op,args}=tree,of=i=>dimensionOf(args[i],units),power=()=>{const k=closure(args[1]);return raised(of(0),still.has(k)?k(null):NaN);};
+ if(call)return keeps.has(call)?args.map((_,i)=>of(i)).reduce(together,NUMBER):call==='sqrt'?raised(of(0),.5):['pow','pwr','pwrs'].includes(call)?power():call==='ternary_fcn'?together(of(1),of(2)):NUMBER;
+ if(op==='?')return together(of(1),of(2));if(op==='^')return power();if(op==='*'||op==='/')return times(of(0),of(1),op==='*'?1:-1);
+ return op==='+'||op==='-'||op==='%'?args.length===1?of(0):together(of(0),of(1)):NUMBER;
+}
+const POWERS={1:'',2:'²',3:'³',4:'⁴'},written=(unit,k)=>k===.5?'√'+unit:unit+(POWERS[k]??'^'+Number(k.toPrecision(3)));
+/** The unit of a formula from those of its variables: nothing for a plain number, and also for a sum of things that cannot be added. */
+export function unitOf(tree,units){
+ const own=dimensionOf(tree,units);if(!own)return '';const known=Object.keys(NAMED).find(name=>NAMED[name].every((v,i)=>v===own[i]));if(known)return known;
+ const part=sign=>['V','A','s'].flatMap((unit,i)=>own[i]*sign>0?[written(unit,own[i]*sign)]:[]),above=part(1),below=part(-1);
+ return (above.join('·')||'1')+(below.length?'/'+(below.length>1?`(${below.join('·')})`:below[0]):'');
+}
 
 const cache=new Map();
 export function cachedExpression(text,variables){

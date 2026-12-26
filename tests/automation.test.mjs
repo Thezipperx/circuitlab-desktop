@@ -5,6 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {commandList,runCommand} from '../dist/automation.mjs';
 import {editor,desktop} from './assistant-fixture.mjs';
+import {DesktopSession} from '../dist/desktop-client.mjs';
+import {validateProject} from '../dist/project.mjs';
+import {loadExample} from '../dist/examples.mjs';
 
 test('sin editor abierto los comandos responden con un error',async()=>{
  assert.deepEqual(await runCommand('schematic.parts'),{ok:false,error:'El editor no está listo.'});
@@ -219,4 +222,16 @@ test('un asistente del navegador recibe los mismos comandos',async()=>{
 test('una ventana oculta la cierra quien la abrió, y el acceso cortado queda dicho',async()=>{
  const d=await desktop({options:{hidden:true}});assert.equal((await d.ask('/quit',{body:{}})).ok,true);await new Promise(r=>setTimeout(r,90));assert.equal(d.quits(),1);
  await d.automation.stop({refuse:true});assert.equal(JSON.parse(fs.readFileSync(path.join(d.profileRoot,'automation.json'),'utf8')).refused,true);await assert.rejects(d.ask('/health'));await d.close();
+});
+test('guardar de a poco no le pone el archivo a otro circuito, y mirar el proyecto no cambia nada (issues 110 y 111)',async()=>{
+ // The session of the window behind the channel, as in the program.
+ let session,hold=null;const d=await desktop({slow:code=>/circuitlab\.adopt/.test(code)?hold?.():null,more:state=>({load:p=>{session.beforeReplace();state.project=validateProject(p);session.changed();},edit:change=>{change();session.changed();},hand:()=>session.hand(),saved:(file,ticket)=>session.wrote(file,ticket),document:()=>state.project})}),at=name=>path.join(d.profileRoot,name),value=async v=>{await d.command('schematic.set',{ref:'R1',values:{value:v}});};
+ session=new DesktopSession({api:{setDocument(){},onCommand:()=>()=>{},signalReady(){}},project:()=>d.state.project,prepare:()=>true,load(){},notify(){},status(){},backup(){},confirmReplace:()=>true});
+ try{
+  await value(1000);await d.command('file.save',{path:at('A')});assert.equal(session.dirty,false);const B={...JSON.parse(fs.readFileSync(at('A.circuitlab'),'utf8')),name:'B'};B.components.find(c=>c.ref==='R1').value=2000;fs.writeFileSync(at('B.circuitlab'),JSON.stringify(B));
+  // Asking for the project is not saving it.
+  await d.command('project.get',{});await d.command('simulation.settings',{});await d.command('file.open',{path:at('B.circuitlab')});assert.equal(session.dirty,false);assert.equal(session.file.name,'B.circuitlab');await value(1000);assert.equal(session.dirty,true);await value(2000);assert.equal(session.dirty,false);
+  // The person opens another circuit while the file is being written.
+  await value(3000);hold=()=>{hold=null;session.beforeReplace();d.state.project=validateProject({...loadExample('divider'),name:'C'});session.changed();};const reply=await d.command('file.save',{});assert.equal(reply.ok,true);assert.equal(JSON.parse(fs.readFileSync(at('B.circuitlab'),'utf8')).components.find(c=>c.ref==='R1').value,3000);assert.equal(session.file,null);assert.equal(session.dirty,true);
+ }finally{await d.close();}
 });

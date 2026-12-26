@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {createRequire} from 'node:module';
 import {editor} from './editor-fixture.mjs';
 import {mainProcess} from './main-fixture.mjs';
 import {DesktopSession} from '../dist/desktop-client.mjs';
@@ -77,4 +78,25 @@ test('cada circuito recuerda si su placa está guardada, también al deshacer (i
  await p.go('Abrir…',A);assert.equal(p.session.dirty,false);put('una');assert.equal(p.session.dirty,true);await p.go('Guardar');assert.equal(p.session.dirty,false);assert.equal(p.read(A).pcb.copper.name,'una');put('otra');
  await p.go('Abrir…',B);assert.equal(p.session.dirty,false);await p.undo();assert.equal(p.name(),'Circuito A');assert.equal(p.ctx.boards.copper(p.ctx.project.id).name,'otra');assert.equal(p.session.dirty,true,'su placa nueva no está en el archivo');
  await p.go('Guardar');assert.equal(p.read(A).pcb.copper.name,'otra');assert.equal(p.session.dirty,false);await p.redo();assert.equal(p.name(),'Circuito B');assert.equal(p.session.dirty,false);
+});
+test('un guardado que termina tarde es del circuito que se guardó, y no del que está en pantalla (issue 110)',async()=>{
+ const p=await program(),A=p.file('A.circuitlab',named('rc','Circuito A')),B=path.join(p.main.profile,'B.circuitlab'),require=createRequire(import.meta.url),fsp=require('node:fs/promises'),{rename}=fsp;let go;await p.go('Abrir…',A);p.change('A corregido');
+ fsp.rename=(...names)=>new Promise((done,fail)=>{go=()=>rename(...names).then(done,fail);});
+ try{const saving=p.session.save();while(!go)await new Promise(r=>setTimeout(r,2));p.ctx.changeProject(named('divider','Circuito B'));fsp.rename=rename;go();await saving;await p.main.settle();}finally{fsp.rename=rename;}
+ assert.equal(p.name(),'Circuito B');assert.equal(p.session.file,null);assert.equal(p.session.dirty,true);assert.match(p.notes.at(-1),/«A corregido» se guardó en A\.circuitlab/);assert.equal(p.read(A).name,'A corregido');
+ // The first time that it is saved, it asks where.
+ await p.go('Guardar',B);assert.equal(p.main.asked.at(-1)[0],'Guardar circuito');assert.deepEqual([p.read(A).name,p.read(B).name],['A corregido','Circuito B']);
+ // And the one of before knows that its file has what it had.
+ await p.undo();assert.equal(p.name(),'A corregido');assert.equal(p.session.file.name,'A.circuitlab');assert.equal(p.session.dirty,false);p.change('A otra vez');await p.go('Guardar');assert.deepEqual([p.read(A).name,p.read(B).name],['A otra vez','Circuito B']);
+});
+test('elegir dónde guardar mientras cambia el circuito no confunde los archivos (issue 110)',async()=>{
+ const p=await program(),N=path.join(p.main.profile,'nuevo.circuitlab');p.change('Sin archivo');const saving=p.go('Guardar',N);p.ctx.changeProject(named('divider','Otro'));await saving;await p.main.settle();
+ assert.equal(p.read(N).name,'Sin archivo');assert.equal(p.name(),'Otro');assert.equal(p.session.file,null);await p.go('Guardar',null);assert.equal(p.main.asked.at(-1)[0],'Guardar circuito');assert.equal(p.read(N).name,'Sin archivo');
+});
+test('mirar el documento no cambia lo que está guardado (issue 111)',async()=>{
+ const p=await program(),A=p.file('A.circuitlab',named('divider','Circuito A')),{session,ctx}=p,value=v=>{ctx.project.components.find(c=>c.type==='resistor').value=v;session.changed();},{hand}=session;await p.go('Abrir…',A);value(1000);
+ // An assistant that asked for the file of A, and then opens B by its path.
+ const taken=session.hand();assert.equal(taken.document.name,'Circuito A');ctx.changeProject({...plain(ctx.project),name:'Circuito B'});value(2000);assert.equal(session.wrote({name:'B.circuitlab',path:'B'}),true);assert.equal(session.dirty,false);value(1000);assert.equal(session.dirty,true);value(2000);assert.equal(session.dirty,false);
+ // What was being written of A when it left is of A.
+ assert.equal(session.wrote({name:'A2.circuitlab',path:'A2'},taken.ticket),false);assert.equal(session.file.name,'B.circuitlab');await p.undo();assert.equal(session.file.name,'A2.circuitlab');assert.equal(typeof hand,'function');
 });

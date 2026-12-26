@@ -163,16 +163,22 @@ define('firmware.get',{summary:'Devuelve el programa de una placa, su lenguaje y
 define('firmware.set',{summary:'Comprueba un programa y lo carga en una placa: un sketch de Arduino, C con los registros del chip (AVR) o con ESP-IDF (ESP32), ensamblador AVR o un .hex. Si tiene un error, dice en qué línea y no cambia nada.',ui:'Código → Programar',
  params:{ref:'referencia de la placa',source:'el programa; sin él, language trae su ejemplo',language:Object.keys(languages).join(' | ')+' · por defecto el que ya tiene la placa. Un sketch también puede usar registros e ISR()',file:'nombre del archivo del que sale: su extensión dice el lenguaje · opcional',clock:'Hz, el reloj de un AVR · opcional',serialInput:'texto que recibirá por el puerto serie · opcional'},
  run:({ref,source,language,file,clock,serialInput}={})=>{
-  const c=boardOf(ref),own=languagesOf(c.type);if([source,language,clock,serialInput].every(v=>v===undefined))fail('Falta source.');if(clock!==undefined&&!clockOf(c))fail(`${ref} no tiene un reloj para elegir: es de las placas AVR.`);
+  const c=boardOf(ref),own=languagesOf(c.type);if([source,language,clock,serialInput].every(v=>v===undefined))fail('Falta source.');if(source===null&&language===undefined)fail(`Falta source: el programa de ${ref} sigue como estaba. El ejemplo de un lenguaje se pide con language.`);if(clock!==undefined&&!clockOf(c))fail(`${ref} no tiene un reloj para elegir: es de las placas AVR.`);
   const chosen=language??(file!==undefined&&source!==undefined?languageOfFile(String(file),String(source)):undefined);if(chosen!==undefined&&!own.includes(chosen))fail(`${ref} no se programa en ${chosen}: ${own.join(', ')}.`);
   const next=setFields(c,{...(clock!==undefined?{clock}:{}),...(chosen!==undefined?{language:chosen}:{}),...(source!==undefined?{firmware:source}:{}),...(serialInput!==undefined?{serialInput}:{})}),p=compileProgram(next);edit(p=>{const at=p.components.find(o=>o.id===c.id);Object.assign(at,next);if(next.language===undefined)delete at.language;});
   return {ref,language:languageOf(next),lines:next.firmware.split('\n').length,...(p.size?{size:p.size}:{}),...(p.ram!==undefined?{ram:p.ram}:{}),...(p.onChip?{note:'Usa registros: corre sobre el chip, con sus ciclos.'}:{}),...(p.warnings?.length?{warnings:p.warnings.map(w=>typeof w==='object'?`Línea ${w.line}: ${w.text}`:w)}:{}),loaded:true};
  }});
 define('firmware.listing',{summary:'Las instrucciones de un programa en ensamblador o compilado, con su dirección, sus palabras y el nombre de los registros. En hex, el archivo para programar un chip de verdad.',ui:'Código → Instrucciones del programa y Exportar .hex',params:{ref:'referencia de la placa',format:'lista | hex · por defecto lista',from:'primera línea · opcional',lines:'cantidad de líneas · opcional'},
- run:({ref,format='lista',from,lines}={})=>{const c=boardOf(ref),language=languageOf(c);if(!['asm','hex'].includes(language))fail(`El programa de ${ref} está en ${languages[language].name(c.type)}: solo tienen instrucciones a la vista los que están en ensamblador o compilados.`);if(!['lista','hex'].includes(format))fail('format debe ser lista o hex.');const {flash,size}=imageOf(c.type,language,c.firmware||''),{text,...part}=someLines(format==='hex'?writeHex(flash,size):listing(flash,size,chipOf(c.type)),from,lines);return {ref,size,...part,text};}});
+ run:({ref,format='lista',from,lines}={})=>{const c=boardOf(ref),language=languageOf(c);if(!['asm','hex'].includes(language))fail(`El programa de ${ref} está en ${languages[language].name(c.type)}: solo tienen instrucciones a la vista los que están en ensamblador o compilados.`);if(!['lista','hex'].includes(format))fail('format debe ser lista o hex.');const {flash,size}=imageOf(c.type,language,c.firmware||'',c.clock),{text,...part}=someLines(format==='hex'?writeHex(flash,size):listing(flash,size,chipOf(c.type)),from,lines);return {ref,size,...part,text};}});
+/** Why there is nothing to tell of the processor of a board. */
+function unseen(c,meta){
+ if(meta.dcFirmwareStopped)return 'El análisis DC no ejecuta el programa: simulá en el tiempo.';let sketch=false;if(languageOf(c)==='arduino')try{sketch=!compileProgram(c).onChip;}catch{}
+ if(sketch)return 'Este programa no corre sobre el chip instrucción por instrucción: es un sketch que no usa registros.';if(meta.powered===false)return 'La placa no arrancó: en la última simulación le faltó alimentación.';if(meta.reset)return 'La placa quedó en reset, así que su programa no corre.';
+ return 'La última simulación no tiene datos del procesador de esta placa: volvé a simular en el tiempo.';
+}
 define('firmware.processor',{summary:'Cómo quedó el procesador al final de la última simulación: ciclos, si duerme, sus registros y la línea por la que iba, o las tareas de FreeRTOS. Lo tienen los programas en C, en ensamblador y .hex, y los sketches que usan registros.',ui:'Código → Procesador',params:{ref:'referencia de la placa'},
  run:({ref}={})=>{
-  const c=boardOf(ref),meta=(page().result?.()||fail('Primero simulá el circuito con simulation.run.')).readings?.[c.id]?.meta||{};if(!meta.cpu)return {ref,language:languageOf(c),note:meta.dcFirmwareStopped?'El análisis DC no ejecuta el programa: simulá en el tiempo.':'Este programa no corre sobre el chip instrucción por instrucción: es un sketch que no usa registros.'};
+  const c=boardOf(ref),meta=(page().result?.()||fail('Primero simulá el circuito con simulation.run.')).readings?.[c.id]?.meta||{};if(!meta.cpu)return {ref,language:languageOf(c),note:unseen(c,meta)};
   const {sreg,registers,...rest}=meta.cpu,flags='CZNVSHTI';return {ref,language:meta.language,cycles:Math.floor(meta.cycles),time:tidy(meta.uptime),...(meta.asleep?{asleep:sleepName(meta.asleep,!!meta.cpu.tasks)}:{}),...(meta.restarts?{restarts:meta.restarts}:{}),...rest,...(sreg!==undefined?{flags:[...flags].filter((_,i)=>sreg>>i&1).join('')}:{}),...(registers?{registers:Object.fromEntries(registers.map((v,i)=>['r'+i,v]))}:{}),...(meta.runtimeError?{error:meta.runtimeError}:{})};
  }});
 define('firmware.serial',{summary:'Lo que la placa escribió por el puerto serie en la última simulación, y si su programa se detuvo por un error.',ui:'Código → Monitor serie',params:{ref:'referencia de la placa',last:'últimos caracteres · por defecto 2000'},
@@ -264,7 +270,7 @@ define('simulation.parts',{summary:'Recomienda piezas reales: simula el circuito
   return {circuit:a.blocks.map(b=>b.text),missing:a.tips.map(t=>t.text),parts:a.items.filter(i=>!refs||i.refs.some(r=>refs.includes(r))).map(i=>({refs:i.refs,does:i.role,measured:Object.fromEntries(i.seen),needs:i.needs.map(n=>n.text),options:i.parts.map(o=>o.part?{part:o.part,data:o.text}:{idea:o.text}),notes:i.notes,...(i.verdict?{current:i.verdict}:{})}))};
  }});
 define('simulation.analyze',{summary:'Corre un análisis y lo muestra en su pestaña: punto de operación, AC, barrido DC, ruido, Fourier, sensibilidad, barrido de parámetro, Monte Carlo o Thévenin.',ui:'Análisis (Ctrl+Shift+A)',
- params:{type:'op | ac | dc | noise | fourier | sensitivity | parameter | montecarlo | thevenin',source:'referencia de la fuente de estímulo (ac, noise)',start:'inicio',stop:'fin',points:'puntos · por defecto 60',signals:'señales a medir, V(OUT), V(R1) o I(R1)',target:'parámetro a barrer, como R1.value (dc, parameter)',values:'lista de valores (parameter)',analysis:'análisis interno {type, …} (parameter, montecarlo)',fundamental:'Hz (fourier)',runs:'corridas (montecarlo)',positive:'red (thevenin)',negative:'red · opcional (thevenin)',exclude:'referencia de la carga a quitar · opcional (thevenin)'},
+ params:{type:'op | ac | dc | noise | fourier | sensitivity | parameter | montecarlo | thevenin',source:'referencia de la fuente de estímulo (ac, noise)',start:'inicio',stop:'fin',points:'puntos · por defecto 60',signals:'señales a medir, V(OUT), V(R1) o I(R1)',target:'parámetro a barrer, como R1.value (dc, parameter)',second:'otro parámetro, para una familia de curvas: {target, start, stop, points} · opcional (dc)',values:'lista de valores (parameter)',analysis:'análisis interno {type, …} (parameter, montecarlo)',fundamental:'Hz (fourier)',runs:'corridas (montecarlo)',positive:'red (thevenin)',negative:'red · opcional (thevenin)',exclude:'referencia de la carga a quitar · opcional (thevenin)'},
  run:async(args={})=>{const p=current(),wanted=request(p,args);return shorten(compact(page().analyze?await page().analyze(wanted):runAnalysis(p,wanted)),wanted.points??args.points??60);}});
 /** The curves of an analysis without what repeats or nobody reads: the axis that they share, once, and no more points
  * than those asked for. What the missing ones would show stays in the limits of each curve. */
@@ -284,13 +290,14 @@ function request(p,args,inner=false){
  if(['ac','noise','dc'].includes(args.type)&&!inner)out.points??=60;
  if(source!==undefined)out.source=byRef(p,source).id;
  else if(['ac','noise'].includes(args.type)||args.measure==='ac')out.source=(stimulusSources(p).find(c=>['ac','funcgen'].includes(c.type))||stimulusSources(p)[0]||fail('El circuito no tiene una fuente que sirva de estímulo.')).id;
- if(target!==undefined){const m=/^([^.]+)\.(\w+)$/.exec(target),found=sweepTargets(p).find(t=>m?p.components.find(c=>c.id===t.component)?.ref===m[1]&&t.property===m[2]:target==='temperatura'&&!p.components.some(c=>c.id===t.component));out.target=found?{component:found.component,property:found.property}:fail(`No se puede barrer ${target}. Usá schematic.signals para ver la lista.`);}
+ const swept=target=>{const m=/^([^.]+)\.(\w+)$/.exec(target),found=sweepTargets(p).find(t=>m?p.components.find(c=>c.id===t.component)?.ref===m[1]&&t.property===m[2]:target==='temperatura'&&!p.components.some(c=>c.id===t.component));return found?{component:found.component,property:found.property}:fail(`No se puede barrer ${target}. Usá schematic.signals para ver la lista.`);};
+ if(target!==undefined)out.target=swept(target);
+ if(out.second){const {target:other,start,stop,points}=out.second;out.second={...swept(other??fail('Falta second.target.')),start:num(start,'second.start'),stop:num(stop,'second.stop'),points:points===undefined?5:whole(points,'second.points',{min:2,max:50})};}
  if(analysis!==undefined)out.analysis=request(p,analysis,true);if(inner)return out;
  const outputs=list=>list.map(s=>s.output&&s.output.allowed!==false?s.output:fail(`En un análisis no se puede medir ${s.name}: usá V(red), V(R1) o I(R1).`));
  if(args.type==='thevenin'){
   if(exclude!==undefined)out.exclude=byRef(p,exclude).id;
-  // The part that is taken away cannot say where its net is: another one that is joined to it does.
-  const one=name=>{const [o]=outputs(chosen(p,[name??fail('Falta positive.')]));if(!out.exclude||o.component!==out.exclude)return o;const top=topology(idealWires(p)),node=top.cp[o.component][o.terminal],near=[...p.components].sort((a,b)=>(b.type==='netlabel')-(a.type==='netlabel')).find(c=>c.id!==o.component&&c.type!=='note'&&top.cp[c.id].includes(node));return near?{...o,component:near.id,terminal:top.cp[near.id].indexOf(node)}:o;};
+  const one=name=>outputs(chosen(p,[name??fail('Falta positive.')]))[0];
   out.positive=one(positive);if(negative!==undefined&&!/^(?:0|gnd)$/i.test(negative))out.negative=one(negative);
  }
  else if(args.type!=='op'){
@@ -331,7 +338,7 @@ export async function runCommand(name,args={}){
 }
 export const commandList=()=>Object.values(commands).map(describe);
 // Everything that an analysis takes goes through as it is.
-commands['simulation.analyze'].open=['scale','second','harmonics','tolerances','distribution','seed','measure','frequency','settle','cycles'];
+commands['simulation.analyze'].open=['scale','harmonics','tolerances','distribution','seed','measure','frequency','settle','cycles'];
 
 /** `host` is what the commands need from the editor: project(), result(), load(project), edit(change) and
  * replace(project) with undo, and the KiCad reader. A window also gives simulate, analyze, advise, show and picture. */
@@ -339,7 +346,8 @@ export function installAutomation(host,target=globalThis){
  editor=host;running=null;lastSignals=undefined;
  target.circuitlab={version:AUTOMATION_VERSION,commands:commandList,run:runCommand,
   /** The desktop process says which file the circuit is in now. */
-  adopt:file=>host.saved?.(file),
+  /** For whoever writes the file: the document with a ticket, and then the file that has it. It says whether that circuit is still on screen. */
+  hand:()=>host.hand?.()??{document:host.document?.()??host.project()},adopt:(file,ticket)=>host.saved?.(file,ticket)??true,
   /** What the desktop process asks while a command is still running. */
   status:()=>({busy:!!running,...(host.status?.()||{})}),
   async batch(steps,{continueOnError=false}={}){const out=[];for(const step of steps||[]){const r=await runCommand(step.command,step.args);out.push(r);if(!r.ok&&!continueOnError)break;}return out;}};

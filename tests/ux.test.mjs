@@ -93,7 +93,9 @@ test('CSV de canales usa las mismas identidades y muestras que las curvas, inclu
  vm.runInContext(source+';csvChannels();',ctx);assert.equal(downloads.length,1);
  const [header,...rows]=downloads[0][0].split('\n');assert.match(header,/V\(D1\.1, D1\.2\)/);assert.match(header,/V\(R1\.1, GND\)/);assert.match(header,/A−B/);
  const traces=scopeTraces(result.series,[{id:d.id,quantity:'voltage'},{id:choice,quantity:'voltage'}],'subtract',{project:p,result}).traces;
- for(const [i,row]of rows.entries()){const fields=row.split(',').map(Number);near(fields[0],result.series[i].time);for(let j=0;j<3;j++)near(fields[j+1],traces[j].values[i]);}
+ // The first row of a capture only says where its drawing starts: it is not a sample.
+ const from=result.series.findIndex(s=>!s.synthetic);assert.equal(from,1);assert.equal(rows.length,result.series.length-from);
+ for(const [k,row]of rows.entries()){const i=k+from,fields=row.split(',').map(Number);near(fields[0],result.series[i].time);for(let j=0;j<3;j++)near(fields[j+1],traces[j].values[i]);}
 });
 test('Referencia automática usa REF y un terminal inexistente se identifica como no disponible antes de simular',()=>{
  const p=loadExample('rc');p.components=p.components.filter(c=>c.type!=='ground');const r=p.components.find(c=>c.type==='resistor'),signal=voltage(terminal(r,31));

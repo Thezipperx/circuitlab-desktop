@@ -111,8 +111,8 @@ typedef struct{int quot;int rem;}div_t; typedef struct{long quot;long rem;}ldiv_
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1
 `,
-'math.h':`double sin(double x); double cos(double x); double tan(double x); double asin(double x); double acos(double x); double atan(double x); double atan2(double y,double x); double sinh(double x); double cosh(double x); double tanh(double x); double exp(double x); double exp2(double x); double log(double x); double log10(double x); double log2(double x); double pow(double x,double y); double sqrt(double x); double cbrt(double x); double hypot(double x,double y); double floor(double x); double ceil(double x); double round(double x); double trunc(double x); double fabs(double x); double fmod(double x,double y); double fmin(double x,double y); double fmax(double x,double y); double ldexp(double x,int e); double modf(double x,double*i); double frexp(double x,int*e); double square(double x); long lround(double x); long lrint(double x); double rint(double x); double copysign(double x,double y); int isnan(double x); int isinf(double x); int isfinite(double x); int signbit(double x);
-float sinf(float x); float cosf(float x); float tanf(float x); float asinf(float x); float acosf(float x); float atanf(float x); float atan2f(float y,float x); float expf(float x); float logf(float x); float log10f(float x); float log2f(float x); float powf(float x,float y); float sqrtf(float x); float floorf(float x); float ceilf(float x); float roundf(float x); float truncf(float x); float fabsf(float x); float fmodf(float x,float y); float fminf(float x,float y); float fmaxf(float x,float y); long lroundf(float x); float hypotf(float x,float y); float cbrtf(float x); float tanhf(float x);
+'math.h':`double sin(double x); double cos(double x); double tan(double x); double asin(double x); double acos(double x); double atan(double x); double atan2(double y,double x); double sinh(double x); double cosh(double x); double tanh(double x); double exp(double x); double exp2(double x); double log(double x); double log10(double x); double log2(double x); double pow(double x,double y); double sqrt(double x); double cbrt(double x); double hypot(double x,double y); double floor(double x); double ceil(double x); double round(double x); double trunc(double x); double fabs(double x); double fmod(double x,double y); double fmin(double x,double y); double fmax(double x,double y); double ldexp(double x,int e); double modf(double x,double*i); double frexp(double x,int*e); double square(double x); long lround(double x); long lrint(double x); double rint(double x); double nearbyint(double x); double copysign(double x,double y); int isnan(double x); int isinf(double x); int isfinite(double x); int signbit(double x);
+float sinf(float x); float cosf(float x); float tanf(float x); float asinf(float x); float acosf(float x); float atanf(float x); float atan2f(float y,float x); float expf(float x); float logf(float x); float log10f(float x); float log2f(float x); float powf(float x,float y); float sqrtf(float x); float floorf(float x); float ceilf(float x); float roundf(float x); float truncf(float x); float fabsf(float x); float fmodf(float x,float y); float fminf(float x,float y); float fmaxf(float x,float y); long lroundf(float x); long lrintf(float x); float rintf(float x); float hypotf(float x,float y); float cbrtf(float x); float tanhf(float x);
 #define M_PI 3.14159265358979323846
 #define M_PI_2 1.57079632679489661923
 #define M_PI_4 0.78539816339744830962
@@ -145,6 +145,7 @@ export const sources={
 qsort:`void qsort(void*b,size_t n,size_t s,int(*f)(const void*,const void*)){char*a=(char*)b;for(size_t g=n/2;g>0;g/=2)for(size_t i=g;i<n;i++)for(size_t j=i;j>=g&&f(a+(j-g)*s,a+j*s)>0;j-=g)__swap(a+j*s,a+(j-g)*s,s);}`,
 bsearch:`void*bsearch(const void*k,const void*b,size_t n,size_t s,int(*f)(const void*,const void*)){size_t lo=0,hi=n;while(lo<hi){size_t m=(lo+hi)/2;const char*p=(const char*)b+m*s;int c=f(k,p);if(!c)return(void*)p;if(c<0)hi=m;else lo=m+1;}return NULL;}`,
 div:`div_t div(int a,int b){div_t r;r.quot=a/b;r.rem=a%b;return r;}`,
+errno:'int errno;',
 ldiv:`ldiv_t ldiv(long a,long b){ldiv_t r;r.quot=a/b;r.rem=a%b;return r;}`,
 };
 
@@ -152,27 +153,36 @@ ldiv:`ldiv_t ldiv(long a,long b){ldiv_t r;r.quot=a/b;r.rem=a%b;return r;}`,
 const bits=(v,n,signed)=>typeof v==='bigint'?signed?BigInt.asIntN(n,v):BigInt.asUintN(n,v):signed?BigInt.asIntN(n,BigInt(Math.trunc(Number.isFinite(v)?v:0))):BigInt.asUintN(n,BigInt(Math.trunc(Number.isFinite(v)?v:0)));
 /** The text of a format with its values, as printf writes it. `next` gives the next value. */
 export function formatted(vm,s,text,next){
- const wordBits=vm.wordBits,part=/%([-+ #0]*)(\*|\d+)?(?:\.(\*|\d+)?)?(hh|h|ll|l|z|t|j|L|q)?([diouxXcspfFeEgGn%S])/g;let out='',from=0,m;
+ const wordBits=vm.wordBits,avr=wordBits===16,part=/%([-+ #0]*)(\*|\d+)?(?:\.(\*|\d+)?)?(hh|h|ll|l|z|t|j|L|q)?([^]?)/g;let out='',from=0,m;
  while(m=part.exec(text)){
-  out+=text.slice(from,m.index);from=part.lastIndex;const [all,flags,w,p,length,kind]=m;if(kind==='%'){out+='%';continue;}
+  out+=text.slice(from,m.index);from=part.lastIndex;const [all,flags,w,p,length,kind]=m;if(all==='%%'){out+='%';continue;}
+  // The library of the AVR stops at what it does not know, and nothing else comes out.
+  if(avr&&(w==='*'||p==='*'||length&&!/^[hl]/.test(length)||length==='ll'||!kind||!'diouxXcspfFeEgGS'.includes(kind))){vm.note(s,`printf: la biblioteca del AVR no admite «${all}», y ahí corta el texto.`);return out;}if(!kind)continue;
+  if(!'diouxXcspfFeEgGnS'.includes(kind)){out+=kind.padStart(w==='*'?Number(next()):+w||0);continue;}
   let left=flags.includes('-'),width=w==='*'?Number(next()):w?+w:0;if(width<0){left=true;width=-width;}const dot=/\./.test(all.slice(0,-1)),precision=dot?p==='*'?Number(next()):p?+p:0:null,v=next();
   if(v===undefined){out+='?';vm.note(s,`printf: «${all}» no tiene su valor.`);continue;}
-  const n=length==='ll'||length==='q'||length==='j'?64:length==='l'?32:wordBits,plus=flags.includes('+')?'+':flags.includes(' ')?' ':'';let sign='',body='';
-  if('di'.includes(kind)){if(typeof v==='number'&&!Number.isInteger(v)){vm.note(s,`printf: «${all}» espera un entero y recibe un decimal.`);}const small=length==='hh'?8:length==='h'?16:n;if(typeof v==='number'&&n===16&&(v>65535||v<-32768))vm.note(s,`printf: «${all}» solo ve 16 bits: para un número de 32 usá %ld.`);const x=bits(v,small,true);sign=x<0n?'-':plus;body=String(x<0n?-x:x);if(precision!==null)body=body.padStart(precision,'0');}
-  else if('ouxX'.includes(kind)){const small=length==='hh'?8:length==='h'?16:n;if(typeof v==='number'&&n===16&&v>65535)vm.note(s,`printf: «${all}» solo ve 16 bits: para un número de 32 usá %l${kind}.`);const x=bits(v,small,false);body=x.toString(kind==='o'?8:kind==='u'?10:16);if(kind==='X')body=body.toUpperCase();if(precision!==null)body=body.padStart(precision,'0');if(flags.includes('#')&&x&&kind!=='u')sign=kind==='o'?'0':'0'+kind;}
+  const n=length==='ll'||length==='q'||length==='j'?64:length==='l'?32:wordBits,short=avr?n:length==='hh'?8:length==='h'?16:n,none=!avr&&precision===0,plus=flags.includes('+')?'+':flags.includes(' ')?' ':'';let sign='',body='';
+  if('di'.includes(kind)){if(typeof v==='number'&&!Number.isInteger(v)){vm.note(s,`printf: «${all}» espera un entero y recibe un decimal.`);}if(typeof v==='number'&&n===16&&(v>65535||v<-32768))vm.note(s,`printf: «${all}» solo ve 16 bits: para un número de 32 usá %ld.`);const x=bits(v,short,true);sign=x<0n?'-':plus;body=x||!none?String(x<0n?-x:x):'';if(precision!==null)body=body.padStart(precision,'0');}
+  else if('ouxX'.includes(kind)){if(typeof v==='number'&&n===16&&v>65535)vm.note(s,`printf: «${all}» solo ve 16 bits: para un número de 32 usá %l${kind}.`);const x=bits(v,short,false);if(avr&&kind==='u')sign=plus;body=x||!none?x.toString(kind==='o'?8:kind==='u'?10:16):'';if(kind==='X')body=body.toUpperCase();if(precision!==null)body=body.padStart(precision,'0');
+   // In octal the mark is a zero in front, if there is not one already.
+   if(flags.includes('#'))if(kind==='o'){if(body[0]!=='0')body='0'+body;}else if(x&&kind!=='u')sign='0'+kind;}
   else if(kind==='c')body=String.fromCharCode(Number(v)&255);
   else if(kind==='s'||kind==='S'){const at=Number(v);body=at?vm.text(s,at):'(null)';if(precision!==null)body=body.slice(0,precision);}
-  else if(kind==='p')body='0x'+Number(v).toString(16);else if(kind==='n')continue;
+  else if(kind==='p')body='0x'+Number(v).toString(16);else if(kind==='n'){const at=length==='hh'?1:length==='h'?3:length==='l'?5:n===64?7:vm.intKind,k=encode(out).length;vm.write(s,at,Number(v),at===7?BigInt(k):k);continue;}
   else{
    const x=Number(v);if(vm.noFloats?.(s)){out+='?'.padStart(width);continue;}
    if(!Number.isFinite(x)){body=Number.isNaN(x)?'nan':'inf';if(kind<'a')body=body.toUpperCase();sign=x<0?'-':plus;}
    else{const y=Math.abs(x),d=precision??6;sign=x<0||Object.is(x,-0)?'-':plus;const e=z=>z.replace(/e([+-])(\d)$/,'e$10$2');
     if(/f/i.test(kind))body=y.toFixed(Math.min(100,d));else if(/e/i.test(kind))body=e(y.toExponential(Math.min(100,d)));else{const g=d||1,exp=y?Number(y.toExponential(g-1).split('e')[1]):0;body=exp<-4||exp>=g?e(y.toExponential(g-1)):y.toFixed(Math.max(0,g-1-exp));if(!flags.includes('#')&&/\./.test(body))body=body.replace(/\.?0+(e|$)/,'$1');}if(kind<'a')body=body.toUpperCase();}
   }
-  const zero=flags.includes('0')&&!left&&!(precision!==null&&'diouxX'.includes(kind))&&kind!=='s'&&kind!=='c',room=width-sign.length-body.length;out+=left?sign+body+' '.repeat(Math.max(0,room)):zero?sign+'0'.repeat(Math.max(0,room))+body:' '.repeat(Math.max(0,room))+sign+body;
+  const zero=flags.includes('0')&&!left&&!/^(?:inf|nan)$/i.test(body)&&!(precision!==null&&'diouxX'.includes(kind))&&kind!=='s'&&kind!=='c',room=width-sign.length-body.length;out+=left?sign+body+' '.repeat(Math.max(0,room)):zero?sign+'0'.repeat(Math.max(0,room))+body:' '.repeat(Math.max(0,room))+sign+body;
  }
  return out+text.slice(from);
 }
+/** The value of a text in a type of so many bits: what does not fit is left at the end of it, and errno says so. */
+const beyond=(vm,s,most)=>{const at=vm.program.symbols.get('errno')?.at;if(at!==undefined)vm.write(s,vm.intKind,at,34);return most;};
+const signedIn=(vm,s,v,bits)=>{const most=(1n<<BigInt(bits-1))-1n;return v>most?beyond(vm,s,most):v<-most-1n?beyond(vm,s,-most-1n):v;},plainIn=(vm,s,v,bits)=>{const most=(1n<<BigInt(bits))-1n;return (v<0n?-v:v)>most?beyond(vm,s,most):BigInt.asUintN(bits,v);};
+const encode=text=>[...new TextEncoder().encode(text)];
 const listOf=list=>{let i=0;return ()=>list[i++];},listed=(vm,s,ap)=>{const f=s.v.R[(ap>>6)-1];let i=ap&63;return ()=>f?.extra?.[i++];};
 export const formatOf=(vm,s,at,values)=>formatted(vm,s,vm.text(s,at),listOf(values)),formatFrom=(vm,s,at,ap)=>formatted(vm,s,vm.text(s,at),listed(vm,s,ap));
 
@@ -188,15 +198,19 @@ function release(vm,s,at){if(!at)return;if(!sizeOf(s,at))throw new Halt('free() 
 
 // ---- What the headers declare ------------------------------------------------------------------------------------
 const kinds={isalpha:/[A-Za-z]/,isdigit:/\d/,isalnum:/[A-Za-z0-9]/,isspace:/[ \t\n\v\f\r]/,isupper:/[A-Z]/,islower:/[a-z]/,ispunct:/[!-/:-@[-`{-~]/,isprint:/[ -~]/,isgraph:/[!-~]/,iscntrl:/[\x00-\x1f\x7f]/,isxdigit:/[0-9A-Fa-f]/,isblank:/[ \t]/};
-const maths={sin:Math.sin,cos:Math.cos,tan:Math.tan,asin:Math.asin,acos:Math.acos,atan:Math.atan,atan2:Math.atan2,sinh:Math.sinh,cosh:Math.cosh,tanh:Math.tanh,exp:Math.exp,exp2:x=>2**x,log:Math.log,log10:Math.log10,log2:Math.log2,pow:Math.pow,sqrt:Math.sqrt,cbrt:Math.cbrt,hypot:Math.hypot,floor:Math.floor,ceil:Math.ceil,round:x=>Math.sign(x)*Math.floor(Math.abs(x)+.5),trunc:Math.trunc,fabs:Math.abs,fmod:(x,y)=>x%y,fmin:Math.min,fmax:Math.max};
+const maths={sin:Math.sin,cos:Math.cos,tan:Math.tan,asin:Math.asin,acos:Math.acos,atan:Math.atan,atan2:Math.atan2,sinh:Math.sinh,cosh:Math.cosh,tanh:Math.tanh,exp:Math.exp,exp2:x=>2**x,log:Math.log,log10:Math.log10,log2:Math.log2,pow:Math.pow,sqrt:Math.sqrt,cbrt:Math.cbrt,hypot:Math.hypot,floor:Math.floor,ceil:Math.ceil,round:x=>{const a=Math.abs(x),n=Math.floor(a);return Math.sign(x)*(a-n>=.5?n+1:n);},trunc:Math.trunc,fabs:Math.abs,fmod:(x,y)=>x%y,fmin:(x,y)=>x!==x?y:y!==y?x:Math.min(x,y),fmax:(x,y)=>x!==x?y:y!==y?x:Math.max(x,y),
+ // To the nearest one and, half way, to the even one.
+ rint:x=>{const r=Math.round(x);return Math.abs(x-Math.trunc(x))===.5&&r%2?r-1:r;}};
 /** Every native has the machine, the state and its arguments. `cycles` is what it takes in the chip, for its arguments. */
 export function library(){
  const out=new Map(),add=(name,run)=>out.set(name,run),busy=(vm,s,n)=>vm.busy(s,n),byte=(vm,s,at)=>vm.byte(s,at);
  for(const [name,test]of Object.entries(kinds))add(name,(vm,s,c)=>c>=0&&c<256&&test.test(String.fromCharCode(c))?1:0);
  const signed=(vm,b)=>vm.charSigned?b<<24>>24:b,length=(vm,s,at,most=65535)=>{let n=0;while(n<most&&byte(vm,s,at+n))n++;return n;};
  add('toupper',(vm,s,c)=>c>=97&&c<=122?c-32:c);add('tolower',(vm,s,c)=>c>=65&&c<=90?c+32:c);
- for(const [name,run]of Object.entries(maths)){const slow=/^(floor|ceil|round|trunc|fabs|fmin|fmax)$/.test(name)?60:name==='sqrt'?480:1700;add(name,(vm,s,...x)=>{busy(vm,s,slow*vm.floatPace);return run(...x);});add(name+'f',(vm,s,...x)=>{busy(vm,s,slow*Math.min(1,vm.floatPace));return Math.fround(run(...x));});}
- add('square',(vm,s,x)=>x*x);add('copysign',(vm,s,x,y)=>(y<0||Object.is(y,-0)?-1:1)*Math.abs(x));add('ldexp',(vm,s,x,e)=>x*2**e);add('rint',(vm,s,x)=>{const r=Math.round(x);return Math.abs(x-Math.trunc(x))===.5&&r%2?r-1:r;});for(const n of ['lround','lroundf','lrint'])add(n,(vm,s,x)=>maths.round(x)|0);
+ for(const [name,run]of Object.entries(maths)){const slow=/^(floor|ceil|round|trunc|fabs|fmin|fmax|rint)$/.test(name)?60:name==='sqrt'?480:1700;add(name,(vm,s,...x)=>{busy(vm,s,slow*vm.floatPace);return run(...x);});add(name+'f',(vm,s,...x)=>{busy(vm,s,slow*Math.min(1,vm.floatPace));return Math.fround(run(...x));});}
+ add('square',(vm,s,x)=>x*x);add('copysign',(vm,s,x,y)=>(y<0||Object.is(y,-0)?-1:1)*Math.abs(x));add('ldexp',(vm,s,x,e)=>x*2**e);add('nearbyint',(vm,s,x)=>maths.rint(x));
+ // A number that does not fit in a long is left at its end; the library of the AVR leaves all of them at the lowest.
+ const asLong=(vm,x)=>x>=-2147483648&&x<=2147483647?x:vm.wordBits>16&&x>0?2147483647:-2147483648;for(const [n,f]of [['lround','round'],['lrint','rint']])for(const end of ['','f'])add(n+end,(vm,s,x)=>asLong(vm,maths[f](x)));
  add('isnan',(vm,s,x)=>+Number.isNaN(x));add('isinf',(vm,s,x)=>x===Infinity?1:x===-Infinity?-1:0);add('isfinite',(vm,s,x)=>+Number.isFinite(x));add('signbit',(vm,s,x)=>+(x<0||Object.is(x,-0)));add('__nan',()=>NaN);add('__infinity',()=>Infinity);
  add('modf',(vm,s,x,at)=>{const i=Math.trunc(x);vm.write(s,vm.doubleKind,at,i);return x-i;});add('frexp',(vm,s,x,at)=>{const e=x&&Number.isFinite(x)?Math.floor(Math.log2(Math.abs(x)))+1:0;vm.write(s,vm.intKind,at,e);return x/2**e;});
  add('abs',(vm,s,x)=>Math.abs(x));add('labs',(vm,s,x)=>Math.abs(x)|0);
@@ -218,8 +232,9 @@ export function library(){
  add('memcpy',(vm,s,d,a,n)=>{copy(vm,s,d,a,n);return d;});add('memmove',(vm,s,d,a,n)=>{copy(vm,s,d,a,n);return d;});add('memset',(vm,s,d,v,n)=>{busy(vm,s,4*n*vm.pace);vm.put(s,d,new Uint8Array(n).fill(v));return d;});add('memcmp',(vm,s,a,b,n)=>{for(let i=0;i<n;i++){const x=byte(vm,s,a+i)-byte(vm,s,b+i);if(x)return x;}return 0;});add('memchr',(vm,s,a,c,n)=>{for(let i=0;i<n;i++)if(byte(vm,s,a+i)===(c&255))return a+i;return 0;});add('__swap',(vm,s,a,b,n)=>{busy(vm,s,12*n*vm.pace);const x=vm.bytes(s,a,n),y=vm.bytes(s,b,n);vm.put(s,a,y);vm.put(s,b,x);});add('strerror',(vm,s,e)=>0);
  // From texts to numbers and back.
  const whole=(vm,s,at,end,base)=>{const text=vm.text(s,at,80);let i=/^\s*/.exec(text)[0].length;const neg=text[i]==='-';if(/[+-]/.test(text[i]||''))i++;if((base===16||!base)&&/^0x[\da-f]/i.test(text.slice(i))){i+=2;base=16;}else if(!base)base=text[i]==='0'?8:10;let v=0n,k=i;for(;k<text.length;k++){const d=parseInt(text[k],36);if(!(d<base))break;v=v*BigInt(base)+BigInt(d);}if(end)vm.write(s,vm.pointerKind,end,k>i?at+k:at);busy(vm,s,60*k*vm.pace);return neg?-v:v;};
- const clip=(v,least,most)=>v<least?least:v>most?most:v;
- add('atoi',(vm,s,a)=>Number(BigInt.asIntN(vm.wordBits,whole(vm,s,a,0,10))));add('atol',(vm,s,a)=>Number(BigInt.asIntN(32,whole(vm,s,a,0,10))));add('strtol',(vm,s,a,e,b)=>Number(clip(whole(vm,s,a,e,b),-2147483648n,2147483647n)));add('strtoul',(vm,s,a,e,b)=>Number(BigInt.asUintN(32,whole(vm,s,a,e,b))));add('strtoll',(vm,s,a,e,b)=>BigInt.asIntN(64,whole(vm,s,a,e,b)));add('strtoull',(vm,s,a,e,b)=>BigInt.asUintN(64,whole(vm,s,a,e,b)));
+ // Those of the AVR go round instead.
+ for(const [name,bits]of [['atoi',0],['atol',32]])add(name,(vm,s,a)=>{const v=whole(vm,s,a,0,10);return Number(vm.wordBits>16?signedIn(vm,s,v,32):BigInt.asIntN(bits||16,v));});
+ add('strtol',(vm,s,a,e,b)=>Number(signedIn(vm,s,whole(vm,s,a,e,b),32)));add('strtoul',(vm,s,a,e,b)=>Number(plainIn(vm,s,whole(vm,s,a,e,b),32)));add('strtoll',(vm,s,a,e,b)=>signedIn(vm,s,whole(vm,s,a,e,b),64));add('strtoull',(vm,s,a,e,b)=>plainIn(vm,s,whole(vm,s,a,e,b),64));
  const real=(vm,s,at,end)=>{const text=vm.text(s,at,80),m=/^\s*[+-]?(?:\d+\.?\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|inf|nan)/i.exec(text);if(end)vm.write(s,vm.pointerKind,end,at+(m?m[0].length:0));busy(vm,s,1200*vm.floatPace);return m?Number(m[0].replace(/inf/i,'Infinity')):0;};add('atof',(vm,s,a)=>real(vm,s,a,0));add('strtod',real);add('strtof',real);
  const based=(v,b)=>(b===10||v>=0?v:v+2**32).toString(b);add('itoa',(vm,s,v,a,b)=>{busy(vm,s,300*vm.pace);vm.putText(s,a,b!==10&&v<0?(v+2**vm.wordBits).toString(b):v.toString(b));return a;});for(const n of ['utoa','ltoa','ultoa'])add(n,(vm,s,v,a,b)=>{busy(vm,s,600*vm.pace);vm.putText(s,a,based(v,b));return a;});
  add('dtostrf',(vm,s,v,w,p,a)=>{busy(vm,s,1800*vm.floatPace);const t=Number.isFinite(v)?v.toFixed(p):Number.isNaN(v)?'NAN':v<0?'-INF':'INF';vm.putText(s,a,w<0?t.padEnd(-w):t.padStart(w));return a;});add('dtostre',(vm,s,v,a,p)=>{vm.putText(s,a,v.toExponential(p).replace(/e([+-])(\d)$/,'e$10$2'));return a;});
@@ -233,15 +248,23 @@ export function library(){
  for(const n of ['abort','exit'])add(n,(vm,s)=>vm.ended(s));add('__assert_failed',(vm,s,t,l)=>{throw new Halt(`No se cumple assert(${vm.text(s,t)}) en la línea ${l}`);});
  return out;
 }
-/** sscanf, with what is used of it. */
+/** sscanf, with what is used of it: how many values it read, or −1 when the text ends before the first one. */
+const DIGITS={d:/^[+-]?\d+/,x:/^[+-]?(?:0x(?=[\da-f]))?[\da-f]+/i,o:/^[+-]?[0-7]+/};
 function scanned(vm,s,text,format,to){
- let i=0,n=0;const parts=[...format.matchAll(/%(\*?)(\d*)(hh|h|ll|l)?([dioxXuscfeg%]|\[[^\]]+\])|\s+|[^%\s]+/g)],skip=()=>{while(/\s/.test(text[i]||''))i++;};
- for(const m of parts){
-  if(m[4]===undefined){if(/^\s/.test(m[0])){skip();continue;}if(!text.startsWith(m[0],i))break;i+=m[0].length;continue;}
-  const [,omit,width,length,kind]=m,most=width?+width:4096;if(kind!=='c'&&kind[0]!=='[')skip();const rest=text.slice(i,i+most);let q;
-  if('diu'.includes(kind))q=/^[+-]?\d+/.exec(rest);else if('xX'.includes(kind))q=/^(?:0x)?[\da-f]+/i.exec(rest);else if(kind==='o')q=/^[0-7]+/.exec(rest);else if('feg'.includes(kind))q=/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i.exec(rest);else if(kind==='s')q=/^\S+/.exec(rest);else if(kind==='c')q=[text.slice(i,i+(width?+width:1))];else if(kind==='%'){if(rest[0]!=='%')break;i++;continue;}else q=new RegExp('^'+kind.replace(/\\/g,'\\\\')+'+').exec(rest);
-  if(!q||!q[0].length)break;i+=q[0].length;if(omit)continue;const at=to[n++];if('sc'.includes(kind)||kind[0]==='['){const b=new TextEncoder().encode(q[0]);vm.put(s,at,kind==='c'?b:[...b,0]);continue;}
-  if('feg'.includes(kind)){vm.write(s,length==='l'?vm.doubleKind:8,at,Number(q[0]));continue;}const v=parseInt(q[0],'xX'.includes(kind)?16:kind==='o'?8:10);vm.write(s,length==='hh'?0:length==='h'?2:length==='l'?4:vm.intKind,at,v);
+ let i=0,read=0,used=0;const skip=()=>{while(/\s/.test(text[i]||''))i++;},over=()=>read||(i>=text.length?-1:0);
+ for(const [all,omit,width,length='',letter]of format.matchAll(/%(\*?)(\d*)(hh|h|ll|l|q|j|z|t)?([dioxXuscfeEgGnp%]|\[\^?\]?[^\]]*\])|\s+|[^%\s]+/g)){
+  if(letter===undefined){if(/^\s/.test(all)){skip();continue;}for(const c of all){if(text[i]!==c)return over();i++;}continue;}
+  const kind=letter.length>1?'[':({X:'x',p:'x',u:'d',E:'f',e:'f',G:'f',g:'f'}[letter]||letter),wide=/^(?:ll|q|j)$/.test(length),bits=length==='hh'?8:length==='h'?16:length==='l'?32:wide?64:vm.wordBits;
+  const put=v=>{const w=BigInt.asUintN(bits,v);vm.write(s,{8:0,16:2,32:4,64:6}[bits],to[used++],wide?w:Number(w));};
+  if(kind==='n'){if(!omit)put(BigInt(encode(text.slice(0,i)).length));continue;}if(kind!=='c'&&kind!=='[')skip();const rest=text.slice(i,i+(+width||4096));
+  if(kind==='%'){if(rest[0]!=='%')return over();i++;continue;}
+  // %i sees by itself in what base a number is.
+  const base=kind!=='i'?kind:/^[+-]?0x[\da-f]/i.test(rest)?'x':/^[+-]?0/.test(rest)?'o':'d',set=letter.slice(1,-1),not=set[0]==='^';
+  const got=(DIGITS[base]||(kind==='f'?/^[+-]?(?:(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|inf(?:inity)?|nan)/i:kind==='s'?/^\S+/:kind==='c'?new RegExp(`^[^]{${width||1}}`):new RegExp(`^[${not?'^':''}${set.slice(+not).replace(/[\\\]\[^]/g,'\\$&')}]+`))).exec(rest)?.[0];
+  if(!got)return over();i+=got.length;if(omit)continue;read++;
+  if(kind==='s'||kind==='c'||kind==='['){vm.put(s,to[used++],kind==='c'?encode(got):[...encode(got),0]);continue;}if(kind==='f'){vm.write(s,length==='l'?vm.doubleKind:8,to[used++],Number(got.replace(/inf.*/i,'Infinity')));continue;}
+  // What does not fit is left at the end of its type, as strtol() and strtoul() do; in the AVR it goes round.
+  const [,minus,digits]=/^([+-]?)(?:0x)?(.*)$/i.exec(got),n=BigInt((base==='x'?'0x':base==='o'?'0o':'')+digits),v=minus==='-'?-n:n,most=wide?64:32;put(vm.wordBits===16?v:letter==='d'||letter==='i'?signedIn(vm,s,v,most):plainIn(vm,s,v,most));
  }
- return n||(text.length?0:-1);
+ return read;
 }

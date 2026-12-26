@@ -136,3 +136,39 @@ test('un diodo con tensión de ruptura conserva su caída directa',()=>{
  // A Schottky rectifier with BV comes in as a zener: forwards it is still a Schottky.
  const {p}=open('Schottky\nV1 A 0 5\nR1 A B 470\nD1 B 0 S\nV2 E 0 60\nR2 E F 1k\nD2 0 F S\n.model S D(IS=390n RS=0.115 N=1.05 BV=40 IBV=10u)\n.op\n.end'),r=simulate(p,{mode:'dc',...APP});near(r.readings[part(p,'D1').id].voltage,.27700,1e-3);near(-r.readings[part(p,'D2').id].voltage,40.36,5e-3);
 });
+
+// ---- Temperatures, multipliers and how it starts ----
+const probe=q=>q.p.components.find(c=>c.type==='netlabel'&&c.net.toUpperCase()==='A').id,resting=text=>{const q=open('Prueba\n'+text+'\n.op\n.end');return {...q,v:simulate(q.p,{mode:'dc',...APP,temperature:q.p.simulation.temperature}).readings[probe(q)].pinVoltages[0]};};
+const settling=text=>{const q=open('Prueba\n'+text+'\n.end'),s=q.p.simulation,r=simulate(q.p,{mode:'transient',duration:s.duration,steps:s.steps,initialConditions:s.initialConditions,timestep:'adaptive',integration:'gear2',...APP});return {...q,from:r.series.find(x=>!x.synthetic&&x.time>=0).readings[probe(q)].pinVoltages[0],v:r.series.at(-1).readings[probe(q)].pinVoltages[0]};};
+test('cada dato vale lo que dice a su temperatura nominal, TNOM (issue 81)',()=>{
+ const R='I1 0 A 1m\nR1 A 0 1k ';for(const [text,volts]of [[R+'TC=0.001\n.options TNOM=127\n.temp 127',1],[R+'RTR\n.model RTR R(TC1=0.001 TNOM=127)\n.temp 127',1],[R+'TC=0.001\n.options TNOM=77\n.temp 127',1.05],[R+'TC=0.001\n.options TNOM=127',.9],[R+'RTR\n.model RTR R(TC1=0.001 TNOM=77)\n.options tnom=127\n.temp 127',1.05]]){const q=resting(text);near(q.v,volts,1e-6);assert.deepEqual(q.notes,[],text);}
+ // The coefficient that is left is the one of the same straight line from 27 °C.
+ const q=resting(R+'TC=0.001\n.options TNOM=77');near(part(q.p,'R1').value,950,1e-12);near(part(q.p,'R1').temperatureCoefficient,1e6*.001/.95,1e-9);
+});
+test('TC con dos valores es TC1 y TC2 (issue 82)',()=>{
+ const said=['TC=0.001 0.0001','TC1=0.001 TC2=0.0001'].map(tc=>resting(`I1 0 A 1m\nR1 A 0 1k ${tc}\n.temp 127`));for(const q of said){near(q.v,1.1,1e-6);assert.equal(q.notes.length,1);assert.match(q.notes[0],/R1.*TC2/);}
+ // A capacitor and a coil do not change here with the temperature: they have the value of the one of the netlist.
+ const c=resting('V1 A 0 1\nC1 A 0 1u TC1=0.001 TC2=0.00001\nL1 A B 1m TC1=0.005\nR1 B 0 1k\n.temp 127');near(part(c.p,'C1').value,1.2e-6,1e-12);near(part(c.p,'L1').value,1.5e-3,1e-12);assert.equal(c.notes.length,2);assert.match(c.notes.join('\n'),/C1.*127 °C[\s\S]*L1/);
+});
+test('una temperatura que no entra se cambia por la más cercana, y se dice (issue 83)',()=>{
+ for(const [asked,used]of [[210,175],[-65,-55]]){const q=resting(`I1 0 A 1m\nR1 A 0 1k TC=0.001\n.temp ${asked}`);assert.equal(q.p.simulation.temperature,used);assert.equal(q.notes.length,1);assert.match(q.notes[0],new RegExp(`${asked} °C.*queda en ${used} °C`));}
+ assert.match(resting('I1 0 A 1m\nR1 A 0 1k\n.temp 60 85').notes.join('\n'),/varias temperaturas.*60 °C/);
+});
+test('SCALE y M valen en todo lo que los tiene, también dentro de un subcircuito (issues 112 y 113)',()=>{
+ const S='.subckt s a b\nR1 a b 1k\n.ends\n';for(const [text,volts]of [['V1 n 0 1\nR1 n A 1k scale=3\nR2 A 0 1k',.25],['V1 n 0 1\nR1 n A 1k scale=3 m=2\nR2 A 0 1k',.4],['I1 0 A 1m m=3\nR1 A 0 1k',3],['V1 n 0 1\nG1 0 A n 0 1m m=3\nR1 A 0 1k',3],['V1 n 0 1\nR1 n 0 1k\nF1 A 0 V1 2 m=3\nR2 A 0 1k',6],['B1 0 A i=1m m=3\nR1 A 0 1k',3],["V1 n 0 1\nG1 0 A cur='V(n)*1m' m=3\nR1 A 0 1k",3],[S+'I1 0 A 1m\nX1 A 0 s m=2',.5],['.param k=4\n'+S+'I1 0 A 1m\nX1 A 0 s m={k}',.25],['.subckt s a\nI1 0 a 1m\n.ends\nX1 A s m=2\nR1 A 0 1k',2],['.subckt s a b m=5\nR1 a b {m*1k}\n.ends\nI1 0 A 1m\nX1 A 0 s m=2',2]]){const q=resting(text);near(q.v,volts,1e-5);assert.deepEqual(q.notes,[],text);}
+ near(part(open('T\nC1 a 0 1u scale=2 m=3\nL1 a 0 1m scale=4 m=2\n.op\n.end').p,'C1').value,6e-6,1e-12);near(part(open('T\nL1 a 0 1m scale=4 m=2\n.op\n.end').p,'L1').value,2e-3,1e-12);
+ for(const [wave,volts]of [['SIN(1m 2m 1k)',9],['PWL(0 1m 100u 2m)',6],['PULSE(1m 2m 10u 1u 1u 500u 1m)',6]])near(settling(`I1 0 A ${wave} m=3\nR1 A 0 1k\n.tran 1u 250u`).v,volts,1e-3);
+ assert.match(resting(S+'.subckt t a b\nX1 a b s m=3\n.ends\nI1 0 A 1m\nX1 A 0 t m=2').notes.join('\n'),/M dentro de otros/);
+});
+test('.ic fija la tensión con la que empieza, con UIC y sin UIC (issue 134)',()=>{
+ for(const [text,first,end]of [['C1 A 0 1u\nR1 A 0 1k\n.ic V(A)=1\n.tran 1u 1m',1,.367879],['C1 A 0 1u IC=3\nR1 A 0 1k\n.ic V(A)=1\n.tran 1u 1m uic',2.997,1.103638],['C1 A 0 1u IC=3\nR1 A 0 1k\n.ic V(A)=1\n.tran 1u 1m',1,.367879],['C1 A 0 1u IC=3\nR1 A 0 1k\n.tran 1u 1m',0,0],['C1 A 0 1u IC=0\nR1 A 0 1k\n.ic V(A)=1\n.tran 1u 1m uic',0,0],['V1 n 0 5\nR1 n A 1k\nC1 A 0 1u\n.ic V(A)=0\n.tran 1u 1m',0,3.160603],['C1 A B 1u\nR1 A 0 1k\nR2 B 0 1k\n.ic V(A)=3 V(B)=1\n.tran 1u 1m uic',.9995,.606531],['V1 n 0 5\nR1 n A 1k\nC1 A 0 1u\nR2 A B 1k\nC2 B 0 1u\n.ic V(A)=1\n.tran 1u 1m',1,2.943853]]){const q=settling(text);near(q.from,first,1e-3);near(q.v,end,1e-3);assert.deepEqual(q.notes,[],text);}
+ // It is written the same way, and it comes back.
+ const text=netlist(open('T\nV1 n 0 5\nR1 n A 1k\nC1 A 0 1u\n.ic V(A)=2\n.tran 1u 1m\n.end').p);assert.match(text,/\n\.ic V\(A\)=2\n\.tran [^\n]*[^c]\n/);near(settling(text.split('\n').filter(l=>!/^(\*|\.end)/.test(l)).join('\n')).from,2,1e-3);
+});
+test('TSTART se dice, porque la captura empieza en cero (issue 135)',()=>{const q=open('T\nV1 A 0 PWL(0 0 1m 10)\nR1 A 0 1k\n.tran 1u 1m 500u\n.end');assert.match(q.notes.join('\n'),/0\.0005 s \(TSTART\)/);assert.equal(q.p.simulation.duration,.001);assert.deepEqual(open('T\nV1 A 0 1\nR1 A 0 1k\n.tran 1u 1m 0 1u\n.end').notes,[]);});
+test('las potencias seguidas se calculan de izquierda a derecha, como en SPICE (issue 136)',()=>{
+ for(const [text,ohms]of [['2**3**2',64],['2^3^2',64],['2**(3**2)',512],['-2**2+5',1],['2**-1**2+1',1.25],['2*3^2^1^2',162]])near(resting(`I1 0 A 1\nR1 A 0 {${text}}`).v,ohms,1e-9);
+ near(resting('.param x=2**3**2\nI1 0 A 1\nR1 A 0 {x}').v,64,1e-9);for(const text of ['V(x)^3^2','V(x)**3**2','2*V(x)^3^2/2'])near(resting(`V1 x 0 2\nB1 A 0 v=${text}\nR1 A 0 1k`).v,64,1e-5);
+ // What is written is the formula of here, with its parentheses, and it comes back the same.
+ assert.equal(spiceFormula('v1^2^3',{v1:'V(a)',v2:'V(b)',t:'time'}),'(V(a)**(2**3))');
+});

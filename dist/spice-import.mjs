@@ -8,9 +8,9 @@ import {partsFor} from './parts.mjs';
 import {realParts} from './part-data.mjs';
 import {setFields} from './circuit-builder.mjs';
 import {readDeck,isNumber,plainFormula} from './spice-deck.mjs';
-import {readSource,sourceParts} from './spice-waves.mjs';
+import {readSource,sourceParts,timesWave} from './spice-waves.mjs';
 import {OPAMP} from './spice-export.mjs';
-import {channelAt,junctionAt,thermalVoltage} from './semiconductors.mjs';
+import {BOLTZMANN_OVER_CHARGE,channelAt,gainAt,junctionAt,saturationAt,thermalVoltage} from './semiconductors.mjs';
 export {spiceNumber} from './spice-deck.mjs';
 
 // What each model gives to a part, and what it says that has an effect and is not calculated here.
@@ -18,6 +18,11 @@ const DIODE={is:'saturationCurrent',n:'ideality',rs:'seriesResistance',cjo:'junc
 const BIPOLAR={bf:'value',is:'saturationCurrent',vaf:'earlyVoltage',va:'earlyVoltage',cje:'cje',cjc:'cjc',tf:'transitTime',tr:'reverseTransitTime'};
 const ASIDE={D:['ikf','isr','nbv'],Q:['rb','rc','re','ikf','ise','nf','nr','isc','ikr','itf'],M:['rd','rs','rg','gamma','theta','cbd','cbs','tox','vmax','rds','cjo','is'],J:['rd','rs','cgs','cgd','lambda','b']};
 const NAMED={D:['diode','schottky','zener'],Q:['npn','pnp','darlington'],M:['nmos','pmos'],J:['jfet','pjfet']};
+// How SPICE takes the threshold and the transconductance of a MOSFET from the temperature of its data to its own.
+const gapAt=k=>1.16-7.02e-4*k*k/(k+1108),bendAt=k=>gapAt(k)-1.1150877*k/300.15-3*BOLTZMANN_OVER_CHARGE*k*Math.log(k/300.15);
+function channelOf({vto,kp,phi=.6,power},sign,degrees,from){
+ if(degrees===from)return {vto,kp};const k=degrees+273.15,k0=from+273.15,surface=(phi-bendAt(k0))*k/k0+bendAt(k);return {vto:power?vto:vto+.5*(gapAt(k0)-gapAt(k))+sign*.5*(surface-phi),kp:kp*(k/k0)**-1.5};
+}
 const LABEL=/^[\p{L}\p{N}_+\-.]{1,24}$/u,REF=/^[A-Za-z][A-Za-z0-9_]{0,24}$/;
 
 export function importNetlist(text,name='Netlist importada'){
@@ -33,7 +38,7 @@ export function importNetlist(text,name='Netlist importada'){
 
  // ---- parts ----
  const ends=(e,count)=>{if(e.plain.length<count)throw Error('le faltan terminales.');return e.plain.slice(0,count).map(e.net);};
- const times=e=>e.pairs.has('m')?e.number(e.pairs.get('m')):1;
+ const times=e=>{const m=e.pairs.has('m')?e.number(e.pairs.get('m')):1;if(!(m>0))throw Error('su multiplicador M tiene que ser mayor que cero.');return m;},scale=e=>e.pairs.has('scale')?e.number(e.pairs.get('scale')):1;
  const sized=(e,...keys)=>{
   const options={value:true,atto:e.kind==='C'},given=keys.map(k=>e.pairs.get(k)).find(v=>v!==undefined);if(given!==undefined)return e.number(given,options);
   let failed=null;for(const word of e.plain.slice(2))try{return e.number(word,options);}catch(error){if(/^[{'"]/.test(word)||!failed)failed=error;}
@@ -41,9 +46,20 @@ export function importNetlist(text,name='Netlist importada'){
  };
  const extra=(e,key)=>e.pairs.has(key)?e.number(e.pairs.get(key)):0;
  // The whole circuit is at one temperature here. An element with its own keeps the data that it has at that one.
- const celsius=simulation.temperature??27,ownHeat=e=>e.pairs.has('temp')?e.number(e.pairs.get('temp')):e.pairs.has('dtemp')?celsius+e.number(e.pairs.get('dtemp')):celsius,apart=e=>{if(Math.abs(ownHeat(e)-celsius)>.5)note(`${e.ref}: tiene una temperatura propia de ${Number(ownHeat(e).toPrecision(6))} °C, y acá todo el circuito está a la misma.`);};
- /** The coefficients of a resistor, in its line or in its model. The first one is the one that is calculated here. */
- const slopeOf=e=>{const model=e.plain.slice(3).map(w=>e.model(w)).find(m=>m&&/^(R|RES)$/.test(m.kind))?.params||{},own=key=>e.pairs.has(key)?e.number(e.pairs.get(key)):model[key],first=own('tc1')??own('tc')??0,ppm=Number((first*1e6).toPrecision(12));if(own('tc2'))note(`${e.ref}: su coeficiente de temperatura TC2 acá no se calcula.`);if(Math.abs(ppm)>1e5)throw Error('su coeficiente de temperatura es demasiado grande.');return ppm?{temperatureCoefficient:ppm}:{};};
+ const celsius=simulation.temperature??27,options=commands.filter(c=>/^options?$|^opt$/.test(c.name)).flatMap(c=>c.words),nominal=params=>params?.tnom??(asked=>asked===undefined?27:deck.number(asked))(options.findLast(w=>w.key==='tnom')?.value),ownHeat=e=>e.pairs.has('temp')?e.number(e.pairs.get('temp')):e.pairs.has('dtemp')?celsius+e.number(e.pairs.get('dtemp')):celsius,apart=e=>{if(Math.abs(ownHeat(e)-celsius)>.5)note(`${e.ref}: tiene una temperatura propia de ${Number(ownHeat(e).toPrecision(6))} °C, y acá todo el circuito está a la misma.`);};
+ /** The coefficients of a part, in its line or in its model, and the temperature at which its value is the one that it says. */
+ const slopesOf=(e,kinds)=>{
+  const model=e.plain.slice(2).map(w=>e.model(w)).find(m=>m&&kinds.test(m.kind))?.params||{},own=key=>e.pairs.has(key)?e.number(e.pairs.get(key)):model[key];
+  // TC=a b gives both at once.
+  const at=e.words.findIndex(w=>w.key==='tc'),beside=at<0?undefined:e.words[at+1];return {first:own('tc1')??own('tc')??0,second:own('tc2')??(typeof beside==='string'&&isNumber(beside)?e.number(beside):0),from:nominal(model)};
+ };
+ /** A resistor here has its value at 27 °C and changes in a straight line: the one that goes through what the netlist says. */
+ const resistorOf=(e,value)=>{
+  const {first,second,from}=slopesOf(e,/^(R|RES)$/),at=degrees=>value*(1+first*(degrees-from)),alone=e.pairs.has('temp'),here=at(alone?ownHeat(e):27+ownHeat(e)-celsius),ppm=alone?0:Number((first*value/here*1e6).toPrecision(12));
+  if(second)note(`${e.ref}: su coeficiente de temperatura TC2 acá no se calcula.`);if(!(here>0)||Math.abs(ppm)>1e5)throw Error('su coeficiente de temperatura es demasiado grande.');return {value:Math.max(1e-6,first?Number(here.toPrecision(15)):value),...(ppm?{temperatureCoefficient:ppm}:{})};
+ };
+ /** Capacitors and coils do not change with the temperature here: they have the value of the one that the circuit is at. */
+ const settled=(e,value,kinds)=>{const {first,second,from}=slopesOf(e,kinds),d=ownHeat(e)-from,part=1+first*d+second*d*d;if(part===1)return value;note(`${e.ref}: tiene el valor que le corresponde a ${Number(ownHeat(e).toPrecision(6))} °C, y acá no cambia con la temperatura.`);return Number((value*part).toPrecision(15));};
  /** The model of a semiconductor and the nodes before it: SPICE also takes a substrate, a body or an area. */
  const modelled=(e,least)=>{for(let i=least;i<e.plain.length;i++){const model=e.model(e.plain[i]);if(model)return {model,area:e.pairs.has('area')?e.number(e.pairs.get('area')):isNumber(e.plain[i+1])?e.number(e.plain[i+1]):1};}return {model:null,wanted:e.plain[Math.min(e.plain.length-1,least+(e.kind==='M'&&e.plain.length>4?1:0))],area:1};};
  const known=(e,wanted)=>{for(const type of NAMED[e.kind]){const part=[...partsFor(type),...(realParts[type]||[])].find(p=>p.part.toLowerCase()===String(wanted).toLowerCase());if(part)return {type,part:part.part};}return null;};
@@ -57,11 +73,17 @@ export function importNetlist(text,name='Netlist importada'){
   const aside=ASIDE[e.kind].filter(key=>model.params[key]!==undefined&&model.params[key]!==0&&!(['nf','nr'].includes(key)&&model.params[key]===1||key==='nbv'&&Math.abs(model.params.nbv-1.8)<1e-9));if(aside.length)note(`El modelo ${model.name} también trae ${aside.map(k=>k.toUpperCase()).join(', ')}, que acá no se calcula.`);
  }
  const tidy=v=>Number(v.toPrecision(12));
+ /** Some data change here with the temperature in another way: they are left so that they are right at the one of the netlist. */
+ const fitted=(e,own,moved)=>{if(Math.abs(moved/own-1)>1e-4)note(`${e.ref}: sus datos quedaron para los ${Number(celsius.toPrecision(6))} °C que pide la netlist. A otra temperatura van a cambiar como los de acá.`);return moved;};
+ /** The saturation current that a junction has at 27 °C, from the one of its data at their own temperature. */
+ const cold=(is,params,ideality)=>{const from=nominal(params);return Math.abs(from-27)<.01?is:Number((is/saturationAt(1,from,ideality)).toPrecision(12));};
  /** The voltage of a zener is that of its terminals at 10 mA. SPICE gives that of the junction, at the current that it says. */
  const zenerOf=({bv,ibv,rs},many)=>{
   const series=rs>0?rs/many:.5,nvt=1.8*thermalVoltage();let value=bv;if(ibv>0)for(let i=0;i<60;i++){const {reference}=junctionAt(value,series);value=Math.max(bv*.5,bv-nvt*Math.log(ibv*many/reference)+reference*series);}
   return {value:Number(value.toPrecision(6)),...(rs>0&&series!==.5?{ratings:{onResistance:series}}:{})};
  };
+ /** SPICE moves the gain of a transistor with its XTB, which is zero if it is not given. */
+ const gainOf=(e,{bf=100,xtb=0,...params})=>celsius===27&&nominal(params)===27?bf:fitted(e,bf,tidy(bf*((celsius+273.15)/(nominal(params)+273.15))**xtb/gainAt(1,celsius)));
  const taking=(map,params,many)=>{const out={};for(const [key,field]of Object.entries(map))if(params[key]>0&&Number.isFinite(params[key]))out[field]=params[key]*(['saturationCurrent','junctionCapacitance','cje','cjc'].includes(field)?many:field==='seriesResistance'?1/many:1);return out;};
 
  // ---- sources by formula, and those that follow a current ----
@@ -87,37 +109,37 @@ export function importNetlist(text,name='Netlist importada'){
   for(const word of names)if(!['v1','v2','time','pi','e'].includes(word)){if(!has(word))throw Error(`no se entiende «${word}» en su fórmula.`);out=out.replace(new RegExp(`(?<![\\w.])${word}(?!\\w|\\s*\\()`,'g'),`(${param(word)})`);}
   return {formula:out,inputs:nodes};
  }
- const byFormula=(e,given,current)=>{const out=ends(e,2),{formula,inputs}=behaviour(e,given);voltages.set(e.key,formulaSource(e.ref,formula,out,{current,inputs}));};
+ const byFormula=(e,given,current)=>{const out=ends(e,2),{formula:plain,inputs}=behaviour(e,given),many=current?times(e):1,formula=many===1?plain:`(${plain})*${many}`;voltages.set(e.key,formulaSource(e.ref,formula,out,{current,inputs}));};
  /** The linear sources of several controls are as many sources: currents side by side, voltages one after the other. */
  function several(e,controls,out,build,current){
   const at=e.plain.findIndex(w=>/^poly$/i.test(w)),count=at<0?1:e.number(e.plain[at+1]),words=e.plain.slice(at<0?2:at+2),each=controls,rest=words.slice(each*count);let factors=rest.map(w=>e.number(w));
   if(at<0){if(factors.length<1)throw Error('le falta su ganancia.');factors=[0,factors[0]];}else if(factors.length===1&&count===1)factors=[0,factors[0]];
-  if(factors.slice(count+1).some(Boolean))throw Error('su polinomio no es lineal.');
+  if(factors.slice(count+1).some(Boolean))throw Error('su polinomio no es lineal.');if(current)factors=factors.map(f=>f*times(e));
   const [p,n]=out,used_=[];for(let i=0;i<count;i++)if(factors[i+1])used_.push({words:words.slice(each*i,each*i+each),factor:factors[i+1]});const steps=used_.length+(factors[0]?1:0);if(!steps)throw Error('su ganancia es cero.');
   let from=p;for(let i=0;i<steps;i++){const to=current||i===steps-1?n:between(e.ref),ref=i?`${e.ref}_${i+1}`:e.ref,ends_=current?[p,n]:[from,to];if(i<used_.length)build(used_[i],ends_,ref);else add(ref,current?'current':'dc',ends_,{value:factors[0]});from=to;}
  }
  const switched=(e,model,control,out)=>{const {params,kind}=model,both=params.von!==undefined&&params.voff!==undefined,middle=both?(params.von+params.voff)/2:params.vt??params.it??0,half=both?(params.von-params.voff)/2:params.vh??params.ih??0;if(both&&half<0)throw Error('se cierra al bajar la tensión, y eso no se puede importar.');if(!/^(V?SW|I?CSW|ISWITCH)/.test(kind))throw Error(`su modelo ${model.name} no es de un interruptor.`);add(e.ref,'vswitch',[...control,...out],{value:middle,hysteresis:2*Math.abs(half),onResistance:Math.max(1e-6,params.ron??1),offResistance:Math.min(1e12,params.roff??1e12)});};
 
  const readers={
-  R(e){const value=sized(e,'r','resistance')/times(e);if(value<0)throw Error('una resistencia negativa no se puede importar.');apart(e);add(e.ref,'resistor',ends(e,2),{value:Math.max(1e-6,value),...slopeOf(e)});},
-  C(e){const value=sized(e,'c','capacitance')*times(e);if(!(value>0))throw Error('su capacidad es cero.');const esr=extra(e,'rser'),ic=extra(e,'ic');add(e.ref,'capacitor',ends(e,2),{value,...(ic?{ic}:{}),...(esr>0?{esr}:{})});},
-  L(e){const value=sized(e,'l','inductance')/times(e);if(!(value>0))throw Error('su inductancia es cero.');const series=extra(e,'rser'),ic=extra(e,'ic'),[a,b]=ends(e,2),coupled=elements.some(o=>o.kind==='K'&&o.plain.some(n=>o.same(n)===e.key)),apart=series>0&&coupled,middle=apart?between(e.ref):b;made.set('coil:'+e.key,add(e.ref,'inductor',[a,middle],{value,...(ic?{ic}:{}),...(series>0&&!coupled?{windingResistance:series}:{})}));if(apart)add(e.ref+'_R','resistor',[middle,b],{value:series});},
+  R(e){const value=sized(e,'r','resistance')*scale(e)/times(e);if(value<0)throw Error('una resistencia negativa no se puede importar.');apart(e);add(e.ref,'resistor',ends(e,2),resistorOf(e,value));},
+  C(e){const value=settled(e,sized(e,'c','capacitance')*scale(e)*times(e),/^(C|CAP)$/);if(!(value>0))throw Error('su capacidad es cero.');const esr=extra(e,'rser'),ic=extra(e,'ic');add(e.ref,'capacitor',ends(e,2),{value,...(ic?{ic}:{}),...(esr>0?{esr}:{})}).charged=e.pairs.has('ic');},
+  L(e){const value=settled(e,sized(e,'l','inductance')*scale(e)/times(e),/^(L|IND)$/);if(!(value>0))throw Error('su inductancia es cero.');const series=extra(e,'rser'),ic=extra(e,'ic'),[a,b]=ends(e,2),coupled=elements.some(o=>o.kind==='K'&&o.plain.some(n=>o.same(n)===e.key)),apart=series>0&&coupled,middle=apart?between(e.ref):b;made.set('coil:'+e.key,add(e.ref,'inductor',[a,middle],{value,...(ic?{ic}:{}),...(series>0&&!coupled?{windingResistance:series}:{})}));if(apart)add(e.ref+'_R','resistor',[middle,b],{value:series});},
   V(e){
    const out=ends(e,2),{random,cut,formula,...fields}=sourceParts(readSource(e.words.slice(2),e.number,end),false);if(random)note(`${e.ref}: su ruido es del mismo tipo, con otra secuencia.`);if(cut)note(`${e.ref}: su señal quedó escrita solo hasta los ${Number(end.toPrecision(6))} s que dura el análisis.`);
    if(formula)return void voltages.set(e.key,formulaSource(e.ref,formula,out,fields));
    // A source of zero volts is how SPICE measures a current.
    const meter=fields.type==='dc'&&fields.value===0,{type,...rest}=meter?{type:'ammeter'}:fields,item=add(e.ref,type,out,rest);if(meter)meters.add(item);voltages.set(e.key,{item,at:0});
   },
-  I(e){const out=ends(e,2),{random,cut,formula,type,...fields}=sourceParts(readSource(e.words.slice(2),e.number,end),true);if(random)note(`${e.ref}: su ruido es del mismo tipo, con otra secuencia.`);if(cut)note(`${e.ref}: su señal quedó escrita solo hasta los ${Number(end.toPrecision(6))} s que dura el análisis.`);if(formula)formulaSource(e.ref,formula,out,{current:true,...fields});else add(e.ref,type,out,fields);},
-  D(e){semiconductor(e,2,(p,kind,many)=>{if(kind!=='D')throw Error('su modelo no es de un diodo.');if(p.is===undefined&&(p.ron!==undefined||p.vfwd!==undefined))throw Error('los diodos ideales de LTspice no se pueden importar.');apart(e);const fields=taking(DIODE,{is:1e-14,n:1,...p},many);return p.bv>0?{type:'zener',fields:{...fields,...zenerOf(p,many)}}:{type:'diode',fields};});},
-  Q(e){semiconductor(e,3,(p,kind,many)=>{if(!/^(NPN|PNP|LPNP)$/.test(kind))throw Error('su modelo no es de un transistor bipolar.');apart(e);return {type:kind==='NPN'?'npn':'pnp',fields:{earlyVoltage:1e9,...taking(BIPOLAR,{bf:100,is:1e-16,...p},many)}};});},
+  I(e){const out=ends(e,2),{random,cut,formula,type,...fields}=sourceParts(timesWave(readSource(e.words.slice(2).filter(w=>w.key!=='m'),e.number,end),times(e)),true);if(random)note(`${e.ref}: su ruido es del mismo tipo, con otra secuencia.`);if(cut)note(`${e.ref}: su señal quedó escrita solo hasta los ${Number(end.toPrecision(6))} s que dura el análisis.`);if(formula)formulaSource(e.ref,formula,out,{current:true,...fields});else add(e.ref,type,out,fields);},
+  D(e){semiconductor(e,2,(p,kind,many)=>{if(kind!=='D')throw Error('su modelo no es de un diodo.');if(p.is===undefined&&(p.ron!==undefined||p.vfwd!==undefined))throw Error('los diodos ideales de LTspice no se pueden importar.');apart(e);const {is=1e-14,n=1}=p,fields=taking(DIODE,{n,...p,is:cold(is,p,n)},many);return p.bv>0?{type:'zener',fields:{...fields,...zenerOf(p,many)}}:{type:'diode',fields};});},
+  Q(e){semiconductor(e,3,(p,kind,many)=>{if(!/^(NPN|PNP|LPNP)$/.test(kind))throw Error('su modelo no es de un transistor bipolar.');apart(e);return {type:kind==='NPN'?'npn':'pnp',fields:{earlyVoltage:1e9,...taking(BIPOLAR,{...p,bf:gainOf(e,p),is:cold(p.is??1e-16,p,1)},many)}};});},
   M(e){
    const least=3;semiconductor(e,least,(p,kind,many)=>{
     const power=kind==='VDMOS';if(!power&&!/^[NP]MOS$/.test(kind))throw Error('su modelo no es de un MOSFET.');if(p.level>3)throw Error(`su modelo es de nivel ${p.level} y acá se calcula el de Shichman-Hodges.`);
     const channel=power?p.pchan?'pmos':'nmos':kind.toLowerCase(),size=key=>e.pairs.has(key)?e.number(e.pairs.get(key)):p[key]||1e-4,w=power?1:size('w'),l=power?1:size('l'),cgs=power?p.cgs:p.cgso*w,cgd=power?p.cgdmax??p.cgdmin:p.cgdo*w;
     // One at the temperature of its data does not change with that of the circuit: what it has is what it has to have there.
-    const still=ownHeat(e)!==celsius&&Math.abs(ownHeat(e)-27)<.5,moved=still?channelAt({threshold:1,transconductance:1},celsius):{threshold:1,transconductance:1};if(!still)apart(e);
-    return {type:channel,fields:{value:tidy((p.vto??(p.vt0??0))/moved.threshold),transconductance:tidy((p.kp??(power?1:2e-5))*w/l*many/moved.transconductance),lambda:p.lambda??0,...(cgs>0?{cgs:cgs*many}:{}),...(cgd>0?{cgd:cgd*many}:{})}};
+    const from=nominal(p),here=ownHeat(e),still=Math.abs(here-from)<.5,moved=channelAt({threshold:1,transconductance:1},celsius),given={vto:p.vto??p.vt0??0,kp:p.kp??(power?1:2e-5)},want=channelOf({...given,phi:p.phi,power},channel==='nmos'?1:-1,still?from:here,from);if(!still){apart(e);if(given.vto)fitted(e,given.vto,want.vto/moved.threshold);}
+    return {type:channel,fields:{value:tidy(want.vto/moved.threshold),transconductance:tidy(want.kp*w/l*many/moved.transconductance),lambda:p.lambda??0,...(cgs>0?{cgs:cgs*many}:{}),...(cgd>0?{cgd:cgd*many}:{})}};
    });
   },
   J(e){semiconductor(e,3,(p,kind,many)=>{if(!/^[NP]JF$/.test(kind))throw Error('su modelo no es de un JFET.');const cut=p.vto??p.vt0??-2;if(!cut)throw Error('su tensión de corte es cero.');apart(e);return {type:kind==='NJF'?'jfet':'pjfet',fields:{value:kind==='NJF'?cut:-cut,idss:(p.beta??1e-4)*cut*cut*many}};});},
@@ -154,7 +176,7 @@ export function importNetlist(text,name='Netlist importada'){
  const labels=new Map([['0','GND']]),busy=new Set(['gnd','tierra','masa']),keys=[...new Set(items.flatMap(i=>i.keys))].filter(key=>key!=='0'),said=key=>made.get(key)??deck.netText(key);
  for(const exact of [true,false])for(const key of exact?[...keys].sort((a,b)=>deck.inside(a)-deck.inside(b)):keys){const name_=said(key);if(labels.has(key)||exact!==(LABEL.test(name_)&&!busy.has(name_.toLowerCase())&&!made.has(key)))continue;const label=exact?name_:unique(name_.replace(/[^\p{L}\p{N}_+\-.]/gu,'_')||'N',24,s=>busy.has(s.toLowerCase()));labels.set(key,label);busy.add(label.toLowerCase());}
  for(const item of items)item.nets=item.keys.map(key=>labels.get(key));
- for(const command of commands)if(command.name==='ic')initial(command,deck,items,note);
+ initial(commands.filter(c=>c.name==='ic'),deck,items,note,simulation.initialConditions==='zero');
 
  const drawn=drawParts(items,{terminalName:(c,i)=>terminalNames(c)[i]}),components=[...items.map(i=>i.c),...drawn.components];
  if(!components.some(c=>c.type==='ground')){const c=makeComponent('ground',-100,100,components);components.push(c);}
@@ -168,18 +190,24 @@ export function timesOf(commands,deck,note){
  // With a single time, it is how long it lasts.
  const duration=numbers.length>1?numbers[1]:numbers[0],step=numbers.length>1?numbers[0]:0;let end=.02;
  if(duration>0){
+  if(numbers.length>2&&numbers[2]>0)note(`La netlist guarda desde los ${Number(numbers[2].toPrecision(6))} s (TSTART), y acá la captura empieza en 0 s: también muestra lo de antes.`);
   end=duration;if(duration<=10)Object.assign(simulation,{mode:'transient',duration,initialConditions:plain.some(w=>/^uic$/i.test(w))?'zero':'op',...(step>0?{steps:Math.max(400,Math.min(2000,Math.round(duration/step)))}:{})});
   else{Object.assign(simulation,{mode:'transient',duration:10});note(`La netlist pide ${duration} s y una captura llega a 10 s.`);}
  }
- const asked=commands.find(c=>c.name==='temp')?.words[0]??commands.filter(c=>/^options?$|^opt$/.test(c.name)).flatMap(c=>c.words).find(w=>w.key==='temp')?.value;
- if(asked!==undefined)try{const temperature=deck.number(asked);if(temperature>=-55&&temperature<=175)simulation.temperature=temperature;}catch{}
+ const given=commands.find(c=>c.name==='temp')?.words||[],asked=given[0]??commands.filter(c=>/^options?$|^opt$/.test(c.name)).flatMap(c=>c.words).find(w=>w.key==='temp')?.value;
+ if(asked!==undefined)try{
+  const wanted=deck.number(asked),temperature=Math.min(175,Math.max(-55,wanted));simulation.temperature=temperature;if(temperature!==wanted)note(`La netlist pide una temperatura de ${wanted} °C y acá va de −55 a 175 °C: queda en ${temperature} °C.`);
+  if(given.length>1)note(`La netlist pide varias temperaturas: queda la primera, ${temperature} °C.`);
+ }catch{}
  return {simulation,end};
 }
-/** .ic V(node)=value: the charge of the capacitors between that node and ground. */
-function initial(command,deck,items,note){
- for(const [,node,value]of command.text.matchAll(/v\s*\(\s*([^\s()]+)\s*\)\s*=\s*(\S+)/gi)){
-  const key=node.toLowerCase();let done=false,v;try{v=deck.number(value);}catch{continue;}
-  for(const {c,keys}of items)if(c.type==='capacitor'&&keys.includes(key)&&keys.includes('0')){c.ic=keys[0]===key?v:-v;done=true;}
-  if(!done)note(`No se pudo fijar V(${node}) al empezar: no hay un capacitor entre ese nodo y GND.`);
+/** .ic V(node)=value: what the capacitors have between those nodes when it starts. With UIC the circuit starts from there, and a
+ * capacitor with its own IC keeps it; without it the rest settles around them first, and only then they are let go. */
+function initial(commands,deck,items,note,uic){
+ const given=new Map([['0',0]]),asked=[];for(const {text}of commands)for(const [,node,value]of text.matchAll(/v\s*\(\s*([^\s()]+)\s*\)\s*=\s*(\S+)/gi))try{const key=node.toLowerCase();given.set(key,deck.number(value));asked.push([node,key]);}catch{}
+ const done=new Set();for(const {c,keys,charged}of asked.length?items:[]){
+  if(c.type!=='capacitor')continue;const [p,n]=keys,known=keys.slice(0,2).filter(key=>key!=='0'&&given.has(key));if(!known.length||!uic&&!(given.has(p)&&given.has(n)))continue;
+  for(const key of known)done.add(key);if(uic&&charged)continue;c.ic=(given.get(p)??0)-(given.get(n)??0);if(!uic)c.icHeld=1;
  }
+ for(const [node,key]of asked)if(!done.has(key))note(`No se pudo fijar V(${node}) al empezar: no hay un capacitor entre ese nodo y GND.`);
 }

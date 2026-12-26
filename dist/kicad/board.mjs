@@ -108,15 +108,21 @@ export function readCopper(text,name=''){
   /** The sides that may be closer than `m` to a point. */
   const beside=(x,y,m)=>{const out=new Set(),r=m+cell/4;for(let gx=Math.floor((x-r)/cell);gx<=Math.floor((x+r)/cell);gx++)for(let gy=Math.floor((y-r)/cell);gy<=Math.floor((y+r)/cell);gy++)for(const side of sides.get(gx+','+gy)||[])out.add(side);return out;};
   const edges=(x,y,m)=>{for(const side of beside(x,y,m))if(closest(side,x,y)[1]<m)return true;return false;};
-  /** Where along a track its copper is over a side of the outline, although the middle of the track never gets there. */
+  /** The sides that may be closer than `m` to a segment. */
+  const under=([a,b,c,d],m=0)=>{const count=Math.max(1,Math.ceil(Math.hypot(c-a,d-b)/cell)),found=new Set();for(let k=0;k<=count;k++)for(const side of beside(a+k/count*(c-a),b+k/count*(d-b),m+cell/2))found.add(side);return found;};
+  /** Where along a segment the outline goes across it, in order. */
+  const across=([a,b,c,d],list)=>{const dx=c-a,dy=d-b,out=[];for(const [x,y,u,v]of list){const wx=u-x,wy=v-y,k=dx*wy-dy*wx;if(Math.abs(k)<1e-12)continue;const s=((x-a)*wy-(y-b)*wx)/k,q=((x-a)*dy-(y-b)*dx)/k;if(s>=0&&s<=1&&q>=0&&q<=1)out.push(s);}return out.sort((p,q)=>p-q);};
+  /** Where along a track its copper is over the zone, or over a side of its outline although the middle of the track never gets there. */
   const along=t=>{
-   const m=t[4]/2-1e-3,l=Math.hypot(t[2]-t[0],t[3]-t[1]),count=Math.max(1,Math.ceil(l/cell)),found=new Set();for(let k=0;k<=count;k++)for(const side of beside(t[0]+k/count*(t[2]-t[0]),t[1]+k/count*(t[3]-t[1]),m+cell/2))found.add(side);
+   const m=t[4]/2-1e-3,found=under(t,m),[first,next=first]=across(t,found);
+   // From where the outline is crossed for the first time to the second one, the track goes through the zone, however narrow it is there.
+   if(first!==undefined){const s=(first+next)/2;return holds(t[0]+s*(t[2]-t[0]),t[1]+s*(t[3]-t[1]))?s:first;}
    // Of two segments that do not cross, the closest places are always at the end of one of them.
    let best=null,least=m;for(const side of found)for(const [s,d]of [[0,closest(side,t[0],t[1])[1]],[1,closest(side,t[2],t[3])[1]],closest(t,side[0],side[1]),closest(t,side[2],side[3])])if(d<least){least=d;best=s;}return best;
   };
   const around=(x,y,m,test)=>{for(let gx=Math.floor((x-m)/cell);gx<=Math.floor((x+m)/cell);gx++)for(let gy=Math.floor((y-m)/cell);gy<=Math.floor((y+m)/cell);gy++)for(const i of grid.get(gx+','+gy)||[])if(test(...z.points[i]))return true;return false;};
   const touch={pads:[],vias:[],tracks:[]};
-  pads.forEach((p,i)=>{if(p.net!==z.net||!p.on.includes(z.layer))return;const m=p.more?Math.max(Math.hypot(p.w,p.h)/2,...p.more.flat().map(([x,y])=>Math.hypot(x-p.x,y-p.y))):Math.hypot(p.w,p.h)/2;if(!near(p.x,p.y,m))return;const shapes=padShapes(p);if(shapes.some(s=>sampled(s).some(([x,y])=>holds(x,y)))||around(p.x,p.y,m+.05,(x,y)=>shapes.some(s=>fromPolygon(x,y,s)<.02)))touch.pads.push(i);});
+  pads.forEach((p,i)=>{if(p.net!==z.net||!p.on.includes(z.layer))return;const m=p.more?Math.max(Math.hypot(p.w,p.h)/2,...p.more.flat().map(([x,y])=>Math.hypot(x-p.x,y-p.y))):Math.hypot(p.w,p.h)/2;if(!near(p.x,p.y,m))return;const shapes=padShapes(p);if(shapes.some(s=>sampled(s).some(([x,y])=>holds(x,y)))||around(p.x,p.y,m+.05,(x,y)=>shapes.some(s=>fromPolygon(x,y,s)<.02))||shapes.some(s=>s.some((q,k)=>{const side=[...q,...s[(k+1)%s.length]];return across(side,under(side)).length>0;})))touch.pads.push(i);});
   vias.forEach((v,i)=>{if(v[6]===z.net&&v[4]<=z.layer&&v[5]>=z.layer&&near(v[0],v[1],v[2])&&(holds(v[0],v[1])||around(v[0],v[1],v[2]/2+.05,(x,y)=>Math.hypot(x-v[0],y-v[1])<v[2]/2+.02)||edges(v[0],v[1],v[2]/2)))touch.vias.push(i);});
   // Of a track, its ends; or the first place where it goes over the zone, when both of them are outside. Its copper reaches half of its
   // width to each side.

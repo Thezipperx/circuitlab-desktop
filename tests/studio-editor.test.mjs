@@ -130,7 +130,8 @@ test('Thévenin puede retirar la carga del puente',()=>{
  const p=loadExample('lab-wheatstone'),[r1,r2,r3,r4]=p.components.filter(c=>c.type==='resistor'),load=p.components.find(c=>c.value===10000),res=thevenin(p,{positive:{component:r1.id,terminal:1},negative:{component:r3.id,terminal:1},exclude:load.id});
  near(res.resistance,500+1000*1100/2100,1e-3);
  near(Math.abs(res.voltage),10*(1100/2100-.5),1e-6);
- assert.throws(()=>thevenin(p,{positive:{component:load.id,terminal:0},exclude:load.id}),/otro componente/);
+ // Its own terminals say the same port, although the load is not there any more.
+ const own=thevenin(p,{positive:{component:load.id,terminal:0},negative:{component:load.id,terminal:1},exclude:load.id});near(own.resistance,res.resistance,1e-6);near(Math.abs(own.voltage),Math.abs(res.voltage),1e-8);
 });
 
 test('Solo se ofrecen como barrido los valores que se pueden variar',()=>{

@@ -32,11 +32,15 @@ export class BoardSession{
  }
  ask(kind,data){return this.link.ask(kind,data,{board:this.board()});}
  /** Reads another board for this circuit or, without a file, measures its wires again on the one that it has. That takes a while and
-  * nobody has to wait: what was edited in the meantime is measured again, and a circuit that took its place is left alone. */
+  * nobody has to wait: what was edited in the meantime is measured again, also when it was the board, and a circuit that took its
+  * place is left alone. */
  async take(file=null,{here=this.place(),fast=0}={}){
   const drawn=()=>{const {components,wires}=this.project();return JSON.stringify([components,wires]);},still=()=>{if(this.place()!==here)throw Error('Se abrió otro circuito mientras tanto. No se cambió nada.');};still();
   let seen=drawn(),answer=file?await this.link.read(file,this.project()):{board:this.board(),...await this.link.ask('wires',{project:this.project(),fast},{board:this.board()})};still();
-  while(answer.wires&&seen!==drawn()){seen=drawn();answer={...answer,...await this.link.ask('wires',{project:this.project(),fast},{board:answer.board})};still();}
+  while(answer.wires&&(seen!==drawn()||!file&&answer.board!==this.board())){
+   const board=file?answer.board:this.board();if(!board)throw Error('El circuito ya no tiene una placa. No se cambió nada.');
+   seen=drawn();answer={...answer,board,...await this.link.ask('wires',{project:this.project(),fast},{board})};still();
+  }
   return answer;
  }
  /** What the board radiates next to a limit; it goes on from the last simulation. */

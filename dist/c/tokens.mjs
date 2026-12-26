@@ -42,6 +42,15 @@ function linesOf(source,file){
  const rows=out.split('\n'),list=[];for(let n=0;n<rows.length;n++){const line=n+1;let row=rows[n];while(/\\\s*$/.test(row)&&n+1<rows.length)row=row.replace(/\\\s*$/,' ')+rows[++n];list.push([row,line]);}
  return list;
 }
+// ---- The arithmetic of #if: whole numbers of 64 bits, each one with its sign or without it ----
+/** A value, and whether it has no sign. */
+export const wide=(v,plain=false)=>[plain?BigInt.asUintN(64,v):BigInt.asIntN(64,v),plain],truth=v=>wide(v?1n:0n);
+const shifted=(v,n)=>n>63n?0n:n>=0n?v<<n:n<-63n?v<0n?-1n:0n:v>>-n;
+/** What an operator makes of two of them, or null when it divides by zero. */
+export function counted(op,[a,p],[b,q]){
+ if(op==='<<'||op==='>>')return wide(shifted(a,op==='<<'?b:-b),p);const u=p||q,[x]=wide(a,u),[y]=wide(b,u);if((op==='/'||op==='%')&&!y)return null;
+ switch(op){case '|':return wide(x|y,u);case '^':return wide(x^y,u);case '&':return wide(x&y,u);case '+':return wide(x+y,u);case '-':return wide(x-y,u);case '*':return wide(x*y,u);case '/':return wide(x/y,u);case '%':return wide(x%y,u);case '==':return truth(x===y);case '!=':return truth(x!==y);case '<':return truth(x<y);case '>':return truth(x>y);case '<=':return truth(x<=y);case '>=':return truth(x>=y);}
+}
 const spell=t=>t.k==='str'?JSON.stringify(String.fromCharCode(...t.v)):t.k==='chr'?t.raw:t.v;
 
 export class Preprocessor{
@@ -74,13 +83,16 @@ export class Preprocessor{
  }
  condition(text,at){
   const list=[],raw=lex(text,at.line,at.file);for(let i=0;i<raw.length;i++){const t=raw[i];if(t.v==='defined'&&t.k==='id'){const wrapped=raw[i+1]?.v==='(',name=raw[i+(wrapped?2:1)]?.v;list.push({k:'num',v:this.macros.has(name)?'1':'0'});i+=wrapped?3:1;}else if(t.v==='__has_include'){while(i<raw.length&&raw[i].v!==')')i++;list.push({k:'num',v:'0'});}else list.push(t);}
-  const tokens=this.expand(list);let i=0;const is=v=>tokens[i]?.k==='op'&&tokens[i].v===v,wrong=()=>fail('No se entiende la condición del #if',at);
+  const tokens=this.expand(list);let i=0,dead=0;const is=v=>tokens[i]?.k==='op'&&tokens[i].v===v,wrong=()=>fail('No se entiende la condición del #if',at);
   const levels=[['||'],['&&'],['|'],['^'],['&'],['==','!='],['<','>','<=','>='],['<<','>>'],['+','-'],['*','/','%']];
-  const primary=()=>{const t=tokens[i++];if(!t)wrong();if(t.k==='num'){const n=t.v.replace(/[uUlL]+$/,'');return /[.]/.test(n)&&!/^0x/i.test(n)?Number(n):/^0\d/.test(n)?parseInt(n,8):Number(n);}if(t.k==='chr')return t.v;if(t.k==='id'){if(is('(')){let level=0;do{if(is('('))level++;if(is(')'))level--;i++;}while(level&&i<tokens.length);}return t.v==='true'?1:0;}
-   if(t.v==='('){const v=ternary();if(!is(')'))wrong();i++;return v;}if(t.v==='!')return primary()?0:1;if(t.v==='-')return -primary();if(t.v==='+')return primary();if(t.v==='~')return ~primary();return wrong();};
-  const level=n=>{if(n===levels.length)return primary();let a=level(n+1);while(tokens[i]?.k==='op'&&levels[n].includes(tokens[i].v)){const op=tokens[i++].v,b=level(n+1);a=op==='||'?+(!!a||!!b):op==='&&'?+(!!a&&!!b):op==='|'?a|b:op==='^'?a^b:op==='&'?a&b:op==='=='?+(a===b):op==='!='?+(a!==b):op==='<'?+(a<b):op==='>'?+(a>b):op==='<='?+(a<=b):op==='>='?+(a>=b):op==='<<'?a*2**b:op==='>>'?Math.floor(a/2**b):op==='+'?a+b:op==='-'?a-b:op==='*'?a*b:b?op==='/'?Math.trunc(a/b):a%b:0;}return a;};
-  const ternary=()=>{const v=level(0);if(!is('?'))return v;i++;const a=ternary();if(!is(':'))wrong();i++;const b=ternary();return v?a:b;};
-  const v=ternary();if(i<tokens.length)wrong();return v!==0;
+  // What is not looked at, as what comes after a false &&, may be wrong.
+  const aside=(skip,run)=>{if(skip)dead++;try{return run();}finally{if(skip)dead--;}},joined=(op,a,b)=>counted(op,a,b)??(dead?wide(0n,a[1]||b[1]):fail('División por cero en el #if',at));
+  const number=t=>{const m=/^(0[xX][\da-fA-F]+|0[bB][01]+|0[0-7]*|[1-9]\d*)([uU]?(?:ll?|LL?)?[uU]?)$/.exec(t.v);if(!m)fail(/^(?:\d+\.|\.\d|\d+[eE])/.test(t.v)?`Un #if solo compara números enteros: ${t.v}`:`Número mal escrito: ${t.v}`,at);const v=BigInt(/^0\d/.test(m[1])?'0o'+m[1].slice(1):m[1]);return wide(v,/u/i.test(m[2])||v>=1n<<63n);};
+  const primary=()=>{const t=tokens[i++];if(!t)wrong();if(t.k==='num')return number(t);if(t.k==='chr')return wide(BigInt(t.v));if(t.k==='id'){if(is('(')){let level=0;do{if(is('('))level++;if(is(')'))level--;i++;}while(level&&i<tokens.length);}return truth(t.v==='true');}
+   if(t.v==='('){const v=ternary();if(!is(')'))wrong();i++;return v;}if(t.v==='!')return truth(!primary()[0]);if(t.v==='+')return primary();if(t.v==='-'||t.v==='~'){const [v,u]=primary();return wide(t.v==='-'?-v:~v,u);}return wrong();};
+  const level=n=>{if(n===levels.length)return primary();let a=level(n+1);while(tokens[i]?.k==='op'&&levels[n].includes(tokens[i].v)){const op=tokens[i++].v;if(n<2){const known=!!a[0]===(op==='||'),[b]=aside(known,()=>level(n+1));a=truth(known?a[0]:b);}else a=joined(op,a,level(n+1));}return a;};
+  const ternary=()=>{const q=level(0),[v]=q;if(!is('?'))return q;i++;const a=aside(!v,ternary);if(!is(':'))wrong();i++;const b=aside(!!v,ternary);return wide((v?a:b)[0],a[1]||b[1]);};
+  const [v]=ternary();if(i<tokens.length)wrong();return v!==0n;
  }
  // Replaces the macros of a list of tokens. A macro does not come up again inside itself.
  expand(tokens,hidden=null){

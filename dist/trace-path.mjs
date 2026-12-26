@@ -14,6 +14,8 @@ export function traceIndices(times,values,dx){
 // Shape-preserving cubic segments pass through the displayed samples.
 export function tracePath(times,values,dx,dy,{linear=false}={}){
  if(!times.length)return '';
+ // Where a signal has no value its line stops, and it starts again after that.
+ if(values.some(Number.isNaN)){let out='';for(let i=0;i<values.length;){if(Number.isNaN(values[i])){i++;continue;}let end=i;while(end<values.length&&!Number.isNaN(values[end]))end++;out+=tracePath(times.slice(i,end),values.slice(i,end),dx,dy,{linear});i=end;}return out;}
  const indices=traceIndices(times,values,dx);
  if(indices.length<times.length){times=indices.map(i=>times[i]);values=indices.map(i=>values[i]);linear=true;}
  const f=v=>Number(v.toFixed(4)),point=i=>`${f(dx(times[i]))} ${f(dy(values[i]))}`;

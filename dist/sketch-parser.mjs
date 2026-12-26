@@ -1,5 +1,6 @@
 // From the text of a sketch to its tree. It covers the part of C++ that Arduino sketches use: functions,
 // arrays of one and two dimensions, structures of data, enumerations, String and the preprocessor.
+import {counted,truth,wide} from './c/tokens.mjs';
 import {sketchLibraries} from './sketch-library.mjs';
 
 export function fail(message,line=1){const e=new Error(`${message} (línea ${line})`);e.line=line;throw e;}
@@ -72,7 +73,7 @@ function number(raw,line){
  const wide=/[lL]{2}/.test(suffix);
  if(!floating&&!wide&&v>4294967295)fail('Literal entero fuera del rango de 32 bits',line);
  const type=floating?(/[fF]/.test(suffix)?'float':'double'):wide?(/[uU]/.test(suffix)?'uint64_t':'int64_t'):/[uU]/.test(suffix)?(/[lL]/.test(suffix)||v>65535?'uint32_t':'unsigned_int'):/[lL]/.test(suffix)?'int32_t':v>2147483647?'uint32_t':base&&v>=32768&&v<=65535?'hex_int':'int';
- return {kind:'literal',v,type,line};
+ return {kind:'literal',v,type,line,...(/[uU]/.test(suffix)?{plain:true}:{})};
 }
 function tokenize(source,line){
  const out=[];let i=0;
@@ -135,16 +136,18 @@ function condition(tokens,macros,line){
   known.push({kind:'literal',v:macros.has(name.v)?1:0,type:'int',line});i+=wrapped?3:1;
  }
  const list=expand(known,macros);if(!list.length)fail('Falta la condición de #if',line);
- const value=e=>{
+ // Whole numbers of 64 bits, as in every compiler. What is not looked at, as what comes after a false &&, may be wrong.
+ const value=(e,dead=false)=>{
   switch(e.kind){
-   case 'literal':return typeof e.v==='number'?e.v:0;case 'var':case 'call':return 0;
-   case 'conditional':return value(e.condition)?value(e.yes):value(e.no);
-   case 'unary':{const v=value(e.arg);return e.op==='!'?+!v:e.op==='-'?-v:e.op==='~'?~v:v;}
-   case 'binary':{const a=value(e.left),b=value(e.right);switch(e.op){case '&&':return +(a&&b?1:0);case '||':return +(a||b?1:0);case '==':return +(a===b);case '!=':return +(a!==b);case '<':return +(a<b);case '>':return +(a>b);case '<=':return +(a<=b);case '>=':return +(a>=b);case '+':return a+b;case '-':return a-b;case '*':return a*b;case '/':return b?Math.trunc(a/b):0;case '%':return b?a%b:0;case '&':return a&b;case '|':return a|b;case '^':return a^b;case '<<':return a<<b;case '>>':return a>>b;}}
+   case 'literal':if(typeof e.v==='number'&&!Number.isInteger(e.v))fail('Un #if solo compara números enteros',line);return wide(typeof e.v==='number'?BigInt(e.v):0n,/^(?:unsigned|uint64)/.test(e.type)||e.type==='uint32_t'&&!!e.plain);case 'var':case 'call':return wide(0n);
+   case 'conditional':{const yes=value(e.condition)[0],a=value(e.yes,!yes||dead),b=value(e.no,!!yes||dead);return wide((yes?a:b)[0],a[1]||b[1]);}
+   case 'unary':{const [v,u]=value(e.arg,dead);return e.op==='!'?truth(!v):wide(e.op==='-'?-v:e.op==='~'?~v:v,u);}
+   case 'binary':{const a=value(e.left,dead);if(e.op==='&&'||e.op==='||'){const known=!!a[0]===(e.op==='||'),b=value(e.right,known||dead);return truth(known?a[0]:b[0]);}
+    const b=value(e.right,dead),v=counted(e.op,a,b);if(v)return v;if(v===null)return dead?wide(0n):fail('División por cero en el #if',line);}
   }
   fail('Condición de #if no compatible',line);
  };
- return value(parse([...list,{kind:'end',v:'<eof>',line}],{only:'expression'}))!==0;
+ return value(parse([...list,{kind:'end',v:'<eof>',line}],{only:'expression'}))[0]!==0n;
 }
 /** Tokens of a sketch with its directives already applied. Adds to `modules` the libraries that it includes. */
 export function preprocess(source,{libraries=[],modules=new Set(),defines={},macros=new Map(),active=new Set(),loaded=new Set()}={}){
@@ -260,7 +263,7 @@ export function parse(tokens,{classes={},library=false,reserved={},only=null}={}
  function args(){const list=[];expect('(');if(!is(')'))do{list.push(expression());if(!is(','))break;take();}while(true);expect(')');return list;}
  function primary(){
   const t=take();
-  if(t.kind==='literal'){let v=t.v;if(t.type==='cstring')while(at().kind==='literal'&&at().type==='cstring')v+=take().v;return {kind:'literal',v,type:t.type,line:t.line};}
+  if(t.kind==='literal'){let v=t.v;if(t.type==='cstring')while(at().kind==='literal'&&at().type==='cstring')v+=take().v;return {kind:'literal',v,type:t.type,line:t.line,...(t.plain?{plain:true}:{})};}
   if(t.kind==='op'&&t.v==='('){
    const soft=at().kind==='id'&&Object.hasOwn(SOFT_TYPES,at().v)&&is(')',1)&&(['id','literal'].includes(at(2).kind)||is('(',2));
    if(typeHere()||soft){const d=type();while(is('[')){take();expect(']');}expect(')');const arg=expression(UNARY);return d.struct||d.pointer&&!isText(d.type)?arg:{kind:'cast',type:d.type,arg,line:t.line};}

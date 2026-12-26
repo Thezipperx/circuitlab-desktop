@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtemp, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { mainProcess } from './main-fixture.mjs';
@@ -82,5 +82,10 @@ test('a file that somebody is reading is replaced as soon as it is free', async 
     let waiting = true; const looking = (async () => { while (waiting) { assert.match(await readFile(target, 'utf8'), /^(two|\d+)$/); await new Promise(done => setTimeout(done, 5)); } })();
     for (let i = 0; i < 40; i++) await atomicWrite(target, String(i));
     waiting = false; await looking; assert.equal(await readFile(target, 'utf8'), '39'); assert.deepEqual(await readdir(folder), ['circuito.json']);
+    // One that can only be read is said at once, and stays as it was.
+    if (process.platform === 'win32') {
+      await chmod(target, 0o444); const start = Date.now(); await assert.rejects(atomicWrite(target, 'other'), { code: 'EPERM' });
+      assert.ok(Date.now() - start < 1500); assert.equal(await readFile(target, 'utf8'), '39'); await chmod(target, 0o666); assert.deepEqual(await readdir(folder), ['circuito.json']);
+    }
   } finally { await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
 });

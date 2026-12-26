@@ -2,6 +2,7 @@
 // memory, so that a program may point to them, pass them to a function or read them in a row.
 import {Halt} from '../c/machine.mjs';
 import {library,headers as common,sources as shared,formatFrom} from '../c/library.mjs';
+import {powerOf} from './chips.mjs';
 
 const pairs=(chip,n)=>chip.registers[n+'L']!==undefined||['ADC','ADCW','SP'].includes(n);
 /** <avr/io.h>: the registers, the bits and the interrupts of a chip. */
@@ -129,27 +130,6 @@ static inline void wdt_enable(const uint8_t v){uint8_t s=SREG,n=(uint8_t)((v&8?_
 static inline void wdt_disable(void){uint8_t s=SREG;SREG=s&0x7f;wdt_reset();MCUSR&=~_BV(WDRF);__WDTREG=_BV(WDCE)|_BV(WDE);__WDTREG=0;SREG=s;}
 `,
 'avr/power.h':`#include <avr/io.h>
-#define __POWER(r,b) do{ (r) |= _BV(b); }while(0)
-#define __POWERUP(r,b) do{ (r) &= (uint8_t)~_BV(b); }while(0)
-#ifndef PRR
-#define PRR PRR0
-#endif
-#define power_adc_disable() __POWER(PRR,PRADC)
-#define power_adc_enable() __POWERUP(PRR,PRADC)
-#define power_timer0_disable() __POWER(PRR,PRTIM0)
-#define power_timer0_enable() __POWERUP(PRR,PRTIM0)
-#define power_timer1_disable() __POWER(PRR,PRTIM1)
-#define power_timer1_enable() __POWERUP(PRR,PRTIM1)
-#define power_timer2_disable() __POWER(PRR,PRTIM2)
-#define power_timer2_enable() __POWERUP(PRR,PRTIM2)
-#define power_spi_disable() __POWER(PRR,PRSPI)
-#define power_spi_enable() __POWERUP(PRR,PRSPI)
-#define power_twi_disable() __POWER(PRR,PRTWI)
-#define power_twi_enable() __POWERUP(PRR,PRTWI)
-#define power_usart0_disable() __POWER(PRR,PRUSART0)
-#define power_usart0_enable() __POWERUP(PRR,PRUSART0)
-#define power_all_disable() do{ PRR=0xff; }while(0)
-#define power_all_enable() do{ PRR=0; }while(0)
 typedef enum{clock_div_1=0,clock_div_2=1,clock_div_4=2,clock_div_8=3,clock_div_16=4,clock_div_32=5,clock_div_64=6,clock_div_128=7,clock_div_256=8}clock_div_t;
 static inline void clock_prescale_set(clock_div_t d){uint8_t s=SREG;SREG=s&0x7f;CLKPR=_BV(CLKPCE);CLKPR=(uint8_t)d;SREG=s;}
 #define clock_prescale_get() ((clock_div_t)(CLKPR&15))
@@ -314,7 +294,8 @@ function natives(){
 const kits=new Map();
 /** Everything that a program in C for a chip can include and call. */
 export function kitOf(chip){
- let kit=kits.get(chip.id);if(kit)return kit;const own={...headers,'avr/io.h':io(chip)};
+ let kit=kits.get(chip.id);if(kit)return kit;// Each chip turns off its own parts.
+ const parts=Object.entries(powerOf(chip)).flatMap(([name,list])=>[['disable','|=(uint8_t)',b=>b],['enable','&=(uint8_t)',b=>~b&255]].map(([way,op,bits])=>`#define power_${name}_${way}() do{ ${list.map(([r,b])=>`${r}${op}0x${bits(b).toString(16)};`).join('')} }while(0)`)),own={...headers,'avr/io.h':io(chip),'avr/power.h':headers['avr/power.h']+parts.join('\n')+'\n'};
  // For who forgets an #include: where each name comes from.
  const where=new Map();for(const [file,text]of Object.entries(own)){if(/^(?:compat|avr\/(?:delay|signal)|sys|util\/delay_basic|strings)/.test(file))continue;for(const m of text.matchAll(/^#define (\w+)|\b(\w+)\(/gm)){const n=m[1]||m[2];if(!where.has(n)&&!n.startsWith('__'))where.set(n,file);}}
  kits.set(chip.id,kit={headers:own,sources,natives:natives(),where});return kit;

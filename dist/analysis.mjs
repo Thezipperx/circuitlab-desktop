@@ -10,7 +10,7 @@ import {withFidelity} from './fidelity.mjs';
 import {LinearSolver,solveComplex} from './solver.mjs';
 import {resistanceAt} from './controls.mjs';
 import {ratingsOf} from './ratings.mjs';
-import {format,byType} from './catalog.mjs';
+import {format,byType,pins} from './catalog.mjs';
 import {saturatedCurrent,fluxOf,forwardLaw,bipolarLaw,channelLaw,bjtEvaluate,GMIN} from './semiconductors.mjs';
 
 const BOLTZMANN=1.380649e-23,CHARGE=1.602176634e-19;
@@ -36,6 +36,8 @@ export function stimulusSources(project){
  return project.components.filter(c=>['ac','funcgen','dc','battery','pulse','clock','pwl','current','isource'].includes(c.type));
 }
 const givesCurrent=c=>['current','isource'].includes(c.type);
+/** The branch that a stimulus drives, or -1 for one that pushes a current. A passive part excites nothing. */
+function drivenBy(stimulus,lin){const branch=lin.sources.indexOf(stimulus.id);if(branch<0&&!givesCurrent(stimulus))throw Error(`${stimulus.ref} no puede ser el estímulo: elegí una fuente de tensión o de corriente.`);return branch;}
 /** A target to sweep, with its name and its unit also when it only says which one it is. */
 const described=(project,target)=>target?.component&&target.property&&(target.label===undefined||target.unit===undefined)?{...sweepTargets(project).find(t=>t.component===target.component&&t.property===target.property),...target}:target;
 
@@ -253,8 +255,7 @@ export function acAnalysis(drawn,{source,start=10,stop=1e6,points=200,outputs=[]
  const {patches,approximated}=reactivePatches(project,top,size,op.readings,simulation.temperature,lin.physical),poles=opampPoles(project,top,lin,op.readings);
  const base=new Float64Array(size*size);
  for(let i=0;i<size;i++)base.set(lin.matrix[i],i*size);
- const branch=lin.sources.indexOf(stimulus.id),ns=top.cp[stimulus.id];
- if(branch<0&&!givesCurrent(stimulus))throw Error('Esa fuente no puede usarse como estímulo AC.');
+ const branch=drivenBy(stimulus,lin),ns=top.cp[stimulus.id];
  const frequency=sweepValues(start,stop,points,'log'),values=outputs.map(()=>({re:[],im:[]}));
  for(const f of frequency){
   const w=TWO_PI*f,re=base.slice(),im=new Float64Array(size*size),bRe=new Float64Array(size),bIm=new Float64Array(size);
@@ -295,7 +296,7 @@ function panelsByUnit(traces,outputs){
 const inOrder=plan=>plan.finish(Array.from({length:plan.count},(_,i)=>plan.run(i)));
 export const dcSweep=(project,request)=>inOrder(dcPlan(project,request));
 function dcPlan(project,{target,start,stop,points=101,scale='linear',second=null,outputs=[],simulation={}}={}){
- if(!target?.component||!target?.property)throw Error('Elegí qué valor barrer.');
+ if(!target?.component||!target?.property||second&&(!second.component||!second.property))throw Error('Elegí qué valor barrer.');
  target=described(project,target);second=described(project,second);
  if(!outputs.length)throw Error('Elegí al menos una señal de salida.');
  const inner=sweepValues(start,stop,points,scale),outer=second?sweepValues(second.start,second.stop,second.points||5,'linear'):[null];
@@ -430,9 +431,10 @@ function monteCarloPlan(project,{runs=50,tolerances={resistor:.05,capacitor:.1,i
 // Thevenin equivalent seen between two nets. The resistance comes from the same
 // Jacobian the DC solution converged on, so it is the small-signal value when
 // the network contains non-linear devices.
+// A load that is taken away leaves its terminals when the port is between them: that is what it saw, with the cables that reach it.
 export function thevenin(project,{positive,negative=null,exclude=null,simulation={}}={}){
- if(exclude&&[positive?.component,negative?.component].includes(exclude))throw Error('Elegí los nodos con otro componente: el retirado no puede definirlos.');
- const network=exclude?{...project,components:project.components.filter(c=>c.id!==exclude)}:project;
+ const load=exclude?project.components.find(c=>c.id===exclude):null,stays=a=>load&&a?.component===load.id?{component:`${load.id}#${a.terminal}`,terminal:0}:a,left=load?[...new Set([positive,negative].filter(a=>a?.component===load.id).map(a=>a.terminal))].map(i=>({...byType.probe,id:`${load.id}#${i}`,ref:load.ref,x:load.x,y:load.y,rotation:0,ends:[pins(load)[i]]})):[];
+ const network=load?{...project,components:[...project.components.filter(c=>c!==load),...left]}:project;positive=stays(positive);negative=stays(negative);
  const op=simulate(network,{...simulation,mode:'dc',faults:false,linearize:true}),lin=op.linearization,top={...op.topology,cp:lin.cp};
  const node=anchor=>anchor?top.cp[anchor.component]?.[anchor.terminal]??-1:-1,p=node(positive),n=node(negative);
  if(p===n)throw Error('Elegí dos nodos distintos.');
@@ -494,8 +496,8 @@ export function noiseAnalysis(drawn,{source,start=10,stop=1e6,points=120,output,
  const {patches}=reactivePatches(project,top,size,op.readings,temperature,lin.physical),poles=opampPoles(project,top,lin,op.readings),generators=noiseSources(withCables(project),top,op.readings,temperature,lin.physical);
  if(!generators.length)throw Error('El circuito no tiene fuentes de ruido.');
  const base=new Float64Array(size*size);for(let i=0;i<size;i++)base.set(lin.matrix[i],i*size);
- const branch=lin.sources.indexOf(stimulus.id),target=project.components.find(c=>c.id===output.component),ns=top.cp[target.id],outP=output.kind==='node'?ns[output.terminal]:ns[0],outN=output.kind==='node'?-1:ns[1];
- const frequency=sweepValues(start,stop,points,'log'),outputDensity=[],inputDensity=[],totals=new Map(generators.map(g=>[g.name,0]));
+ const branch=drivenBy(stimulus,lin),target=project.components.find(c=>c.id===output.component),ns=top.cp[target.id],outP=output.kind==='node'?ns[output.terminal]:ns[0],outN=output.kind==='node'?-1:ns[1];
+ const frequency=sweepValues(start,stop,points,'log'),outputDensity=[],inputDensity=[],totals=new Map(generators.map(g=>[g.name,0])),before=new Array(generators.length).fill(0);
  const at=(v,i)=>i<0?0:v[i];
  for(let index=0;index<frequency.length;index++){
   const f=frequency[index],w=TWO_PI*f,re=base.slice(),im=new Float64Array(size*size);
@@ -507,10 +509,10 @@ export function noiseAnalysis(drawn,{source,start=10,stop=1e6,points=120,output,
   const bRe=new Float64Array(size),bIm=new Float64Array(size);
   if(branch>=0)bRe[nodes+branch]=1;else{const sn=top.cp[stimulus.id];if(sn[0]>=0)bRe[sn[0]]-=1;if(sn[1]>=0)bRe[sn[1]]+=1;}
   const forward=solveComplex(re,im,bRe,bIm,size),gain=Math.hypot(at(forward.re,outP)-at(forward.re,outN),at(forward.im,outP)-at(forward.im,outN));
-  const aRe=new Float64Array(size),aIm=new Float64Array(size);if(outP>=0)aRe[outP]=1;if(outN>=0)aRe[outN]=-1;
+  const aRe=new Float64Array(size),aIm=new Float64Array(size);if(outP>=0)aRe[outP]+=1;if(outN>=0)aRe[outN]-=1; // both may be the same net
   const adjoint=solveComplex(tr,ti,aRe,aIm,size);
   let sum=0;
-  for(const g of generators){const hr=at(adjoint.re,g.p)-at(adjoint.re,g.n),hi=at(adjoint.im,g.p)-at(adjoint.im,g.n),power=(typeof g.density==='function'?g.density(w):g.density)*(hr*hr+hi*hi);sum+=power;if(index)totals.set(g.name,totals.get(g.name)+power*(f-frequency[index-1]));}
+  for(const [k,g]of generators.entries()){const hr=at(adjoint.re,g.p)-at(adjoint.re,g.n),hi=at(adjoint.im,g.p)-at(adjoint.im,g.n),power=(typeof g.density==='function'?g.density(w):g.density)*(hr*hr+hi*hi);sum+=power;if(index)totals.set(g.name,totals.get(g.name)+.5*(power+before[k])*(f-frequency[index-1]));before[k]=power;}
   outputDensity.push(Math.sqrt(sum));inputDensity.push(gain>1e-15?Math.sqrt(sum)/gain:NaN);
  }
  let band=0;for(let i=1;i<frequency.length;i++)band+=.5*(outputDensity[i]**2+outputDensity[i-1]**2)*(frequency[i]-frequency[i-1]);
@@ -562,17 +564,17 @@ export const sensitivityAnalysis=(project,request)=>inOrder(sensitivityPlan(proj
 function sensitivityPlan(project,{output,tolerances=null,measure='dc',frequency=1000,source=null,simulation={}}={}){
  if(!output)throw Error('Elegí una señal de salida.');
  const measureOf=candidate=>{
-  if(measure==='ac'){const r=acAnalysis(candidate,{source,start:frequency,stop:frequency*1.0001,points:2,outputs:[output],simulation});return r.panels[0].traces[0].y[0];}
-  return readOutput(output,simulate(candidate,{...simulation,mode:'dc',faults:false}).readings);
+  if(measure==='ac'){const r=acAnalysis(candidate,{source,start:frequency,stop:frequency*1.0001,points:2,outputs:[output],simulation});return {value:r.panels[0].traces[0].y[0],warnings:r.warnings};}
+  const point=simulate(candidate,{...simulation,mode:'dc',faults:false});return {value:readOutput(output,point.readings),warnings:point.warnings};
  };
  const step=.01,toleranceOf=c=>toleranceTypes[c.type]!==undefined&&c.tolerance>0?c.tolerance/100:tolerances?.[c.type]??toleranceTypes[c.type],moved=project.components.filter(c=>toleranceOf(c)!==undefined&&c.value>0);
  if(!moved.length)throw Error('El circuito no tiene resistencias, capacitores ni inductores que variar.');
  // First as it is, and then each part a little up and a little down.
  const run=k=>{if(!k)return measureOf(project);const c=moved[k-1>>1];return measureOf(withValue(project,c.id,'value',c.value*(k%2?1+step:1-step)));};
  return {count:1+2*moved.length,run,finish:results=>{
- const nominal=results[0],rows=[];
+ const nominal=results[0].value,rows=[];
  for(const [k,c]of moved.entries()){
-  const tolerance=toleranceOf(c),up=results[1+2*k],down=results[2+2*k],slope=(up-down)/(2*step);
+  const tolerance=toleranceOf(c),up=results[1+2*k].value,down=results[2+2*k].value,slope=(up-down)/(2*step);
   rows.push({ref:c.ref,value:format(c.value,String(c.unit||'')),tolerance,slope,sensitivity:Math.abs(nominal)>1e-15?slope/nominal:NaN,swing:Math.abs(slope)*tolerance});
  }
  rows.sort((a,b)=>b.swing-a.swing);
@@ -581,7 +583,7 @@ function sensitivityPlan(project,{output,tolerances=null,measure='dc',frequency=
   type:'sensitivity',
   metrics:[{label:'Nominal',value:show(nominal)},{label:'Peor caso mínimo',value:show(nominal-swing)},{label:'Peor caso máximo',value:show(nominal+swing)}],
   table:{head:['Componente','Valor','Tolerancia','Sensibilidad','Variación'],rows:rows.map(r=>[r.ref,r.value,'±'+Number((r.tolerance*100).toPrecision(3))+' %',Number.isFinite(r.sensitivity)?r.sensitivity.toFixed(3):'—','±'+show(r.swing).replace(/^-/,'')])},
-  warnings:[],
+  warnings:[...new Set(results.flatMap(r=>r.warnings))],
  };
  }};
 }
