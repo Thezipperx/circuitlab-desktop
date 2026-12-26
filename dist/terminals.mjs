@@ -29,6 +29,8 @@ function fold(text){
 const aliases=name=>{const parts=name.includes('/')&&!name.startsWith('/')?name.split('/').filter(Boolean):[];return [...new Set([name,...parts,...(/[′']/.test(name)?[name.replace(/[′']/,'P')]:[])].map(fold))];};
 /** The terminals that a name or a number stands for; a name that several terminals share, such as GND, gives them all. */
 export function terminalsOf(c,key){
+ // #31 is the one in that place, whatever it is called: on a board, 31 is the pin of the program.
+ const place=/^#(\d{1,4})$/.exec(String(key).trim());if(place){const n=Number(place[1]);return n>=1&&n<=terminalNames(c).length?[n-1]:[];}
  const names=terminalNames(c),written=fold(key),wanted=written.toUpperCase(),board=!!boardSpecs[c.type];
  // As it is written first: a decoder has the input A and the segment a.
  for(const same of [name=>fold(name)===written,name=>fold(name).toUpperCase()===wanted]){const list=names.flatMap((name,i)=>same(name)?[i]:[]);if(list.length)return list;}
@@ -56,9 +58,15 @@ export function findTerminal(components,text){
 // Several terminals with one name are the same connection only when it is a supply.
 export const sharedName=name=>supply.test(fold(name));
 const supply=/^(?:[ADPS]?GND|V(?:CC|DD|SS|EE|IN|OUT|BUS)|V[+-]|[+-]?\d+V\d*|SHIELD|NC)$/i;
+/** How to ask for a terminal: by its name when no other has it, or when all that share it are joined, and if not by its place.
+ * `nets` says where each one goes. */
+export function terminalKey(c,index,nets){
+ const names=terminalNames(c),name=names[index],same=names.flatMap((n,i)=>n===name?[i]:[]);
+ return same.length<2||sharedName(name)&&same.every(i=>nets[i]===nets[index])?name:(boardSpecs[c.type]||c.padList?.length?'#':'')+(index+1);
+}
 export function chooseTerminals(c,key){
  const list=terminalsOf(c,key);if(!list.length)throw Error(`${c.ref} (${c.name||c.type}) no tiene el terminal ${key}. Tiene: ${terminalList(c)}.`);
- if(list.length>1&&!list.every(i=>supply.test(fold(terminalNames(c)[i]))))throw Error(`${c.ref} tiene ${list.length} terminales ${key}: usá su número (${list.map(i=>i+1).join(' o ')}).`);
+ if(list.length>1&&!list.every(i=>supply.test(fold(terminalNames(c)[i]))))throw Error(`${c.ref} tiene ${list.length} terminales ${key}: usá su número (${list.map(i=>(boardSpecs[c.type]?'#':'')+(i+1)).join(' o ')}).`);
  return list;
 }
 export function terminalList(c){const names=terminalNames(c),plainNames=boardSpecs[c.type]||names.some(n=>/^\d/.test(n));return names.map((name,i)=>plainNames?name:`${i+1} ${name}`).join(', ');}

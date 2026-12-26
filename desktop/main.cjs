@@ -71,12 +71,19 @@ const smokeErrors = [];
 let shownBy = null;
 const projectValidation = import(pathToFileURL(path.join(distRoot, 'project.mjs')).href);
 
-if (!app.requestSingleInstanceLock()) app.quit();
+// A plan for a window that is already open runs there. Whoever gave it waits here for the answer, which comes in a file of
+// the profile with the name of this process.
+const ticket = automationScript ? path.join(profileRoot, `guion-${process.pid}.json`) : null;
+const given = (argv, name) => argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3);
+if (!app.requestSingleInstanceLock(ticket ? { ticket } : {})) { if (ticket) void waitForPlan(ticket); else app.quit(); }
 else {
-  app.on('second-instance', (_event, argv, folder) => {
+  app.on('second-instance', (_event, argv, folder, more) => {
     // An assistant starting CircuitLab Studio with --automation while it is open gets this window, unless
     // the person told them to stay out.
-    if (argv.includes('--automation')) { if (!automation && !assistantRefused) void startAutomation({ announce: true }); return; }
+    const plan = given(argv, 'automation-script');
+    if (plan) { void runPlan(path.resolve(folder, plan), given(argv, 'automation-out'), folder, more?.ticket); return; }
+    const wanted = given(argv, 'automation-port');
+    if (argv.includes('--automation') || wanted !== undefined) { if (!assistantRefused) void openAutomation(Number(wanted) || 0); return; }
     if (!mainWindow) return;
     const kicad = fileIn(argv, /\.kicad_(pro|sch)$/i), project = kicad ? null : fileIn(argv, /\.circuitlab$/i);
     if (kicad) pendingKicad = path.resolve(folder, kicad); else if (project) pendingProject = path.resolve(folder, project);
@@ -406,10 +413,46 @@ async function start() {
   if (automationScript || automationServer) void startAutomation();
 }
 
-async function startAutomation({ announce = false } = {}) {
-  automation = createAutomation({ app, window: () => mainWindow, ready: rendererReady, readKicadBundle, readFile: readProjectFile, checkProject: validateProjectContent, atomicWrite, profileRoot,
-    currentFile: { get: () => activePath, set: useFile }, quit: () => { allowClose = true; app.quit(); },
-    onActivity: () => { assistantSeen = true; tellAssistant(); } });
+const newAutomation = () => createAutomation({ app, window: () => mainWindow, ready: rendererReady, readKicadBundle, readFile: readProjectFile, checkProject: validateProjectContent, atomicWrite, profileRoot,
+  currentFile: { get: () => activePath, set: useFile }, quit: () => { allowClose = true; app.quit(); },
+  onActivity: () => { assistantSeen = true; tellAssistant(); } });
+
+/** What a second instance asks for: the server, on its port if it says one. If it cannot be, it is written where it looks. */
+async function openAutomation(port) {
+  if (!automation) return startAutomation({ announce: true, port });
+  assistantSeen = true;
+  tellAssistant();
+  if (port) await automation.also(port).catch(error => console.error('Automatización: ' + error.message));
+}
+
+/** Runs the plan of a second instance in this window, which stays open, and tells it how it went. */
+async function runPlan(file, out, folder, answer) {
+  const tell = async state => { if (answer && path.dirname(answer) === profileRoot && /^guion-\d+\.json$/.test(path.basename(answer))) await atomicWrite(answer, JSON.stringify({ pid: process.pid, ...state })).catch(() => {}); };
+  if (assistantRefused) return tell({ done: true, ok: false, error: 'En la ventana abierta no se permiten asistentes: se vuelven a permitir desde su indicador.' });
+  await tell({ done: false });
+  // The plans go one after the other with what an assistant asks for, when there is one.
+  const doing = automation || newAutomation();
+  assistantSeen = true;
+  tellAssistant();
+  try { await tell({ done: true, ...await doing.script(file, out && path.resolve(folder, out)) }); }
+  catch (error) { await tell({ done: true, ok: false, error: error.message }); }
+}
+
+/** The side of the second instance: waits for the plan to end, prints what the first one would have, and leaves with its code. */
+async function waitForPlan(file) {
+  const started = Date.now(), alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+  const leave = async (code, said) => { (code === 2 ? console.error : console.log)(said); await fs.rm(file, { force: true }).catch(() => {}); app.exit(code); };
+  for (;;) {
+    await new Promise(resolve => setTimeout(resolve, 200));
+    let state = null;
+    try { state = JSON.parse(await fs.readFile(file, 'utf8')); } catch {}
+    if (state?.done) return state.error ? leave(2, 'Guion: ' + state.error) : leave(state.ok ? 0 : 1, (state.ok ? 'Guion completo: ' : 'Guion con errores: ') + state.target);
+    if (state ? !alive(state.pid) : Date.now() - started > 30000) return leave(2, state ? 'Guion: CircuitLab Studio se cerró antes de terminarlo.' : 'Guion: la ventana que está abierta no respondió.');
+  }
+}
+
+async function startAutomation({ announce = false, port: asked = 0 } = {}) {
+  automation = newAutomation();
   try {
     if (automationScript) {
       const { ok, target } = await automation.script(automationScript, switchValue('automation-out'));
@@ -418,7 +461,7 @@ async function startAutomation({ announce = false } = {}) {
       app.exit(ok ? 0 : 1);
       return;
     }
-    const port = Number(switchValue('automation-port')) || 0;
+    const port = asked || Number(switchValue('automation-port')) || 0;
     const info = await automation.serve(port, { hidden: startHidden });
     console.error('Automatización en ' + info.url + ' · token en ' + path.join(profileRoot, 'automation.json'));
     if (announce) assistantSeen = true;
@@ -426,6 +469,8 @@ async function startAutomation({ announce = false } = {}) {
   } catch (error) {
     automation = null;
     console.error('Automatización: ' + error.message);
+    // Whoever asked for it from another process looks for it in this file.
+    if (announce) await atomicWrite(path.join(profileRoot, 'automation.json'), JSON.stringify({ error: error.message, pid: process.pid })).catch(() => {});
     if (automationScript) { allowClose = true; app.exit(2); }
   }
 }

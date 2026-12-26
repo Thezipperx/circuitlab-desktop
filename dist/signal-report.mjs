@@ -1,7 +1,7 @@
 // What a capture says of some signals, in the numbers that a person reads on an oscilloscope with its measures on.
 // The signals are written as V(OUT), V(U1.OUT), V(A,B), V(R1), I(R1) or P(R1); the name of a net alone is its voltage.
 import {topology} from './engine.mjs';
-import {netNames} from './circuit-builder.mjs';
+import {netNames,netLabels} from './circuit-builder.mjs';
 import {findTerminal,terminalNames} from './terminals.mjs';
 import {signalChoice} from './net-ui.mjs';
 import {nodeAt,readingAt} from './packed-series.mjs';
@@ -12,7 +12,7 @@ export const tidy=(v,digits=6)=>typeof v==='number'?Number.isFinite(v)?Number(v.
 
 /** Finds signals by their name. Each one says what it is made of, and the choice that shows it on the scope. */
 export function findSignals(project,texts,top=topology(project)){
- const names=netNames(project,top),nodes=new Map();for(const [node,name]of names)if(!nodes.has(name))nodes.set(name,node);const parts=project.components.filter(c=>!drawing.has(c.type));
+ const names=netNames(project,top),nodes=new Map();for(const [node,name]of names)if(!nodes.has(name))nodes.set(name,node);for(const [name,node]of netLabels(project,top))if(!nodes.has(name))nodes.set(name,node);const parts=project.components.filter(c=>!drawing.has(c.type));
  const refused=text=>{if(!parts.length)return Error('El circuito está vacío. Armá uno con project.build, o abrilo con file.open o project.example.');const nets=[...names.values()].filter(n=>!n.includes('.')&&n!=='GND').slice(0,14);return Error(`No existe la señal ${text}. ${nets.length?'Redes con nombre: '+nets.join(', ')+'. ':''}También sirven V(R1.2), V(U1.OUT), V(A,B), I(R1) y P(R1); schematic.signals da la lista.`);};
  const nodeOf=text=>{
   const t=text.trim();if(t==='0'||/^gnd$/i.test(t))return -1;if(nodes.has(t))return nodes.get(t);
@@ -42,7 +42,7 @@ export const valueAt=(signal,row)=>{
 /** The nets with their names, and what can be measured without looking them up. */
 export function listSignals(project){
  const names=netNames(project);
- return {nets:[...names.values()].filter(n=>n!=='GND'),parts:project.components.filter(c=>!drawing.has(c.type)&&terminalNames(c).length===2).map(c=>c.ref)};
+ return {nets:[...new Set([...names.values(),...netLabels(project).keys()])].filter(n=>n!=='GND'),parts:project.components.filter(c=>!drawing.has(c.type)&&terminalNames(c).length===2).map(c=>c.ref)};
 }
 
 // The measures of a stretch, by its real length in time: the samples are not evenly spaced.

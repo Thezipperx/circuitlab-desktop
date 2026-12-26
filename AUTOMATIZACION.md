@@ -14,6 +14,8 @@ La automatización está apagada por defecto. Se enciende sola cuando un asisten
 | `--hidden` | Trabaja sin mostrar la ventana |
 | `--user-data-dir=carpeta` | Usa otro perfil, por ejemplo para pruebas |
 
+Si CircuitLab Studio ya está abierto, el pedido va a esa ventana: con `--automation-port` atiende también en ese puerto, y con `--automation-script` ejecuta la lista ahí y la ventana queda abierta. El proceso que la pidió espera, escribe dónde quedó el resultado y termina con 0 si salió bien, 1 si algún comando falló y 2 si no se pudo ejecutar.
+
 ## Conectar un asistente (MCP)
 
 En **Ayuda → Conectar un asistente (MCP)…** elegí el tuyo —Claude Code, Claude de escritorio, Codex, VS Code u otro— y copiá lo que muestra. Ya viene con la ruta de esta instalación. La próxima vez que uses el asistente se conecta solo: si CircuitLab Studio está abierto usa esa ventana, y si no, la abre.
@@ -60,7 +62,7 @@ El servidor habla la revisión 2026-07-28 de MCP y las anteriores hasta 2024-11-
 ### Cuidar los tokens
 
 - **Medidas en vez de muestras:** una simulación responde mínimo, máximo, media, eficaz, valor final, frecuencia y ciclo útil. Las muestras vienen solo con `points`, y `from` y `to` eligen el tramo.
-- **JSON compacto, con tope:** cada respuesta tiene como máximo unos 10.000 tokens. Si algo es más largo, se recortan las listas más grandes y la respuesta lo avisa.
+- **JSON compacto, con tope:** cada respuesta tiene como máximo unos 10.000 tokens. Si algo es más largo, se recortan las listas más grandes, o el texto si es un programa, y la respuesta lo avisa en `truncated`: sigue siendo JSON. Un programa largo se lee de a partes con `firmware.get`, `from` y `lines`.
 - **Pedir solo lo necesario:** casi todo acepta `refs`, `signals` o `limit`.
 - **Secuencias largas en un plan:** conviene escribirlo en un archivo con un programa corto y ejecutarlo con `circuitlab_script`.
 
@@ -85,7 +87,7 @@ El servidor habla la revisión 2026-07-28 de MCP y las anteriores hasta 2024-11-
 - Los valores se escriben con número o con prefijo: `4700`, `"4k7"`, `"100n"`.
 - `part` pone un modelo comercial, `ratings` cambia los límites y `sheet` reparte un circuito grande en hojas.
 
-`project.describe` devuelve el circuito abierto en ese mismo formato. Para cambiarlo están `schematic.set`, `add`, `connect`, `disconnect`, `remove`, `move` y `rename`: lo que ya estaba dibujado no se mueve, y si un cable no tiene por dónde pasar, el comando lo dice y no cambia nada.
+`project.describe` devuelve el circuito abierto en ese mismo formato, y con él se vuelve a armar igual: valores propios, límites y terminales incluidos. Un programa largo de una placa no va, salvo que se pida con `programs: true`, y la respuesta lo dice. Un terminal que comparte su nombre con otro de otra red se escribe por su lugar: `#31`. Para cambiarlo están `schematic.set`, `add`, `connect`, `disconnect`, `remove`, `move` y `rename`: lo que ya estaba dibujado no se mueve, y si un cable no tiene por dónde pasar, el comando lo dice y no cambia nada.
 
 ## Señales
 
@@ -104,7 +106,7 @@ El servidor habla la revisión 2026-07-28 de MCP y las anteriores hasta 2024-11-
 Con `--automation`, CircuitLab Studio escucha solo en `127.0.0.1` y escribe la dirección y un token en `automation.json`, dentro de su perfil: `%APPDATA%\CircuitLab Desktop` en Windows y `~/.config/CircuitLab Desktop` en Linux. Rechaza los pedidos sin ese token y los que vienen de páginas web. El archivo se borra al cerrar.
 
 - `POST /run` con `{"command": "simulation.run", "args": {}}`: ejecuta uno. Si el que lo pidió cuelga, se cancela.
-- `POST /batch` con `{"commands": [ … ], "continueOnError": false}`: ejecuta varios y se detiene en el primer error.
+- `POST /batch` con `{"commands": [ … ], "continueOnError": false}`: ejecuta varios y se detiene en el primer error. Sin `commands`, o si no es una lista, responde 400.
 - `GET /commands`: la lista de comandos.
 - `GET /health` y `GET /status`: qué está haciendo; el segundo agrega cuánto avanzó el cálculo. Contestan aunque haya otro pedido en curso.
 - `POST /quit`: cierra la ventana, solo si es una oculta. Una ventana oculta también se cierra después de 30 minutos sin pedidos.
@@ -162,10 +164,10 @@ node qa/automation/asistente.mjs --salida=prueba -- circuitlab-studio --mcp
 |---|---|---|---|
 | `project.new` | Empieza un circuito vacío. El que estaba abierto queda en Proyectos. | Archivo → Nuevo circuito | `name`: nombre · opcional |
 | `project.build` | Arma y dibuja un circuito a partir de sus partes y de la red de cada terminal. Ubica las partes y traza los cables solo. | —<br>*Sin control:* La interfaz arma el circuito a mano, pieza por pieza. | `name`: nombre<br>`parts`: [{ref, type, value, pins, part?, sheet?, …}]. pins: la red de cada terminal, como lista en orden (["IN","OUT"]) o por nombre ({"B":"X","C":"VCC"}). GND es la tierra; una red que empieza con _ no lleva etiqueta. value acepta 4700 o "4k7". part pone un modelo comercial y sheet reparte en hojas. Los tipos y sus terminales están en library.search<br>`description`: texto · opcional<br>`simulation`: {duration, steps, …} · opcional |
-| `project.describe` | El circuito abierto en palabras: cada parte con su valor y la red de cada terminal, en el formato de project.build. De uno grande con varias hojas, da la lista de hojas para pedirlas de a una. | Esquema | `refs`: lista de referencias · opcional<br>`sheet`: nombre o número de una hoja · opcional |
+| `project.describe` | El circuito abierto en palabras: cada parte con su valor y la red de cada terminal, en el formato de project.build. De uno grande con varias hojas, da la lista de hojas para pedirlas de a una. | Esquema | `refs`: lista de referencias · opcional<br>`sheet`: nombre o número de una hoja · opcional<br>`programs`: true trae también los programas largos de las placas · opcional |
 | `project.get` | Devuelve el circuito abierto en el formato JSON de CircuitLab Studio, con el dibujo. Es largo: para leer el circuito conviene project.describe. | Exportar → Archivo | — |
 | `project.load` | Abre un circuito en el formato JSON de CircuitLab Studio, por ejemplo uno armado por un programa. | Archivo → Abrir | `project`: {version:1, id, name, components, wires} |
-| `project.importKicad` | Abre un esquema de KiCad ya leído. La hoja principal va primero. Para abrirlo desde su archivo, file.open. | Archivo → Abrir esquema de KiCad | `bundle`: {name, sheets:[{name,text}]} |
+| `project.importKicad` | Abre un esquema de KiCad ya leído. La hoja principal va primero. Para abrirlo desde su archivo, file.open. | Archivo → Abrir esquema de KiCad | `bundle`: {name, sheets:[{name,text}]}; el name de cada hoja lleva su carpeta desde la principal, como sub/canal.kicad_sch |
 | `project.importSpice` | Abre un circuito a partir del texto de una netlist SPICE, y lo dibuja. | Proyectos → Importar netlist SPICE | `text`: la netlist<br>`name`: nombre · opcional |
 | `project.examples` | Busca entre los circuitos de ejemplo, incluidos los grandes. | Ejemplos | `text`: palabras, como "buck" o "555 led" · opcional<br>`category`: categoría · opcional<br>`limit`: cantidad · por defecto 25 |
 | `project.example` | Abre un circuito de ejemplo, también los grandes. | Ejemplos | `id`: identificador de project.examples |
@@ -221,7 +223,7 @@ node qa/automation/asistente.mjs --salida=prueba -- circuitlab-studio --mcp
 | Comando | Qué hace | Control de la interfaz | Parámetros |
 |---|---|---|---|
 | `firmware.load` | Lee un sketch de Arduino desde un archivo, lo comprueba y lo carga en una placa. | Código → Programar | `ref`: referencia de la placa<br>`path`: ruta completa del .ino, .c, .cpp o .txt |
-| `firmware.get` | Devuelve el programa de una placa y lo que recibe por el puerto serie. | Código | `ref`: referencia de la placa |
+| `firmware.get` | Devuelve el programa de una placa y lo que recibe por el puerto serie. | Código | `ref`: referencia de la placa<br>`from`: primera línea, para leer de a partes uno largo · opcional<br>`lines`: cantidad de líneas · opcional |
 | `firmware.set` | Comprueba un sketch de Arduino y lo carga en una placa. Si tiene un error, dice en qué línea y no cambia nada. | Código → Programar | `ref`: referencia de la placa<br>`source`: el sketch<br>`serialInput`: texto que recibirá por el puerto serie · opcional |
 | `firmware.serial` | Lo que la placa escribió por el puerto serie en la última simulación, y si su programa se detuvo por un error. | Código → Monitor serie | `ref`: referencia de la placa<br>`last`: últimos caracteres · por defecto 2000 |
 
