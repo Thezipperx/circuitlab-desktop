@@ -3,7 +3,7 @@ import {advanceSketch} from './sketch-runtime.mjs';
 import {boardSpecs,boardPins} from './mcu-board.mjs';
 import {lineLevel,nextLineEdge,nextArrival} from './serial-line.mjs';
 import {compileProgram,firstProgram} from './firmware-languages.mjs';
-import {advanceChip,serialAt} from './chip-runner.mjs';
+import {advanceChip,cpuOf,serialAt} from './chip-runner.mjs';
 const compiledCache=new Map();
 const program=c=>remember(c,'program',()=>compiled(c));
 function compiled(c){const source=c.firmware??firstProgram(c.type,c.language),key=c.type+':'+(c.language||'')+':'+(c.clock||'')+':'+source+':'+JSON.stringify(c.libraries||[]);if(compiledCache.has(key))return compiledCache.get(key);const p=compileProgram(c);compiledCache.set(key,p);if(compiledCache.size>32)compiledCache.delete(compiledCache.keys().next().value);return p;}
@@ -100,7 +100,7 @@ export function buildMicrocontroller(c,context){
  const eeprom=runtime?.eeprom??prior.eeprom;
  d.next={powered,reset,bootTime,runtime,programRevision:c.programRevision||0,...(eeprom?{eeprom}:{})};d.voltage={p:s,n:g};d.currentPin=s;
  if(warnings.length||runtimeError)d.notes=[...warnings,runtimeError];
- d.show=()=>({powered,reset,board:b.name,running:!!active&&!runtime?.halted,uptime:active&&runtime.machine?now:runtime?.time||0,...(runtime?.machine?{cycles:runtime.cycles,asleep:runtime.asleep,restarts:runtime.restarts}:{}),serialOutput:runtime?.machine?serialAt(compiled,runtime,now):runtime?.serialOutput||'',runtimeError,pins:runtime?.pins||{},budgetExhausted:runtime?.budgetExhausted||false,led:!!(active&&runtime.pins?.[b.ledPin]&&gpioLevel(runtime.pins[b.ledPin],now)),warnings:[...new Set(warnings)],dcFirmwareStopped:!!dc});
+ d.show=()=>({powered,reset,board:b.name,running:!!active&&!runtime?.halted,uptime:active&&runtime.machine?now:runtime?.time||0,...(runtime?.machine?{cycles:runtime.cycles,asleep:runtime.asleep,restarts:runtime.restarts,language:compiled.language,cpu:cpuOf(compiled,runtime)}:{}),serialOutput:runtime?.machine?serialAt(compiled,runtime,now):runtime?.serialOutput||'',runtimeError,pins:runtime?.pins||{},budgetExhausted:runtime?.budgetExhausted||false,led:!!(active&&runtime.pins?.[b.ledPin]&&gpioLevel(runtime.pins[b.ledPin],now)),warnings:[...new Set(warnings)],dcFirmwareStopped:!!dc});
  // Its decisions come from the frozen levels, and what enters the equations changes only at a threshold.
  return d.describe(frozen?2:0);
 }

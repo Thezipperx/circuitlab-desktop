@@ -3,9 +3,14 @@
 .firmware-code,.firmware-side{display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0}
 .firmware-side{overflow:auto;padding-right:2px}
 .firmware-toolbar{display:flex;align-items:end;justify-content:space-between;gap:14px}
-.firmware-toolbar .field{flex:1;margin:0;max-width:340px}
+html:root body .firmware-toolbar .field{flex:1;margin:0;max-width:340px}
 .firmware-actions,.firmware-send{display:flex;gap:8px}
 html:root body .firmware-actions button{white-space:nowrap;height:32px;padding:0 14px}
+html:root body .firmware-toolbar .firmware-language{max-width:250px}
+.firmware-foot{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-height:30px}
+.firmware-foot .firmware-diagnostic{flex:1;min-width:0;max-height:88px;overflow:auto;padding-top:5px}
+.firmware-files{display:flex;gap:8px}
+html:root body .firmware-files button{height:28px;padding:0 12px;font-size:12px;white-space:nowrap}
 .firmware-source-label{margin:0;flex:1;min-height:0;display:flex}
 .firmware-diagnostic{font-size:12px;line-height:1.45;margin:0;color:var(--ui-sub)}
 .firmware-diagnostic.error{color:#d6453a;font-weight:600}
@@ -44,3 +49,11 @@ html:root body .firmware-send .dialog-action{height:32px}
  .firmware-editor{display:flex;flex-direction:column;height:auto}
  .firmware-toolbar{flex-wrap:wrap}.code-editor{height:320px;flex:none}
 }
+
+.code-editor.plain .code-view textarea{color:var(--ui-ink)}
+#firmware-listing-text{max-height:260px;overflow:auto;margin:8px 0;padding:8px 10px;border:1px solid var(--ui-border);border-radius:7px;font:11.5px/1.55 var(--mono);white-space:pre}
+.firmware-registers{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px 6px;font:11.5px/1.5 var(--mono);margin:6px 0}
+.firmware-registers b{display:inline-block;min-width:2.2em;color:var(--ui-sub);font-weight:500}
+.firmware-flags span{display:inline-block;min-width:1.5em;text-align:center;color:var(--ui-muted);font-family:var(--mono)}.firmware-flags span.on{color:var(--ui-ink);font-weight:700;background:var(--ui-accent-soft);border-radius:4px}
+.firmware-tasks{width:100%;border-collapse:collapse;margin:6px 0;font-size:12px}.firmware-tasks th{text-align:left;font-weight:600;color:var(--ui-sub)}.firmware-tasks th,.firmware-tasks td{padding:3px 8px 3px 0;border-bottom:1px solid var(--ui-border)}
+.firmware-reference p{margin:6px 0}

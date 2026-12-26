@@ -28,4 +28,13 @@ export function instructionAt(code,i,{names=new Map(),labels=new Map()}={}){
 }
 /** The code of a memory with its words at hand, as `instructionAt` takes it. */
 export function codeOf(flash,machine){const code=machine?.code??decode(flash);return {...code,word:i=>flash[2*i]|flash[2*i+1]<<8};}
+/** The whole program as text: each place with its words and its instruction, and a name for whatever is jumped to. */
+export function listing(flash,size,chip,{most=4000}={}){
+ const code=codeOf(flash),names=registerNames(chip),labels=new Map(),end=Math.min(size>>1,most),rows=[],first=/^r?jmp 0x([0-9A-F]+)$/.exec(instructionAt(code,0,{names}).text);
+ if(first&&parseInt(first[1],16)>=chip.vectors.length*chip.vectorWords)chip.vectors.forEach((name,i)=>{if(i&&name!=='-'&&i*chip.vectorWords<end)labels.set(i*chip.vectorWords,`__vector_${name}`);});
+ const found=new Set();for(let i=0;i<end;){const q=instructionAt(code,i,{names}),to=/(?:^|\s)(?:r?jmp|r?call|br\w\w)\s+0x([0-9A-F]{4})$/.exec(q.text);if(to)found.add(parseInt(to[1],16));i+=q.words;}
+ for(const at of [...found].sort((a,b)=>a-b))if(!labels.has(at))labels.set(at,`L_${at.toString(16).toUpperCase().padStart(4,'0')}`);
+ for(let i=0;i<end;){const q=instructionAt(code,i,{names,labels}),words=Array.from({length:q.words},(_,k)=>(flash[2*(i+k)]|flash[2*(i+k)+1]<<8).toString(16).toUpperCase().padStart(4,'0')).join(' ');if(labels.has(i))rows.push(`${labels.get(i)}:`);rows.push(`${i.toString(16).toUpperCase().padStart(4,'0')}  ${words.padEnd(9)}  ${q.text}`);i+=q.words;}
+ if(size>>1>most)rows.push(`… y ${(size>>1)-most} palabras más`);return rows.join('\n');
+}
 export {OP};

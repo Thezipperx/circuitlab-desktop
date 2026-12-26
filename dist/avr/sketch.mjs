@@ -193,6 +193,6 @@ export class SketchChip{
     if(k.stack.length>4096)fail('Pila del sketch demasiado grande');
    }
   }catch(e){s.error=e.message.replace(/ \(línea \d+\)$/,'');s.failed=line;s.stop=true;}
-  if(k.notices?.length)for(const text of k.notices)units.note(s,text);return s;
+  s.line=line;if(k.notices?.length)for(const text of k.notices)units.note(s,text);return s;
  }
 }

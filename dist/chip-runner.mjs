@@ -63,6 +63,12 @@ export function advanceChip(program,prior,env){
  if(s.error){out.error={message:s.error,line:s.failed??program.lineOf?.(s.pc)??0};out.halted=true;out.event=Infinity;}
  return out;
 }
+/** What there is inside of the chip, for whoever follows the program: its registers, or the tasks of its system. */
+export function cpuOf(program,runtime){
+ const s=runtime.base,{machine}=program;if(!s)return null;
+ if(s.tasks){const says={ready:'lista',idle:'espera',blocked:'espera',suspended:'suspendida'};return {tasks:s.tasks.filter(Boolean).map(t=>({name:t.name,priority:t.prio,state:t.id===s.now?'corre':says[t.state],line:machine.lineOf((t.id===s.now?s.v:t.v)?.pc??0)})),tick:machine.tick(s),free:machine.free(s)};}
+ const out={sreg:s.sreg};if(s.m&&machine.code&&!s.v)Object.assign(out,{pc:s.pc,sp:s.m[0x5d]|s.m[0x5e]<<8,registers:[...s.m.subarray(0,32)],line:program.lineOf?.(s.pc)||0});else if(s.v)out.line=machine.lineOf(s.v.pc);else if(s.k)out.line=s.line||0;return out;
+}
 /** What the serial monitor has to show at a time: also what was written since the last time that the circuit looked. */
 export function serialAt(program,runtime,time){
  let text=runtime.serialOutput;const {ahead}=runtime;if(ahead?.told?.length){const cycle=program.units.cycleAt(ahead,time);for(const [at,more]of ahead.told){if(at>cycle)break;text+=more;}}
