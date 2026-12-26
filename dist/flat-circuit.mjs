@@ -17,7 +17,7 @@ import {Moment,NOTHING} from './device-core.mjs';
 import {copyData,sameData} from './values.mjs';
 import {sourceLevel} from './sources.mjs';
 import {disturbance} from './interference.mjs';
-import {LAW,setLaw,setCharge,diodeInto,chargedInto,saturatedCurrent,fluxOf,diodeParameters,diodeFamilies,bjtEvaluate,mosEvaluate,junctionLimit,criticalVoltage,saturationAt,gainAt,channelAt,breakdownAt,thermalVoltage} from './semiconductors.mjs';
+import {LAW,setLaw,setCharge,diodeInto,chargedInto,saturatedCurrent,fluxOf,bjtEvaluate,mosEvaluate,junctionLimit,criticalVoltage,forwardLaw,reverseLaw,bipolarLaw,channelLaw} from './semiconductors.mjs';
 
 export const voltageTypes=['dc','battery','ac','pulse','clock','logic','ammeter','funcgen','pwl',...gateTypes,'opamp','comparator'];
 // Basic devices are worked out below. Avoid allocating extended-model contexts and dispatching unrelated
@@ -85,12 +85,12 @@ export class FlatCircuit{
  /** What a junction or a channel does at a temperature. */
  setLaws(part,celsius){
   const {c,index,onResistance}=part,{laws,known}=this;
-  const lawOf=(forwardVoltage,family,own=null,given=27)=>{const id=forwardVoltage+'|'+onResistance+'|'+family+'|'+(own?.saturationCurrent||0)+'|'+(own?.ideality||0)+'|'+(own?.seriesResistance||0)+'|'+celsius;let law=known.get(id);if(!law){if(known.size>4096)known.clear();known.set(id,law=diodeParameters({forwardVoltage,seriesResistance:onResistance,temperature:celsius,given,...(diodeFamilies[family]||diodeFamilies.generic),...(own?.saturationCurrent>0?{saturationCurrent:own.saturationCurrent,ideality:own.ideality||1.8,seriesResistance:own.seriesResistance||onResistance}:{})}));}return law;};
-  if(['npn','pnp'].includes(c.type)){const vt=celsius===this.temperature?this.vt:thermalVoltage(celsius);part.law={betaForward:gainAt(c.value,celsius),saturation:saturationAt(c.saturationCurrent??1e-14,celsius),betaReverse:c.reverseBeta??1,early:c.earlyVoltage??100,vt};part.critical=criticalVoltage(part.law.saturation,vt);}
-  else if(['nmos','pmos'].includes(c.type))part.law=channelAt({threshold:Math.abs(c.value),transconductance:c.transconductance??.1,lambda:c.lambda??.01},celsius);
+  const lawOf=work=>{const id=(work===reverseLaw?'r|':'f|')+c.type+'|'+c.value+'|'+onResistance+'|'+(c.saturationCurrent||0)+'|'+(c.ideality||0)+'|'+(c.seriesResistance||0)+'|'+celsius;let law=known.get(id);if(!law){if(known.size>4096)known.clear();known.set(id,law=work(c,onResistance,celsius));}return law;};
+  if(['npn','pnp'].includes(c.type)){part.law=bipolarLaw(c,celsius);part.critical=criticalVoltage(part.law.saturation,part.law.vt);}
+  else if(['nmos','pmos'].includes(c.type))part.law=channelLaw(c,celsius);
   else if(!this.physical)return;
-  else if(['diode','schottky','led'].includes(c.type))setLaw(laws,2*LAW*index,lawOf(c.value,c.type,c));
-  else if(c.type==='zener'){setLaw(laws,2*LAW*index,lawOf(.7,'zener'));setLaw(laws,2*LAW*index+LAW,lawOf(breakdownAt(c.value,celsius),'zener',null,celsius));}
+  else if(['diode','schottky','led'].includes(c.type))setLaw(laws,2*LAW*index,lawOf(forwardLaw));
+  else if(c.type==='zener'){setLaw(laws,2*LAW*index,lawOf(forwardLaw));setLaw(laws,2*LAW*index+LAW,lawOf(reverseLaw));}
  }
  // ---- The heat of each part ----
  /** Each part goes towards the temperature that its power asks for, and its law follows it. */

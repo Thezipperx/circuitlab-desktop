@@ -17,8 +17,8 @@ const ramp=(isDark,surface)=>table([surface,...(isDark?BLUES.slice().reverse():B
 const COPPER={light:['#b7483f','#3f6fae','#7a8a3a','#8a6db0','#a9793c','#4a8f8a'],dark:['#d0685e','#6192d0','#a3b45a','#ab8fd0','#c89a5c','#69b0aa']};
 
 export class BoardPanel{
- /** `board` gives the copper of the circuit that is open, or null; `apply` puts wires in it, and `put` another board. */
- constructor({host,link,project,board,revision,put,apply,result,options,choose,notify,log=()=>{},focus=()=>{},download=()=>{},gpu=new FieldGpu(),session=new BoardSession({link,project,board,result,options})}){
+ /** `board` gives the copper of the circuit that is open, or null, and `place` which circuit that is; `apply` puts wires in it, and `put` another board. */
+ constructor({host,link,project,board,place,revision,put,apply,result,options,choose,notify,log=()=>{},focus=()=>{},download=()=>{},gpu=new FieldGpu(),session=new BoardSession({link,project,board,place,result,options})}){
   Object.assign(this,{host,link,project,board,revision,put,apply,result,options,choose,notify,log,focus,download,gpu,session});this.view='corriente';this.form={frequency:'todas',height:'5',side:'top',limit:'fcc',edge:'5n',range:'3',animate:true};this.turn=0;
   this.element=document.createElement('section');this.element.className='analysis-window board-window';this.element.setAttribute('aria-label','Placa');
   this.element.innerHTML='<div class="analysis-body"><form class="analysis-form" novalidate></form><div class="analysis-result"><div class="analysis-empty board-empty"></div><div class="board-view" hidden><canvas class="board-canvas" tabindex="0" role="img"></canvas><div class="plot-tip board-tip" hidden></div><div class="board-scale" aria-hidden="true"></div></div><div class="analysis-plot board-plot" hidden></div><div class="analysis-metrics board-facts" aria-live="polite" hidden></div></div></div>';
@@ -132,10 +132,14 @@ export class BoardPanel{
   const who=(worst?.through||[]).filter(t=>t.current>worst.through[0].current*.1).slice(0,4).map(t=>`${t.part?`<button type="button" class="board-part" data-part="${esc(t.part)}">${esc(t.name)}</button>`:esc(t.name)} ${n(t.current,'A')}`).join(' · ');
   this.fact(worst?[[worst.over>0?'⚠ Pasa el límite':'Lo más cerca del límite',`${worst.over>0?worst.over.toFixed(1)+' dB por encima':(-worst.over).toFixed(1)+' dB por debajo'}, a ${n(worst.frequency,'Hz')}`],['Esa corriente pasa por',who],['Medido',`${n(e.duration,'s')} en ${e.steps} pasos, hasta ${n(e.most,'Hz')}`]]:[['Medido',`Hasta ${n(e.most,'Hz')}: por debajo de los 30 MHz donde empiezan los límites`]]);
  }
- save(){const e=this.known.emission;if(!e?.lines){this.notify('Primero medí la emisión.');return;}this.download('emision.csv',resultCSV({x:{label:'Frecuencia',unit:'Hz'},panels:[{label:'Emisión',unit:'dBµV/m',traces:[{name:'Emisión',x:e.lines.map(l=>l.frequency),y:e.lines.map(l=>l.level)}]}]}),'text/csv');}
+ save(){const e=this.known.emission;if(!e?.lines){this.notify('Primero medí la emisión.');return;}this.download(resultCSV({x:{label:'Frecuencia',unit:'Hz'},panels:[{label:'Emisión',unit:'dBµV/m',traces:[{name:'Emisión',x:e.lines.map(l=>l.frequency),y:e.lines.map(l=>l.level)}]}]}),'emision.csv','text/csv');}
  // ---- Another board, and its measures again ----
- async pick(){const file=await this.choose();if(!file)return;try{this.message('Leyendo la placa…');const answer=await this.link.read(file,this.project());this.put(answer.board);this.session.forget();if(answer.wires)this.apply(answer.wires);for(const line of boardNotes(answer.report))this.log(line);this.notify(answer.report.wires?`Placa leída: ${answer.report.wires} cables con las medidas de su pista.`:'Placa leída.');}catch(error){this.notify('No se pudo leer la placa: '+error.message);}this.show();}
- async wires(){try{const answer=await this.link.ask('wires',{project:this.project()},{board:this.board()});if(answer.wires)this.apply(answer.wires);const notes=boardNotes(answer.report);for(const line of notes)this.log(line);this.notify(notes[0].split('. ')[0]+'.');}catch(error){this.notify(error.message);}}
+ async pick(){
+  const here=this.session.place(),file=await this.choose();if(!file)return;
+  try{this.message('Leyendo la placa…');const {board,wires,report}=await this.session.take(file,{here});this.put(board);this.session.forget();if(wires)this.apply(wires);for(const line of boardNotes(report))this.log(line);this.notify(report.wires?`Placa leída: ${report.wires===1?'un cable':report.wires+' cables'} con las medidas de su pista.`:report.cleared?`Placa leída: ${report.cleared===1?'un cable volvió a ser ideal':report.cleared+' cables volvieron a ser ideales'}.`:'Placa leída.');}catch(error){this.notify('No se pudo leer la placa: '+error.message);}
+  this.show();
+ }
+ async wires(){try{const {wires,report}=await this.session.take();if(wires)this.apply(wires);const notes=boardNotes(report);for(const line of notes)this.log(line);this.notify(notes[0].split('. ')[0]+'.');}catch(error){this.notify(error.message);}}
  // ---- The drawing ----
  /** The part of the board that is on the screen, in millimetres. */
  window(board){

@@ -46,3 +46,16 @@ test('a file that cannot be opened leaves the window with the file of the circui
  assert.equal(f.session.file.path,'otro');assert.equal(f.documents.at(-1).path,'otro');assert.match(f.notifications.at(-1),/No se pudo abrir: no se entiende/);
  const g=fixture({openProject:async()=>({name:'Roto.json',path:'roto',content:'{'})});assert.equal(await g.session.open(),false);assert.equal(g.session.file,null);assert.equal(g.documents.at(-1).resetPath,true);
 });
+test('una placa que cambia queda por guardar aunque el esquema sea el mismo (issue 42)',async()=>{
+ let board={copper:{name:'A',outline:[60,40]}};const f=fixture(),written=()=>JSON.parse(f.writes.at(-1).content).pcb;f.session.board=()=>board;f.session.fullDocument=()=>({...f.project(),pcb:board});
+ f.session.changed();assert.equal(f.session.dirty,true,'una placa nueva');await f.session.save();assert.equal(f.session.dirty,false);assert.equal(written().copper.name,'A');
+ board={copper:{name:'B',outline:[70,30]}};f.session.changed();assert.equal(f.session.dirty,true);assert.equal(f.documents.at(-1).dirty,true,'la ventana pregunta antes de cerrar');await f.session.save();assert.equal(written().copper.name,'B');
+ // The same one, read again from its file, is no change; and without it, it is.
+ board=structuredClone(board);f.session.changed();assert.equal(f.session.dirty,false);board=undefined;f.session.changed();assert.equal(f.session.dirty,true);
+ // One that arrives while the file is being written is not in it.
+ let finish;f.api.saveProject=()=>new Promise(done=>{finish=done;});const saving=f.session.save();board={copper:{name:'C'}};finish({name:'x.circuitlab'});await saving;assert.equal(f.session.dirty,true);
+});
+test('lo que se edita mientras otro escribe el archivo sigue sin guardar',()=>{
+ const f=fixture();assert.equal(f.session.hand().name,'Prueba');f.project().name='Editado';f.session.wrote({name:'x.circuitlab',path:'x'});assert.equal(f.session.dirty,true);assert.equal(f.session.file.path,'x');
+ f.session.hand();f.session.wrote({name:'x.circuitlab',path:'x'});assert.equal(f.session.dirty,false);
+});

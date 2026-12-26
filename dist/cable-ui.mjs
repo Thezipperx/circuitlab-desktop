@@ -19,8 +19,9 @@ const milText=v=>`${Number((v/MIL).toPrecision(5))} mil`,mmText=v=>`${Number(v.t
 export function editCable(cable,field,value){
  if(field==='mode'){const track=Number(value)===2;return Number(value)?(cable&&(cable.kind===TRACK)===track?cable:{...(track?defaultTrack:defaultCable)}):null;}
  const base=cable?.kind===TRACK?defaultTrack:defaultCable;
- // Another width is another track: the narrowest part that was read on the board goes away.
- const {narrow,...from}=cable||{};if(narrow&&field!=='width')from.narrow=narrow;
+ // Another width is another track: the narrowest part that was read on the board goes away. And with a measure of whoever draws, it is
+ // not that of the board any more.
+ const {narrow,board,...from}=cable||{};if(narrow&&field!=='width')from.narrow=narrow;if(board&&field==='fast')from.board=board;
  return validateCable({...base,...from,[field]:field==='length'?readLength(value):field==='width'?readSmall(value,'mil'):field==='thickness'||field==='height'?readSmall(value):field==='fast'?(value?1:0):Number(value)});
 }
 export function cableFields(wire){

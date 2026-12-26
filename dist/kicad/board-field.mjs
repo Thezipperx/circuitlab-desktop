@@ -15,9 +15,10 @@ const CONNECTOR=/^(?:J|P|CN|CON|X|XT|USB|BT|BAT|TB|K|JP|SV|DC|PWR)[-_A-Z]*\d/i;
 export function boardLinks(project,board){
  const pads=terminalPads(project,board),parts=[],terminals=[],taken=new Set(),nets=new Map();
  for(const c of project.components){
-  if(!c.padList||c.type==='kicadpart')continue;const list=c.padList.map((_,i)=>pads.get(c.id+':'+i)?.[0]??-1);if(!list.some(p=>p>=0))continue;
+  // Of a pin with several pads, one stands for all of them, always the same whatever their order in the file.
+  if(!c.padList||c.type==='kicadpart')continue;const place=i=>board.pads[i],list=c.padList.map((_,i)=>{const own=pads.get(c.id+':'+i);if(!own)return -1;own.forEach(p=>taken.add(p));return [...own].sort((a,b)=>place(a).x-place(b).x||place(a).y-place(b).y)[0];});if(!list.some(p=>p>=0))continue;
   const part=parts.length;parts.push({id:c.id,ref:c.ref,type:c.type,value:c.value,shield:c.shield||0,pads:list});
-  list.forEach((pad,terminal)=>{if(pad<0)return;taken.add(pad);const net=board.pads[pad].net;if(!nets.has(net))nets.set(net,[]);nets.get(net).push(terminals.length);terminals.push({id:c.id,terminal,pad,part});});
+  list.forEach((pad,terminal)=>{if(pad<0)return;const net=board.pads[pad].net;if(!nets.has(net))nets.set(net,[]);nets.get(net).push(terminals.length);terminals.push({id:c.id,terminal,pad,part});});
  }
  // A source that somebody added to feed the circuit is not on the board: its current comes in by a connector of that net.
  const entries=new Map();for(const net of nets.keys()){const free=board.pads.map((p,i)=>[p,i]).filter(([p,i])=>p.net===net&&!taken.has(i));entries.set(net,(free.find(([p])=>CONNECTOR.test(p.ref))||free[0])?.[1]??terminals[nets.get(net)[0]].pad);}
@@ -46,9 +47,9 @@ export class BoardField{
  phasors(frequency,window=this.window){const key=frequency+' '+window[0];if(!this.known.has(key)){if(this.known.size>400)this.known.clear();this.known.set(key,this.capture.flows.map(v=>component(this.capture.times,v,frequency,...window)));}return this.known.get(key);}
  /** What enters each node of the copper of a net, with nothing left over in any of its pieces. */
  inputs(net,values){
-  const {pads,network}=this.tracks.net(net),into=new Float64Array(network.count),left=new Float64Array(network.clusters),first=new Int32Array(network.clusters).fill(-1);
-  for(const t of this.links.nets.get(net)){const n=pads.get(this.links.terminals[t].pad),v=values[t]||0;into[n]-=v;left[network.cluster[n]]+=v;if(first[network.cluster[n]]<0)first[network.cluster[n]]=n;}
-  const entry=pads.get(this.links.entries.get(net));first[network.cluster[entry]]=entry;for(let c=0;c<left.length;c++)if(first[c]>=0)into[first[c]]+=left[c];return {into,rest:left[network.cluster[entry]]};
+  const {pins,network}=this.tracks.net(net),into=new Float64Array(network.count),left=new Float64Array(network.clusters),first=new Int32Array(network.clusters).fill(-1);
+  for(const t of this.links.nets.get(net)){const n=pins.get(this.links.terminals[t].pad),v=values[t]||0;into[n]-=v;left[network.cluster[n]]+=v;if(first[network.cluster[n]]<0)first[network.cluster[n]]=n;}
+  const entry=pins.get(this.links.entries.get(net));first[network.cluster[entry]]=entry;for(let c=0;c<left.length;c++)if(first[c]>=0)into[first[c]]+=left[c];return {into,rest:left[network.cluster[entry]]};
  }
  /** The current of every piece of a net, and what comes from outside of the board. */
  spread(net,values){const {network}=this.tracks.net(net),{into,rest}=this.inputs(net,values);return {flows:network.flows(network.solve(into)),rest};}
@@ -84,11 +85,14 @@ export class BoardField{
    A([1,0],0);const back=dir<0?below:dir>0?above:below<0?above:above<0?below:Math.abs(L[above].depth-z)<Math.abs(L[below].depth-z)?above:below;if(back<0||!frequency)return;
    const [p,q]=this.mirror(frequency,back);A([-p,-q],back,-1);
   };
-  const most=re.reduce((s,v,i)=>Math.max(s,Math.hypot(v,im[i])),0)*1e-6,outside=[];if(!most)return out.packed();
+  const most=re.reduce((s,v,i)=>Math.max(s,Math.hypot(v,im[i])),0)*1e-6,outside=[],coming=[],ways=new Map();if(!most)return out.packed();
   for(const net of links.nets.keys()){
-   const a=this.spread(net,re),b=frequency?this.spread(net,im):null,{pieces,places}=tracks.net(net),owner=this.netOwner(net);outside.push([links.entries.get(net),-a.rest,-(b?.rest||0)]);
+   const a=this.spread(net,re),b=frequency?this.spread(net,im):null,{pieces,places}=tracks.net(net),owner=this.netOwner(net);coming.push([net,links.entries.get(net),-a.rest,-(b?.rest||0)]);
    for(let e=0;e<pieces.length;e++){
-    const I=a.flows[e],Q=b?b.flows[e]:0;if(Math.abs(I)<most&&Math.abs(Q)<most)continue;const p=pieces[e];
+    const I=a.flows[e],Q=b?b.flows[e]:0,p=pieces[e];
+    // What goes up by each pad of a pin that has several.
+    if(p.lead!==undefined){const k=net+':'+p.b;if(!ways.has(k))ways.set(k,[]);ways.get(k).push([p.lead,I,Q]);continue;}
+    if(Math.abs(I)<most&&Math.abs(Q)<most)continue;
     // In a plane the current that spreads fades away when it changes fast: then it returns under the tracks, and that is their image.
     const [g,q]=p.zone!==undefined?this.mirror(frequency,p.from):[0,0],flat=(x,y,u,v,l)=>{if(x!==u||y!==v)put([x,y,u,v],L[l].depth,L[l].depth,I*(1-g)+Q*q,Q*(1-g)-I*q,owner,l-1,l+1);},drop=(x,y,l,m)=>{if(l!==m)put([x,y,x,y],L[l].depth,L[m].depth,I,Q,owner,Math.min(l,m),Math.max(l,m));};
     // From the place of a node to that of the next one, so that nothing is left open: also inside a pad that goes through the board.
@@ -97,11 +101,18 @@ export class BoardField{
   }
   // Inside each part, from every pad up to its body and to the middle of it.
   const body=(list,owner,high,under=null)=>{const on=list.filter(([p])=>p>=0);if(on.length<2)return null;under??=board.pads[on[0][0]].on[0]>0;const l=under?L.length-1:0,h=under?L[l].depth+high:L[l].depth-high,cx=on.reduce((s,[p])=>s+board.pads[p].x,0)/on.length,cy=on.reduce((s,[p])=>s+board.pads[p].y,0)/on.length;for(const [p,I,Q]of on){const {x,y,on:[from]}=board.pads[p];if(!I&&!Q)continue;put([x,y,x,y],L[from].depth,h,I,Q,owner,under?l:-1,under?L.length:0);put([x,y,cx,cy],h,h,I,Q,owner,under?l:-1,under?L.length:0);}return {under,l,h,cx,cy,on};};
-  const by=links.parts.map(()=>[]);links.terminals.forEach((t,i)=>by[t.part].push([t.pad,re[i],im[i]]));
+  const by=links.parts.map(()=>[]),ends=links.parts.map(()=>[]),users=new Map(),enter=(net,pad,list,I,Q)=>{
+   const k=net+':'+tracks.net(net).pins.get(pad),each=ways.get(k),first=users.get(k);if(each&&!first){users.set(k,list);list.push(...each);return;}
+   // Two that share a pin: the first one has all that goes up by its pads, and gives the other one its part.
+   list.push([pad,I,Q]);if(first)first.push([pad,-I,-Q]);
+  };
+  links.terminals.forEach((t,i)=>{ends[t.part].push([t.pad,re[i],im[i]]);enter(board.pads[t.pad].net,t.pad,by[t.part],re[i],im[i]);});for(const [net,pad,I,Q]of coming)enter(net,pad,outside,I,Q);
+  // A part that is not in the circuit, as a connector, also takes current from one of its pads to the other.
+  for(const [k,list]of ways)if(!users.has(k))body(list,this.netOwner(Number(k.slice(0,k.indexOf(':')))),.6);
   links.parts.forEach((part,owner)=>{
    const list=by[owner],through=list.some(([p])=>board.pads[p].on.length>1),at=body(list,owner,through?3:.6);if(!at||!['inductor','transformer'].includes(part.type))return;
    // A coil has around it a part of its energy, and that says how strong a magnet it is for each ampere.
-   const [[p,I,Q],[q]]=at.on,P=board.pads[p],R=board.pads[q],span=Math.hypot(P.x-R.x,P.y-R.y),a=Math.max(1,Math.min(15,span*.5))*mm,L0=part.type==='inductor'?part.value:1e-3,moment=Math.sqrt(6*Math.PI*a**3*L0*(coilShields[part.shield]||coilShields[0])[1]/VACUUM),side=a*Math.sqrt(Math.PI)/mm,turns=moment/(side*mm)**2,corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>[at.cx+u*side/2,at.cy+v*side/2]);
+   if(ends[owner].length<2)return;const [[p,I,Q],[q]]=ends[owner],P=board.pads[p],R=board.pads[q],span=Math.hypot(P.x-R.x,P.y-R.y),a=Math.max(1,Math.min(15,span*.5))*mm,L0=part.type==='inductor'?part.value:1e-3,moment=Math.sqrt(6*Math.PI*a**3*L0*(coilShields[part.shield]||coilShields[0])[1]/VACUUM),side=a*Math.sqrt(Math.PI)/mm,turns=moment/(side*mm)**2,corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>[at.cx+u*side/2,at.cy+v*side/2]);
    corners.forEach((c,i)=>{const d=corners[(i+1)%4];put([...c,...d],at.h,at.h,I*turns,Q*turns,owner,at.under?at.l:-1,at.under?L.length:0);});
   });
   // What comes by the connectors arrives in wires that leave the other side of the board; from afar only the board counts, not its wires.

@@ -103,3 +103,36 @@ test('un interruptor controlado abre y cierra a tiempo, sean cuantas sean las mu
  // 11.855 V in ngspice, and 14.6 V here with 400 samples before.
  for(const steps of [400,2000])near(Math.abs(out(steps)),11.855,4e-3);
 });
+test('lo de adentro de un subcircuito no se confunde con lo de afuera (issue 39)',()=>{
+ const div='.subckt div a b\nR1 a m 1k\nR2 m b 1k\n.ends\n.op\n.end',{p,skipped,notes}=open('Interno\nV1 IN 0 10\nX1 IN 0 div\nR3 X1_m 0 1k\n'+div);assert.deepEqual([skipped,notes],[[],[]]);near(rest(p,'X1_R2'),5);near(rest(p,'R3'),0);
+ // The name that was written stays, and the one that is made gives way. Its path, as SPICE writes it, is the inner node.
+ const labels=new Set(p.components.filter(c=>c.type==='netlabel').map(c=>c.net));assert.ok(labels.has('X1_m')&&labels.has('X1_m_2'));const top=simulate(p,{mode:'dc',...APP}),at=net=>top.readings[p.components.find(c=>c.net===net).id].pinVoltages[0];near(at('X1_m'),0);near(at('X1_m_2'),5);
+ near(rest(open('Ruta\nV1 IN 0 10\nX1 IN 0 div\nR3 x1.M 0 1k\n'+div).p,'R3'),10/3);
+ // The same for two instances whose names add up to the same one, with the sources that they measure.
+ const nested=open('Anidados\nV1 IN 0 10\nX1 IN 0 outer\nX1_X2 IN 0 inner k=3k\n.subckt outer a b\nX2 a b inner k=1k\n.ends\n.subckt inner a b k=1k\nR1 a m 1k\nV1 m k 0\nR2 k b {k}\nF1 0 q V1 1000\nR3 q 0 1\n.ends\n.op\n.end');assert.deepEqual(nested.skipped,[]);
+ const found=nested.p.components.filter(c=>/^X1_X2_R3/.test(c.ref)).map(c=>simulate(nested.p,{mode:'dc',...APP}).readings[c.id].voltage).sort((a,b)=>a-b);near(found[0],2.5,1e-4);near(found[1],5,1e-4);
+});
+test('la netlist lleva la temperatura, los coeficientes y la fidelidad con los que se calcula (issue 40)',()=>{
+ const wired=(list,simulation)=>({...bench(...list),simulation}),R=more=>['resistor','R1',{value:1000,...more}],text=(list,simulation)=>netlist(wired(list,simulation));
+ assert.match(text([R({temperatureCoefficient:10000})],{temperature:127}),/^R1 \S+ \S+ 1000 TC=0\.01$/m);assert.match(text([R({temperatureCoefficient:10000})],{temperature:127}),/\n\.temp 127\n\.op\n\.end$/);
+ // At 27 °C nothing is said of the temperature, and the coefficient of a part is still one of its data.
+ const plain=text([R({temperatureCoefficient:-50})],{});assert.match(plain,/1000 TC=-0\.00005$/m);assert.doesNotMatch(plain,/\.temp/);assert.doesNotMatch(text([R()],{}),/TC=/);
+ // One that would be left with nothing goes with what the simulator uses, and says so.
+ assert.match(text([R({temperatureCoefficient:-12000})],{temperature:127}),/\* R1: a 127 °C [^\n]*\nR1 \S+ \S+ 10$/m);
+ assert.match(text([['nmos','M1',{value:2,transconductance:.1}],['pmos','M2',{value:2}]],{temperature:77}),/VTO=1\.78 KP=[\d.]+ LAMBDA[\s\S]*VTO=-1\.78 [\s\S]*\.temp 77/);
+ // The usual defects and the short cables that a level adds are part of the circuit that is calculated.
+ const cap=['electrolytic','C1',{value:1e-4}];assert.doesNotMatch(text([cap],{}),/ESR/);assert.match(text([cap],{typical:true}),/^RC1_ESR \S+ \S+ 1\.32/m);assert.match(text([['diode','D1']],{heating:true}),/\* Lo que se calientan/);assert.match(text([['diode','D1']],{semiconductors:'ideal'}),/\* El simulador los calcula como ideales/);
+});
+test('los coeficientes y la temperatura propia de una netlist entran o se avisan',()=>{
+ const {p,notes}=open('Coeficientes\nI1 0 a 1m\nR1 a 0 1k TC1=0.01\nR2 b 0 1k TC=0.002\nR3 c 0 1k RM\nR4 d 0 1k TC1=1m TC2=1u\nR5 e 0 1k TEMP=60\nD1 f 0 DM TEMP=27\n.model RM R(TC1=3m)\n.model DM D(IS=1e-14)\n.temp 77\n.op\n.end');assert.equal(p.simulation.temperature,77);assert.deepEqual(['R1','R2','R3','R4','R5'].map(r=>part(p,r).temperatureCoefficient),[10000,2000,3000,1000,undefined]);
+ assert.equal(notes.length,3);assert.match(notes.join('\n'),/R4: su coeficiente de temperatura TC2/);assert.match(notes.join('\n'),/R5: tiene una temperatura propia de 60 °C/);assert.match(notes.join('\n'),/D1: tiene una temperatura propia de 27 °C/);
+ // What we write comes back as it was, at any temperature.
+ for(const temperature of [-20,27,100]){
+  const list=[['resistor','R1',{value:470,temperatureCoefficient:3900}],['zener','D1',{value:12,ratings:{onResistance:7}}],['nmos','M1',{value:2,transconductance:.1}],['pmos','M2',{value:-3}],['npn','Q1',{value:150}]],p={...bench(...list),simulation:{temperature}},back=open(netlist(p));assert.deepEqual([back.skipped,back.notes],[[],[]]);
+  for(const [,ref,data]of list){const c=part(back.p,ref);for(const [key,value]of Object.entries(data))if(key==='ratings')near(c.ratings.onResistance,7);else near(c[key],value,1e-9);}
+ }
+});
+test('un diodo con tensión de ruptura conserva su caída directa',()=>{
+ // A Schottky rectifier with BV comes in as a zener: forwards it is still a Schottky.
+ const {p}=open('Schottky\nV1 A 0 5\nR1 A B 470\nD1 B 0 S\nV2 E 0 60\nR2 E F 1k\nD2 0 F S\n.model S D(IS=390n RS=0.115 N=1.05 BV=40 IBV=10u)\n.op\n.end'),r=simulate(p,{mode:'dc',...APP});near(r.readings[part(p,'D1').id].voltage,.27700,1e-3);near(-r.readings[part(p,'D2').id].voltage,40.36,5e-3);
+});

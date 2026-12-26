@@ -15,7 +15,9 @@ const MIME_TYPES = Object.freeze({
   '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.woff': 'font/woff',
   '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.h': 'text/plain; charset=utf-8',
 });
-const EXPORT_EXTENSIONS = new Set(['json', 'csv', 'svg', 'png', 'txt', 'cir', 'ino', 'h', 'hpp', 'c', 'cpp', 'pdf']);
+const EXPORT_EXTENSIONS = new Set(['json', 'csv', 'svg', 'png', 'txt', 'cir', 'ino', 'h', 'hpp', 'c', 'cpp', 'asm', 's', 'hex', 'ihx', 'pdf']);
+// The other endings that name the same kind of file: whoever writes one of them gets it as it is.
+const SAME_KIND = { ino: ['cpp'], cpp: ['ino'], asm: ['s'], s: ['asm'], hex: ['ihx'], ihx: ['hex'] };
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:", "font-src 'self'", "connect-src 'self' https:",
@@ -76,7 +78,7 @@ function exportOptions(value) {
   else if (ArrayBuffer.isView(value.content)) content = Buffer.from(value.content.buffer, value.content.byteOffset, value.content.byteLength);
   else throw Error('El contenido de la exportación no es válido.');
   if (content.byteLength > EXPORT_LIMIT) throw Error('La exportación supera 96 MB.');
-  return { name, extension, content };
+  return { name, extension, extensions: [extension, ...(SAME_KIND[extension] || [])], content };
 }
 
 async function readProjectFile(filePath) {
@@ -97,6 +99,18 @@ async function readProjectFile(filePath) {
   } finally { await handle.close(); }
 }
 
+/** On Windows a file cannot take the place of one that somebody is reading: an antivirus, a copy to the cloud, or whoever waits for an
+ * answer in it. That lasts an instant, so it is tried again for a couple of seconds. */
+async function takePlace(from, to) {
+  const until = Date.now() + 2000;
+  for (let pause = 5; ; pause = Math.min(100, pause * 2)) {
+    try { return await fs.rename(from, to); } catch (error) {
+      if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || Date.now() > until) throw error;
+    }
+    await new Promise(done => setTimeout(done, pause));
+  }
+}
+
 /** Writes a file whole or not at all. One that was there keeps its permissions, and a link to it stays a link; a new one
  * gets those of any file, unless `mode` says otherwise. */
 async function atomicWrite(chosenPath, content, { mode } = {}) {
@@ -112,7 +126,7 @@ async function atomicWrite(chosenPath, content, { mode } = {}) {
     await handle.close();
     handle = null;
     // Rename replaces the destination atomically; a failed write leaves the existing project intact.
-    await fs.rename(temporary, filePath);
+    await takePlace(temporary, filePath);
   } finally {
     if (handle) await handle.close().catch(() => {});
     await fs.unlink(temporary).catch(() => {});

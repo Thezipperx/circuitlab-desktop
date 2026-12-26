@@ -250,8 +250,8 @@ function installIPC() {
     return canceled || !filePaths[0] ? null : { name: path.basename(filePaths[0]), text: await readProjectFile(filePaths[0]) };
   }));
   handle('circuitlab:export-file', value => withDialog(async () => {
-    const { name, extension, content } = exportOptions(value);
-    const selected = await dialog.showSaveDialog(mainWindow, { title: 'Exportar archivo', defaultPath: path.join(activePath ? path.dirname(activePath) : app.getPath('documents'), name), filters: [{ name: 'Archivo ' + extension.toUpperCase(), extensions: [extension] }], properties: ['showOverwriteConfirmation', 'createDirectory'] }), target = await chosenFile(selected, new RegExp('\\.' + extension + '$', 'i'), extension);
+    const { name, extension, extensions, content } = exportOptions(value);
+    const selected = await dialog.showSaveDialog(mainWindow, { title: 'Exportar archivo', defaultPath: path.join(activePath ? path.dirname(activePath) : app.getPath('documents'), name), filters: [{ name: 'Archivo ' + extension.toUpperCase(), extensions }], properties: ['showOverwriteConfirmation', 'createDirectory'] }), target = await chosenFile(selected, new RegExp('\\.(?:' + extensions.join('|') + ')$', 'i'), extension);
     if (!target) return null;
     await atomicWrite(target, content);
     return { path: target, name: path.basename(target) };
@@ -434,7 +434,7 @@ async function openAutomation(port) {
 
 /** Runs the plan of a second instance in this window, which stays open, and tells it how it went. */
 async function runPlan(file, out, folder, answer) {
-  const tell = async state => { if (answer && path.dirname(answer) === profileRoot && /^guion-\d+\.json$/.test(path.basename(answer))) await atomicWrite(answer, JSON.stringify({ pid: process.pid, ...state })).catch(() => {}); };
+  const tell = async state => { if (answer && path.dirname(answer) === profileRoot && /^guion-\d+\.json$/.test(path.basename(answer))) for (let n = 0; n < 5; n++) try { return await atomicWrite(answer, JSON.stringify({ pid: process.pid, ...state })); } catch {} }; // whoever waits has nothing else to go by
   if (assistantRefused) return tell({ done: true, ok: false, error: 'En la ventana abierta no se permiten asistentes: se vuelven a permitir desde su indicador.' });
   await tell({ done: false });
   // The plans go one after the other with what an assistant asks for, when there is one.

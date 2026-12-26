@@ -10,6 +10,7 @@ import {setFields} from './circuit-builder.mjs';
 import {readDeck,isNumber,plainFormula} from './spice-deck.mjs';
 import {readSource,sourceParts} from './spice-waves.mjs';
 import {OPAMP} from './spice-export.mjs';
+import {channelAt,junctionAt,thermalVoltage} from './semiconductors.mjs';
 export {spiceNumber} from './spice-deck.mjs';
 
 // What each model gives to a part, and what it says that has an effect and is not calculated here.
@@ -39,6 +40,10 @@ export function importNetlist(text,name='Netlist importada'){
   throw failed||Error('no trae su valor.');
  };
  const extra=(e,key)=>e.pairs.has(key)?e.number(e.pairs.get(key)):0;
+ // The whole circuit is at one temperature here. An element with its own keeps the data that it has at that one.
+ const celsius=simulation.temperature??27,ownHeat=e=>e.pairs.has('temp')?e.number(e.pairs.get('temp')):e.pairs.has('dtemp')?celsius+e.number(e.pairs.get('dtemp')):celsius,apart=e=>{if(Math.abs(ownHeat(e)-celsius)>.5)note(`${e.ref}: tiene una temperatura propia de ${Number(ownHeat(e).toPrecision(6))} °C, y acá todo el circuito está a la misma.`);};
+ /** The coefficients of a resistor, in its line or in its model. The first one is the one that is calculated here. */
+ const slopeOf=e=>{const model=e.plain.slice(3).map(w=>e.model(w)).find(m=>m&&/^(R|RES)$/.test(m.kind))?.params||{},own=key=>e.pairs.has(key)?e.number(e.pairs.get(key)):model[key],first=own('tc1')??own('tc')??0,ppm=Number((first*1e6).toPrecision(12));if(own('tc2'))note(`${e.ref}: su coeficiente de temperatura TC2 acá no se calcula.`);if(Math.abs(ppm)>1e5)throw Error('su coeficiente de temperatura es demasiado grande.');return ppm?{temperatureCoefficient:ppm}:{};};
  /** The model of a semiconductor and the nodes before it: SPICE also takes a substrate, a body or an area. */
  const modelled=(e,least)=>{for(let i=least;i<e.plain.length;i++){const model=e.model(e.plain[i]);if(model)return {model,area:e.pairs.has('area')?e.number(e.pairs.get('area')):isNumber(e.plain[i+1])?e.number(e.plain[i+1]):1};}return {model:null,wanted:e.plain[Math.min(e.plain.length-1,least+(e.kind==='M'&&e.plain.length>4?1:0))],area:1};};
  const known=(e,wanted)=>{for(const type of NAMED[e.kind]){const part=[...partsFor(type),...(realParts[type]||[])].find(p=>p.part.toLowerCase()===String(wanted).toLowerCase());if(part)return {type,part:part.part};}return null;};
@@ -49,8 +54,14 @@ export function importNetlist(text,name='Netlist importada'){
    throw Error(`falta su modelo${wanted===undefined?'':` ${wanted}: agregá su línea .model`}.`);
   }
   const {type,fields}=build(model.params,model.kind,area*times(e));add(e.ref,type,keys,fields);
-  const aside=ASIDE[e.kind].filter(key=>model.params[key]!==undefined&&model.params[key]!==0&&!(['nf','nr'].includes(key)&&model.params[key]===1));if(aside.length)note(`El modelo ${model.name} también trae ${aside.map(k=>k.toUpperCase()).join(', ')}, que acá no se calcula.`);
+  const aside=ASIDE[e.kind].filter(key=>model.params[key]!==undefined&&model.params[key]!==0&&!(['nf','nr'].includes(key)&&model.params[key]===1||key==='nbv'&&Math.abs(model.params.nbv-1.8)<1e-9));if(aside.length)note(`El modelo ${model.name} también trae ${aside.map(k=>k.toUpperCase()).join(', ')}, que acá no se calcula.`);
  }
+ const tidy=v=>Number(v.toPrecision(12));
+ /** The voltage of a zener is that of its terminals at 10 mA. SPICE gives that of the junction, at the current that it says. */
+ const zenerOf=({bv,ibv,rs},many)=>{
+  const series=rs>0?rs/many:.5,nvt=1.8*thermalVoltage();let value=bv;if(ibv>0)for(let i=0;i<60;i++){const {reference}=junctionAt(value,series);value=Math.max(bv*.5,bv-nvt*Math.log(ibv*many/reference)+reference*series);}
+  return {value:Number(value.toPrecision(6)),...(rs>0&&series!==.5?{ratings:{onResistance:series}}:{})};
+ };
  const taking=(map,params,many)=>{const out={};for(const [key,field]of Object.entries(map))if(params[key]>0&&Number.isFinite(params[key]))out[field]=params[key]*(['saturationCurrent','junctionCapacitance','cje','cjc'].includes(field)?many:field==='seriesResistance'?1/many:1);return out;};
 
  // ---- sources by formula, and those that follow a current ----
@@ -76,7 +87,7 @@ export function importNetlist(text,name='Netlist importada'){
   for(const word of names)if(!['v1','v2','time','pi','e'].includes(word)){if(!has(word))throw Error(`no se entiende «${word}» en su fórmula.`);out=out.replace(new RegExp(`(?<![\\w.])${word}(?!\\w|\\s*\\()`,'g'),`(${param(word)})`);}
   return {formula:out,inputs:nodes};
  }
- const byFormula=(e,given,current)=>{const out=ends(e,2),{formula,inputs}=behaviour(e,given);voltages.set(e.ref.toLowerCase(),formulaSource(e.ref,formula,out,{current,inputs}));};
+ const byFormula=(e,given,current)=>{const out=ends(e,2),{formula,inputs}=behaviour(e,given);voltages.set(e.key,formulaSource(e.ref,formula,out,{current,inputs}));};
  /** The linear sources of several controls are as many sources: currents side by side, voltages one after the other. */
  function several(e,controls,out,build,current){
   const at=e.plain.findIndex(w=>/^poly$/i.test(w)),count=at<0?1:e.number(e.plain[at+1]),words=e.plain.slice(at<0?2:at+2),each=controls,rest=words.slice(each*count);let factors=rest.map(w=>e.number(w));
@@ -88,26 +99,28 @@ export function importNetlist(text,name='Netlist importada'){
  const switched=(e,model,control,out)=>{const {params,kind}=model,both=params.von!==undefined&&params.voff!==undefined,middle=both?(params.von+params.voff)/2:params.vt??params.it??0,half=both?(params.von-params.voff)/2:params.vh??params.ih??0;if(both&&half<0)throw Error('se cierra al bajar la tensión, y eso no se puede importar.');if(!/^(V?SW|I?CSW|ISWITCH)/.test(kind))throw Error(`su modelo ${model.name} no es de un interruptor.`);add(e.ref,'vswitch',[...control,...out],{value:middle,hysteresis:2*Math.abs(half),onResistance:Math.max(1e-6,params.ron??1),offResistance:Math.min(1e12,params.roff??1e12)});};
 
  const readers={
-  R(e){const value=sized(e,'r','resistance')/times(e);if(value<0)throw Error('una resistencia negativa no se puede importar.');add(e.ref,'resistor',ends(e,2),{value:Math.max(1e-6,value)});},
+  R(e){const value=sized(e,'r','resistance')/times(e);if(value<0)throw Error('una resistencia negativa no se puede importar.');apart(e);add(e.ref,'resistor',ends(e,2),{value:Math.max(1e-6,value),...slopeOf(e)});},
   C(e){const value=sized(e,'c','capacitance')*times(e);if(!(value>0))throw Error('su capacidad es cero.');const esr=extra(e,'rser'),ic=extra(e,'ic');add(e.ref,'capacitor',ends(e,2),{value,...(ic?{ic}:{}),...(esr>0?{esr}:{})});},
-  L(e){const value=sized(e,'l','inductance')/times(e);if(!(value>0))throw Error('su inductancia es cero.');const series=extra(e,'rser'),ic=extra(e,'ic'),[a,b]=ends(e,2),coupled=elements.some(o=>o.kind==='K'&&o.plain.some(n=>o.same(n)===e.ref.toLowerCase())),apart=series>0&&coupled,middle=apart?between(e.ref):b;made.set('coil:'+e.ref.toLowerCase(),add(e.ref,'inductor',[a,middle],{value,...(ic?{ic}:{}),...(series>0&&!coupled?{windingResistance:series}:{})}));if(apart)add(e.ref+'_R','resistor',[middle,b],{value:series});},
+  L(e){const value=sized(e,'l','inductance')/times(e);if(!(value>0))throw Error('su inductancia es cero.');const series=extra(e,'rser'),ic=extra(e,'ic'),[a,b]=ends(e,2),coupled=elements.some(o=>o.kind==='K'&&o.plain.some(n=>o.same(n)===e.key)),apart=series>0&&coupled,middle=apart?between(e.ref):b;made.set('coil:'+e.key,add(e.ref,'inductor',[a,middle],{value,...(ic?{ic}:{}),...(series>0&&!coupled?{windingResistance:series}:{})}));if(apart)add(e.ref+'_R','resistor',[middle,b],{value:series});},
   V(e){
    const out=ends(e,2),{random,cut,formula,...fields}=sourceParts(readSource(e.words.slice(2),e.number,end),false);if(random)note(`${e.ref}: su ruido es del mismo tipo, con otra secuencia.`);if(cut)note(`${e.ref}: su señal quedó escrita solo hasta los ${Number(end.toPrecision(6))} s que dura el análisis.`);
-   if(formula)return void voltages.set(e.ref.toLowerCase(),formulaSource(e.ref,formula,out,fields));
+   if(formula)return void voltages.set(e.key,formulaSource(e.ref,formula,out,fields));
    // A source of zero volts is how SPICE measures a current.
-   const meter=fields.type==='dc'&&fields.value===0,{type,...rest}=meter?{type:'ammeter'}:fields,item=add(e.ref,type,out,rest);if(meter)meters.add(item);voltages.set(e.ref.toLowerCase(),{item,at:0});
+   const meter=fields.type==='dc'&&fields.value===0,{type,...rest}=meter?{type:'ammeter'}:fields,item=add(e.ref,type,out,rest);if(meter)meters.add(item);voltages.set(e.key,{item,at:0});
   },
   I(e){const out=ends(e,2),{random,cut,formula,type,...fields}=sourceParts(readSource(e.words.slice(2),e.number,end),true);if(random)note(`${e.ref}: su ruido es del mismo tipo, con otra secuencia.`);if(cut)note(`${e.ref}: su señal quedó escrita solo hasta los ${Number(end.toPrecision(6))} s que dura el análisis.`);if(formula)formulaSource(e.ref,formula,out,{current:true,...fields});else add(e.ref,type,out,fields);},
-  D(e){semiconductor(e,2,(p,kind,many)=>{if(kind!=='D')throw Error('su modelo no es de un diodo.');if(p.is===undefined&&(p.ron!==undefined||p.vfwd!==undefined))throw Error('los diodos ideales de LTspice no se pueden importar.');const fields=taking(DIODE,{is:1e-14,n:1,...p},many);return {type:p.bv>0?'zener':'diode',fields:{...(p.bv>0?{value:p.bv}:{}),...fields}};});},
-  Q(e){semiconductor(e,3,(p,kind,many)=>{if(!/^(NPN|PNP|LPNP)$/.test(kind))throw Error('su modelo no es de un transistor bipolar.');return {type:kind==='NPN'?'npn':'pnp',fields:{earlyVoltage:1e9,...taking(BIPOLAR,{bf:100,is:1e-16,...p},many)}};});},
+  D(e){semiconductor(e,2,(p,kind,many)=>{if(kind!=='D')throw Error('su modelo no es de un diodo.');if(p.is===undefined&&(p.ron!==undefined||p.vfwd!==undefined))throw Error('los diodos ideales de LTspice no se pueden importar.');apart(e);const fields=taking(DIODE,{is:1e-14,n:1,...p},many);return p.bv>0?{type:'zener',fields:{...fields,...zenerOf(p,many)}}:{type:'diode',fields};});},
+  Q(e){semiconductor(e,3,(p,kind,many)=>{if(!/^(NPN|PNP|LPNP)$/.test(kind))throw Error('su modelo no es de un transistor bipolar.');apart(e);return {type:kind==='NPN'?'npn':'pnp',fields:{earlyVoltage:1e9,...taking(BIPOLAR,{bf:100,is:1e-16,...p},many)}};});},
   M(e){
    const least=3;semiconductor(e,least,(p,kind,many)=>{
     const power=kind==='VDMOS';if(!power&&!/^[NP]MOS$/.test(kind))throw Error('su modelo no es de un MOSFET.');if(p.level>3)throw Error(`su modelo es de nivel ${p.level} y acá se calcula el de Shichman-Hodges.`);
     const channel=power?p.pchan?'pmos':'nmos':kind.toLowerCase(),size=key=>e.pairs.has(key)?e.number(e.pairs.get(key)):p[key]||1e-4,w=power?1:size('w'),l=power?1:size('l'),cgs=power?p.cgs:p.cgso*w,cgd=power?p.cgdmax??p.cgdmin:p.cgdo*w;
-    return {type:channel,fields:{value:p.vto??(p.vt0??0),transconductance:(p.kp??(power?1:2e-5))*w/l*many,lambda:p.lambda??0,...(cgs>0?{cgs:cgs*many}:{}),...(cgd>0?{cgd:cgd*many}:{})}};
+    // One at the temperature of its data does not change with that of the circuit: what it has is what it has to have there.
+    const still=ownHeat(e)!==celsius&&Math.abs(ownHeat(e)-27)<.5,moved=still?channelAt({threshold:1,transconductance:1},celsius):{threshold:1,transconductance:1};if(!still)apart(e);
+    return {type:channel,fields:{value:tidy((p.vto??(p.vt0??0))/moved.threshold),transconductance:tidy((p.kp??(power?1:2e-5))*w/l*many/moved.transconductance),lambda:p.lambda??0,...(cgs>0?{cgs:cgs*many}:{}),...(cgd>0?{cgd:cgd*many}:{})}};
    });
   },
-  J(e){semiconductor(e,3,(p,kind,many)=>{if(!/^[NP]JF$/.test(kind))throw Error('su modelo no es de un JFET.');const cut=p.vto??p.vt0??-2;if(!cut)throw Error('su tensión de corte es cero.');return {type:kind==='NJF'?'jfet':'pjfet',fields:{value:kind==='NJF'?cut:-cut,idss:(p.beta??1e-4)*cut*cut*many}};});},
+  J(e){semiconductor(e,3,(p,kind,many)=>{if(!/^[NP]JF$/.test(kind))throw Error('su modelo no es de un JFET.');const cut=p.vto??p.vt0??-2;if(!cut)throw Error('su tensión de corte es cero.');apart(e);return {type:kind==='NJF'?'jfet':'pjfet',fields:{value:kind==='NJF'?cut:-cut,idss:(p.beta??1e-4)*cut*cut*many}};});},
   E(e){const given=e.pairs.get('value')??e.pairs.get('vol')??e.plain[e.plain.findIndex(w=>/^value$/i.test(w))+1||-1];if(given!==undefined)return byFormula(e,given,false);if([...e.pairs.keys()].some(k=>['table','laplace','freq'].includes(k))||e.plain.some(w=>/^(table|laplace|freq)$/i.test(w)))throw Error('las tablas y las transferencias no se pueden importar.');const out=ends(e,2);several(e,2,out,({words,factor},[p,n],ref)=>add(ref,'vcvs',[...words.map(e.net),p,n],{value:factor}),false);},
   G(e){const given=e.pairs.get('value')??e.pairs.get('cur')??e.plain[e.plain.findIndex(w=>/^value$/i.test(w))+1||-1];if(given!==undefined)return byFormula(e,given,true);if([...e.pairs.keys()].some(k=>['table','laplace','freq'].includes(k))||e.plain.some(w=>/^(table|laplace|freq)$/i.test(w)))throw Error('las tablas y las transferencias no se pueden importar.');const out=ends(e,2);several(e,2,out,({words,factor},[p,n],ref)=>add(ref,'vccs',[...words.map(e.net),p,n],{value:factor}),true);},
   X(e){const keys=ends(e,3),{a:value=1e5,rail=12,gbw=1e6,slew=1e15}=Object.fromEntries([...e.pairs].map(([k,v])=>[k,e.number(v)]));add(e.ref,'opamp',keys,{value,rail,gbw:gbw>=1e12?0:gbw,...(slew<1e15?{slewRate:slew}:{})});},
@@ -136,9 +149,10 @@ export function importNetlist(text,name='Netlist importada'){
  }
  if(!items.length)throw Error(!elements.length&&deck.library?.length?`La netlist solo define ${deck.library.slice(0,4).join(', ')}. Agregá una línea que lo use, como «X1 … ${deck.library[0]}».`:'No se encontraron componentes compatibles en la netlist.'+(notes.length?' '+notes[0]:''));
 
- // ---- nets: SPICE does not tell IN from in, and takes characters that a label does not ----
+ // ---- nets: SPICE does not tell IN from in, and takes characters that a label does not. A name written in the netlist goes
+ // before one that was made for the inside of a subcircuit ----
  const labels=new Map([['0','GND']]),busy=new Set(['gnd','tierra','masa']),keys=[...new Set(items.flatMap(i=>i.keys))].filter(key=>key!=='0'),said=key=>made.get(key)??deck.netText(key);
- for(const exact of [true,false])for(const key of keys){const name_=said(key);if(labels.has(key)||exact!==(LABEL.test(name_)&&!busy.has(name_.toLowerCase())&&!made.has(key)))continue;const label=exact?name_:unique(name_.replace(/[^\p{L}\p{N}_+\-.]/gu,'_')||'N',24,s=>busy.has(s.toLowerCase()));labels.set(key,label);busy.add(label.toLowerCase());}
+ for(const exact of [true,false])for(const key of exact?[...keys].sort((a,b)=>deck.inside(a)-deck.inside(b)):keys){const name_=said(key);if(labels.has(key)||exact!==(LABEL.test(name_)&&!busy.has(name_.toLowerCase())&&!made.has(key)))continue;const label=exact?name_:unique(name_.replace(/[^\p{L}\p{N}_+\-.]/gu,'_')||'N',24,s=>busy.has(s.toLowerCase()));labels.set(key,label);busy.add(label.toLowerCase());}
  for(const item of items)item.nets=item.keys.map(key=>labels.get(key));
  for(const command of commands)if(command.name==='ic')initial(command,deck,items,note);
 

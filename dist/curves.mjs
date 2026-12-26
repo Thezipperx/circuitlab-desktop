@@ -3,7 +3,7 @@
 import {format} from './catalog.mjs';
 import {ratingsOf} from './ratings.mjs';
 import {resistance} from './controls.mjs';
-import {diodeParameters,diodeFamilies,diodeEvaluate,bjtEvaluate,mosEvaluate,channelAt,gainAt,saturationAt,breakdownAt,thermalVoltage} from './semiconductors.mjs';
+import {bjtEvaluate,mosEvaluate,diodeEvaluate,thermalVoltage,forwardLaw,reverseLaw,bipolarLaw,channelLaw} from './semiconductors.mjs';
 
 const steps=(from,to,count)=>Array.from({length:count},(_,i)=>from+(to-from)*i/(count-1)),decades=(from,to,count)=>steps(Math.log(from),Math.log(to),count).map(Math.exp);
 const line=(name,x,f)=>({name,x,y:x.map(f)}),sum=list=>list.reduce((a,b)=>a+b,0);
@@ -14,26 +14,25 @@ const inverse=(f,wanted,low,high)=>{for(let i=0;i<60;i++){const middle=(low+high
 
 /** The three numbers of a junction, also when they come from its voltage at 10 mA. */
 export function junctionOf(c,temperature=27){
- const own=c.saturationCurrent>0,series=ratingsOf(c).onResistance||.5;
- return diodeParameters({forwardVoltage:c.value,seriesResistance:series,temperature,...diodeFamilies[c.type],...(own?{saturationCurrent:c.saturationCurrent,ideality:c.ideality||1.8,seriesResistance:c.seriesResistance||series}:{})});
+ return forwardLaw(c,ratingsOf(c).onResistance||.5,temperature);
 }
 const junctionFields=c=>{const law=junctionOf(c);return {saturationCurrent:law.saturation,ideality:law.nvt/thermalVoltage(27),seriesResistance:law.rs};};
-const breakdown=(c,temperature=27)=>diodeParameters({forwardVoltage:breakdownAt(c.value,temperature),seriesResistance:ratingsOf(c).onResistance||.5,temperature,given:temperature,...diodeFamilies.zener});
 /** What goes through a zener backwards: its breakdown, and the leakage of the junction that is off. */
-const backwards=(c,v,temperature=27)=>diodeEvaluate(v,breakdown(c,temperature)).current-diodeEvaluate(-v,diodeParameters({forwardVoltage:.7,seriesResistance:ratingsOf(c).onResistance||.5,temperature,...diodeFamilies.zener})).current;
-const bipolar=(c,temperature=27)=>({betaForward:gainAt(c.value,temperature),saturation:saturationAt(c.saturationCurrent??1e-14,temperature),betaReverse:c.reverseBeta??1,early:c.earlyVoltage??100,vt:thermalVoltage(temperature)});
+const backwards=(c,v,temperature=27)=>diodeEvaluate(v,reverseLaw(c,ratingsOf(c).onResistance||.5,temperature)).current-diodeEvaluate(-v,junctionOf(c,temperature)).current;
 /** The collector current for a base current: the voltage of the base is the one that gives it. */
 function collector(law,ib,vce){const vbe=inverse(v=>bjtEvaluate(v,v-vce,law).base,ib,-.5,2);return bjtEvaluate(vbe,vbe-vce,law).collector;}
-const channel=(c,temperature=27)=>channelAt({threshold:Math.abs(c.value),transconductance:c.transconductance??.1,lambda:c.lambda??.01},temperature);
 const squeezed=(c,vgs)=>{const off=-Math.abs(c.value);return vgs<=off?0:c.idss*(1-vgs/off)**2;};
 const amps=c=>ratingsOf(c).maxCurrent||.1;
+
+/** What is wrong with a point, if something is: where its first value has to be, and why. */
+const over=(limit,why,equal=false)=>([x])=>x>limit||equal&&x===limit?null:why,volts=over(0,'La tensión de cada punto tiene que ser mayor que cero.'),hertz=over(0,'La frecuencia no puede ser negativa.',true);
 
 const V=['Tensión','V'],A=['Corriente','A'],Hz=['Frecuencia','Hz'],Z=['Impedancia','Ω'],axis=([label,unit],scale)=>({label,unit,...(scale?{scale}:{})});
 const forward={
  title:'Corriente según la tensión directa',fields:['saturationCurrent','ideality','seriesResistance'],values:junctionFields,
  draw(c,temperature){const top=inverse(v=>diodeEvaluate(v,junctionOf(c,temperature)).current,amps(c)*1.2,0,60),x=steps(0,top,90),hot=temperature<90?100:27,at=t=>line(format(t,'°C'),x,v=>diodeEvaluate(v,junctionOf(c,t)).current);return {x:axis(V),y:axis(A),traces:[at(temperature),at(hot)]};},
  point:r=>[r.voltage,r.current],
- data:{hint:'Tensión y corriente de cada punto, por ejemplo «0,65 V; 10 mA».',columns:['V','A'],least:3,
+ data:{hint:'Tensión y corriente de cada punto, por ejemplo «0,65 V; 10 mA».',columns:['V','A'],least:3,wrong:volts,
   start:c=>{const j=junctionFields(c);return [Math.log(j.saturationCurrent),j.ideality,Math.log(j.seriesResistance)];},limits:[[-60,-9],[.8,5],[-10,5]],
   apply:(c,[s,n,r])=>{const next={...c,saturationCurrent:Math.exp(s),ideality:n,seriesResistance:Math.exp(r)};next.value=inverse(v=>diodeEvaluate(v,junctionOf(next)).current,.01,0,60);return next;},predict:(c,[v])=>diodeEvaluate(v,junctionOf(c)).current,seen:row=>row[1]},
 };
@@ -43,23 +42,23 @@ const kinds={
   title:'Corriente según la tensión inversa',fields:['value','onResistance'],values:c=>({value:c.value,onResistance:ratingsOf(c).onResistance||.5}),
   draw(c,temperature){const top=inverse(v=>backwards(c,v,temperature),amps(c)*.2,0,2*c.value+20),x=steps(0,top,90),hot=temperature<90?100:27,at=t=>line(format(t,'°C'),x,v=>backwards(c,v,t));return {x:axis(V),y:axis(A),traces:[at(temperature),at(hot)]};},
   point:r=>[-r.voltage,-r.current],
-  data:{hint:'Tensión inversa y corriente de cada punto, por ejemplo «5,1 V; 49 mA».',columns:['V','A'],least:2,start:c=>[c.value,Math.log(ratingsOf(c).onResistance||.5)],limits:[[.5,1000],[-10,8]],apply:(c,[v,r])=>({...c,value:v,ratings:{...c.ratings,onResistance:Math.exp(r)}}),predict:(c,[v])=>backwards(c,v),seen:row=>row[1]},
+  data:{hint:'Tensión inversa y corriente de cada punto, por ejemplo «5,1 V; 49 mA».',columns:['V','A'],least:2,wrong:volts,start:c=>[c.value,Math.log(ratingsOf(c).onResistance||.5)],limits:[[.5,1000],[-10,8]],apply:(c,[v,r])=>({...c,value:v,ratings:{...c.ratings,onResistance:Math.exp(r)}}),predict:(c,[v])=>backwards(c,v),seen:row=>row[1]},
  },
  npn:{
   title:'Corriente de colector según VCE',fields:['value','earlyVoltage','saturationCurrent'],values:c=>({value:c.value,earlyVoltage:c.earlyVoltage??100,saturationCurrent:c.saturationCurrent??1e-14}),
-  draw(c,temperature){const law=bipolar(c,temperature),each=round(amps(c)*.1/c.value),x=[...steps(0,1,40),...steps(1.2,10,30)];return {x:axis(['VCE','V']),y:axis(A),traces:[1,2,3,4,5].map(k=>line('IB '+format(each*k,'A'),x,v=>Math.max(0,collector(law,each*k,v))))};},
+  draw(c,temperature){const law=bipolarLaw(c,temperature),each=round(amps(c)*.1/c.value),x=[...steps(0,1,40),...steps(1.2,10,30)];return {x:axis(['VCE','V']),y:axis(A),traces:[1,2,3,4,5].map(k=>line('IB '+format(each*k,'A'),x,v=>Math.max(0,collector(law,each*k,v))))};},
   point:r=>[Math.abs(r.pinVoltages?.[0]-r.pinVoltages?.[2]),Math.abs(r.current)],
   data:{hint:'Tres columnas, «VCE; IB; IC», ajustan la ganancia y el efecto Early. Dos, «VBE; IC», ajustan la corriente de saturación.',columns:['V','A','A'],least:2,
-   two:{columns:['V','A'],start:c=>[Math.log(c.saturationCurrent??1e-14)],limits:[[-50,-9]],apply:(c,[s])=>({...c,saturationCurrent:Math.exp(s)}),predict:(c,[vbe])=>bjtEvaluate(vbe,vbe-5,bipolar(c)).collector,seen:row=>row[1]},
-   start:c=>[Math.log(c.value),Math.log(c.earlyVoltage??100)],limits:[[0,12],[.7,9]],apply:(c,[b,e])=>({...c,value:Math.exp(b),earlyVoltage:Math.exp(e)}),predict:(c,[vce,ib])=>collector(bipolar(c),ib,vce),seen:row=>row[2],free:rows=>new Set(rows.map(r=>r[0])).size>1?2:1},
+   two:{columns:['V','A'],start:c=>[Math.log(c.saturationCurrent??1e-14)],limits:[[-50,-9]],apply:(c,[s])=>({...c,saturationCurrent:Math.exp(s)}),predict:(c,[vbe])=>{const v=Math.abs(vbe);return bjtEvaluate(v,v-5,bipolarLaw(c)).collector;},seen:row=>Math.abs(row[1]),transfer:{title:'Corriente de colector según VBE, con VCE = 5 V',x:['VBE','V'],from:.4}},
+   start:c=>[Math.log(c.value),Math.log(c.earlyVoltage??100)],limits:[[0,12],[.7,9]],apply:(c,[b,e])=>({...c,value:Math.exp(b),earlyVoltage:Math.exp(e)}),predict:(c,[vce,ib])=>collector(bipolarLaw(c),Math.abs(ib),Math.abs(vce)),seen:row=>Math.abs(row[2]),free:rows=>new Set(rows.map(r=>r[0])).size>1?2:1},
  },
  nmos:{
   title:'Corriente de drenador según VDS',fields:['value','transconductance','lambda'],values:c=>({value:c.value,transconductance:c.transconductance??.1,lambda:c.lambda??.01}),
-  draw(c,temperature){const law=channel(c,temperature),most=amps(c)*1.5,over=Math.min(10,Math.sqrt(2*most/law.transconductance)),x=steps(0,Math.max(2,over*1.6),80);return {x:axis(['VDS','V']),y:axis(A),traces:[0,1,2,3,4].map(k=>{const each=round(over/5),vgs=Number(((Math.floor(law.threshold/each+1e-9)+1+k)*each).toPrecision(6));return line('VGS '+format(vgs,'V'),x,v=>mosEvaluate(vgs,v,law).current);})};},
+  draw(c,temperature){const law=channelLaw(c,temperature),most=amps(c)*1.5,over=Math.min(10,Math.sqrt(2*most/law.transconductance)),x=steps(0,Math.max(2,over*1.6),80);return {x:axis(['VDS','V']),y:axis(A),traces:[0,1,2,3,4].map(k=>{const each=round(over/5),vgs=Number(((Math.floor(law.threshold/each+1e-9)+1+k)*each).toPrecision(6));return line('VGS '+format(vgs,'V'),x,v=>mosEvaluate(vgs,v,law).current);})};},
   point:r=>[Math.abs(r.voltage),Math.abs(r.current)],
   data:{hint:'Tres columnas, «VGS; VDS; ID», ajustan umbral, transconductancia y λ. Dos, «VGS; ID», la curva de transferencia en saturación.',columns:['V','V','A'],least:2,
-   two:{columns:['V','A'],start:c=>[Math.abs(c.value),Math.log(c.transconductance??.1)],limits:[[.05,20],[-14,9]],apply:(c,[t,k])=>({...c,value:Math.sign(c.value||1)*t,transconductance:Math.exp(k)}),predict:(c,[vgs])=>{const l=channel(c),over=Math.abs(vgs)-l.threshold;return over>0?l.transconductance*over*over/2:0;},seen:row=>Math.abs(row[1])},
-   start:c=>[Math.abs(c.value),Math.log(c.transconductance??.1),Math.log(Math.max(1e-4,c.lambda??.01))],limits:[[.05,20],[-14,9],[-12,0]],apply:(c,[t,k,l])=>({...c,value:Math.sign(c.value||1)*t,transconductance:Math.exp(k),lambda:Math.exp(l)}),predict:(c,[vgs,vds])=>mosEvaluate(Math.abs(vgs),Math.abs(vds),channel(c)).current,seen:row=>Math.abs(row[2])},
+   two:{columns:['V','A'],start:c=>[Math.abs(c.value),Math.log(c.transconductance??.1)],limits:[[.05,20],[-14,9]],apply:(c,[t,k])=>({...c,value:Math.sign(c.value||1)*t,transconductance:Math.exp(k)}),predict:(c,[vgs])=>{const l=channelLaw(c),over=Math.abs(vgs)-l.threshold;return over>0?l.transconductance*over*over/2:0;},seen:row=>Math.abs(row[1]),transfer:{title:'Corriente de drenador según VGS, en saturación',x:['VGS','V'],from:0}},
+   start:c=>[Math.abs(c.value),Math.log(c.transconductance??.1),Math.log(Math.max(1e-4,c.lambda??.01))],limits:[[.05,20],[-14,9],[-12,0]],apply:(c,[t,k,l])=>({...c,value:Math.sign(c.value||1)*t,transconductance:Math.exp(k),lambda:Math.exp(l)}),predict:(c,[vgs,vds])=>mosEvaluate(Math.abs(vgs),Math.abs(vds),channelLaw(c)).current,seen:row=>Math.abs(row[2])},
  },
  jfet:{
   title:'Corriente de drenador según VGS',fields:['value','idss'],values:c=>({value:c.value,idss:c.idss}),
@@ -69,41 +68,47 @@ const kinds={
  thermistor:{
   title:'Resistencia según la temperatura',fields:['value','beta'],values:c=>({value:c.value,beta:c.beta??3950}),
   draw(c){return {x:axis(['Temperatura','°C']),y:axis(['Resistencia','Ω'],'log'),traces:[line('R',steps(-40,150,96),t=>resistance({...c,temperature:t}))]};},
-  data:{hint:'Temperatura en °C y resistencia, por ejemplo «85; 1070».',columns:['°C','Ω'],least:2,start:c=>[Math.log(c.value),c.beta??3950],limits:[[-3,18],[500,10000]],apply:(c,[r,b])=>({...c,value:Math.exp(r),beta:b}),predict:(c,[t])=>resistance({...c,temperature:t}),seen:row=>row[1]},
+  data:{hint:'Temperatura en °C y resistencia, por ejemplo «85; 1070».',columns:['°C','Ω'],least:2,wrong:over(-273.15,'No hay temperaturas por debajo de −273,15 °C.'),start:c=>[Math.log(c.value),c.beta??3950],limits:[[-3,18],[500,10000]],apply:(c,[r,b])=>({...c,value:Math.exp(r),beta:b}),predict:(c,[t])=>resistance({...c,temperature:t}),seen:row=>row[1]},
  },
  ldr:{
   title:'Resistencia según la luz',fields:['value','referenceLux','gamma'],values:c=>({value:c.value,referenceLux:c.referenceLux??100,gamma:c.gamma??.7}),
   draw(c){return {x:axis(['Iluminación','lx'],'log'),y:axis(['Resistencia','Ω'],'log'),traces:[line('R',decades(.1,1e4,90),l=>resistance({...c,illumination:l}))]};},
-  data:{hint:'Luz en lux y resistencia, por ejemplo «100; 5k».',columns:['lx','Ω'],least:2,start:c=>[Math.log(c.value),c.gamma??.7],limits:[[-3,18],[.1,2]],apply:(c,[r,g])=>({...c,value:Math.exp(r),gamma:g}),predict:(c,[l])=>resistance({...c,illumination:l}),seen:row=>row[1]},
+  data:{hint:'Luz en lux y resistencia, por ejemplo «100; 5k».',columns:['lx','Ω'],least:2,wrong:over(0,'La luz de cada punto tiene que ser mayor que cero.'),start:c=>[Math.log(c.value),c.gamma??.7],limits:[[-3,18],[.1,2]],apply:(c,[r,g])=>({...c,value:Math.exp(r),gamma:g}),predict:(c,[l])=>resistance({...c,illumination:l}),seen:row=>row[1]},
  },
  capacitor:{
   title:'Impedancia según la frecuencia',fields:['value','esr'],values:c=>({value:c.value,esr:c.esr??0}),
   draw(c){const middle=1/(2*Math.PI*c.value*Math.max(c.esr||0,.01));return {x:axis(Hz,'log'),y:axis(Z,'log'),traces:[line('|Z|',decades(middle/1e4,middle*30,90),f=>Math.hypot(c.esr||0,1/(2*Math.PI*f*c.value)))]};},
-  data:{hint:'Frecuencia e impedancia, por ejemplo «100k; 0,12».',columns:['Hz','Ω'],least:2,start:c=>[Math.log(c.value),Math.log(c.esr||.1)],limits:[[-32,3],[-12,8]],apply:(c,[v,r])=>({...c,value:Math.exp(v),esr:Math.exp(r)}),predict:(c,[f])=>Math.hypot(c.esr||0,1/(2*Math.PI*f*c.value)),seen:row=>row[1]},
+  data:{hint:'Frecuencia e impedancia, por ejemplo «100k; 0,12».',columns:['Hz','Ω'],least:2,wrong:over(0,'Un capacitor no deja pasar nada a 0 Hz, así que ahí su impedancia no tiene un valor. Usá puntos con frecuencia mayor que cero.'),start:c=>[Math.log(c.value),Math.log(c.esr||.1)],limits:[[-32,3],[-12,8]],apply:(c,[v,r])=>({...c,value:Math.exp(v),esr:Math.exp(r)}),predict:(c,[f])=>Math.hypot(c.esr||0,1/(2*Math.PI*f*c.value)),seen:row=>row[1]},
  },
  inductor:{
   title:'Impedancia según la frecuencia',fields:['value','windingResistance'],values:c=>({value:c.value,windingResistance:c.windingResistance??0}),
   draw(c){const middle=Math.max(c.windingResistance||0,.01)/(2*Math.PI*c.value);return {x:axis(Hz,'log'),y:axis(Z,'log'),traces:[line('|Z|',decades(middle/30,middle*1e4,90),f=>Math.hypot(c.windingResistance||0,2*Math.PI*f*c.value))]};},
-  data:{hint:'Frecuencia e impedancia, por ejemplo «100k; 63».',columns:['Hz','Ω'],least:2,start:c=>[Math.log(c.value),Math.log(c.windingResistance||.1)],limits:[[-32,7],[-12,12]],apply:(c,[v,r])=>({...c,value:Math.exp(v),windingResistance:Math.exp(r)}),predict:(c,[f])=>Math.hypot(c.windingResistance||0,2*Math.PI*f*c.value),seen:row=>row[1]},
+  data:{hint:'Frecuencia e impedancia, por ejemplo «100k; 63».',columns:['Hz','Ω'],least:2,wrong:hertz,start:c=>[Math.log(c.value),Math.log(c.windingResistance||.1)],limits:[[-32,7],[-12,12]],apply:(c,[v,r])=>({...c,value:Math.exp(v),windingResistance:Math.exp(r)}),predict:(c,[f])=>Math.hypot(c.windingResistance||0,2*Math.PI*f*c.value),seen:row=>row[1]},
  },
  opamp:{
   title:'Ganancia a lazo abierto',fields:['value','gbw'],values:c=>({value:c.value,gbw:c.gbw??0}),
   draw(c){const x=decades(.1,1e8,90);return {x:axis(Hz,'log'),y:{label:'Ganancia',unit:'dB'},traces:[line('A',x,f=>20*Math.log10(c.value/Math.hypot(1,c.gbw>0?f*c.value/c.gbw:0)))]};},
-  data:{hint:'Frecuencia y ganancia en dB, por ejemplo «10k; 40».',columns:['Hz','dB'],least:2,plain:true,start:c=>[Math.log(c.value),Math.log(c.gbw||1e6)],limits:[[2,20],[2,25]],apply:(c,[a,g])=>({...c,value:Math.exp(a),gbw:Math.exp(g)}),predict:(c,[f])=>20*Math.log10(c.value/Math.hypot(1,f*c.value/c.gbw)),seen:row=>row[1]},
+  data:{hint:'Frecuencia y ganancia en dB, por ejemplo «10k; 40».',columns:['Hz','dB'],least:2,plain:true,wrong:hertz,start:c=>[Math.log(c.value),Math.log(c.gbw||1e6)],limits:[[2,20],[2,25]],apply:(c,[a,g])=>({...c,value:Math.exp(a),gbw:Math.exp(g)}),predict:(c,[f])=>20*Math.log10(c.value/Math.hypot(1,f*c.value/c.gbw)),seen:row=>row[1]},
  },
  varistor:{
   title:'Corriente según la tensión',fields:['value','exponent'],values:c=>({value:c.value,exponent:c.exponent??30}),
   draw(c){return {x:axis(V),y:axis(A,'log'),traces:[line('I',steps(c.value*.6,c.value*1.4,80),v=>1e-3*(v/c.value)**(c.exponent??30))]};},point:r=>[Math.abs(r.voltage),Math.abs(r.current)],
-  data:{hint:'Tensión y corriente, por ejemplo «230 V; 10 mA».',columns:['V','A'],least:2,start:c=>[Math.log(c.value),c.exponent??30],limits:[[0,10],[2,100]],apply:(c,[v,a])=>({...c,value:Math.exp(v),exponent:a}),predict:(c,[v])=>1e-3*(v/c.value)**c.exponent,seen:row=>row[1]},
+  data:{hint:'Tensión y corriente, por ejemplo «230 V; 10 mA».',columns:['V','A'],least:2,wrong:volts,start:c=>[Math.log(c.value),c.exponent??30],limits:[[0,10],[2,100]],apply:(c,[v,a])=>({...c,value:Math.exp(v),exponent:a}),predict:(c,[v])=>1e-3*(v/c.value)**c.exponent,seen:row=>row[1]},
  },
 };
 kinds.pnp=kinds.npn;kinds.pmos=kinds.nmos;kinds.pjfet=kinds.jfet;kinds.electrolytic=kinds.capacitor;
 /** Whether a type has a curve to look at. */
 export const hasCurve=type=>Object.hasOwn(kinds,type);
-/** The curve of a part for the plot, with where it was working in the last simulation. */
+/** The curve of a part for the plot, with where it was working in the last simulation: a part that heats up works on the curve of its own
+ * temperature. */
 export function curveOf(c,{temperature=27,reading=null}={}){
- const {title,draw,point}=kinds[c.type],{x,y,traces}=draw(c,temperature),at=reading&&point?point(reading):null;
+ const {title,draw,point}=kinds[c.type],{x,y,traces}=draw(c,Number.isFinite(reading?.temperature)?reading.temperature:temperature),at=reading&&point?point(reading):null;
  return {title,x,panels:[{label:y.label,unit:y.unit,scale:y.scale,traces:[...traces,...(at&&at.every(Number.isFinite)&&at[0]>=Math.min(...traces[0].x)&&at[0]<=Math.max(...traces[0].x)*1.0001&&(y.scale!=='log'||at[1]>0)?[{name:'Punto de trabajo',x:[at[0]],y:[at[1]],marks:true}]:[])]}]};
+}
+/** The curve that a datasheet gives with two columns for a transistor: its output against the voltage that drives it, next to its points. */
+export function transferOf(c,points){
+ const {predict,transfer:{title,x,from}}=kinds[c.type].data.two,most=Math.max(...points.map(p=>p.x)),least=Math.min(...points.map(p=>p.x)),room=.15*(most-least||most);
+ return {title,x:axis(x),panels:[{label:A[0],unit:A[1],traces:[line('A 27 °C',steps(Math.max(from,least-2*room),most+room,60),v=>predict(c,[v])),{name:'Hoja de datos',x:points.map(p=>p.x),y:points.map(p=>p.y),marks:true}]}]};
 }
 /** The parameters that make the curve, with what each one is worth now. */
 export const curveValues=c=>kinds[c.type].values(c);
@@ -133,18 +138,20 @@ export function leastSquares(f,start,limits){
  }
  return {parameters:p,error:Math.sqrt(best/r.length)};
 }
-/** The part whose curve goes through some points, and how far it is from them: a fraction, or dB where the axis has them. */
+/** The part whose curve goes through some points, and how far it is from them: a fraction, or dB where the axis has them. `on` says when
+ * those points are of the transfer curve, and not of the one that is drawn. */
 export function fitCurve(c,rows){
  const own=kinds[c.type].data;if(!rows.length)throw Error('Escribí al menos '+own.least+' puntos.');
  const count=rows[0].length;if(rows.some(r=>r.length!==count))throw Error('Todas las filas tienen que tener la misma cantidad de columnas.');
  const data=count===2&&own.two||own;if(count!==data.columns.length)throw Error(`Cada fila lleva ${data.columns.length} valores. ${own.hint}`);
  // Of a parameter that these points say nothing about, the one that the part has stays.
  const all=data.start(c),free=data.free?.(rows)??all.length,least=Math.min(data.least??own.least,free);if(rows.length<least)throw Error(`Hacen falta al menos ${least} puntos.`);
- const seen=rows.map(data.seen);if(!own.plain&&seen.some(v=>!(v>0)))throw Error('Los valores medidos tienen que ser mayores que cero.');
+ const seen=rows.map(data.seen);if(!own.plain&&seen.some(v=>!(v>0)))throw Error('Los valores medidos tienen que ser mayores que cero.');const why=data.wrong&&rows.map(data.wrong).find(Boolean);if(why)throw Error(why);
  const put=p=>[...p,...all.slice(free)];
- const off=p=>{const next=data.apply(c,put(p));return rows.map((row,i)=>{const v=data.predict(next,row);return own.plain?v-seen[i]:Math.log(Math.max(v,seen[i]*1e-9)/seen[i]);});},{parameters,error}=leastSquares(off,all.slice(0,free),data.limits.slice(0,free));
+ const off=p=>{const next=data.apply(c,put(p));return rows.map((row,i)=>{const v=data.predict(next,row);return own.plain?v-seen[i]:Math.log(Math.max(v,seen[i]*1e-9)/seen[i]);});},{parameters,error}=leastSquares(off,all.slice(0,free),data.limits.slice(0,free));if(!Number.isFinite(error))throw Error('Ningún valor de esta pieza da esos puntos. Revisá que estén en las unidades de la curva.');
  const component=data.apply(c,put(parameters));for(const [key,value]of Object.entries(component))if(typeof value==='number'&&value!==c[key]&&!['x','y'].includes(key))component[key]=Number(value.toPrecision(6));
- return {component,error,unit:own.plain?'dB':'',points:rows.map((row,i)=>({x:data===own&&count===3?c.type.endsWith('mos')?Math.abs(row[1]):row[0]:row[0],y:seen[i]}))};
+ // Those of a transistor go on their own axis: the output one has another voltage, and two columns do not say it.
+ return {component,error,unit:own.plain?'dB':'',...(data.transfer?{on:'transfer'}:{}),points:rows.map((row,i)=>({x:count===3&&c.type.endsWith('mos')?Math.abs(row[1]):count===3||data.transfer?Math.abs(row[0]):row[0],y:seen[i]}))};
 }
 /** Points from what a person writes or pastes from a table: a row each, with ; tabs, or spaces between values. */
 export function readPoints(text,parse){

@@ -10,6 +10,8 @@ import {simulate} from '../dist/engine.mjs';
 import {validateProject} from '../dist/project.mjs';
 import {normalizeSimulation} from '../dist/settings.mjs';
 import {examples,loadExample} from '../dist/examples.mjs';
+import {buildProject} from '../dist/circuit-builder.mjs';
+import {runAnalysis,availableOutputs} from '../dist/analysis.mjs';
 
 const only={skip:!ngspice&&'no está instalado ngspice'},deck=text=>'Prueba\n'+text+'\n.end';
 const run=(p,more={})=>{const s=p.simulation;return simulate(p,{mode:s.mode==='transient'?'transient':'dc',duration:s.duration,steps:s.steps,initialConditions:s.initialConditions,semiconductors:'physical',integration:'gear2',timestep:'adaptive',temperature:27,faults:false,...more});};
@@ -68,4 +70,52 @@ test('una fórmula vale lo mismo escrita para SPICE',only,async()=>{
  const values={v1:3.7,v2:-2.3,t:0},formulas=['limit(v1*2,-1,1)','if(v1>v2,3,v2)','v1>0&&v2<5?v1^2:-v2','v1<0||v2!=2','atan2(v1,v2)','atan2(-v1,2)','round(v1)+round(-2.6)','v1%2','v2%2','sign(v2)*max(v1,v2)','v1**2-2^3','-v1^2','!(v1>5)','exp(v2)+ln(v1)+log10(v1)','abs(v2)*sqrt(v1)-tanh(v1)','int(v2)+floor(v2)+ceil(v2)','pwr(v2,2)+uramp(v2)+u(v1)','sin(v1)*cos(v2)+min(v1,v2,1)'];
  const reference=await ngspice(Object.fromEntries(formulas.map(f=>[f,deck(`V1 a 0 ${values.v1}\nV2 b 0 ${values.v2}\nB1 o 0 V=${spiceFormula(f,{v1:'V(a)',v2:'V(b)',t:'time'})}\nR1 o 0 1k\n.op`)])));
  for(const f of formulas){const wanted=compileExpression(f,['v1','v2','t'])(values),there=reference[f].value('o');assert.ok(Math.abs(wanted-there)<1e-6*Math.max(1,Math.abs(wanted)),`${f}: ${wanted} acá y ${there} en ngspice`);}
+});
+const V=(ref,value,p)=>({ref,type:'dc',value,pins:[p,'GND']}),R=(ref,value,a,b='GND',more={})=>({ref,type:'resistor',value,pins:[a,b],...more}),I=(value,p='A')=>({ref:'I1',type:'current',value,pins:['GND',p]});
+test('la netlist exportada da el mismo punto de operación a cualquier temperatura y fidelidad (issue 40)',only,async()=>{
+ const reverse=['GND','B'],list={
+  'coeficiente térmico':[1e-6,[V('V1',10,'A'),R('R1',1000,'A','B',{temperatureCoefficient:3900}),R('R2',1000,'B','GND',{temperatureCoefficient:-12000})]],
+  diodo:[1e-5,[V('V1',5,'A'),R('R1',1000,'A','B'),{ref:'D1',type:'diode',part:'1N4148',pins:['B','GND']}]],
+  led:[1e-4,[V('V1',5,'A'),R('R1',220,'A','B'),{ref:'D1',type:'led',value:2,ratings:{},pins:['B','GND']}]],
+  schottky:[1e-4,[V('V1',5,'A'),R('R1',100,'A','B'),{ref:'D1',type:'schottky',value:.3,pins:['B','GND']}]],
+  'zener 5,1':[1e-3,[V('V1',12,'A'),R('R1',470,'A','B'),{ref:'D1',type:'zener',value:5.1,pins:reverse}]],
+  // ngspice takes from the breakdown what leaks through the junction, and with this resistance a hot one leaks a lot.
+  'zener con resistencia':[3e-2,[V('V1',24,'A'),R('R1',470,'A','B'),{ref:'D1',type:'zener',value:12,ratings:{onResistance:20},pins:reverse}]],
+  'zener de 47 V':[2e-3,[V('V1',70,'A'),R('R1',2200,'A','B'),{ref:'D1',type:'zener',value:47,pins:reverse}]],
+  // The Early effect takes here the voltage between collector and emitter, as books do.
+  'npn activo':[1.5e-2,[V('V1',12,'A'),R('R1',1e6,'A','B'),R('R2',4700,'A','C'),{ref:'Q1',type:'npn',value:100,pins:['C','B','GND']}]],
+  'npn saturado':[5e-3,[V('V1',12,'A'),R('R1',1e4,'A','B'),R('R2',1000,'A','C'),{ref:'Q1',type:'npn',value:100,pins:['C','B','GND']}]],
+  nmos:[1e-6,[V('V1',12,'A'),V('V2',3,'G'),R('R2',100,'A','D'),{ref:'M1',type:'nmos',value:2,pins:['D','G','GND']}]],
+  pmos:[1e-6,[V('V1',12,'A'),V('V2',9,'G'),R('R2',100,'D'),{ref:'M1',type:'pmos',value:2,pins:['D','G','A']}]],
+  jfet:[1e-5,[V('V1',12,'A'),R('R2',1000,'A','D'),R('R3',330,'S'),{ref:'J1',type:'jfet',value:-2,pins:['D','GND','S']}]],
+  operacional:[1e-6,[V('V1',1,'A'),R('R1',1000,'N'),R('R2',9000,'N','O'),{ref:'U1',type:'opamp',pins:['A','N','O']}]],
+ },ways=[{temperature:-20},{temperature:27},{temperature:60},{temperature:127},{temperature:27,typical:true,cables:'all'}],jobs={};
+ for(const [name,[most,parts]]of Object.entries(list))for(const way of ways){const {project}=buildProject({name,parts,simulation:{mode:'dc',...way}});jobs[name+' '+JSON.stringify(way)]={most,p:validateProject(project)};}
+ const reference=await ngspice(Object.fromEntries(Object.entries(jobs).map(([key,{p}])=>[key,netlist(p)])));
+ for(const [key,{most,p}]of Object.entries(jobs)){const s=p.simulation;for(const [node,error]of Object.entries(apart(p,run(p,{temperature:s.temperature,typical:s.typical,cables:s.cables}),reference[key].value)))assert.ok(error<most,`${key}: ${node} se aparta ${(error*100).toFixed(3)} %`);}
+});
+test('la respuesta en frecuencia y el ruido son los de ngspice (issues 51 y 52)',only,async()=>{
+ const D=more=>({ref:'D1',type:'diode',value:.8,ratings:{maxCurrent:5,maxPower:5},pins:['A','GND'],...more}),Q=more=>({ref:'Q1',type:'npn',value:100,pins:['C','B','GND'],...more}),follower=[V('V1',12,'A'),V('V2',.65,'E'),R('R1',1000,'E','B'),R('R2',1000,'A','C')],filter=[V('V1',1,'A'),{ref:'L1',type:'inductor',value:1e-3,windingResistance:3,pins:['A','B']},{ref:'C1',type:'capacitor',value:1e-7,esr:.5,pins:['B','GND']},R('R1',1e5,'B')];
+ // The parts, the source, the node that is measured, what the parts have beside, and how far each analysis may be.
+ const list={
+  // The capacitance of a junction is here the same at any voltage.
+  'diodo con poca corriente':[[I(1e-3),D()],'I1','A',{D1:{transitTime:1e-7,junctionCapacitance:3e-11}},.02,.02],
+  'diodo con mucha corriente':[[I(.5),D()],'I1','A',{D1:{transitTime:1e-7,junctionCapacitance:3e-11}},.002,.002],
+  led:[[I(.01),{...D({type:'led',value:2}),ratings:{}}],'I1','A',{D1:{transitTime:1e-8}},.002,.002],
+  schottky:[[I(.1),D({type:'schottky',value:.3})],'I1','A',{D1:{transitTime:5e-9}},.002,.002],
+  // The charge of the base is here that of the current without the Early effect.
+  'npn activo':[[...follower,Q()],'V2','C',{Q1:{transitTime:4e-10}},.12,.12],
+  'npn saturado':[[...follower.map(p=>p.ref==='V2'?{...p,value:5}:p.ref==='R1'?{...p,value:1e4}:p),Q()],'V2','C',{Q1:{transitTime:4e-10,reverseTransitTime:3e-7}},.01,.02],
+  'filtro con pérdidas':[filter,'V1','B',{},.002,.002],
+  'resistencia con coeficiente':[[I(.001),R('R1',1000,'A','GND',{temperatureCoefficient:3900})],'I1','A',{},.002,.002],
+ },jobs={};
+ for(const [name,[parts,drive,node,beside,bode,noise]]of Object.entries(list))for(const temperature of [27,85]){
+  const {project}=buildProject({name,parts,simulation:{mode:'dc',temperature}});for(const [ref,more]of Object.entries(beside))Object.assign(project.components.find(c=>c.ref===ref),more);const p=validateProject(project),text=analysis=>netlist(p).split('\n').filter(l=>l!=='.op').map(l=>l.startsWith(drive+' ')?l+' AC 1':l).join('\n').replace(/\.end$/,analysis+'\n.end');
+  jobs[`${name} a ${temperature} °C`]={p,drive,node,temperature,bode,noise,ac:text('.ac dec 2 1k 100meg'),sound:text(`.noise v(${node}) ${drive} dec 2 1k 100meg`)};
+ }
+ const reference=await ngspice(Object.fromEntries(Object.entries(jobs).flatMap(([key,j])=>[[key+' ac',j.ac],[key+' ruido',j.sound]])));
+ for(const [key,{p,drive,node,temperature,bode,noise}]of Object.entries(jobs)){
+  const output=availableOutputs(p).find(o=>o.label===`V(${node})`),ask={source:p.components.find(c=>c.ref===drive).id,start:1e3,stop:1e8,points:11,simulation:{semiconductors:'physical',temperature}},ours=[runAnalysis(p,{type:'ac',...ask,outputs:[output]}).panels[0].traces[0].y.map(dB=>10**(dB/20)),runAnalysis(p,{type:'noise',...ask,output}).panels[0].traces[0].y],theirs=[reference[key+' ac'].vectors[`v(${node.toLowerCase()})`],reference[key+' ruido'].vectors.onoise_spectrum];
+  ours.forEach((list,k)=>{assert.equal(theirs[k]?.length,11,key+': '+reference[key+(k?' ruido':' ac')].log.slice(-300));list.forEach((v,i)=>{const error=Math.abs(v/theirs[k][i]-1);assert.ok(error<[bode,noise][k],`${key}, ${k?'ruido':'AC'}: el punto ${i} se aparta ${(error*100).toFixed(2)} %`);});});
+ }
 });

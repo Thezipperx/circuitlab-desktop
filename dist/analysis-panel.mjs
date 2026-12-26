@@ -1,8 +1,9 @@
 // Analysis tab of the bottom panel. Work runs in threads of its own, so the editor
 // never blocks and a long Monte Carlo can be cancelled.
 import {Plot,resultCSV} from './plot.mjs';
-import {availableOutputs,stimulusSources,sweepTargets} from './analysis.mjs';
+import {availableOutputs,realTopology,stimulusSources,sweepTargets} from './analysis.mjs';
 import {topology} from './engine.mjs';
+import {idealWires} from './cables.mjs';
 import {format,parseValue} from './catalog.mjs';
 import {AnalysisPool,cores,threadsFor} from './parallel.mjs';
 import {ProgressEstimate,remainingText} from './run-progress.mjs';
@@ -82,7 +83,7 @@ export class AnalysisPanel{
   return [preferred||all.find(o=>o.kind==='node')||all[0]];
  }
  // The output terminal of an amplifier may be listed under another component of that net.
- outputOf(all,c){let cp;try{cp=topology(this.project(),this.simulation()).cp[c.id];}catch{return null;}const node=cp?.[c.type==='opamp'?2:0];return all.find(o=>o.kind==='node'&&o.node===node)||null;}
+ outputOf(all,c){let cp;try{cp=realTopology(this.project(),this.simulation()).cp[c.id];}catch{return null;}const node=cp?.[c.type==='opamp'?2:0];return all.find(o=>o.kind==='node'&&o.node===node)||null;}
  storeOutputs(){this.selected=[...this.formElement.querySelectorAll('[data-output]:checked')].map(i=>i.value);}
  outputs(){
   const all=availableOutputs(this.project(),this.simulation()),key=o=>[o.kind,o.component,o.terminal??''].join('|');
@@ -119,9 +120,10 @@ export class AnalysisPanel{
  theveninDefaults(p){
   const load=p.components.find(c=>c.ref===p.simulation?.channelA);
   if(!load)return;
-  let cp;try{cp=topology(p,this.simulation()).cp;}catch{return;}
+  let cp;try{cp=topology(idealWires(p),this.simulation()).cp;}catch{return;}
   if(cp[load.id]?.length!==2)return;
-  const options=availableOutputs(p,this.simulation()).filter(o=>o.kind==='node'&&o.component!==load.id),find=node=>options.find(o=>o.node===node),a=find(cp[load.id][0]),b=find(cp[load.id][1]);
+  // Where every wire counts, another terminal of the net is the closest one that stays when the load goes away.
+  const joined=topology(idealWires(p),this.simulation()).cp,options=availableOutputs(p,this.simulation()).filter(o=>o.kind==='node'&&o.component!==load.id),find=node=>options.find(o=>joined[o.component]?.[o.terminal]===node),a=find(cp[load.id][0]),b=find(cp[load.id][1]);
   if(a)this.form.nodePositive=a.component+'|'+a.terminal;
   if(b)this.form.nodeNegative=b.component+'|'+b.terminal;
   if(a&&(b||cp[load.id][1]<0))this.form.exclude=load.id;

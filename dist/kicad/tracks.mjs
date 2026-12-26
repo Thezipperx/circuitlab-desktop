@@ -1,7 +1,8 @@
 // What the copper of a board does between its pads: every net as a network of resistances, with a piece for each stretch of
 // track, each via and each island of a zone. From here come the resistance between two pads and the current of every track.
-import {padShapes,sampled,fromPolygon,insidePolygon} from './board.mjs';
-const COPPER=1.75e-8,PLATING=.02; // Ω·m at 20 °C, and mm of copper on the wall of a via
+import {padShapes,sampled,fromPolygon,insidePolygon,closest} from './board.mjs';
+const COPPER=1.75e-8,LEAD=1e-6; // Ω·m at 20 °C, and Ω between two pads that are the same pin of a part
+export const PLATING=.02; // mm of copper on the wall of a via
 const CELL=2; // mm
 
 /** What is joined to what: the smallest number of each group stands for it. */
@@ -20,8 +21,12 @@ class Squares{
 }
 /** Whether two polygons share some copper. */
 const overlap=(a,b)=>sampled(a).some(([x,y])=>insidePolygon(x,y,b))||sampled(b).some(([x,y])=>insidePolygon(x,y,a));
-/** Where along a segment the closest point to another one is, from 0 to 1, and how far. */
-function closest([x1,y1,x2,y2],x,y){const dx=x2-x1,dy=y2-y1,l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((x-x1)*dx+(y-y1)*dy)/l)):0;return [t,Math.hypot(x1+t*dx-x,y1+t*dy-y)];}
+/** A place where the outlines of two islands cross, when neither has a corner inside the other one. */
+function crossed(a,b){
+ const box=points=>points.reduce(([x0,y0,x1,y1],[x,y])=>[Math.min(x0,x),Math.min(y0,y),Math.max(x1,x),Math.max(y1,y)],[Infinity,Infinity,-Infinity,-Infinity]),A=box(a),B=box(b),x0=Math.max(A[0],B[0]),y0=Math.max(A[1],B[1]),x1=Math.min(A[2],B[2]),y1=Math.min(A[3],B[3]);if(x0>x1||y0>y1)return null;
+ const sides=points=>points.flatMap(([x,y],i)=>{const [u,v]=points[(i+1)%points.length];return Math.max(x,u)<x0||Math.min(x,u)>x1||Math.max(y,v)<y0||Math.min(y,v)>y1?[]:[[x,y,u,v]];}),others=sides(b);
+ for(const s of sides(a))for(const t of others){const c=crossing(s,t);if(c)return [s[0]+c[0]*(s[2]-s[0]),s[1]+c[0]*(s[3]-s[1])];}return null;
+}
 /** Where two segments cross, away from their ends. */
 function crossing([a,b,c,d],[e,f,g,h]){const ux=c-a,uy=d-b,vx=g-e,vy=h-f,k=ux*vy-uy*vx;if(Math.abs(k)<1e-12)return null;const s=((e-a)*vy-(f-b)*vx)/k,t=((e-a)*uy-(f-b)*ux)/k;return s>1e-6&&s<1-1e-6&&t>1e-6&&t<1-1e-6?[s,t]:null;}
 
@@ -48,7 +53,7 @@ export function sheetOf({points,area},most=600){
  }};
 }
 
-/** The copper of one net: its nodes, its pieces and which node each pad is. */
+/** The copper of one net: its nodes, its pieces, which node each pad is, and which one the pin of a part that is in it. */
 function copperOf(board,{tracks,vias,pads,zones}){
  const groups=new Groups(),cuts=new Map(),layers=board.layers,squares=layers.map(()=>new Squares()),where=new Map(),pieces=[];
  const at=(x,y,layer)=>{const k=`${layer},${Math.round(x*1e3)},${Math.round(y*1e3)}`;if(!where.has(k))where.set(k,groups.add(x,y,layer,1));return where.get(k);};
@@ -63,6 +68,10 @@ function copperOf(board,{tracks,vias,pads,zones}){
  const take=(node,layer,x,y,reach,far)=>{for(const i of squares[layer].near(x-reach,y-reach,x+reach,y+reach)){const t=board.tracks[i],list=cuts.get(i),on=(a,b)=>far(a,b)<=t[4]/2-1e-3,ends=[on(t[0],t[1]),on(t[2],t[3])];if(ends[0])groups.join(node,list[0][1]);if(ends[1])groups.join(node,list[1][1]);if(ends[0]||ends[1])continue;const [s]=closest(t,x,y),l=Math.hypot(t[2]-t[0],t[3]-t[1]),count=Math.min(200,Math.ceil(l/.2));let best=s,least=far(t[0]+s*(t[2]-t[0]),t[1]+s*(t[3]-t[1]));for(let k=1;k<count&&least>t[4]/2-1e-3;k++){const d=far(t[0]+k/count*(t[2]-t[0]),t[1]+k/count*(t[3]-t[1]));if(d<least){least=d;best=k/count;}}if(least<=t[4]/2-1e-3)cut(i,best,node);}};
  const onShapes=(x,y,shapes)=>shapes.reduce((least,s)=>least>0?Math.min(least,fromPolygon(x,y,s)):0,Infinity),shapesOf=new Map(),padNodes=new Map(),viaNodes=new Map(),around=layers.map(()=>new Squares());
  for(const i of pads){const p=board.pads[i],node=groups.add(p.x,p.y,p.on[0],3),shapes=padShapes(p),reach=Math.max(...shapes.flat().map(([x,y])=>Math.hypot(x-p.x,y-p.y)));padNodes.set(i,node);shapesOf.set(i,shapes);for(const l of p.on){take(node,l,p.x,p.y,reach,(x,y)=>onShapes(x,y,shapes));for(const j of around[l].near(p.x-reach,p.y-reach,p.x+reach,p.y+reach))if(groups.of(node)!==groups.of(padNodes.get(j))&&shapesOf.get(j).some(a=>shapes.some(b=>overlap(a,b))))groups.join(node,padNodes.get(j));around[l].put(i,p.x-reach,p.y-reach,p.x+reach,p.y+reach);}}
+ // The pads of a part with the same number are one piece of its metal: the current of that pin comes in by all of them, each one as
+ // much as the copper before it lets through, whatever their order in the file.
+ const twins=new Map(),pins=new Map();for(const i of pads){const p=board.pads[i],k=p.part+'\n'+p.ref+'\n'+p.number;if(!p.number)continue;if(!twins.has(k))twins.set(k,[]);twins.get(k).push(i);}
+ for(const list of twins.values())if(list.length>1){const at=k=>list.reduce((s,i)=>s+board.pads[i][k],0)/list.length,pin=groups.add(at('x'),at('y'),board.pads[list[0]].on[0]);for(const i of list){const {x,y,on:[l]}=board.pads[i];pins.set(i,pin);pieces.push({a:padNodes.get(i),b:pin,resistance:LEAD,length:0,width:Infinity,lead:i,from:l,to:l,line:[x,y,x,y]});}}
  const holes=layers.map(()=>new Squares());
  for(const i of vias){
   const [x,y,size,drill,from,to]=board.vias[i],r=size/2,nodes=[];for(let l=from;l<=to;l++){const node=nodes[l]=groups.add(x,y,l,2);take(node,l,x,y,r,(a,b)=>Math.max(0,Math.hypot(a-x,b-y)-r));for(const j of around[l].near(x-r,y-r,x+r,y+r))if(onShapes(x,y,shapesOf.get(j))<r)groups.join(node,padNodes.get(j));for(const j of holes[l].near(x-r,y-r,x+r,y+r)){const v=board.vias[j];if(Math.hypot(v[0]-x,v[1]-y)<r+v[2]/2)groups.join(node,viaNodes.get(j)[l]);}holes[l].put(i,x-r,y-r,x+r,y+r);}
@@ -86,13 +95,13 @@ function copperOf(board,{tracks,vias,pads,zones}){
    const i=squaresOf.at(c.x,c.y),[x,y]=squaresOf.cells[i];pieces.push({a:g,b:cells[i],resistance:sheet/(2*Math.PI)*Math.max(.02,Math.log(.2*squaresOf.size/c.r)),length:Math.hypot(c.x-x,c.y-y),width:Infinity,zone:k,from:z.layer,to:z.layer,line:[c.x,c.y,x,y]});
   }
   // Two zones of one net that touch are the same copper.
-  for(const other of islands)if(other.z.layer===z.layer){const [x,y]=z.points.find(([x,y])=>insidePolygon(x,y,other.z.points))||other.z.points.find(([x,y])=>insidePolygon(x,y,z.points))||[];if(x!==undefined)groups.join(cells[squaresOf.at(x,y)],other.cells[other.squaresOf.at(x,y)]);}
+  for(const other of islands)if(other.z.layer===z.layer){const [x,y]=z.points.find(([x,y])=>insidePolygon(x,y,other.z.points))||other.z.points.find(([x,y])=>insidePolygon(x,y,z.points))||crossed(z.points,other.z.points)||[];if(x!==undefined)groups.join(cells[squaresOf.at(x,y)],other.cells[other.squaresOf.at(x,y)]);}
   islands.push({z,cells,squaresOf});
  }
  const index=new Map(),node=n=>{const g=groups.of(n);if(!index.has(g))index.set(g,index.size);return index.get(g);};
- const list=pieces.map(p=>({...p,a:node(p.a),b:node(p.b)})).filter(p=>p.a!==p.b),padNode=new Map([...padNodes].map(([i,n])=>[i,node(n)])),places=new Array(index.size);
+ const list=pieces.map(p=>({...p,a:node(p.a),b:node(p.b)})).filter(p=>p.a!==p.b),padNode=new Map([...padNodes].map(([i,n])=>[i,node(n)])),pinNode=new Map([...padNodes].map(([i,n])=>[i,node(pins.get(i)??n)])),places=new Array(index.size);
  groups.places.forEach((place,i)=>{const n=index.get(groups.of(i));if(n!==undefined&&!(places[n]?.[3]>=place[3]))places[n]=place;});
- return {count:index.size,pieces:list,pads:padNode,places};
+ return {count:index.size,pieces:list,pads:padNode,pins:pinNode,places};
 }
 
 /** A network of resistances solved once and for all: from the currents that enter its nodes, the voltage of each one. The
@@ -139,5 +148,5 @@ export class BoardTracks{
  planeFrom(layer,x,y,step){const key=Math.floor(y/.5)*65536+Math.floor(x/.5),sheets=this.planes();for(let l=layer;l>=0&&l<sheets.length;l+=step)if(sheets[l].has(key))return l;return -1;}
  /** How far the plane is from a stretch of track, between their faces; 0 when it has none. */
  above(piece){if(piece.above===undefined){const [x1,y1,x2,y2]=piece.line,layer=this.board.tracks[piece.track][5],l=this.planeAt(layer,(x1+x2)/2,(y1+y2)/2),{layers}=this.board;piece.above=l<0?0:Math.max(.02,Math.abs(layers[l].depth-layers[layer].depth)-(layers[l].thickness+layers[layer].thickness)/2);}return piece.above;}
- net(k){if(!this.made.has(k)){const {count,pieces,pads,places}=copperOf(this.board,this.parts[k]);this.made.set(k,{pieces,pads,places,network:new ResistiveNet(count,pieces)});}return this.made.get(k);}
+ net(k){if(!this.made.has(k)){const {count,pieces,pads,pins,places}=copperOf(this.board,this.parts[k]);this.made.set(k,{pieces,pads,pins,places,network:new ResistiveNet(count,pieces)});}return this.made.get(k);}
 }

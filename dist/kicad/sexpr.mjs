@@ -21,7 +21,7 @@ export function parseSexpr(text){
   if(!current)throw Error('El archivo no es una expresión KiCad válida.');
   current.push(text.slice(start,i));
  }
- if(!root||stack.length>1)throw Error('El archivo KiCad está incompleto.');
+ if(!root||stack.length)throw Error('El archivo KiCad está incompleto.');
  return root;
 }
 

@@ -9,14 +9,18 @@ export class BoardLink{
   return new Promise((resolve,reject)=>{const id=this.next++;this.waiting.set(id,{resolve,reject,progress});this.worker.postMessage({id,kind,...data,...(board&&board!==this.sent?{board}:{})},transfer);if(board)this.sent=board;});
  }
  /** Reads a file of KiCad. With a project, its wires come with the measures of the tracks. */
- async read(file,project=null){const answer=await this.ask('read',{text:file.text,name:file.name||'',...(project?{project}:{})});this.sent=answer.board;return answer;}
+ async read(file,project=null){
+  // From here on the thread has another board: whoever asks about the one of before has to send it again.
+  const asked=this.ask('read',{text:file.text,name:file.name||'',...(project?{project}:{})}),reading=this.sent={},answer=await asked;if(this.sent===reading)this.sent=answer.board;return answer;
+ }
  /** Stops the thread; whoever was waiting hears why. */
  close(why='Se canceló.'){this.worker?.terminate();this.worker=null;this.sent=null;const list=[...this.waiting.values()];this.waiting.clear();for(const w of list)w.reject(Error(why));}
 }
 /** The board of the circuit that is open and what its last simulation does in it. The thread is told only what changed. */
 export class BoardSession{
- /** Each one gives what there is now: the circuit, the copper of its board or null, the last result and the options to go on from it. */
- constructor({link,project,board,result,options}){Object.assign(this,{link,project,board,result,options});this.known={};}
+ /** Each one gives what there is now: the circuit, the copper of its board or null, which circuit it is among those that were opened, the
+  * last result and the options to go on from it. */
+ constructor({link,project,board,place=()=>project().id,result,options}){Object.assign(this,{link,project,board,place,result,options});this.known={};}
  forget(){this.known={};}
  /** What there is to know: `terminals` and `parts` on the board, and `capture` if the last simulation was in time. */
  async load(){
@@ -27,6 +31,14 @@ export class BoardSession{
   known.series=result.series;known.emission=null;try{known.capture=await this.link.ask('capture',{times:Float64Array.from(rows,r=>r.time),flows:known.terminals.map(t=>flowOf(rows,t.id,t.terminal))},{board});}catch(error){known.series=null;throw error;}return known;
  }
  ask(kind,data){return this.link.ask(kind,data,{board:this.board()});}
+ /** Reads another board for this circuit or, without a file, measures its wires again on the one that it has. That takes a while and
+  * nobody has to wait: what was edited in the meantime is measured again, and a circuit that took its place is left alone. */
+ async take(file=null,{here=this.place(),fast=0}={}){
+  const drawn=()=>{const {components,wires}=this.project();return JSON.stringify([components,wires]);},still=()=>{if(this.place()!==here)throw Error('Se abrió otro circuito mientras tanto. No se cambió nada.');};still();
+  let seen=drawn(),answer=file?await this.link.read(file,this.project()):{board:this.board(),...await this.link.ask('wires',{project:this.project(),fast},{board:this.board()})};still();
+  while(answer.wires&&seen!==drawn()){seen=drawn();answer={...answer,...await this.link.ask('wires',{project:this.project(),fast},{board:answer.board})};still();}
+  return answer;
+ }
  /** What the board radiates next to a limit; it goes on from the last simulation. */
  async emission({limit='fcc',edge=5e-9,progress=null}={}){
   const known=await this.load();if(!known.capture)throw Error('Simulá el circuito en el tiempo para saber qué irradia.');const key=limit+' '+edge;if(known.emission?.key===key)return known.emission;
@@ -37,7 +49,9 @@ const some=(list,limit=8)=>list.slice(0,limit).join(', ')+(list.length>limit?` y
 /** What a person has to know about the wires that took the measures of the tracks: a line for each subject. */
 export function boardNotes(report){
  if(report.large)return ['La placa se guardó con el proyecto. Los cables no tomaron las medidas de sus pistas porque el circuito tiene más piezas de las que admite el simulador.'];
- const out=[report.wires?`${many(report.wires,'Un cable tomó','cables tomaron')} las medidas de sus pistas, en ${many(report.nets,'una red','redes')}.${report.error>.1?` En las redes de muchos pines, como las de alimentación, el dibujo no une los pines por el mismo camino que la placa: ahí la resistencia entre dos pines se aparta ${Math.round(100*report.error)} % en promedio.`:''}`:'Ningún cable tomó medidas de la placa: sus pines no coinciden con los del esquema.'];
+ const out=[report.wires?`${many(report.wires,'Un cable tomó','cables tomaron')} las medidas de sus pistas, en ${many(report.nets,'una red','redes')}.${report.error>.1?` En las redes de muchos pines, como las de alimentación, el dibujo no une los pines por el mismo camino que la placa: ahí la resistencia entre dos pines se aparta ${Math.round(100*report.error)} % en promedio.`:''}`:report.apart.length?'Ningún cable tomó medidas: en la placa no hay pistas entre sus pines.':'Ningún cable tomó medidas de la placa: sus pines no coinciden con los del esquema.'];
+ if(report.cleared)out.push(`${many(report.cleared,'Un cable volvió','cables volvieron')} a ser ${report.cleared===1?'ideal':'ideales'}: la placa ya no tiene la pista que ${report.cleared===1?'le':'les'} daba su medida.`);
+ if(report.kept?.length)out.push(`${report.kept.length===1?'El cable':'Los cables'} ${some(report.kept)} ${report.kept.length===1?'sigue':'siguen'} con la medida de pista que ${report.kept.length===1?'tenía':'tenían'}, porque esta placa no da otra. Si ya no vale, ${report.kept.length===1?'volvelo ideal':'volvelos ideales'} en Propiedades.`);
  if(report.apart.length)out.push(`En la placa ningún cobre une ${some(report.apart,4)}, que en el esquema son la misma red. En la simulación siguen unidos.`);
  if(report.strange.length)out.push(`En la placa están en otra red: ${some(report.strange)}. Puede ser de otra versión del esquema.`);
  if(report.missing.length)out.push(`No están en la placa: ${some(report.missing)}.`);
