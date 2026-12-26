@@ -1,7 +1,7 @@
 {
   "name": "circuitlab-desktop",
   "private": true,
-  "version": "0.35.2",
+  "version": "0.36.0",
   "description": "CircuitLab Studio: diseño y simulación de circuitos",
   "author": "CircuitLab Studio",
   "main": "desktop/main.cjs",
