@@ -131,11 +131,12 @@ async function validateProjectContent(content) {
   return content;
 }
 
-// A KiCad schematic as the editor receives it: the main sheet and every one it references.
+// A KiCad schematic as the editor receives it: the main sheet and every one it references, each with its folder as seen
+// from the main one. Two folders may have a sheet of the same name. One that is not there is told by the editor.
 async function readKicadBundle(file) {
   const base = file.replace(/\.kicad_(pro|sch)$/i, ''), name = path.basename(base);
   const read = async target => { try { return await readProjectFile(target); } catch (error) { if (error.code === 'ENOENT') return undefined; throw error; } };
-  const bundle = { name, sheets: [] };
+  const bundle = { name, sheets: [] }, root = path.dirname(path.resolve(base));
   const seen = new Set();
   const visit = async target => {
     const key = path.resolve(target);
@@ -143,8 +144,11 @@ async function readKicadBundle(file) {
     seen.add(key);
     const text = await read(key);
     if (!text) return;
-    bundle.sheets.push({ name: path.basename(key), text });
-    for (const match of text.matchAll(/\(property "Sheet ?file" "([^"]+)"/g)) await visit(path.join(path.dirname(key), match[1]));
+    bundle.sheets.push({ name: path.relative(root, key).replaceAll('\\', '/'), text });
+    for (const match of text.matchAll(/\(property "Sheet ?file" "([^"]+)"/g)) {
+      const named = match[1].replaceAll('\\\\', '/').replaceAll('\\', '/'), own = named.replace(/^\$[{(]KIPRJMOD[)}]\//, '');
+      await visit(path.resolve(own === named ? path.dirname(key) : root, own));
+    }
   };
   await visit(base + '.kicad_sch');
   return bundle;

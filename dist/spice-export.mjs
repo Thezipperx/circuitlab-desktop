@@ -95,7 +95,7 @@ export function netlist(drawn){
   const {text,formula,random}=writeSource(c,time);
   if(formula){const helper=s.element('B','');return [`* ${id}: ${waves[c.waveform]}, escrita como fórmula`,`${helper} ${p} ${n} ${unit}=${formula}`];}
   // Not every ngspice can repeat a current: then it is a voltage, followed by a source of current.
-  if(unit==='I'&&/ r=0$/.test(text)){const seen=s.node('_S');return [`${s.element('V','_S')} ${seen} 0 ${text}`,`${s.element('G','')} ${p} ${n} ${seen} 0 1`];}
+  if(unit==='I'&&/ r=\S+$/.test(text)){const seen=s.node('_S');return [`${s.element('V','_S')} ${seen} 0 ${text}`,`${s.element('G','')} ${p} ${n} ${seen} 0 1`];}
   return [...(random?[`* ${id}: el ruido va a ser otro, del mismo tipo`]:[]),`${id} ${p} ${n} ${text} AC 1`];
  }
  for(const c of project.components){
@@ -108,6 +108,6 @@ export function netlist(drawn){
  if(sim.mode==='transient')lines.push(`.tran ${num(time/(sim.steps>1?sim.steps:400))} ${num(time)} 0 ${num(time/(sim.steps>1?sim.steps:400))}${sim.initialConditions==='op'?'':' uic'}`);else lines.push('.op');
  lines.push('.end');return lines.join('\n');
 }
-const waves={4:'barrido de frecuencia',5:'modulación AM',7:'modulación FM'};
+const waves={1:'onda cuadrada',2:'onda triangular',3:'diente de sierra',4:'barrido de frecuencia',5:'modulación AM',7:'modulación FM'};
 /** The parts that a netlist leaves out, by their names. */
 export const leftOut=project=>project.components.filter(c=>!silent.includes(c.type)&&!letterOf.has(c.type)).map(c=>c.ref);

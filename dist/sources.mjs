@@ -15,6 +15,7 @@ export function noiseAt(index){let h=Math.imul(index|0,0x9E3779B1);h^=h>>>16;h=M
 // `value` is the peak amplitude around `offset`. Phase is in degrees.
 export function sourceWaveform(c,time,dc=false){
  if(dc&&c.dcValue!==undefined)return c.dcValue;
+ if(!dc&&c.delay>0){if(time<c.delay)return startLevel(c);time-=c.delay;}
  if(c.type==='pwl')return pwlValue(c,time,dc);
  const offset=c.offset||0;
  if(dc)return c.waveform===9?offset+pwlValue(c,0,true):offset;
@@ -62,27 +63,28 @@ function pwlValue(c,time,dc){
  const [t0,v0]=points[lo],[t1,v1]=points[hi];
  return v0+(v1-v0)*(t-t0)/(t1-t0);
 }
+const waitOf=c=>c.delay>0?c.delay:0;
 /** The first instant after another one at which the line changes its slope. */
 export function nextCorner(c,after){
- const points=parsePwl(c.points),end=points.at(-1)[0],past=t=>{let lo=0,hi=points.length;while(lo<hi){const mid=(lo+hi)>>1;if(points[mid][0]>t)hi=mid;else lo=mid+1;}return points[lo]?.[0];};
+ const wait=waitOf(c);if(wait)return after<wait?wait:wait+nextCorner({...c,delay:0},after-wait);const points=parsePwl(c.points),end=points.at(-1)[0],past=t=>{let lo=0,hi=points.length;while(lo<hi){const mid=(lo+hi)>>1;if(points[mid][0]>t)hi=mid;else lo=mid+1;}return points[lo]?.[0];};
  if(!c.repeat)return past(after)??Infinity;const start=stepOf(after/end)*end,next=past(after-start);return next===undefined?start+end+(points[0][0]||points[1][0]):start+next;
 }
 /** How long a step can be on a slope: a ramp shorter than a sample is still followed in several steps. */
 export function slopeStep(c,time){
- const points=parsePwl(c.points),end=points.at(-1)[0],t=c.repeat?within(time,end):time;if(t<points[0][0]||t>=end)return Infinity;
+ const since=time-waitOf(c),points=parsePwl(c.points),end=points.at(-1)[0],t=c.repeat&&since>0?within(since,end):since;if(t<points[0][0]||t>=end)return Infinity;
  let lo=0,hi=points.length-1;while(hi-lo>1){const mid=(lo+hi)>>1;if(points[mid][0]<=t)lo=mid;else hi=mid;}
  return points[lo][1]===points[hi][1]?Infinity:(points[hi][0]-points[lo][0])/SLOPE_STEPS;
 }
 const SLOPE_STEPS=8;
 /** One that is repeated and does not end where it starts jumps from one cycle to the next. */
-export const jumpsBack=c=>{if(!c.repeat)return false;const points=parsePwl(c.points);return points[0][1]!==points.at(-1)[1];},cycleOf=(c,time)=>stepOf(time/parsePwl(c.points).at(-1)[0]);
+export const jumpsBack=c=>{if(!c.repeat)return false;const points=parsePwl(c.points);return points[0][1]!==points.at(-1)[1];},cycleOf=(c,time)=>stepOf(Math.max(0,time-waitOf(c))/parsePwl(c.points).at(-1)[0]);
 
 function highAt(cycles,duty){const tolerance=SLACK*Math.abs(cycles);if(atWhole(cycles))return duty>0;let phase=cycles-Math.floor(cycles);if(Math.abs(phase-duty)<=tolerance)phase=duty;return phase<duty;}
-/** What a source gives when a capture starts: a pulse that rises at that very instant has not risen yet. */
+/** What a source gives when a capture starts, and while it waits: a pulse that rises at that very instant has not risen yet. */
 export function startLevel(c){
  if(c.type==='bsource')return undefined;const pulse=['pulse','clock'].includes(c.type),square=!pulse&&c.waveform===1&&['funcgen','isource'].includes(c.type);
  if((pulse||square&&atWhole((c.phase||0)/360))&&(c.duty??.5)<1)return pulse?0:(c.offset||0)-c.value;
- return sourceLevel({...c,type:c.type==='isource'?'funcgen':c.type},0,false);
+ return sourceLevel({...c,type:c.type==='isource'?'funcgen':c.type,delay:0},0,false);
 }
 /** The voltage of any ideal source at an instant, or at rest. */
-export function sourceLevel(c,t,dc){if(c.type==='ammeter')return 0;if(dc&&c.dcValue!==undefined)return c.dcValue;if(waveSourceTypes.has(c.type))return sourceWaveform(c,t,dc);if(c.type==='ac')return (c.offset||0)+(dc?0:c.value*Math.sin(2*Math.PI*(c.frequency||100)*t+(c.phase||0)*Math.PI/180));if(['pulse','clock'].includes(c.type))return dc?0:(highAt(t*(c.frequency||100),c.duty??.5)?c.value:0);return c.value;}
+export function sourceLevel(c,t,dc){if(c.type==='ammeter')return 0;if(dc&&c.dcValue!==undefined)return c.dcValue;if(waveSourceTypes.has(c.type))return sourceWaveform(c,t,dc);if(!dc&&c.delay>0&&restingTypes.has(c.type)){if(t<c.delay)return startLevel(c);t-=c.delay;}if(c.type==='ac')return (c.offset||0)+(dc?0:c.value*Math.sin(2*Math.PI*(c.frequency||100)*t+(c.phase||0)*Math.PI/180));if(['pulse','clock'].includes(c.type))return dc?0:(highAt(t*(c.frequency||100),c.duty??.5)?c.value:0);return c.value;}

@@ -92,12 +92,12 @@ export function importNetlist(text,name='Netlist importada'){
   C(e){const value=sized(e,'c','capacitance')*times(e);if(!(value>0))throw Error('su capacidad es cero.');const esr=extra(e,'rser'),ic=extra(e,'ic');add(e.ref,'capacitor',ends(e,2),{value,...(ic?{ic}:{}),...(esr>0?{esr}:{})});},
   L(e){const value=sized(e,'l','inductance')/times(e);if(!(value>0))throw Error('su inductancia es cero.');const series=extra(e,'rser'),ic=extra(e,'ic'),[a,b]=ends(e,2),middle=series>0?between(e.ref):b;made.set('coil:'+e.ref.toLowerCase(),add(e.ref,'inductor',[a,middle],{value,...(ic?{ic}:{})}));if(series>0)add(e.ref+'_R','resistor',[middle,b],{value:series});},
   V(e){
-   const out=ends(e,2),{random,cut,formula,...fields}=sourceParts(readSource(e.words.slice(2),e.number,end),false);if(random)note(`${e.ref}: su ruido es del mismo tipo, con otra secuencia.`);if(cut)note(`${e.ref}: se importó solo la primera parte de su señal.`);
+   const out=ends(e,2),{random,cut,formula,...fields}=sourceParts(readSource(e.words.slice(2),e.number,end),false);if(random)note(`${e.ref}: su ruido es del mismo tipo, con otra secuencia.`);if(cut)note(`${e.ref}: su señal quedó escrita solo hasta los ${Number(end.toPrecision(6))} s que dura el análisis.`);
    if(formula)return void voltages.set(e.ref.toLowerCase(),formulaSource(e.ref,formula,out,fields));
    // A source of zero volts is how SPICE measures a current.
    const meter=fields.type==='dc'&&fields.value===0,{type,...rest}=meter?{type:'ammeter'}:fields,item=add(e.ref,type,out,rest);if(meter)meters.add(item);voltages.set(e.ref.toLowerCase(),{item,at:0});
   },
-  I(e){const out=ends(e,2),{random,cut,formula,type,...fields}=sourceParts(readSource(e.words.slice(2),e.number,end),true);if(random)note(`${e.ref}: su ruido es del mismo tipo, con otra secuencia.`);if(cut)note(`${e.ref}: se importó solo la primera parte de su señal.`);if(formula)formulaSource(e.ref,formula,out,{current:true,...fields});else add(e.ref,type,out,fields);},
+  I(e){const out=ends(e,2),{random,cut,formula,type,...fields}=sourceParts(readSource(e.words.slice(2),e.number,end),true);if(random)note(`${e.ref}: su ruido es del mismo tipo, con otra secuencia.`);if(cut)note(`${e.ref}: su señal quedó escrita solo hasta los ${Number(end.toPrecision(6))} s que dura el análisis.`);if(formula)formulaSource(e.ref,formula,out,{current:true,...fields});else add(e.ref,type,out,fields);},
   D(e){semiconductor(e,2,(p,kind,many)=>{if(kind!=='D')throw Error('su modelo no es de un diodo.');if(p.is===undefined&&(p.ron!==undefined||p.vfwd!==undefined))throw Error('los diodos ideales de LTspice no se pueden importar.');const fields=taking(DIODE,{is:1e-14,n:1,...p},many);return {type:p.bv>0?'zener':'diode',fields:{...(p.bv>0?{value:p.bv}:{}),...fields}};});},
   Q(e){semiconductor(e,3,(p,kind,many)=>{if(!/^(NPN|PNP|LPNP)$/.test(kind))throw Error('su modelo no es de un transistor bipolar.');return {type:kind==='NPN'?'npn':'pnp',fields:{earlyVoltage:1e9,...taking(BIPOLAR,{bf:100,is:1e-16,...p},many)}};});},
   M(e){
@@ -148,7 +148,7 @@ export function importNetlist(text,name='Netlist importada'){
  return {project,skipped,notes,labels:drawn.components.filter(c=>c.type==='netlabel').length};
 }
 /** The analysis that the netlist asks for is the one that the circuit opens with. */
-function timesOf(commands,deck,note){
+export function timesOf(commands,deck,note){
  const simulation={mode:'dc',duration:.02,steps:400,speed:'auto'},tran=commands.find(c=>c.name==='tran'),plain=(tran?.words||[]).filter(w=>typeof w==='string'),numbers=[];
  for(const w of plain)try{numbers.push(deck.number(w));}catch{break;}
  // With a single time, it is how long it lasts.

@@ -63,7 +63,7 @@ define('project.describe',{summary:'El circuito abierto en palabras: cada parte 
 define('project.get',{summary:'Devuelve el circuito abierto en el formato JSON de CircuitLab Studio, con el dibujo. Es largo: para leer el circuito conviene project.describe.',ui:'Exportar → Archivo',run:()=>JSON.parse(JSON.stringify(page().document?.()??current()))});
 define('project.load',{summary:'Abre un circuito en el formato JSON de CircuitLab Studio, por ejemplo uno armado por un programa.',ui:'Archivo → Abrir',params:{project:'{version:1, id, name, components, wires}'},
  run:({project}={})=>{const p=validateProject(project);page().load(project.pcb?project:p);return {project:p.name,components:p.components.length,wires:p.wires.length};}});
-define('project.importKicad',{summary:'Abre un esquema de KiCad ya leído. La hoja principal va primero. Para abrirlo desde su archivo, file.open.',ui:'Archivo → Abrir esquema de KiCad',params:{bundle:'{name, sheets:[{name,text}]}'},
+define('project.importKicad',{summary:'Abre un esquema de KiCad ya leído. La hoja principal va primero. Para abrirlo desde su archivo, file.open.',ui:'Archivo → Abrir esquema de KiCad',params:{bundle:'{name, sheets:[{name,text}]}; el name de cada hoja lleva su carpeta desde la principal, como sub/canal.kicad_sch'},
  run:async({bundle}={})=>{
   if(!bundle||typeof bundle!=='object'||!Array.isArray(bundle.sheets))fail('bundle debe traer name y sheets.');
   const summary=await page().kicad.importBundle(bundle),p=current();

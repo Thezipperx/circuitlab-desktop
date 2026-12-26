@@ -46,7 +46,8 @@ export const slowFields=['junctionCapacitance','cje','cjc','transitTime','revers
 export const partFields=['saturationCurrent','ideality','seriesResistance','slewRate','esr','coreSaturation',...slowFields];
 /** What can be set by hand to make a component as real as it is wanted; zero, or nothing, is the ideal one. */
 const charge=[['transitTime','Tiempo de tránsito: carga que guarda al conducir (s, 0 = corta al instante)','s']],esr=[['esr','Resistencia serie, ESR (Ω, 0 = ideal)','Ω']],gate=[['cgs','Capacidad puerta–fuente (F)','F'],['cgd','Capacidad puerta–drenador (F)','F']],base=[['transitTime','Tiempo de tránsito directo (s, 0 = ideal)','s'],['reverseTransitTime','Tiempo de tránsito inverso: demora en cortar (s, 0 = ideal)','s']];
-export const realInputs={diode:charge,schottky:charge,zener:charge,npn:base,pnp:base,nmos:gate,pmos:gate,capacitor:esr,electrolytic:esr,inductor:[['coreSaturation','Corriente en que satura el núcleo (A, 0 = no satura)','A']],comparator:[['delay','Retardo (s, 0 = al instante)','s']],opamp:[['slewRate','Velocidad de respuesta (V/s, 0 = sin límite)','']]};
+const wait=[['delay','Retardo al empezar (s)','s']];
+export const realInputs={ac:wait,pulse:wait,clock:wait,funcgen:wait,isource:wait,pwl:wait,diode:charge,schottky:charge,zener:charge,npn:base,pnp:base,nmos:gate,pmos:gate,capacitor:esr,electrolytic:esr,inductor:[['coreSaturation','Corriente en que satura el núcleo (A, 0 = no satura)','A']],comparator:[['delay','Retardo (s, 0 = al instante)','s']],opamp:[['slewRate','Velocidad de respuesta (V/s, 0 = sin límite)','']]};
 export function withoutPart(component){const {part:_old,...rest}=component;for(const key of slowFields)delete rest[key];return rest;}
 export function applyPart(component,name){
  const part=findPart(component.type,name);

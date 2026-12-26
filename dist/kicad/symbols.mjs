@@ -3,30 +3,58 @@
 // where the pinout is standard. A symbol that cannot be read with confidence has no model.
 import {partsFor} from '../parts.mjs';
 import {recognizeMore} from './more-symbols.mjs';
+import {readSource,sourceParts,drawnFormula} from '../spice-waves.mjs';
 
 // "~{RST}" and the older "~RST" are read as "/RST"; subscripts and case do not matter.
 export const pinName=text=>{const s=String(text??'').replace(/~\{([^{}]*)\}/g,'/$1').replace(/[_^]\{([^{}]*)\}/g,'$1').replace(/\s+/g,'').replace(/−/g,'-');return s==='~'?'':s.replace(/^~/,'/').replace(/~$/,'').toUpperCase();};
 
 // ---- Values ------------------------------------------------------------------------
-const SCALE={P:1e-12,N:1e-9,U:1e-6,p:1e-12,n:1e-9,u:1e-6,'µ':1e-6,'μ':1e-6,m:1e-3,k:1e3,K:1e3,M:1e6,G:1e9,g:1e9};
-const tokens=text=>String(text??'').replace(/(\d),(\d)/g,'$1.$2').split(/[\s/_;|,()]+/).filter(Boolean);
-// Reads "4k7", "2R2", "R22", "100nF/50V", "10k 1%" and "0R". Returns null for anything else,
+const POWER={p:-12,P:-12,n:-9,N:-9,u:-6,U:-6,'µ':-6,'μ':-6,m:-3,k:3,K:3,M:6,meg:6,G:9,g:9,T:12};
+/** The digits of a number, where a comma or a dot may part the decimals or the thousands. As KiCad does: with both, the
+ * last one parts the decimals; repeated, they part thousands; and so does a comma with three digits after it. */
+function amount(said){
+ const text=said.replace(/[.,]$/,''),dots=text.split('.').length-1,commas=text.split(',').length-1;
+ if(dots&&commas){const last=Math.max(text.lastIndexOf('.'),text.lastIndexOf(',')),whole=text.slice(0,last);return /^\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*$/.test(whole)?whole.replace(/[.,]/g,'')+'.'+text.slice(last+1):null;}
+ if(dots+commas>1)return /^\d{1,3}(?:[.,]\d{3})+$/.test(text)?text.replace(/[.,]/g,''):null;
+ return /^[1-9]\d{0,2},\d{3}$/.test(text)?text.replace(',',''):text.replace(',','.');
+}
+const UNITS={resistor:'ohms?|Ω|Ω|R',capacitor:'F',inductor:'H'},EDGE='(?=$|[\\s/_;|,()±@])',READERS=new Map();
+function reader(kind){
+ if(!READERS.has(kind)){
+  const unit=UNITS[kind]||'(?!)',units=[...unit].some(c=>c==='Ω')?'(?:[oO][hH][mM][sS]?|Ω|Ω|R)':`[${unit}${unit.toLowerCase()}]`,prefix=kind==='resistor'?'[mM][eE][gG]|[mkKMGgT]':'[mM][eE][gG]|[pnuµμmPNUkM]',digits='(\\d[\\d.,]*|[.,]\\d+)';
+  READERS.set(kind,{
+   // "4k7", "2R2", "R22" and "2mH2": the letter stands where the decimals begin.
+   within:new RegExp(`(\\d*)(${prefix}${kind==='resistor'?'|R':''})(?:${units})?(\\d+)(?:${units})?${EDGE}`,'y'),
+   written:new RegExp(`${digits}(?:[eE]([-+]?\\d+))?(?:\\s*(${prefix})(?:${units})?|\\s*(${units}))?${EDGE}`,'y'),
+  });
+ }
+ return READERS.get(kind);
+}
+// Reads "4k7", "2R2", "R22", "100nF/50V", "10 k 1%" and "0R". Returns null for anything else,
 // because a part number must never pass for a value.
 export function readValue(text,kind){
- const unit={resistor:'(?:ohms?|Ω|Ω|R)?',capacitor:'F?',inductor:'H?'}[kind]??'',letters=kind==='resistor'?'mkKMGgR':'pnuµμmPNUkM';
- for(const token of tokens(text)){
-  let m=/^(\d+(?:\.\d*)?|\.\d+)(meg)?$/i.exec(token);
-  if(m){
-   if(m[2])return Number(m[1])*1e6;
-   if(kind==='resistor')return Number(m[1]);
-   continue;
-  }
-  m=new RegExp(`^(\\d*)([${letters}])(\\d+)${unit}$`).exec(token);
-  if(m&&(m[1]||m[2]==='R'))return Number(`${m[1]||0}.${m[3]}`)*(SCALE[m[2]]??1);
-  m=new RegExp(`^(\\d+(?:\\.\\d*)?|\\.\\d+)(meg|[${letters}])?${unit}$`,kind==='resistor'?'':'').exec(token);
-  if(m&&(m[2]||token.length>m[1].length))return Number(m[1])*(m[2]==='meg'?1e6:SCALE[m[2]]??1);
+ // "1 000" and "2 200 uF"; with nothing but digits, KiCad reads them all together.
+ const said=String(text??'').trim().replace(/^\+/,''),whole=/^[\d ]+$/.test(said)?said.replace(/ /g,''):said.replace(/^\d{1,3}(?: \d{3})+(?!\d)/,m=>m.replace(/ /g,'')),{within,written}=reader(kind);
+ // "2 x 10uF" are two parts, and not one of 10 µF.
+ if(/^\d+\s*[x×*]\s*\d/i.test(whole))return null;
+ for(let at=0;at<whole.length;at++){
+  if(at&&!/[\s/_;|,()±@]/.test(whole[at-1])||at&&/[\d][,.]$/.test(whole.slice(0,at))&&/\d/.test(whole[at]))continue;
+  within.lastIndex=written.lastIndex=at;
+  let m=within.exec(whole);
+  if(m&&(m[1]||m[2]==='R'))return Number(`${m[1]||0}.${m[3]}e${m[2]==='R'?0:POWER[m[2].length>1?'meg':m[2]]}`);
+  m=written.exec(whole);if(!m)continue;
+  const digits=amount(m[1]);if(digits===null)continue;
+  const shown=m[3]?POWER[m[3].length>1?'meg':m[3]]:0,value=Number(digits+'e'+(shown+Number(m[2]||0)));
+  if(m[3]||m[4]&&m[4]!=='f')return value;
+  // With no unit it is only known for resistors, and never when it says something else: "5 %" or "1/4W".
+  if((kind==='resistor'||m[2])&&!/^\s*(?:[WVA%°]|mm|ppm)/i.test(whole.slice(at+m[0].length))&&!/^[1357]\/(?:2|4|8|16)\s*W/i.test(whole.slice(at)))return value;
  }
  return null;
+}
+/** The number of a source, as "5", "3,3", "12 V" or "DC 5". */
+export function levelOf(text){
+ const m=/^\s*(?:dc\s*=?\s*)?([-+]?)\s*(\d[\d.,]*|[.,]\d+)(.*)$/is.exec(String(text??'')),digits=m&&amount(m[2]);
+ return digits?spiceNumber(m[1]+digits+m[3].replace(/^\s+(?=(?:meg|[tgkmunpf])?[va]?(?:$|\s))/i,''),false):null;
 }
 // SPICE reads M as milli; KiCad's own fields read it as mega.
 export function spiceNumber(text,spice=true){
@@ -67,79 +95,32 @@ export function knownPart(type,...texts){
 }
 
 // ---- Sources written for SPICE -----------------------------------------------------
-const finite=(v,fallback=0)=>Number.isFinite(v)?v:fallback;
-const plain=v=>String(Number(v.toPrecision(12)));
-const pwl=(points,repeat)=>({type:'pwl',props:{points:points.map(([t,v])=>`${plain(t)} ${plain(v)}`).join(', '),repeat:repeat?1:0}});
-function sine(offset,amplitude,frequency,phase=0){return frequency>0&&amplitude?{type:'ac',props:{value:amplitude,frequency,offset,phase}}:{type:'dc',props:{value:offset}};}
-function pulseSource(low,high,delay,rise,fall,width,period){
- if(!(period>0)){
-  if(!(width>0))width=1e3;
-  const edge=Math.max(rise,1e-9);
-  return pwl([[0,low],...(delay>0?[[delay,low]]:[]),[delay+edge,high],[delay+edge+width,high],[delay+edge+width+Math.max(fall,1e-9),low]],false);
- }
- if(low===0&&delay===0&&rise+fall<=.02*period&&width>0&&width<period)return {type:'pulse',props:{value:high,frequency:1/period,duty:Math.min(.999,(width+(rise+fall)/2)/period)}};
- const shift=delay%period,edge=Math.max(rise,period*1e-6),drop=Math.max(fall,period*1e-6),points=[[0,low]];
- if(shift>0)points.push([shift,low]);
- points.push([shift+edge,high]);
- if(shift+edge+width<period)points.push([shift+edge+width,high]);
- if(shift+edge+width+drop<period)points.push([shift+edge+width+drop,low]);
- const [time,level]=points.at(-1);
- if(time<period)points.push([period,level]);
- return pwl(points,true);
-}
-// Exponential edges are followed with straight segments, six per time constant.
-function expSource(low,high,start,rise,back,fall){
- rise=Math.max(rise,1e-12);fall=Math.max(fall,1e-12);if(!(back>start))back=start+5*rise;
- const points=[[0,low]],steps=30,reach=1-Math.exp(-(back-start)/rise),top=low+(high-low)*reach;
- if(start>0)points.push([start,low]);
- for(let i=1;i<=steps;i++){const t=(back-start)*(i/steps)**2;points.push([start+t,low+(high-low)*(1-Math.exp(-t/rise))]);}
- for(let i=1;i<=steps;i++){const t=5*fall*(i/steps)**2;points.push([back+t,low+(top-low)*Math.exp(-t/fall)]);}
- return pwl(points,false);
-}
-function rawSource(text){
- const s=String(text??'').trim(),call=/\b(sin|pulse|pwl|exp|sffm|am|trnoise|trrandom)\s*\(?([^)]*)\)?/i.exec(s);
- if(call){
-  const n=call[2].trim().split(/[\s,]+/).map(v=>finite(spiceNumber(v)));
-  if(/sin/i.test(call[1]))return sine(n[0]||0,n[1]||0,n[2]||0,n[5]||0);
-  if(/pulse/i.test(call[1]))return pulseSource(n[0]||0,n[1]||0,n[2]||0,n[3]||0,n[4]||0,n[5]||0,n[6]||0);
-  if(/sffm/i.test(call[1]))return modulated(7,n[0]||0,n[1]||0,n[2]||0,n[4]||0,n[3]||0);
-  if(/^am$/i.test(call[1]))return modulated(5,0,(n[0]||0)*(n[1]||1),n[3]||0,n[2]||0,n[1]?1/n[1]:1);
-  if(/trnoise/i.test(call[1]))return noise(8,0,n[0]||0,n[1]||0);
-  if(/trrandom/i.test(call[1]))return noise(n[0]===2?8:6,n[4]||0,n[3]||1,n[1]||0);
-  if(/exp/i.test(call[1]))return expSource(...[0,1,2,3,4,5].map(i=>n[i]||0));
-  const points=[];for(let i=0;i+1<n.length;i+=2)points.push([n[i],n[i+1]]);
-  return points.length>1?pwl(points,false):null;
- }
- const level=/^(?:dc\s*=?\s*)?([+-]?[\d.].*)$/i.exec(s);
- return level?{type:'dc',props:{value:finite(spiceNumber(level[1]))}}:/^ac\b/i.test(s)?{type:'dc',props:{value:0}}:null;
-}
 const assignments=text=>{const out={};for(const m of String(text??'').matchAll(/([\w.]+)\s*=\s*("(?:[^"\\]|\\.)*"|\S+)/g))out[m[1].toLowerCase()]=m[2].replace(/^"|"$/g,'');return out;};
-function simSource(kind,params,value){
- const n=(...names)=>{for(const name of names)if(params[name]!==undefined)return finite(spiceNumber(params[name],false));return 0;};
- switch(kind){
-  case '':case 'DC':return {type:'dc',props:{value:params.dc===undefined&&params.y===undefined?finite(spiceNumber(value,false)):n('dc','y')}};
-  case 'SIN':return sine(n('dc'),n('ampl'),n('f'),n('phase'));
-  case 'PULSE':return pulseSource(n('y1'),n('y2'),n('td'),n('tr'),n('tf'),n('tw'),n('per'));
-  case 'EXP':return expSource(n('y1'),n('y2'),n('td1'),n('tau1'),n('td2'),n('tau2'));
-  case 'PWL':{const v=String(params.pwl??'').trim().split(/[\s,]+/).map(x=>finite(spiceNumber(x,false))),points=[];for(let i=0;i+1<v.length;i+=2)points.push([v[i],v[i+1]]);return points.length>1?pwl(points,false):null;}
-  case 'SFFM':case 'FM':return modulated(7,n('dc','vo'),n('ampl','va'),n('fc','f'),n('fm','fs'),n('mdi'));
-  case 'AM':return modulated(5,n('dc','vo'),n('ampl','va'),n('fc','f'),n('fm','mf'),n('mdi')||1);
-  case 'WHITENOISE':case 'TRNOISE':return noise(8,n('dc'),n('rms','na'),n('dt','ts','nt'));
-  case 'RANDUNIFORM':case 'TRRANDOM':return noise(6,n('offset','dc'),n('range','max','param1'),n('ts','dt'));
-  case 'RANDGAUSSIAN':return noise(8,n('mean'),n('stddev'),n('ts','dt'));
-  default:return null;
+// What each kind of source is in SPICE, and the names that KiCad gives to its numbers, in order. Those of older versions go after a bar.
+const KINDS={SIN:['sin','dc','ampl','f','td','theta','phase'],PULSE:['pulse','y1','y2','td','tr','tf','tw','per','np'],EXP:['exp','y1','y2','td1','tau1','td2','tau2'],
+ SFFM:['sffm','vo|dc','va|ampl','fc|f','mdi','fm|fs','phasec','phasem|phases'],AM:['am','vo|dc','vmo|ampl|va','vma','fm|mf','fc|f','td','phasem','phasec'],
+ WHITENOISE:['trnoise','rms|na','dt|ts|nt'],RANDUNIFORM:['trrandom','=1','ts|dt','td','range|max|param1','offset|dc|min'],RANDGAUSSIAN:['trrandom','=2','ts|dt','td','stddev','mean|offset']};
+Object.assign(KINDS,{FM:KINDS.SFFM,TRNOISE:KINDS.WHITENOISE,TRRANDOM:KINDS.RANDUNIFORM});
+// KiCad hands the two frequencies of an FM to SPICE one in the place of the other: here each one is what its name says.
+/** The part a source of the drawing stands for: {type, props}. `end` is how long the simulation lasts. */
+function sourceOf(sim,params,value,kind,letter,end){
+ const current=letter==='I',raw=kind==='SPICE'||!kind;let words=null,number=text=>spiceNumber(text,false);
+ if(raw){const text=params.model??sim.model;number=text=>spiceNumber(text);words=String(text||'').replace(/([()])/g,' ').replace(/=/g,' = ').trim().split(/[\s,]+/).filter(Boolean);for(let i=1;i<words.length-1;i++)if(words[i]==='=')words.splice(i-1,3,{key:words[i-1].toLowerCase(),value:words[i+1]});}
+ else{
+  const type=(sim.type||'').toUpperCase(),said=type==='PWL'?['pwl',...String(params.pwl??'').trim().split(/[\s,]+/)]:KINDS[type];
+  if(!type||type==='DC')return {type:current?'current':'dc',props:{value:params.dc===undefined&&params.y===undefined?levelOf(value)??0:number(params.dc??params.y)??0}};
+  if(!said)return null;
+  words=type==='PWL'?said:[said[0],...said.slice(1).map(names=>names[0]==='='?names.slice(1):names.split('|').map(n=>params[n]).find(v=>v!==undefined)??'0')];
+  // What was not written, at the end, is chosen by SPICE.
+  while(type!=='PWL'&&words.length>2&&words.at(-1)==='0')words.pop();
  }
-}
-const modulated=(waveform,offset,value,frequency,modulationFrequency,modulationDepth)=>value&&frequency>0&&modulationFrequency>0?{type:'funcgen',props:{waveform,offset,value,frequency,modulationFrequency,modulationDepth}}:null;
-// Each value is held during `step`; the generator changes twice per period.
-const noise=(waveform,offset,value,step)=>value>0?{type:'funcgen',props:{waveform,offset,value,frequency:1/(2*(step>0?step:1e-6))}}:null;
-// The same waveform as a current.
-function currentSource({type,props}){
- if(type==='dc')return {type:'current',props:{value:props.value}};
- if(type==='pulse')return {type:'isource',props:{waveform:1,value:props.value/2,offset:props.value/2,frequency:props.frequency,duty:props.duty}};
- if(type==='pwl')return {type:'isource',props:{waveform:9,...props}};
- if(type==='ac')return {type:'isource',props:{waveform:0,...props}};
- return type==='funcgen'?{type:'isource',props}:null;
+ try{
+  const {type,random,cut,formula,...props}=sourceParts(readSource(words,text=>{const v=number(text);if(v===null)throw Error(`no se entiende «${text}».`);return v;},end),current);
+  if(!formula)return {type,props,cut};
+  if(!current&&formula.length<=300)return {type:'bsource',props:{expression:formula,...props},formula:true};
+  // A current has no source by formula: its signal is drawn, as far as the simulation goes.
+  const points=drawnFormula(formula,end);return points&&{type:current?'isource':'pwl',props:{...props,value:0,...(current?{waveform:9,offset:0}:{}),points,repeat:0},cut:true};
+ }catch{return null;}
 }
 
 // ---- Tables ------------------------------------------------------------------------
@@ -198,7 +179,7 @@ function outputVoltage(d){
 
 // ---- Recognition -------------------------------------------------------------------
 // `device` gathers every unit placed for one reference; `unit` is the symbol in hand.
-export function recognize(device,unit){
+export function recognize(device,unit,end=.02){
  const d=device,own=[...new Map(unit.pins.map(p=>[p.number,p])).values()],all=d.pins,name=d.name.toUpperCase(),value=d.value.toUpperCase(),lib=d.lib,about=d.description,said=`${name} ${value} ${about.toUpperCase()}`;
  const visible=own.filter(p=>!p.hidden||p.type!=='no_connect'),functional=visible.filter(p=>p.type!=='no_connect'&&!/^(NC|N\.C\.|DNC|MP|SHIELD|EP|PAD)$/.test(pinName(p.name)));
  const has=(number,list=all)=>list.some(p=>p.number===number);
@@ -220,12 +201,9 @@ export function recognize(device,unit){
   const order=wanted=>{const map=Object.fromEntries(String(sim.pins||'').split(/\s+/).map(x=>x.split('=')).filter(x=>x.length===2&&x[1]).map(([number,node])=>[node.toUpperCase(),number]));const out=wanted.map(names=>names.map(n=>map[n]).find(Boolean));return out.every(Boolean)&&out.every(n=>has(n))?out:null;};
   const poles=()=>{if(sim.sequence){const list=String(sim.sequence).trim().split(/[\s,]+/).map(i=>own[Number(i)-1]?.number);if(list.length===2&&list.every(Boolean))return list;}return order([['+','P'],['-','N']])||pair;};
   const kind=sim.device.toUpperCase(),primitive=(sim.primitive||'').toUpperCase(),params=assignments(sim.params),letter=(params.type||primitive).toUpperCase();
-  const source=kind==='SPICE'||!kind?letter==='V'||letter==='I'?rawSource(params.model??sim.model):null:kind==='V'||kind==='I'?simSource((sim.type||'').toUpperCase(),params,d.value):null;
-  if(source&&poles()){
-   if((kind||letter)==='V'||letter==='V')return match(source.type,poles(),source.props);
-   // The arrow of a current source runs from + to − inside, as in SPICE.
-   const current=currentSource(source);if(current)return match(current.type,poles(),current.props);
-  }
+  const what=kind==='V'||kind==='I'?kind:(kind==='SPICE'||!kind)&&(letter==='V'||letter==='I')?letter:null,ends=what&&poles(),source=ends&&sourceOf(sim,params,d.value,kind,what,end);
+  // The arrow of a current source runs from + to − inside, as in SPICE. One by formula measures against its own negative end.
+  if(source)return match(source.type,source.formula?[ends[1],ends[1],...ends]:ends,source.props,source.cut?{cut:end}:{});
   const number=(...names)=>{for(const n of names)if(params[n]!==undefined){const v=spiceNumber(params[n],false);if(v!==null)return v;}return undefined;};
   const set=(key,v)=>v===undefined?{}:{[key]:v};
   if(['R','L','C'].includes(kind)&&(!sim.type||sim.type==='=')&&number(kind.toLowerCase())>0){const type={R:'resistor',L:'inductor',C:'capacitor'}[kind];if(poles())return match(type,poles(),{value:number(kind.toLowerCase())});}
@@ -237,9 +215,15 @@ export function recognize(device,unit){
  if(lib==='Simulation_SPICE'){
   if(name==='VAM'||name==='IAM')return match('ammeter',pair);
   if(name==='VOLTMETER_DIFF')return pair&&match('voltmeter',pair);
-  if(name==='VDC'||name==='IDC'){const v=spiceNumber(d.value);if(v!==null&&pair)return match(name==='VDC'?'dc':'current',pair,{value:v});}
+  if(name==='VDC'||name==='IDC'){const v=levelOf(d.value);if(v!==null&&pair)return match(name==='VDC'?'dc':'current',pair,{value:v});}
   if(name==='ESOURCE'||name==='GSOURCE'){const pins=pick([['C+'],['C-'],['N+'],['N-']])||numbered('3','4','1','2'),gain=spiceNumber(params4(sim,d));if(pins)return match(name==='ESOURCE'?'vcvs':'vccs',pins,gain?{value:gain}:{},{generic:!gain});}
   if(name==='SWITCH'){const pins=pick([['C+'],['C-'],['N+'],['N-']])||numbered('3','4','1','2');if(pins)return match('vswitch',pins,{},{generic:true});}
+ }
+
+ // A source that only has its signal written, or its volts, is known by its reference.
+ if(!sim.device&&!sim.primitive&&/^[VI]\d/.test(d.reference)&&pair&&functional.length===2){
+  const text=d.value.trim(),letter=d.reference[0],source=/^(?:dc|ac|sine?|pulse|pwl|exp|sffm|am|trnoise|trrandom)\b/i.test(text)?sourceOf({model:text},{},'','',letter,end):/^[-+]?[\d.,]+\s*(?:meg|[tgkmunpfTGKMUNP])?\s*[VA]?(?:\s*dc)?$/i.test(text)?sourceOf({type:'DC'},{},text,letter,letter,end):null,ends=['1','2'].every(n=>has(n,own))?['1','2']:pair;
+  if(source)return match(source.type,source.formula?[ends[1],ends[1],...ends]:ends,source.props,source.cut?{cut:end}:{});
  }
 
  // Vacuum tubes have terminals called A, K and G too.
