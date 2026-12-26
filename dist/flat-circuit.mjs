@@ -188,8 +188,9 @@ export class FlatCircuit{
   q.good=!part.meter;return model;
  }
  repeats(part,q,x,frozen,brief){
-  if(q.dc!==this.dc||q.state!==part.state||q.timed&&!(q.clock===this.time&&q.span===this.dt)||q.phased&&q.held!==this.hold||q.looked&&q.revision!==part.revision)return false;
-  const {ix}=part,{device}=q;if(q.sampled&&(frozen===null?q.sample!==null:q.sample===null||!samePins(q.sample,ix,frozen)))return false;
+  if(q.dc!==this.dc||q.phased&&q.held!==this.hold)return false;
+  const {ix}=part,{device}=q;
+  if(q.state!==part.state||q.timed&&!(q.clock===this.time&&q.span===this.dt)||q.looked&&q.revision!==part.revision||q.sampled&&(frozen===null?q.sample!==null:q.sample===null||!samePins(q.sample,ix,frozen)))return device.still!==null&&this.renews(part,q,x,frozen);
   if(device.steady>0&&(brief||device.steady===2)){
    const same=device.holds(ix,x,frozen,this.previous);
    // Its decisions have looked at the new voltages: what it shows and what it keeps are still those of others.
@@ -197,6 +198,13 @@ export class FlatCircuit{
    return same;
   }
   return (brief||!device.partial)&&samePins(q.v,ix,x);
+ }
+ // Takes an answer to another moment, if the model says that there it would be the same.
+ renews(part,q,x,frozen){
+  const {ix,state}=part,{device}=q;if((frozen===null)!==(q.sample===null)||!device.holds(ix,x,frozen,this.previous))return false;
+  q.good=false;pinsAt(ix,x,q.v);if(frozen!==null)pinsAt(ix,frozen,q.frozen);
+  q.state=state;q.prior=device.prior=state||NOTHING;q.clock=this.time;q.span=this.dt;q.revision=part.revision;device.told=null;
+  return q.good=device.still();
  }
  /** Puts the equations together around the voltages `x`. Returns whether a junction is still on its way to them. */
  stamp(x){

@@ -60,9 +60,16 @@ function layoutOf(type){
  const b=boardSpecs[type],list=boardPins[type],own=[b.supplyTerminal,b.resetTerminal,b.regulator?.input,b.regulator?.output,...b.groundPins];
  layouts.set(type,layout={aref:list.findIndex(p=>p.name==='AREF'),gpio:Object.entries(b.gpioToTerminal),idle:list.filter(p=>p.gpio===null&&!own.includes(p.index)).map(p=>p.index)});return layout;
 }
+// What a pin that gives nothing out puts in the circuit, told apart from the level of an output, which is never below zero.
+const idleDrive=pin=>pin?.mode==='INPUT_PULLUP'?-2:pin?.mode==='INPUT_PULLDOWN'?-3:-1;
+const garbled=line=>line.broken>2&&line.broken>line.received/10;
+// The state of the next step: the same object if it says the same, and then nobody has to look at it again.
+const stateAfter=(prior,next)=>prior.runtime===next.runtime&&prior.powered===next.powered&&prior.reset===next.reset&&prior.bootTime===next.bootTime&&prior.programRevision===next.programRevision&&prior.eeprom===next.eeprom?prior:next;
 export function buildMicrocontroller(c,context){
  const b=boardSpecs[c.type];if(!b)return null;
- const {aref,gpio,idle}=layoutOf(c.type),d=answer(c,context),g=b.groundTerminal,s=b.supplyTerminal,r=b.resetTerminal,held=context.holdSequential,frozen=held?context.acceptedV:context.sampleV,sample=frozen||context.v,at=i=>sample[i]||0,supply=at(s)-at(g),powered=supply>b.voltage*.5,reset=at(r)-at(g)<supply*.3;
+ const {aref,gpio,idle}=layoutOf(c.type),d=answer(c,context),g=b.groundTerminal,s=b.supplyTerminal,r=b.resetTerminal,held=context.holdSequential===true;
+ // While the clocked parts wait, the board is as the last accepted step left it; after that it looks at the frozen levels.
+ const powered=held?d.was(s,g,b.voltage*.5):d.saw(s,g,b.voltage*.5),reset=held?d.wasBelowSpan(r,g,s,.3):d.sawBelowSpan(r,g,s,.3);
  const resistance=c.outputResistance||b.resistance,prior=context.prior||{},compiled=program(c),{dc}=context;
  d.input(s,g);d.resistor(r,s,10000);d.input(r,g);for(const ground of b.groundPins)if(ground!==g)d.resistor(ground,g,.001);
  // The UNO exposes its onboard 3.3 V regulator; the Dev Module exposes 5 V
@@ -72,27 +79,33 @@ export function buildMicrocontroller(c,context){
  for(const linked of b.linked||[])d.resistor(linked,s,.1);
  if(b.regulator?.input!==undefined){const vin=b.regulator.input;d.input(vin,g);if(d.over(vin,g,1)){const high=!d.under(vin,g,4.3),G=1/1;d.branch(s,g,G,high?3.3:-1);if(!high)d.coupled(s,g,vin,g,-G);if(high?d.under(s,g,3.3):d.decide(()=>d.diff(s,g)<d.diff(vin,g)-1)){d.current(vin,g,G*(high?3.3:-1));if(!high)d.coupled(vin,g,vin,g,G);d.coupled(vin,g,s,g,-G);}}}
  let runtime=prior.runtime||null,bootTime=prior.bootTime??context.time;
- const enabled=powered&&!reset;
+ const enabled=powered&&!reset,restarts=state=>state.powered!==true||state.reset===true||state.runtime?.identity!==compiled.identity||state.programRevision!==(c.programRevision||0);
+ // The program goes on up to this instant, with the levels that it has now.
+ const goOn=state=>{
+  const sample=context.sampleV||context.v,at=i=>sample[i]||0,supply=at(s)-at(g);
+  return advanceOnce(c,compiled,runtime,sample,Math.max(0,context.time-bootTime),c.serialInput||'',()=>({voltages:pin=>{const terminal=b.gpioToTerminal[pin];return terminal===undefined?undefined:at(terminal)-at(g);},attached:pin=>context.attached?.[b.gpioToTerminal[pin]]===true,referenceVoltage:supply,...(compiled.machine?{terminals:context.attached,temperature:context.temperature,cause:state.reset===true?2:1}:{}),...(aref>=0?{arefVoltage:at(aref)-at(g)}:{}),...(state.eeprom?{eeprom:state.eeprom}:{}),maxInstructions:4096}));
+ };
  if(!held){
   if(!enabled){runtime=null;bootTime=context.time;}
   else if(!dc){
-   if(prior.powered!==true||prior.reset===true||runtime?.identity!==compiled.identity||prior.programRevision!==(c.programRevision||0)){runtime=null;bootTime=context.time;}
-   runtime=advanceOnce(c,compiled,runtime,sample,Math.max(0,context.time-bootTime),c.serialInput||'',()=>({voltages:pin=>{const terminal=b.gpioToTerminal[pin];return terminal===undefined?undefined:at(terminal)-at(g);},attached:pin=>context.attached?.[b.gpioToTerminal[pin]]===true,referenceVoltage:supply,...(compiled.machine?{terminals:context.attached,temperature:context.temperature,cause:prior.reset===true?2:1}:{}),...(aref>=0?{arefVoltage:at(aref)-at(g)}:{}),...(prior.eeprom?{eeprom:prior.eeprom}:{}),maxInstructions:4096}));
+   if(restarts(prior)){runtime=null;bootTime=context.time;}
+   runtime=goOn(prior);
   }else runtime=null;
  }
  // A DC analysis is an electrical operating point: firmware time does not run.
- const active=enabled&&runtime&&!runtime.error&&!runtime.halted,pins=active?runtime.pins:null,now=Math.max(0,context.time-bootTime),G=1/resistance;
+ const active=enabled&&runtime&&!runtime.error&&!runtime.halted,G=1/resistance,drive=new Float64Array(gpio.length);
+ let pins=active?runtime.pins:null,now=Math.max(0,context.time-bootTime);
  const warnings=dc?['El análisis DC no ejecuta firmware; elegí Transitorio para avanzar el programa.']:[];
  for(let k=0;k<gpio.length;k++){
   const [name,terminal]=gpio[k],pin=pins?.[name];
   if(pin?.mode==='OUTPUT'){
-   const level=gpioLevel(pin,now);
+   const level=drive[k]=gpioLevel(pin,now);
    d.branch(terminal,g,G);d.coupled(terminal,g,s,g,-G*level);
    if(d.underRail(terminal,g,s,level)){d.coupled(s,g,s,g,G*level);d.coupled(s,g,terminal,g,-G);}
    if(!context.followsEdges&&(pin.pwm?.frequency||pin.tone?.frequency)&&context.dt*(pin.pwm?.frequency||pin.tone?.frequency)>1/16)warnings.push('PWM/tono: reducí el paso a 1/16 del período o menos para representar los pulsos sin aliasing.');
-  }else{d.input(terminal,g);if(pin?.mode==='INPUT_PULLUP')d.resistor(terminal,s,30000);if(pin?.mode==='INPUT_PULLDOWN')d.resistor(terminal,g,45000);}
+  }else{drive[k]=idleDrive(pin);d.input(terminal,g);if(pin?.mode==='INPUT_PULLUP')d.resistor(terminal,s,30000);if(pin?.mode==='INPUT_PULLDOWN')d.resistor(terminal,g,45000);}
  }
- if(active&&runtime.ports)for(const [port,line]of Object.entries(runtime.ports))if(line.broken>2&&line.broken>line.received/10)warnings.push((port<100?'Serial'+(port==='0'?'':port):'SoftwareSerial')+': llegan tramas que no se entienden. Revisá que los dos lados usen la misma velocidad y compartan GND.');
+ if(active&&runtime.ports)for(const [port,line]of Object.entries(runtime.ports))if(garbled(line))warnings.push((port<100?'Serial'+(port==='0'?'':port):'SoftwareSerial')+': llegan tramas que no se entienden. Revisá que los dos lados usen la misma velocidad y compartan GND.');
  if(active)for(const text of runtime.notices||[])warnings.push(text);
  // A program error releases GPIO, but retains a visible diagnostic and circuit
  // measurements. It never executes arbitrary host code or silently advances.
@@ -100,9 +113,25 @@ export function buildMicrocontroller(c,context){
  const awake=c.quiescentCurrent??b.consumption;d.consume(s,g,active&&runtime.asleep?sleepCurrent(c.type,runtime.asleep,awake,{clock:compiled.chip.clock,guarded:runtime.guarded}):awake,powered);
  // The EEPROM outlives a reset and a cut of the supply.
  const eeprom=runtime?.eeprom??prior.eeprom;
- d.next={powered,reset,bootTime,runtime,programRevision:c.programRevision||0,...(eeprom?{eeprom}:{})};d.voltage={p:s,n:g};d.currentPin=s;
+ d.next=stateAfter(prior,{powered,reset,bootTime,runtime,programRevision:c.programRevision||0,...(eeprom?{eeprom}:{})});d.voltage={p:s,n:g};d.currentPin=s;
  if(warnings.length||runtimeError)d.notes=[...warnings,runtimeError];
  d.show=()=>({powered,reset,board:b.name,running:!!active&&!runtime?.halted,uptime:active&&runtime.machine?now:runtime?.time||0,...(runtime?.machine?{cycles:runtime.halted?runtime.cycles:compiled.units.cycleAt(runtime.base,now),asleep:runtime.asleep,restarts:runtime.restarts,language:compiled.language}:{}),serialOutput:runtime?.machine?serialAt(compiled,runtime,now):runtime?.serialOutput||'',runtimeError,pins:runtime?.pins||{},budgetExhausted:runtime?.budgetExhausted||false,led:!!(active&&runtime.pins?.[b.ledPin]&&gpioLevel(runtime.pins[b.ledPin],now)),warnings:[...new Set(warnings)],dcFirmwareStopped:!!dc});
+ // Nearly always the program goes on without moving a pin, and then the board is to the circuit what it was.
+ const steady=(held?d.past:d.frozen)!==null,{asleep,guarded}=runtime||{};
+ if(steady&&active&&!warnings.length)d.still=()=>{
+  const state=d.prior;if(restarts(state))return false;
+  runtime=state.runtime;bootTime=state.bootTime;if(!held)runtime=goOn(state);
+  if(runtime.error||runtime.halted||runtime.notices||runtime.asleep!==asleep||runtime.guarded!==guarded)return false;
+  for(const port in runtime.ports)if(garbled(runtime.ports[port]))return false;
+  pins=runtime.pins;now=Math.max(0,context.time-bootTime);
+  for(let k=0;k<gpio.length;k++){
+   const pin=pins[gpio[k][0]];
+   if(pin?.mode!=='OUTPUT'){if(drive[k]!==idleDrive(pin))return false;}
+   else if(!context.followsEdges&&(pin.pwm||pin.tone)||drive[k]!==gpioLevel(pin,now))return false;
+  }
+  if(!held){const eeprom=runtime.eeprom??state.eeprom;d.next=stateAfter(state,{powered,reset,bootTime,runtime,programRevision:c.programRevision||0,...(eeprom?{eeprom}:{})});}
+  return true;
+ };
  // Its decisions come from the frozen levels, and what enters the equations changes only at a threshold.
- return d.describe(frozen?2:0);
+ return d.describe(steady?2:0);
 }
