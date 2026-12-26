@@ -107,3 +107,15 @@ test('cada terminal tiene su corriente en el osciloscopio (issue 34)',async()=>{
  const {traces}=scopeTraces(r.series,[{name:'A',id:part('R1').id,quantity:'i1'},{name:'B',id:part('R1').id,quantity:'i2'},{name:'C',id:part('Q1').id,quantity:'i3'}],'none',{project:p,result:r});
  assert.deepEqual(traces.slice(0,2).map(t=>[t.label,t.unit,t.values.at(-1)]),[['I(R1.1)','A',.005],['I(R1.2)','A',-.005]]);assert.equal(traces[2].label,'I(Q1.E)');assert.ok(traces[2].values.at(-1)<0);assert.equal(normalizeSimulation({quantityB:'i2'}).quantityB,'i2');assert.equal(normalizeSimulation({quantityB:'i0'}).quantityB,'voltage');
 });
+test('la dispersión de Monte Carlo sale de los cortes sin redondear (issue 53)',async()=>{
+ const seen=[];for(const points of [101,351]){
+  const x=await circuit([{ref:'V1',type:'dc',value:1,pins:['A','GND']},{ref:'R1',...resistor(1000,'A','B'),tolerance:.01},{ref:'C1',type:'capacitor',value:1e-7,pins:['B','GND']}]),r=await x.run('simulation.analyze',{type:'montecarlo',runs:10,seed:7,tolerances:{resistor:0,capacitor:0},analysis:{type:'ac',source:'V1',start:1,stop:1e5,points},signals:['V(B)']}),said=/^([\d.]+) mHz$/.exec(r.metrics.find(m=>/desv/i.test(m.label)).value);seen.push(Number(said?.[1]));assert.ok(new Set(r.histogram).size>7,'cada corrida tiene su corte');
+ }
+ near(seen[0],38.15,2e-3);near(seen[1],39.71,2e-3);
+ // In a sweep, each corner is still written with few digits.
+ const x=await circuit([{ref:'V1',type:'dc',value:1,pins:['A','GND']},{ref:'R1',...resistor(1000,'A','B')},{ref:'C1',type:'capacitor',value:1e-7,pins:['B','GND']}]),r=await x.run('simulation.analyze',{type:'parameter',target:'R1.value',values:[1000,2000],analysis:{type:'ac',source:'V1',start:1,stop:1e6,points:301},signals:['V(B)']});assert.deepEqual(r.metrics.map(m=>m.value),['1.591 kHz','795.7 Hz']);
+});
+test('la tolerancia de una parte se lee como se escribió (issue 54)',async()=>{
+ const x=await circuit([{ref:'I1',type:'current',value:.001,pins:['GND','A']},...[[.1,'A','B'],[.05,'B','C'],[1,'C','D'],[2.5,'D','GND']].map(([tolerance,...pins],i)=>({ref:'R'+(i+1),...resistor(500,...pins),tolerance}))]),{table}=await x.run('simulation.analyze',{type:'sensitivity',signals:['V(A)']});
+ assert.deepEqual(Object.fromEntries(table.rows.map(r=>[r[0],r[2]])),{R1:'±0.1 %',R2:'±0.05 %',R3:'±1 %',R4:'±2.5 %'});
+});

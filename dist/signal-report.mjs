@@ -10,23 +10,25 @@ import {statistics,pulseMetrics} from './measurements.mjs';
 const drawing=new Set(['note','netlabel','ground']);
 export const tidy=(v,digits=6)=>typeof v==='number'?Number.isFinite(v)?Number(v.toPrecision(digits)):null:v;
 
-/** Finds signals by their name. Each one says what it is made of, and the choice that shows it on the scope. */
+/** Finds signals by their name. Each one says what it is made of, and the choice that shows it on the scope. `top` is what is joined to
+ * what where they will be read: with real cables, two terminals of a net have each one its own voltage. */
 export function findSignals(project,texts,top=topology(project)){
  const names=netNames(project,top),nodes=new Map();for(const [node,name]of names)if(!nodes.has(name))nodes.set(name,node);for(const [name,node]of netLabels(project,top))if(!nodes.has(name))nodes.set(name,node);const parts=project.components.filter(c=>!drawing.has(c.type));
  const refused=text=>{if(!parts.length)return Error('El circuito está vacío. Armá uno con project.build, o abrilo con file.open o project.example.');const nets=[...names.values()].filter(n=>!n.includes('.')&&n!=='GND').slice(0,14);return Error(`No existe la señal ${text}. ${nets.length?'Redes con nombre: '+nets.join(', ')+'. ':''}También sirven V(R1.2), V(U1.OUT), V(A,B), I(R1) y P(R1); schematic.signals da la lista.`);};
- const nodeOf=text=>{
-  const t=text.trim();if(t==='0'||/^gnd$/i.test(t))return -1;if(nodes.has(t))return nodes.get(t);
-  if(t.includes('.')){try{const {component,terminals}=findTerminal(parts,t);return top.cp[component.id][terminals[0]];}catch{return null;}}
-  const close=[...nodes].filter(([n])=>n.toLowerCase()===t.toLowerCase());return close.length===1?close[0][1]:null;
- };
  // Any terminal of the net serves to point at it on the drawing; its label, if it has one, is the best.
  const anchor=node=>{if(node===-1)return {kind:'reference'};const c=project.components.find(c=>c.type==='netlabel'&&top.cp[c.id][0]===node)||parts.find(c=>top.cp[c.id].includes(node));return {kind:'terminal',componentId:c.id,terminal:top.cp[c.id].indexOf(node)};};
+ /** The node that a name is, and where it is pointed at: a terminal is measured at itself. */
+ const placeOf=text=>{
+  const t=text.trim(),net=node=>({node,at:anchor(node)});if(t==='0'||/^gnd$/i.test(t))return net(-1);
+  if(t.includes('.')){let found=null;try{found=findTerminal(parts,t);}catch{}if(found){const {component,terminals:[terminal]}=found;return {node:top.cp[component.id][terminal],at:{kind:'terminal',componentId:component.id,terminal}};}}
+  if(nodes.has(t))return net(nodes.get(t));const close=[...nodes].filter(([n])=>n.toLowerCase()===t.toLowerCase());return close.length===1?net(close[0][1]):null;
+ };
  return texts.map(text=>{
   const m=/^\s*([VIP])\s*\((.+)\)\s*$/i.exec(text),kind=m?m[1].toUpperCase():'V',inside=(m?m[2]:text).trim(),pair=kind==='V'?inside.split(','):[inside];
-  if(pair.length===2){const [a,b]=pair.map(nodeOf);if(a===null||b===null)throw refused(text);return {name:`V(${inside})`,unit:'V',a,b,choice:signalChoice({kind:'voltage',positive:anchor(a),negative:anchor(b)}),quantity:'voltage'};}
+  if(pair.length===2){const [a,b]=pair.map(placeOf);if(!a||!b)throw refused(text);return {name:`V(${inside})`,unit:'V',a:a.node,b:b.node,choice:signalChoice({kind:'voltage',positive:a.at,negative:b.at}),quantity:'voltage'};}
   if(kind==='V'){
-   const node=nodeOf(inside);
-   if(node!==null){const at=anchor(node),c=project.components.find(c=>c.id===at.componentId);return {name:`V(${inside})`,unit:'V',a:node,b:-1,choice:signalChoice({kind:'voltage',positive:at,negative:{kind:'reference'}}),quantity:'voltage',output:c?{kind:'node',component:c.id,terminal:at.terminal,node,label:`V(${inside})`,unit:'V'}:null};}
+   const place=placeOf(inside);
+   if(place){const {node,at}=place,c=project.components.find(c=>c.id===at.componentId);return {name:`V(${inside})`,unit:'V',a:node,b:-1,choice:signalChoice({kind:'voltage',positive:at,negative:{kind:'reference'}}),quantity:'voltage',output:c?{kind:'node',component:c.id,terminal:at.terminal,node,label:`V(${inside})`,unit:'V'}:null};}
   }
   const [ref,key]=inside.split('.'),c=parts.find(c=>c.ref===ref)||parts.find(c=>c.ref.toLowerCase()===ref.toLowerCase());if(!c||key!==undefined&&kind!=='I')throw refused(text);
   if(kind==='I'&&key!==undefined){const {terminals}=findTerminal(parts,c.ref+'.'+key);return {name:`I(${c.ref}.${key})`,unit:'A',component:c.id,terminal:terminals[0],choice:c.id,quantity:'current'};}

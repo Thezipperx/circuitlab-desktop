@@ -4,7 +4,7 @@
 import {pins} from '../catalog.mjs';
 import {topology} from '../engine.mjs';
 import {TRACK,validateCable,idealWires} from '../cables.mjs';
-import {BoardTracks,ResistiveNet} from './tracks.mjs';
+import {BoardTracks,ResistiveNet,PLATING} from './tracks.mjs';
 const COPPER=1.75e-8; // Ω·m at 20 °C
 const PULL=.003; // how much it costs to a wire to be longer or shorter than it is drawn, next to an error of 100 %
 const clean=ref=>{let out=String(ref||'U').replace(/[^A-Za-z0-9_]/g,'_');if(!/^[A-Za-z]/.test(out))out='U'+out;return out.slice(0,22);};
@@ -47,27 +47,29 @@ function stretches(wire,marks){
 /** The same project with its wires as the tracks of its board, and what there is to say about it. */
 export function wiresFromBoard(project,board,{tracks=new BoardTracks(board),fast=0}={}){
  // What is joined to what does not depend on the measures that the wires may already have.
- const pads=terminalPads(project,board),plain=idealWires(project),top=topology(plain),still=topology({...plain,wires:[]}),nets=new Map(),report={wires:0,nets:0,apart:[],direct:0,error:0,missing:[],strange:[]};
+ const pads=terminalPads(project,board),plain=idealWires(project),top=topology(plain),still=topology({...plain,wires:[]}),nets=new Map(),report={wires:0,nets:0,apart:[],direct:0,error:0,missing:[],strange:[],cleared:0,kept:[]};
  const netOf=k=>{if(!nets.has(k))nets.set(k,{wires:[],terminals:[]});return nets.get(k);};
  for(const w of plain.wires){const k=top.index(w.points[0]);if(k!==undefined)netOf(k).wires.push(w);}
  for(const c of project.components){const list=pins(c);list.forEach((p,i)=>{netOf(top.cp[c.id][i]).terminals.push({p,spot:still.cp[c.id][i],id:c.id+':'+i,ref:c.ref,pads:pads.get(c.id+':'+i)});});if(c.padList&&!c.inert&&!c.padList.some((_,i)=>pads.has(c.id+':'+i)))report.missing.push(c.ref);}
  const changed=new Map();let square=0,count=0;
  for(const {wires,terminals}of nets.values()){
   // The pins of this net that are on the board, by the place of the drawing where they are.
-  const ports=new Map(),known=terminals.filter(t=>t.pads),boardNets=new Map();for(const t of known){const k=board.pads[t.pads[0]].net;boardNets.set(k,(boardNets.get(k)||0)+1);}
-  if(!boardNets.size)continue;const [net]=[...boardNets].sort((a,b)=>b[1]-a[1])[0],{pads:nodes,network,pieces}=tracks.net(net);
-  for(const t of known){if(board.pads[t.pads[0]].net!==net){report.strange.push(`${t.ref}.${Number(t.id.split(':').at(-1))+1}`);continue;}if(!ports.has(t.spot))ports.set(t.spot,[]);ports.get(t.spot).push(nodes.get(t.pads[0]));}
+  const ports=new Map(),known=terminals.filter(t=>t.pads),boardNets=new Map();for(const t of known)for(const k of [...new Set(t.pads.map(i=>board.pads[i].net))].sort((a,b)=>a-b))boardNets.set(k,(boardNets.get(k)||0)+1);
+  if(!boardNets.size)continue;const [net]=[...boardNets].sort((a,b)=>b[1]-a[1])[0],{pins:nodes,network,pieces}=tracks.net(net);
+  for(const t of known){const own=new Set(t.pads.filter(i=>board.pads[i].net===net).map(i=>nodes.get(i)));if(!own.size){report.strange.push(`${t.ref}.${Number(t.id.split(':').at(-1))+1}`);continue;}if(!ports.has(t.spot))ports.set(t.spot,[]);ports.get(t.spot).push(...own);}
   if(ports.size<2||!wires.length){if([...ports.values()].some(l=>new Set(l).size>1))report.direct++;continue;}
   const spots=new Map(),spot=(x,y)=>{const k=x+','+y;return spots.get(k)??k;};for(const t of terminals)if(t.p.key===undefined)spots.set(t.p.x+','+t.p.y,t.spot);
-  const marks=[...terminals.filter(t=>t.p.key===undefined).map(t=>t.p),...wires.flatMap(w=>w.points)],index=new Map(),node=k=>{if(!index.has(k))index.set(k,index.size);return index.get(k);},parts=[];
-  for(const w of wires)for(const s of stretches(w,marks)){const a=node(spot(s.points[0].x,s.points[0].y)),b=node(spot(s.points.at(-1).x,s.points.at(-1).y));parts.push({...s,wire:w,a,b});}
+  // A bend of a wire does not divide it: only what others have on it.
+  const own=terminals.filter(t=>t.p.key===undefined).map(t=>t.p),marks=w=>[...own,...wires.flatMap(o=>o===w?[]:o.points)],index=new Map(),node=k=>{if(!index.has(k))index.set(k,index.size);return index.get(k);},parts=[];
+  for(const w of wires)for(const s of stretches(w,marks(w))){const a=node(spot(s.points[0].x,s.points[0].y)),b=node(spot(s.points.at(-1).x,s.points.at(-1).y));parts.push({...s,wire:w,a,b});}
   // The ways between pins: all the pairs of a small net, and some of each pin in a big one.
   const list=[...ports].filter(([k])=>index.has(k)),n=list.length,jumps=n<=45?Array.from({length:n},(_,k)=>k+1):[1,2,3,5,8,13,21,34,55,89].filter(k=>k<n),links=parts.filter(p=>p.a!==p.b);if(n<2||!links.length)continue;
   const boardSide=list.map(([,l])=>{const b=new Float64Array(network.count);for(const i of l)b[i]+=1/l.length;const v=network.solve(b);return {v,flow:Float64Array.from(network.flows(v)),at:l[0]};}),pairs=[];
   for(let i=0;i<n;i++)for(const jump of jumps){const j=i+jump;if(j>=n)break;const A=boardSide[i],B=boardSide[j];if(network.cluster[A.at]!==network.cluster[B.at]){const pin=k=>{const t=known.find(t=>t.spot===list[k][0]);return `${t.ref}.${Number(t.id.split(':').at(-1))+1}`;},pair=`${pin(i)} con ${pin(j)}`;if(!report.apart.includes(pair))report.apart.push(pair);continue;}
-   // Of the way between two pads: how long it is, its narrowest part and how far it is from the plane that it has below.
-   let resistance=0,length=0,narrow=Infinity,over=0,far=0;for(let e=0;e<pieces.length;e++){const f=Math.abs(A.flow[e]-B.flow[e]);if(f<1e-6)continue;const p=pieces[e];resistance+=f*f*p.resistance;length+=f*p.length;if(p.track!==undefined){const h=tracks.above(p);if(h){over+=f*p.length;far+=f*p.length*h;}}if(f>.5&&p.width<narrow)narrow=p.width*(p.via===undefined?1:.02/.035);}
-   if(resistance>0)pairs.push({i,j,resistance,length:Math.max(length,.01),narrow,height:over>length*.6?far/over:0});}
+   // Of the way between two pads: how long it is, in copper of which thickness, the smallest section on it, and how far it is from the
+   // plane that it has below.
+   let resistance=0,length=0,thin=Infinity,over=0,far=0;const metal=new Map();for(let e=0;e<pieces.length;e++){const f=Math.abs(A.flow[e]-B.flow[e]);if(f<1e-6)continue;const p=pieces[e];resistance+=f*f*p.resistance;length+=f*p.length;if(p.track!==undefined){const h=tracks.above(p);if(h){over+=f*p.length;far+=f*p.length*h;}}const thick=p.via===undefined?board.layers[p.from].thickness:PLATING;if(p.via===undefined)metal.set(thick,(metal.get(thick)||0)+f*p.length);if(f>.5&&p.width*thick<thin)thin=p.width*thick;}
+   if(resistance>0)pairs.push({i,j,resistance,length:Math.max(length,.01),thin,metal,height:over>length*.6?far/over:0});}
   if(!pairs.length)continue;
   // What each wire is worth: first as long as it is drawn, and then what the pairs say.
   const drawn=new ResistiveNet(index.size,links.map(p=>({a:p.a,b:p.b,resistance:p.drawn}))),loops=links.length-(index.size-drawn.clusters)>0,middle=v=>v.sort((a,b)=>a-b)[v.length>>1];
@@ -76,19 +78,23 @@ export function wiresFromBoard(project,board,{tracks=new BoardTracks(board),fast
   const biggest=Math.max(...kept.map(k=>pairs[k].resistance)),scale=middle(kept.map(k=>pairs[k].resistance/rows[k].reduce((s,[e,f])=>s+f*f*links[e].drawn,0)));
   let r=links.map(p=>p.drawn*scale);const targets=kept.map(k=>pairs[k].resistance),weights=targets.map(t=>1/Math.max(t,biggest*.2)**2);
   for(let turn=0;turn<(loops?10:1);turn++){const before=r;r=fitPositive(kept.map(k=>rows[k].map(([e,f])=>[e,f*f])),targets,weights,r);if(!loops||r.every((v,e)=>Math.abs(v/before[e]-1)<.01))break;rows=ways(new ResistiveNet(index.size,links.map((p,e)=>({a:p.a,b:p.b,resistance:r[e]}))));}
-  // The width of each one is that of the ways that go through it, all along; its length is the one that gives its resistance.
-  const thickness=board.layers[0].thickness,narrow=links.map(()=>0),used=new Uint8Array(links.length),sums=links.map(()=>[0,0,0,0]);for(const k of kept){const p=pairs[k],width=COPPER*p.length*1e3/(p.resistance*thickness);for(const [e,f]of rows[k])if(f>.25){used[e]=1;narrow[e]=Math.max(narrow[e],p.narrow);const s=sums[e],w=f*r[e]*f/p.resistance;s[0]+=w*Math.log(width);s[1]+=w;s[2]+=w*p.height;s[3]+=p.height?w:0;}}
+  // The section of each one is that of the ways that go through it, all along; its thickness, that of the copper where they are the longest,
+  // and its length, the one that gives its resistance.
+  const thin=links.map(()=>0),used=new Uint8Array(links.length),sums=links.map(()=>[0,0,0,0]),metals=links.map(()=>new Map());for(const k of kept){const p=pairs[k],section=COPPER*p.length*1e3/p.resistance;for(const [e,f]of rows[k])if(f>.25){used[e]=1;thin[e]=Math.max(thin[e],p.thin);const s=sums[e],w=f*r[e]*f/p.resistance;s[0]+=w*Math.log(section);s[1]+=w;s[2]+=w*p.height;s[3]+=p.height?w:0;for(const [thick,l]of p.metal)metals[e].set(thick,(metals[e].get(thick)||0)+w*l/p.length);}}
   kept.forEach((k)=>{const now=rows[k].reduce((s,[e,f])=>s+f*f*r[e],0);square+=((now-pairs[k].resistance)/Math.max(pairs[k].resistance,biggest*.2))**2;count++;});
   let some=false;
-  links.forEach((p,e)=>{if(!used[e])return;const [log,w,far,covered]=sums[e],width=Number(Math.max(.05,Math.min(200,Math.exp(log/w))).toPrecision(4)),length=Math.max(.01,r[e]*width*thickness/(COPPER*1e3)),least=narrow[e]<width*.98?narrow[e]:0;p.cable=validateCable({kind:TRACK,length:Number((length/1000).toPrecision(4)),width,thickness,height:covered>w/2?Number((far/covered).toPrecision(4)):0,fast,...(least?{narrow:Number(least.toPrecision(4))}:{})});some=true;});
+  links.forEach((p,e)=>{if(!used[e])return;const [log,w,far,covered]=sums[e],[thickness]=[...metals[e]].sort((a,b)=>b[1]-a[1]||b[0]-a[0])[0]||[board.layers[0].thickness],width=Number(Math.max(.05,Math.min(200,Math.exp(log/w)/thickness)).toPrecision(4)),length=Math.max(.01,r[e]*width*thickness/(COPPER*1e3)),least=thin[e]/thickness<width*.98?thin[e]/thickness:0;p.cable=validateCable({kind:TRACK,board:1,length:Number((length/1000).toPrecision(4)),width,thickness,height:covered>w/2?Number((far/covered).toPrecision(4)):0,fast,...(least?{narrow:Number(least.toPrecision(4))}:{})});some=true;});
   if(!some)continue;report.nets++;
   for(const p of parts){if(!changed.has(p.wire.id))changed.set(p.wire.id,[]);changed.get(p.wire.id).push(p);}
  }
  const wires=project.wires.flatMap(w=>{
-  const list=changed.get(w.id);if(!list||!list.some(p=>p.cable))return [w];const {cable,...bare}=w;
+  const list=changed.get(w.id),{cable,...bare}=w;
+  // Nothing on this board measures it. What came from a board goes away with its track, and what somebody wrote stays.
+  if(!list||!list.some(p=>p.cable)){if(!cable)return [w];if(cable.board){report.cleared++;return [bare];}if(cable.kind===TRACK)report.kept.push(project.wires.indexOf(w)+1);return [w];}
   // A wire stays whole when all of its stretches are the same thing.
   if(list.length===1){report.wires++;return [{...bare,cable:list[0].cable}];}
-  return list.map((p,k)=>{if(p.cable)report.wires++;return {...bare,id:k?crypto.randomUUID():w.id,points:p.points,...(p.cable?{cable:p.cable}:{})};});
+  const whole=list.reduce((sum,p)=>sum+p.drawn,0),rest=p=>cable&&!cable.board?{cable:validateCable({...cable,length:Math.max(.001,cable.length*p.drawn/whole)})}:{};
+  return list.map((p,k)=>{if(p.cable)report.wires++;return {...bare,id:k?crypto.randomUUID():w.id,points:p.points,...(p.cable?{cable:p.cable}:rest(p))};});
  });
  report.error=count?Math.sqrt(square/count):0;
  return {project:{...project,wires},report};

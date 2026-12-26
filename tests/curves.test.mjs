@@ -1,5 +1,7 @@
 // The curve of a part is the one that the calculation uses, and points of a datasheet give its parameters back.
 import test from 'node:test';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {byType,makeComponent,parseValue} from '../dist/catalog.mjs';
 import {buildProject} from '../dist/circuit-builder.mjs';
@@ -7,8 +9,9 @@ import {validateProject} from '../dist/project.mjs';
 import {simulate} from '../dist/engine.mjs';
 import {runAnalysis,availableOutputs} from '../dist/analysis.mjs';
 import {applyPart} from '../dist/parts.mjs';
-import {hasCurve,curveOf,curveValues,curveFields,curveHint,setCurveValue,fitCurve,leastSquares,readPoints,junctionOf} from '../dist/curves.mjs';
+import {hasCurve,curveOf,transferOf,curveValues,curveFields,curveHint,setCurveValue,fitCurve,leastSquares,readPoints,junctionOf} from '../dist/curves.mjs';
 import {CurvePanel} from '../dist/curve-ui.mjs';
+import {Plot} from '../dist/plot.mjs';
 
 const near=(a,b,part,what='')=>assert.ok(Math.abs(a-b)<=part*Math.abs(b)+1e-15,`${what} ${a} en vez de ${b}`),app={semiconductors:'physical',faults:false,mode:'dc'};
 const P=parts=>validateProject(buildProject({parts}).project),put=(p,ref,part)=>validateProject({...p,components:p.components.map(c=>c.ref===ref?{...c,...part,id:c.id,ref:c.ref,x:c.x,y:c.y,rotation:c.rotation}:c)}),read=(p,ref,o={})=>simulate(p,{...app,...o}).readings[p.components.find(c=>c.ref===ref).id];
@@ -70,4 +73,44 @@ test('una parte puede tener su tolerancia y su coeficiente de temperatura',()=>{
  const spread=project=>{const r=runAnalysis(project,{type:'montecarlo',runs:60,seed:4,tolerances:{resistor:.05},analysis:{type:'dc'},outputs:out,simulation:{...app}}),y=r.panels[0].traces[0].y;return Math.max(...y)-Math.min(...y);},tight=put(p,'R2',{...p.components.find(c=>c.ref==='R2'),tolerance:1});assert.ok(spread(tight)<spread(p)/2.5);
  const rows=runAnalysis(p,{type:'sensitivity',output:out[0],simulation:{...app}}).table.rows;assert.deepEqual(rows.map(r=>[r[0],r[2]]).sort(),[['R1','±1 %'],['R2','±5 %']]);
  assert.throws(()=>put(p,'R1',{...p.components.find(c=>c.ref==='R1'),tolerance:400}),/tolerancia va de/);
+});
+/** The panel over a part, as the editor uses it: what it leaves in the circuit and what it says. */
+function panelOf(part,state={}){const x={part,said:[]};x.panel=new CurvePanel({apply:n=>{if(n)x.part=n;},state:()=>({temperature:27,reading:null,...state}),notify:t=>x.said.push(t)});x.panel.usual=own;x.change=(key,value)=>{const target={dataset:{curveField:key},value};x.panel.change(target,x.part);return target.value;};x.fit=text=>x.panel.click({closest:s=>s==='[data-curve-fit]'?{}:null},x.part,{querySelector:()=>({value:text})});return x;}
+const valid=c=>validateProject({version:1,id:'x',name:'x',components:[{...c,rotation:0}],wires:[]});
+test('la curva solo toma los valores que toma el proyecto (issue 55)',()=>{
+ for(const [type,key,bad]of [['capacitor','esr','-1'],['capacitor','value','0'],['inductor','windingResistance','-3'],['nmos','lambda','-1'],['opamp','gbw','-5'],['jfet','value','2'],['zener','onResistance','1e13'],['varistor','exponent','1'],['npn','value','-20'],['electrolytic','value','-1u']]){const x=panelOf(own(type)),before=x.part,back=x.change(key,bad);assert.equal(x.part,before,`${type} ${key} ${bad}`);assert.equal(x.said.length,1,`${type} ${key}`);assert.equal(Number(back),Number(curveValues(before)[key].toPrecision(5)));valid(x.part);}
+ // And those that it takes go in as before: no losses, an ideal amplifier, a P channel.
+ for(const [type,key,good]of [['capacitor','esr','0'],['inductor','windingResistance','0'],['opamp','gbw','0'],['nmos','lambda','0'],['pmos','value','-3'],['jfet','value','-4']]){const x=panelOf(own(type));x.change(key,good);assert.deepEqual(x.said,[]);assert.equal(x.part[key],Number(good));valid(x.part);}
+});
+test('un punto por el que ninguna pieza puede pasar se explica, y no cambia nada (issue 56)',()=>{
+ for(const [type,text,why]of [['capacitor','0; 1\n100; 0.5',/no deja pasar nada a 0 Hz/],['capacitor','-50; 1\n100; 0.5',/0 Hz/],['inductor','-1; 1\n100; 5',/no puede ser negativa/],['opamp','-1; 100\n1k; 60',/no puede ser negativa/],['ldr','0; 1M\n10; 20k',/luz de cada punto/],['thermistor','-300; 1M\n25; 10k',/273,15/],['diode','0; 1m\n0,6; 2m\n0,7; 10m',/tensión de cada punto/],['varistor','-5; 1m\n230; 10m',/tensión de cada punto/]]){const x=panelOf(own(type)),before=x.part;x.fit(text);assert.ok(x.panel.said.bad,type);assert.match(x.panel.said.text,why);assert.equal(x.part,before);assert.equal(x.panel.points,null);assert.match(x.panel.html(x.part),/fault-message/);}
+ // At 0 Hz a coil is its wire: that point is good, and an axis of decades has no place for it.
+ const coil=panelOf(own('inductor'));coil.fit('0; 0,4\n10k; 63');assert.ok(!coil.panel.said.bad);near(coil.part.windingResistance,.4,1e-3);near(coil.part.value,63/(2*Math.PI*1e4),1e-3);assert.deepEqual(coil.panel.data(coil.part).panels[0].traces.at(-1).x,[1e4]);
+});
+test('la impedancia que se dibuja es la que se calcula, con las pérdidas de la fidelidad (issue 57)',()=>{
+ for(const [type,value,key,loss,said]of [['electrolytic',1e-4,'esr',.1/(2*Math.PI*120*1e-4),/una ESR de 1\.326 Ω/],['inductor',1e-3,'windingResistance',1,/una resistencia de bobinado de 1 Ω/]]){
+  const c={...own(type),value},plain=panelOf(c),real=panelOf(c,{typical:true}),flat=x=>{const {y}=x.panel.data(x.part).panels[0].traces[0];return Math.min(...y);};assert.ok(flat(plain)<loss/100);near(flat(real),loss,2e-3,type);assert.match(real.panel.html(c),said);assert.doesNotMatch(plain.panel.html(c),/curve-note/);assert.equal(curveValues(c)[key],0);
+  // What the part says of itself is what counts.
+  const mine={...c,[key]:loss/4},x=panelOf(mine,{typical:true});near(flat(x),loss/4,2e-3);assert.doesNotMatch(x.panel.html(mine),/curve-note/);
+ }
+ // An ideal level does not calculate with these curves, and a part that heats up works on that of its temperature.
+ assert.match(panelOf(own('diode'),{semiconductors:'ideal'}).panel.html(own('diode')),/semiconductores ideales/);assert.doesNotMatch(panelOf(own('ldr'),{semiconductors:'ideal'}).panel.html(own('ldr')),/semiconductores ideales/);
+ const hot=curveOf(own('diode'),{temperature:27,reading:{voltage:.6,current:.02,temperature:85}}).panels[0].traces;assert.match(hot[0].name,/^85 /);assert.equal(hot.at(-1).name,'Punto de trabajo');
+});
+test('los puntos de transferencia de un transistor van en su propio eje (issue 58)',()=>{
+ for(const [type,text,label,sign]of [['nmos','3; 0.05\n4; 0.2','VGS',1],['pmos','-3; -0.05\n-4; -0.2','VGS',-1],['npn','0.65; 0.002\n0.7; 0.0138','VBE',1],['pnp','-0.65; -0.002\n-0.7; -0.0138','VBE',-1]]){
+  const x=panelOf(own(type));x.fit(text);assert.ok(!x.panel.said.bad,type+': '+x.panel.said.text);const out=x.panel.data(x.part);assert.match(out.x.label,/^V(DS|CE)$/);assert.ok(!out.panels[0].traces.some(t=>t.name==='Hoja de datos'),type);assert.match(x.panel.html(x.part),/data-curve-transfer/);
+  const {x:axis,panels:[{traces:[law,points]}]}=transferOf(x.part,x.panel.points.list);assert.equal(axis.label,label);assert.deepEqual(points.x,text.split('\n').map(l=>Math.abs(parseFloat(l))));
+  // The line goes through them.
+  points.x.forEach((v,k)=>{let i=law.x.findIndex(q=>q>=v);const t=(v-law.x[i-1])/(law.x[i]-law.x[i-1]);near(law.y[i-1]+t*(law.y[i]-law.y[i-1]),points.y[k],.03,`${type} en ${v} V`);});assert.equal(Math.sign(x.part.value),type.endsWith('mos')?sign:1);
+ }
+ // With three columns they say their output voltage, and stay on the first curve.
+ const x=panelOf(own('nmos'));x.fit('3; 5; 0.0525\n4; 5; 0.21\n4; 10; 0.22');assert.deepEqual(x.panel.data(x.part).panels[0].traces.at(-1).x,[5,5,10]);assert.doesNotMatch(x.panel.html(x.part),/data-curve-transfer/);const q=panelOf(own('pnp'));q.fit('-5; -10u; -1m\n-5; -20u; -2m');near(q.part.value,95.2,.02);assert.deepEqual(q.panel.points.list.map(p=>p.x),[5,5]);
+});
+test('la curva se vuelve a dibujar cuando cambia cómo se calcula (issue 57)',()=>{
+ const line=readFileSync(new URL('../dist/app.mjs',import.meta.url),'utf8').split(/\r?\n/).find(l=>l.startsWith('function calculationChanged('));for(const propertyTab of ['curve','main']){let drawn=0;const ctx=vm.createContext({revision:0,liveMode:false,result:null,pending:null,liveState:null,liveTrace:null,liveShown:null,propertyTab,resetLiveClock(){},persist(){},drawScope(){},runSimulation(){},renderProperties(){drawn++;}});vm.runInContext(line+';calculationChanged({reset:true});',ctx);assert.equal(drawn,propertyTab==='curve'?1:0);}
+});
+test('dos gráficos a la vista no se recortan uno al otro',()=>{
+ globalThis.ResizeObserver??=class{observe(){}};const host=()=>{const part=()=>({innerHTML:'',addEventListener(){},setAttribute(){}}),parts={'.plot-legend':part(),svg:part(),'.plot-tip':part()};return {querySelector:s=>parts[s]};};
+ const [a,b]=[host(),host()].map(h=>{const p=new Plot(h,{small:true});p.setData(curveOf(own('diode')));return p.svg.innerHTML;}),name=t=>/<clipPath id="([^"]+)"/.exec(t)[1];assert.notEqual(name(a),name(b));for(const t of [a,b])assert.ok(t.includes(`url(#${name(t)})`));
 });

@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { mainProcess } from './main-fixture.mjs';
+import { languages } from '../dist/firmware-languages.mjs';
 const require = createRequire(import.meta.url);
 const { assetPath, isAppURL, isAllowedExternalURL, safeFilename, exportOptions, atomicWrite, readProjectFile, PROJECT_LIMIT } = require('../desktop/security.cjs');
 
@@ -59,4 +61,26 @@ test('saving keeps the permissions of a file and the link to it', { skip: proces
     assert.equal(await read(file, 'utf8'), 'dos'); assert.equal((await stat(file)).mode & 0o777, 0o664); assert.ok((await lstat(link)).isSymbolicLink());
     await atomicWrite(path.join(folder, 'token'), 'x', { mode: 0o600 }); assert.equal((await stat(path.join(folder, 'token'))).mode & 0o777, 0o600);
   } finally { process.umask(before); await rm(folder, { recursive: true, force: true }); }
+});
+test('the program of a board is saved with the ending of its language (issue 38)', async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'clab-endings-')), save = async (written, offered = written) => {
+    const main = await mainProcess({ answers: [path.join(folder, written)] });
+    try { const { name } = await main.api.exportFile({ content: 'x', suggestedName: offered, type: 'text/plain' }); assert.equal(await readFile(path.join(folder, name), 'utf8'), 'x'); return name; } finally { main.close(); }
+  };
+  for (const { file } of Object.values(languages)) assert.equal(await save('U1' + file), 'U1' + file);
+  // Whoever writes the other name of the same kind of file gets it; a wrong one takes the ending that was offered.
+  for (const [written, offered, kept] of [['prueba.S', 'U1.asm', 'prueba.S'], ['prueba.ihx', 'U1.hex', 'prueba.ihx'], ['prueba.cpp', 'U1.ino', 'prueba.cpp'], ['sin nombre', 'U1.hex', 'sin nombre.hex'], ['U1.txt', 'U1.asm', 'U1.txt.asm']]) assert.equal(await save(written, offered), kept);
+});
+
+test('a file that somebody is reading is replaced as soon as it is free', async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'clab-busy-')), target = path.join(folder, 'circuito.json');
+  try {
+    await atomicWrite(target, 'one');
+    const reader = await open(target); setTimeout(() => reader.close(), 80);
+    await atomicWrite(target, 'two'); assert.equal(await readFile(target, 'utf8'), 'two');
+    // Whoever waits for an answer looks again and again, and none of them is lost.
+    let waiting = true; const looking = (async () => { while (waiting) { assert.match(await readFile(target, 'utf8'), /^(two|\d+)$/); await new Promise(done => setTimeout(done, 5)); } })();
+    for (let i = 0; i < 40; i++) await atomicWrite(target, String(i));
+    waiting = false; await looking; assert.equal(await readFile(target, 'utf8'), '39'); assert.deepEqual(await readdir(folder), ['circuito.json']);
+  } finally { await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
 });

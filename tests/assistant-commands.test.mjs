@@ -41,12 +41,14 @@ test('la primera parte de un esquema vacío se dibuja (issue 6)',async()=>{
 
 /** The profile of a window that is open, with a circuit in it, and what a second instance leaves there. */
 test('otra instancia puede pedir el canal en un puerto, y dejar un guion (issue 16)',async()=>{
- const main=await mainProcess();await main.api.signalReady();const until=async(done,said)=>{let why='';for(const end=Date.now()+30000;Date.now()<end;){/* A file may be read while it is being written. */try{const v=await done();if(v)return v;}catch(error){why=error.message;}await new Promise(r=>setTimeout(r,10));}throw Error('No pasó: '+said+' '+why);},free=async()=>{const net=await import('node:net');return new Promise(r=>{const s=net.createServer().listen(0,'127.0.0.1',()=>{const {port}=s.address();s.close(()=>r(port));});});};
+ const main=await mainProcess();await main.api.signalReady();const until=async(done,said,most=30000)=>{let why='';for(const end=Date.now()+most;Date.now()<end;){/* A file may be read while it is being written. */try{const v=await done();if(v)return v;}catch(error){why=error.message;}await new Promise(r=>setTimeout(r,10));}throw Error('No pasó: '+said+' '+why);},free=async()=>{const net=await import('node:net');return new Promise(r=>{const s=net.createServer().listen(0,'127.0.0.1',()=>{const {port}=s.address();s.close(()=>r(port));});});};
+ // Another program may take a free port before the window does: then another one is asked for.
+ const onPort=async(done,said)=>{for(let n=1;;n++){const port=await free();await main.second('--automation-port='+port);try{return [port,await until(()=>done(port),said,n<5?4000:30000)];}catch(error){if(n===5)throw error;}}};
  try{
-  const port=await free();await main.second('--automation-port='+port);const info=await until(()=>main.channel()?.url&&main.channel(),'el canal');assert.equal(info.url,`http://127.0.0.1:${port}`);
+  const [port,info]=await onPort(()=>main.channel()?.url&&main.channel(),'el canal');assert.equal(info.url,`http://127.0.0.1:${port}`);
   const health=url=>fetch(url+'/health',{headers:{authorization:'Bearer '+info.token}}).then(r=>r.json(),()=>null);assert.equal((await health(info.url)).ok,true);
   // The same window, on the port that another one asks for.
-  const other=await free();await main.second('--automation-port='+other);assert.equal((await until(()=>health(`http://127.0.0.1:${other}`),'el otro puerto')).ok,true);assert.equal((await health(info.url)).ok,true);
+  const [,other]=await onPort(port=>health(`http://127.0.0.1:${port}`),'el otro puerto');assert.equal(other.ok,true);assert.equal((await health(info.url)).ok,true);
   const work=folder(),plan=path.join(work,'plan.json'),ticket=path.join(main.profile,'guion-4321.json');fs.writeFileSync(plan,JSON.stringify([{command:'no.existe'}]));
   await main.second(['--automation-script=plan.json'],{folder:work,ticket});const state=await until(()=>{const s=JSON.parse(fs.readFileSync(ticket,'utf8'));return s.done&&s;},'el guion');
   assert.equal(state.ok,false);assert.equal(state.pid,process.pid);assert.equal(state.target,path.join(work,'plan.resultado.json'));assert.equal(JSON.parse(fs.readFileSync(state.target,'utf8')).results.length,1);assert.equal(main.quits(),0,'la ventana sigue abierta');

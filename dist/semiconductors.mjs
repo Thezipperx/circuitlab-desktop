@@ -8,7 +8,7 @@
 export const BOLTZMANN_OVER_CHARGE=8.617333262e-5; // V/K
 export const thermalVoltage=(celsius=27)=>BOLTZMANN_OVER_CHARGE*(celsius+273.15);
 
-const GMIN=1e-12;
+export const GMIN=1e-12;
 const REFERENCE_KELVIN=300.15,BANDGAP=1.11,XTI=3;
 // SPICE temperature law. The forward drop falls about 2 mV/K because Is rises
 // much faster than the thermal voltage.
@@ -19,7 +19,8 @@ export function saturationAt(saturation,celsius=27,ideality=1){const kelvin=cels
 export const gainAt=(beta,celsius=27)=>celsius===27?beta:beta*((celsius+273.15)/REFERENCE_KELVIN)**1.5;
 export const channelAt=(channel,celsius=27)=>celsius===27?channel:{...channel,threshold:channel.threshold*(1-.0022*(celsius-27)),transconductance:channel.transconductance*((celsius+273.15)/REFERENCE_KELVIN)**-1.5};
 /** The breakdown of a zener: under 5 V it falls with heat, and over it, it rises about 1 mV/K for each volt. */
-export const breakdownAt=(voltage,celsius=27)=>celsius===27?voltage:voltage+(voltage-5)*1e-3*(celsius-27);
+export const breakdownSlope=voltage=>(voltage-5)*1e-3; // V/K
+export const breakdownAt=(voltage,celsius=27)=>celsius===27?voltage:voltage+breakdownSlope(voltage)*(celsius-27);
 
 // w such that w + ln(w) = x, i.e. the Wright omega function W(e^x). Evaluating
 // the Lambert solution in the log domain never overflows, however large x is.
@@ -40,24 +41,30 @@ function refineOmega(start,x){
  return w;
 }
 
+/** The current at which the voltage of a diode is given, and how much of it stands in its junction. The voltage is that of the
+ * terminals, so the ohmic drop is taken from it. Where the resistance would take a large part of it, as in the gate of a JFET,
+ * the voltage is that of a smaller current: otherwise nothing would be left for the junction, which would conduct both ways. */
+export function junctionAt(forwardVoltage,rs,referenceCurrent=.01){
+ const share=referenceCurrent*rs/forwardVoltage,reference=share>.25?referenceCurrent*(.25/share)**2:referenceCurrent;return {reference,junction:Math.max(.05,forwardVoltage-reference*rs)};
+}
+
+// A junction that holds more than some 30 V has a saturation current smaller than any number of the computer. Its logarithm is
+// one like any other, and it is all that the law needs.
+const TINY=1e-290,logOver=({saturation,log},scale)=>saturation>TINY?Math.log(saturation/scale):log-Math.log(scale);
+
 // Shockley diode with series resistance, solved in closed form:
 //   I = Is(exp((V - I Rs)/(n Vt)) - 1)
 //   I + Is = (n Vt / Rs) W((Is Rs / n Vt) exp((V + Is Rs) / n Vt))
 // The current is bounded by (V / Rs) at high bias, so the iteration needs no
 // voltage limiting and an overshooting Newton step cannot overflow.
 export function diodeParameters({forwardVoltage,referenceCurrent=.01,ideality=1.8,seriesResistance=.5,temperature=27,saturationCurrent=0,given=27}){
- const rs=Math.max(seriesResistance,1e-4),nvt=ideality*thermalVoltage(temperature);
- // Forward voltage is specified at the terminals, so subtract the ohmic drop. Where the resistance would
- // take a large part of it, as in the gate of a JFET, the voltage is that of a smaller current: otherwise
- // nothing would be left for the junction, which would conduct both ways.
- const share=referenceCurrent*rs/forwardVoltage,reference=share>.25?referenceCurrent*(.25/share)**2:referenceCurrent;
- const junction=Math.max(.05,forwardVoltage-reference*rs);
+ const rs=Math.max(seriesResistance,1e-4),nvt=ideality*thermalVoltage(temperature),{reference,junction}=junctionAt(forwardVoltage,rs,referenceCurrent);
  // `given` is the temperature at which the voltage is known.
- const base=saturationCurrent>0?saturationCurrent:reference/Math.expm1(junction/(ideality*thermalVoltage(given)));
- return {saturation:given===temperature?base:saturationAt(base,temperature,ideality),nvt,rs};
+ const turns=junction/(ideality*thermalVoltage(given)),base=saturationCurrent>0?saturationCurrent:reference/Math.expm1(turns),saturation=given===temperature?base:saturationAt(base,temperature,ideality);
+ return {saturation,nvt,rs,...(saturation>TINY?{}:{log:Math.log(reference)-turns+(given===temperature?0:Math.log(saturationAt(1,temperature,ideality)))})};
 }
-function junctionLaw(voltage,{saturation,nvt},rs){
- const scale=nvt/rs,argument=Math.log(saturation/scale)+(voltage+saturation*rs)/nvt,w=wrightOmega(argument);
+function junctionLaw(voltage,model,rs){
+ const {saturation,nvt}=model,scale=nvt/rs,argument=logOver(model,scale)+(voltage+saturation*rs)/nvt,w=wrightOmega(argument);
  return {current:scale*w-saturation,conductance:w/(rs*(1+w))};
 }
 export function diodeEvaluate(voltage,model){
@@ -72,8 +79,8 @@ export function diodeEvaluate(voltage,model){
 // What does not change from one voltage to the next is worked out beforehand and kept in a stretch of `laws` that
 // starts at `at`; the answer goes to `out`: current, conductance and, with charge, the current of the junction.
 export const LAW=12;
-export function setLaw(laws,at,{saturation,nvt,rs}){
- const scale=nvt/rs;laws[at]=scale;laws[at+1]=Math.log(saturation/scale);laws[at+2]=saturation*rs;laws[at+3]=nvt;laws[at+4]=rs;laws[at+5]=saturation;
+export function setLaw(laws,at,model){
+ const {saturation,nvt,rs}=model,scale=nvt/rs;laws[at]=scale;laws[at+1]=logOver(model,scale);laws[at+2]=saturation*rs;laws[at+3]=nvt;laws[at+4]=rs;laws[at+5]=saturation;
 }
 export function diodeInto(out,laws,at,voltage){
  const w=wrightOmega(laws[at+1]+(voltage+laws[at+2])/laws[at+3]);
@@ -83,7 +90,7 @@ export function diodeInto(out,laws,at,voltage){
 export function setCharge(laws,at,transit,alpha,beta){
  // Next to an edge the step is tiny and both terms are huge: the leakage stays out of the product.
  const grow=1+alpha*transit,longer=laws[at+4]*grow,scale=laws[at+3]/longer;
- laws[at+6]=scale;laws[at+7]=Math.log(laws[at+5]/scale);laws[at+8]=laws[at+5]*longer;laws[at+9]=longer;laws[at+10]=grow;laws[at+11]=beta*transit;
+ laws[at+6]=scale;laws[at+7]=laws[at+5]>TINY?Math.log(laws[at+5]/scale):laws[at+1]+Math.log(laws[at]/scale);laws[at+8]=laws[at+5]*longer;laws[at+9]=longer;laws[at+10]=grow;laws[at+11]=beta*transit;
 }
 export function chargedInto(out,laws,at,voltage){
  const grow=laws[at+10],held=laws[at+11],w=wrightOmega(laws[at+7]+(voltage-laws[at+4]*held+laws[at+8])/laws[at+3]),junction=laws[at+6]*w-laws[at+5];
@@ -163,6 +170,16 @@ export function mosEvaluate(vgs,vds,{threshold=2,transconductance=.1,lambda=.01}
  // Id(vgs,vds) = -I(vgs-vds,-vds), so the chain rule swaps these derivatives.
  return {current:-current,dVgs:-gm,dVds:gm+gds,region:overdrive<=0?'corte':effectiveVds<overdrive?'triodo':'saturación'};
 }
+
+/** The junction of a diode forwards, at a temperature: the three numbers that it has, or those of its voltage at 10 mA. `rs` is its
+ * resistance when it does not say another. A zener without numbers of its own has the junction of any silicon diode. */
+export const forwardLaw=(c,rs=.5,temperature=27)=>diodeParameters({forwardVoltage:c.type==='zener'?.7:c.value,seriesResistance:rs,temperature,...(diodeFamilies[c.type]||diodeFamilies.generic),...(c.saturationCurrent>0?{saturationCurrent:c.saturationCurrent,ideality:c.ideality||1.8,seriesResistance:c.seriesResistance||rs}:{})});
+/** That of a zener backwards: its voltage is known at each temperature. */
+export const reverseLaw=(c,rs=.5,temperature=27)=>diodeParameters({forwardVoltage:breakdownAt(c.value,temperature),seriesResistance:rs,temperature,given:temperature,...diodeFamilies.zener});
+
+/** The numbers of a bipolar transistor and of a MOSFET at a temperature. */
+export const bipolarLaw=(c,temperature=27)=>({betaForward:gainAt(c.value,temperature),saturation:saturationAt(c.saturationCurrent??1e-14,temperature),betaReverse:c.reverseBeta??1,early:c.earlyVoltage??100,vt:thermalVoltage(temperature)});
+export const channelLaw=(c,temperature=27)=>channelAt({threshold:Math.abs(c.value),transconductance:c.transconductance??.1,lambda:c.lambda??.01},temperature);
 
 // Reference point of each diode family. The catalog value stays the forward
 // voltage at this current, so existing parameters keep their meaning.

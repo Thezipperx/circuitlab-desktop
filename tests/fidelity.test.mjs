@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {editor} from './assistant-fixture.mjs';
 import {buildProject} from '../dist/circuit-builder.mjs';
 import {simulate} from '../dist/engine.mjs';
-import {runAnalysis,availableOutputs} from '../dist/analysis.mjs';
+import {runAnalysis,availableOutputs,planAnalysis} from '../dist/analysis.mjs';
 import {fidelityLevels,levelOf,typicalPart,withFidelity} from '../dist/fidelity.mjs';
 import {normalizeSimulation} from '../dist/settings.mjs';
 import {validateProject} from '../dist/project.mjs';
@@ -69,4 +69,50 @@ test('los cables sin medidas cuentan solo en el nivel que lo pide, y los medidos
 test('un asistente ve y cambia cómo se calcula',async()=>{
  const x=editor('component-diode');assert.equal((await x.run('simulation.settings')).fidelity,'standard');const s=await x.run('simulation.settings',{fidelity:'detailed',temperature:'60'});assert.deepEqual([s.fidelity,s.temperature,s.typical,s.heating,s.accuracy],['detailed',60,true,true,'fine']);assert.equal(x.state.project.simulation.accuracy,'fine');assert.equal((await x.run('simulation.settings',{heating:false})).fidelity,'custom');
  for(const [args,said]of [[{fidelity:'alta'},/ideal, standard, detailed, full/],[{accuracy:3},/accuracy debe ser/],[{typical:'no'},/true o false/],[{temperature:900},/entre -55 y 175/]])assert.match(await x.refuse('simulation.settings',args),said);
+});
+test('un zener conduce a su tensión, también uno de cientos de volts',()=>{
+ // The saturation current of a junction of more than some 33 V is smaller than any number of the computer.
+ for(const value of [5.1,30,36,47,100,400])for(const temperature of [-40,27,127]){
+  const p=P([{type:'dc',ref:'V1',value:value*1.5,pins:['A','GND']},{type:'resistor',value:value*50,pins:['A','B']},{type:'zener',ref:'D1',value,pins:['GND','B']}]),wanted=value+(value-5)*1e-3*(temperature-27);near(-simulate(p,{...app,mode:'dc',temperature}).readings[id(p,'D1')].voltage,wanted,.004,`${value} V a ${temperature} °C:`);
+  const slow=simulate({...p,components:p.components.map(c=>c.ref==='D1'?{...c,transitTime:2e-8,junctionCapacitance:1e-10}:c)},{...app,mode:'transient',duration:1e-3,steps:20,temperature});near(-slow.readings[id(p,'D1')].voltage,wanted,.004,'en el tiempo');
+ }
+ // As the LED of a lamp made of many in a row.
+ const lamp=P([{type:'current',value:.01,pins:['GND','A']},{type:'led',ref:'D1',value:48,pins:['A','GND']}]);near(simulate(lamp,{...app,mode:'dc'}).readings[id(lamp,'D1')].voltage,48,1e-4);
+});
+test('un zener con datos propios de su unión los usa al conducir hacia adelante',()=>{
+ const of=more=>{const p=P([{type:'current',value:.01,pins:['GND','A']},{type:'zener',ref:'D1',value:40,pins:['A','GND'],...more}]);return simulate(p,{...app,mode:'dc'}).readings[id(p,'D1')].voltage;};near(of({}),.7,1e-4);near(of({saturationCurrent:3.9e-7,ideality:1.05,seriesResistance:.1}),1.05*.0258649*Math.log(.01/3.9e-7+1)+.001,1e-4);
+});
+/** An assistant with a circuit made of words, at a level. */
+const at=async(parts,settings)=>{const x=editor(null);await x.run('project.build',{parts});if(settings)await x.run('simulation.settings',settings);return x;},curve=(r,k=0)=>r.panels[0].traces[k].y;
+test('cada terminal se mide en su lugar cuando todos los cables cuentan (issue 49)',async()=>{
+ const x=await at([{ref:'V1',type:'dc',value:.4,pins:['A','GND']},{ref:'R1',type:'resistor',value:1,pins:['A','GND']}],{fidelity:'full'}),op=await x.run('simulation.analyze',{type:'op'}),rest=Object.fromEntries(op.nets.map(n=>[n.label,n.voltage])),names=['V(A)','V(R1.1)','V(R1.2)','V(R1)'];near(rest['V(R1.1)'],.393785,1e-5);
+ const dc=await x.run('simulation.analyze',{type:'dc',target:'V1.value',start:.2,stop:.4,points:2,signals:names}),end=k=>curve(dc,k).at(-1);for(const k of [0,1,2])near(end(k),rest[names[k]],1e-6,names[k]);near(end(3),rest['V(R1.1)']-rest['V(R1.2)'],1e-5);
+ // The same in the other analyses, in a capture, and between two terminals.
+ near(curve(await x.run('simulation.analyze',{type:'parameter',target:'V1.value',values:[.4],analysis:{type:'dc'},signals:['V(R1.1)']}))[0],rest['V(R1.1)'],1e-6);const ac=await x.run('simulation.analyze',{type:'ac',source:'V1',start:10,stop:20,points:2,signals:['V(A)','V(R1.1)']});near(10**((curve(ac,1)[0]-curve(ac,0)[0])/20),rest['V(R1.1)']/rest['V(A)'],1e-5);
+ for(const mode of ['dc','transient']){const r=await x.run('simulation.run',{mode,duration:.001,steps:20,signals:['V(A)','V(R1.1)','V(R1.2)','V(R1.1,R1.2)']}),v=r.signals.map(s=>s.value??s.final);near(v[0],rest['V(A)'],1e-5,mode);near(v[1],rest['V(R1.1)'],1e-5,mode);near(v[2],rest['V(R1.2)'],1e-4,mode);near(v[3],v[1]-v[2],1e-4,mode);}
+ const seen=await x.run('simulation.analyze',{type:'thevenin',positive:'R1.1',exclude:'R1'});near(seen.voltage,.4,1e-4);assert.ok(seen.resistance>.001&&seen.resistance<.02,`${seen.resistance}`);
+ // With ideal wires a terminal that is grounded is at zero, and nothing else changes.
+ await x.run('simulation.settings',{fidelity:'standard'});const plain=await x.run('simulation.analyze',{type:'dc',target:'V1.value',start:.2,stop:.4,points:2,signals:names});assert.deepEqual([0,1,2,3].map(k=>curve(plain,k).at(-1)),[.4,.4,0,.4]);
+ const {project}=x.state;assert.deepEqual(availableOutputs(project,{cables:'all'}).filter(o=>o.kind==='node').map(o=>o.label),['V(A)','V(V1.2)','V(R1.1)','V(R1.2)']);const [a]=availableOutputs(project);assert.equal(project.components.find(c=>c.id===a.component).type,'netlabel','una red con etiqueta se mide en ella');
+});
+test('en un barrido, los defectos comunes van con cada valor (issue 50)',async()=>{
+ const x=await at([{ref:'V1',type:'dc',value:.1,pins:['A','GND']},{ref:'L1',type:'inductor',value:.001,pins:['A','GND']}],{fidelity:'detailed'}),ask={target:'L1.value',signals:['I(L1)']};curve(await x.run('simulation.analyze',{type:'parameter',...ask,values:[.001,.002,.003],analysis:{type:'dc'}})).forEach((i,k)=>near(i,.1/(k+1),1e-5));
+ curve(await x.run('simulation.analyze',{type:'dc',...ask,start:.001,stop:.003,points:3})).forEach((i,k)=>near(i,.1/(k+1),1e-5));const [row]=(await x.run('simulation.analyze',{type:'sensitivity',signals:['I(L1)']})).table.rows;assert.equal(row[3],'-1.000','diez por ciento más de bobina, diez por ciento menos de corriente');
+ // Each value gives what a circuit with it gives, in frequency too and in pieces.
+ const y=await at([{ref:'V1',type:'dc',value:1,pins:['A','GND']},{ref:'R1',type:'resistor',value:10,pins:['A','B']},{ref:'C1',type:'electrolytic',value:1e-4,pins:['B','GND']}],{fidelity:'detailed'}),{project:p}=y.state,outputs=availableOutputs(p).filter(o=>o.label==='V(B)'),analysis={type:'ac',source:id(p,'V1'),start:1,stop:1e5,points:11},simulation={semiconductors:'physical',typical:true},request={type:'parameter',target:{component:id(p,'C1'),property:'value'},values:[1e-5,1e-3],analysis,outputs,simulation},whole=runAnalysis(p,request);
+ [1e-5,1e-3].forEach((value,k)=>assert.deepEqual(curve(whole,k),curve(runAnalysis({...p,components:p.components.map(c=>c.ref==='C1'?{...c,value}:c)},{...analysis,outputs,simulation}))));const plan=planAnalysis(p,request);assert.deepEqual(plan.finish([plan.run(0),plan.run(1)]).panels,whole.panels);
+});
+test('la respuesta de un diodo caliente es la de uno a esa temperatura, con la carga detrás de su resistencia (issue 51)',async()=>{
+ const parts=[{type:'current',ref:'I1',value:.5,pins:['GND','A']},{type:'diode',ref:'D1',value:.8,pins:['A','GND']}],ask={type:'ac',start:1e3,stop:1e9,points:13,source:'I1',signals:['V(A)']},hot=await (await at(parts,{fidelity:'detailed',temperature:27})).run('simulation.analyze',ask),same=await (await at(parts,{fidelity:'detailed',heating:false,temperature:100.3371020118301})).run('simulation.analyze',ask);
+ curve(hot).forEach((v,k)=>near(v,curve(same)[k],1e-4,`${hot.panels[0].x[k]} Hz`));near(10**(curve(hot).at(-1)/20),.5,.01,'a frecuencias altas queda su resistencia');
+ // What it says at a frequency is what the time domain does with a small wave.
+ const p=P([{type:'isource',ref:'I1',value:1e-3,offset:.05,waveform:0,frequency:2e5,pins:['GND','A']},{type:'diode',ref:'D1',value:.7,pins:['A','GND']}]);p.components.find(c=>c.ref==='D1').transitTime=1e-6;const r=simulate(p,{...app,mode:'transient',duration:4e-5,steps:2000,initialConditions:'op',accuracy:'fine'}),half=rows(r).filter(s=>s.time>=2e-5).map(s=>s.readings[id(p,'D1')].voltage),out=availableOutputs(p).filter(o=>o.label==='V(A)'),z=curve(runAnalysis(p,{type:'ac',source:id(p,'I1'),start:2e5,stop:2.1e5,points:2,outputs:out,simulation:{semiconductors:'physical'}}))[0];near((Math.max(...half)-Math.min(...half))/2/1e-3,10**(z/20),.01);
+});
+test('el ruido de cada pieza es el de su temperatura y el de la resistencia que tiene ahí (issue 52)',async()=>{
+ const k=1.380649e-23,noise=async(parts,settings,signal='V(A)')=>curve(await (await at(parts,settings)).run('simulation.analyze',{type:'noise',source:'I1',start:1000,stop:2000,points:2,signals:[signal]}))[0],I={type:'current',ref:'I1',value:.001,pins:['A','GND']},R=more=>({type:'resistor',ref:'R1',pins:['A','GND'],...more});
+ const warm=await noise([I,R({value:1000,temperatureCoefficient:10000})],{temperature:127});near(warm,await noise([I,R({value:2000})],{temperature:127}),1e-6);near(warm,Math.sqrt(4*k*400.15*2000),1e-5);
+ // A thermistor is at the temperature that it measures, whatever that of the rest.
+ near(await noise([I,{type:'thermistor',value:1e4,temperature:25,pins:['A','GND']}],{temperature:100}),Math.sqrt(4*k*298.15*1e4),1e-5);
+ // A conducting diode: the noise of its junction is behind its resistance, that has its own.
+ const J={...I,value:.5,pins:['GND','A']},D={type:'diode',value:.8,ratings:{maxCurrent:5,maxPower:5},pins:['A','GND']},nvt=1.8*8.617333262e-5*300.15,g=.5/nvt;near(await noise([J,D]),Math.sqrt(2*1.602176634e-19*.5/g**2+4*k*300.15*.5),1e-3);
 });

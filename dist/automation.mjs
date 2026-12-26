@@ -8,10 +8,10 @@ import {netlist,leftOut} from './spice-export.mjs';
 import {idealWires,validateCable,cableModel,defaultTrack,trackLimit,TRACK} from './cables.mjs';
 import {readLength,readSmall} from './cable-ui.mjs';
 import {boardNotes} from './board-link.mjs';
-import {strength,LIMITS} from './emission.mjs';
+import {strength,lowest,LIMITS} from './emission.mjs';
 import {adviseCircuit} from './part-advice.mjs';
 import {samplingPlan} from './sampling.mjs';
-import {sweepTargets,stimulusSources,runAnalysis} from './analysis.mjs';
+import {sweepTargets,stimulusSources,runAnalysis,realTopology} from './analysis.mjs';
 import {validateProject} from './project.mjs';
 import {normalizeSimulation} from './settings.mjs';
 import {parseValue} from './catalog.mjs';
@@ -189,14 +189,14 @@ define('board.describe',{summary:'La placa de KiCad del circuito y, si está sim
   return {board:b.name,layers:b.layers.map(l=>l.name),size:[span(xs),span(ys)],thickness:b.thickness,tracks:b.tracks.length,vias:b.vias.length,parts:known.parts,...(known.capture?{overloaded:known.capture.heat.over.length,mostLoaded:tracks,frequencies:known.capture.lines.slice(0,8).map(l=>({frequency:tidy(l.frequency),current:tidy(l.through[0]?.current||0),through:l.through[0]?.name}))}:{note:'Simulá el circuito en el tiempo para saber qué lleva cada pista.'})};
  }});
 define('board.wires',{summary:'Los cables del esquema toman la medida de sus pistas en la placa: largo, ancho y lo más angosto. Se puede deshacer.',ui:'Panel inferior → Placa → Medidas a los cables',params:{fast:'true: también su inductancia y su capacidad; el cálculo es más lento · opcional'},
- run:async({fast}={})=>{flag(fast,'fast');const session=pcbOf(),{wires,report}=await session.ask('wires',{project:current(),fast:fast?1:0});if(wires)edit(p=>{p.wires=wires;});return {wires:report.wires||0,nets:report.nets||0,notes:boardNotes(report)};}});
+ run:async({fast}={})=>{flag(fast,'fast');const session=pcbOf(),{wires,report}=await session.take(null,{fast:fast?1:0});if(wires)edit(p=>{p.wires=wires;});return {wires:report.wires||0,nets:report.nets||0,notes:boardNotes(report)};}});
 define('board.load',{summary:'Pone en el circuito una placa de KiCad ya leída, y sus medidas en los cables. Para leerla de su archivo, board.open.',ui:'Panel inferior → Placa → Actualizar',params:{name:'nombre del archivo',text:'el texto del .kicad_pcb'},
- run:async({name='',text}={})=>{if(typeof text!=='string')fail('Falta text.');if(!page().board)fail('Esta ventana no puede leer placas.');const {board,wires,report}=await page().board.link.read({name:String(name),text},current());page().board.put(board);if(wires)edit(p=>{p.wires=wires;});return {board:board.name,tracks:board.tracks.length,wires:report.wires||0,notes:boardNotes(report)};}});
+ run:async({name='',text}={})=>{if(typeof text!=='string')fail('Falta text.');if(!page().board)fail('Esta ventana no puede leer placas.');const {board,wires,report}=await page().board.take({name:String(name),text});page().board.put(board);if(wires)edit(p=>{p.wires=wires;});return {board:board.name,tracks:board.tracks.length,wires:report.wires||0,notes:boardNotes(report)};}});
 define('board.field',{summary:'Campo magnético sobre la placa con las corrientes de la última simulación: dónde es mayor, o en un punto, y qué piezas y redes lo producen.',ui:'Panel inferior → Placa → Campo magnético',params:{x:'mm, como en KiCad · opcional; sin x ni y, donde es mayor',y:'mm · opcional',height:'mm sobre la placa · por defecto 5',side:'top | bottom',frequency:'Hz; 0 es la corriente continua · por defecto la más fuerte'},
  run:async({x,y,height=5,side='top',frequency}={})=>{
   if(!['top','bottom'].includes(side))fail('side debe ser top o bottom.');if((x===undefined)!==(y===undefined))fail('Un punto lleva x e y.');const h=num(height,'height',{min:.5,max:1000}),{session,known}=await simulatedBoard(),f=frequency===undefined?known.capture.lines[0]?.frequency??0:num(frequency,'frequency',{min:0,max:1e9});let at=x===undefined?null:{x:num(x,'x'),y:num(y,'y')};
   let near=null;if(!at){const nx=80,ny=60,{map,frame}=await session.ask('map',{frequency:f,view:side,h,nx,ny});near=[(frame.x1-frame.x0)/nx,(frame.y1-frame.y0)/ny];let best=0,most=-1;for(let i=0;i<nx*ny;i++){const v=strength(map.subarray(i*6,i*6+6));if(v>most){most=v;best=i;}}at={x:frame.x0+(frame.x1-frame.x0)*(best%nx+.5)/nx,y:frame.y0+(frame.y1-frame.y0)*(Math.floor(best/nx)+.5)/ny};}
-  const {field,from,...place}=await session.ask('share',{...at,h,frequency:f,view:side,near});return {frequency:tidy(f),x:tidy(place.x),y:tidy(place.y),height:h,side,field:tidy(field),unit:'T',from:from.map(s=>({name:s.name,share:tidy(s.share)}))};
+  const {field,from,...place}=await session.ask('share',{...at,h,frequency:f,view:side,near});const [start,end]=known.capture.window,least=lowest(end-start);return {frequency:tidy(f),x:tidy(place.x),y:tidy(place.y),height:h,side,field:tidy(field),unit:'T',from:from.map(s=>({name:s.name,share:tidy(s.share)})),...(f>0&&f<least?{note:`De la captura se miran ${tidy(end-start,3)} s, que no alcanzan para separar ${tidy(f,3)} Hz de lo que cambia despacio: desde ${tidy(least,3)} Hz sí. Con una duration más larga se llega más abajo.`}:{})};
  }});
 define('board.emission',{summary:'Qué irradia la placa, medido como en un ensayo: sus rayas más fuertes junto a un límite y las piezas por las que pasa la peor. No incluye los cables que se conecten a la placa.',ui:'Panel inferior → Placa → Emisión radiada',params:{limit:Object.entries(LIMITS).map(([k,l])=>k+': '+l.name).join(' · '),edge:'s, el flanco más rápido de las piezas reales · por defecto 5e-9',lines:'cantidad de rayas · por defecto 10'},
  run:async({limit='fcc',edge=5e-9,lines=10}={})=>{
@@ -217,10 +217,10 @@ define('simulation.settings',{summary:'Cómo se calcula: el nivel de fidelidad y
   if(Object.keys(changes).length){if(page().settings)page().settings(changes);else page().replace({...p,simulation:normalizeSimulation({...p.simulation,...changes})});}
   const s=normalizeSimulation((page().document?.()??current()).simulation||{});return {fidelity:levelOf(s),temperature:s.temperature,...Object.fromEntries([...Object.keys(CHOICES),...FLAGS].map(key=>[key,s[key]]))};
  }});
-/** The signals asked for, or the ones that the oscilloscope shows. */
-function chosen(project,names){
- if(names!==undefined)return findSignals(project,list(names,'signals'));const shown=(page().shown?.()||[]).filter(Boolean);
- if(shown.length)return findSignals(project,shown);const {nets}=listSignals(project),named=nets.filter(n=>!n.includes('.'));return findSignals(project,(named.length?named:nets).slice(0,4).map(n=>`V(${n})`));
+/** The signals asked for, or the ones that the oscilloscope shows, in the circuit that is calculated or in the one of a capture. */
+function chosen(project,names,top=realTopology(project,engineOptions(project))){
+ if(names!==undefined)return findSignals(project,list(names,'signals'),top);const shown=(page().shown?.()||[]).filter(Boolean);
+ if(shown.length)return findSignals(project,shown,top);const {nets}=listSignals(project),named=nets.filter(n=>!n.includes('.'));return findSignals(project,(named.length?named:nets).slice(0,4).map(n=>`V(${n})`),top);
 }
 const asked=args=>({refs:list(args.refs,'refs'),points:args.points===undefined?0:whole(args.points,'points',{min:2,max:4000}),from:args.from===undefined?undefined:num(args.from,'from',{min:0}),to:args.to===undefined?undefined:num(args.to,'to',{min:0})});
 let running=null,lastSignals;
@@ -247,11 +247,11 @@ define('simulation.run',{summary:'Simula el circuito en la ventana y mide las se
 define('simulation.result',{summary:'Mide otra vez sobre la última simulación, sin repetirla: otras señales, otro tramo o más puntos. Si hay un cálculo en curso, lo espera.',ui:'Osciloscopio y Mediciones',params:{...measuring,wait:'segundos que se espera · por defecto 45'},
  run:async(args={})=>{
   const late=await settle(args.wait);if(late)return late;const failure=page().failure?.();const result=page().result?.();if(!result)fail(failure||(lastSignals?'El circuito cambió desde la última simulación: pedí simulation.run otra vez.':'Todavía no hay una simulación de este circuito: hacela con simulation.run.'));
-  const p=current(),names=list(args.signals,'signals')??(lastSignals?.length?lastSignals:undefined);let signals;try{signals=names?findSignals(p,names,result.topology):chosen(p);}catch(error){if(args.signals)throw error;signals=chosen(p);}
+  const p=current(),names=list(args.signals,'signals')??(lastSignals?.length?lastSignals:undefined);let signals;try{signals=chosen(p,names,result.topology);}catch(error){if(args.signals)throw error;signals=chosen(p,undefined,result.topology);}
   return report(p,result,{signals,...asked(args)});
  }});
 define('simulation.table',{summary:'Las muestras de la última simulación como tabla CSV. Es larga: para guardarla en un archivo, file.export.',ui:'Osciloscopio → Guardar estas señales (CSV)',params:{signals:'señales · por defecto, las del osciloscopio',format:'csv'},
- run:({signals:names}={})=>{const p=current(),result=page().result?.()||fail('Primero simulá el circuito con simulation.run.'),signals=names?findSignals(p,list(names,'signals'),result.topology):chosen(p),quote=s=>'"'+String(s).replaceAll('"','""')+'"';
+ run:({signals:names}={})=>{const p=current(),result=page().result?.()||fail('Primero simulá el circuito con simulation.run.'),signals=chosen(p,names,result.topology),quote=s=>'"'+String(s).replaceAll('"','""')+'"';
   return {text:[['tiempo_s',...signals.map(s=>s.name+' ['+s.unit+']')].map(quote).join(','),...result.series.filter(r=>!r.synthetic).map(r=>[r.time,...signals.map(s=>valueAt(s,r))].join(','))].join('\n')};}});
 define('simulation.cancel',{summary:'Corta el cálculo en curso.',ui:'Cancelar, en el avance del cálculo',run:()=>{const was=!!running;page().cancel?.();running=null;return {cancelled:was};}});
 define('simulation.live',{summary:'Pone el circuito a andar en vivo, o lo pausa. La ventana lo muestra mientras avanza.',ui:'Simular, con Reproducción en vivo',params:{on:'true o false'},run:({on=true}={})=>{flag(on,'on');if(!page().live)fail('El editor no puede mostrar el circuito en vivo.');page().live(!!on);return {live:!!on};}});
@@ -287,11 +287,16 @@ function request(p,args,inner=false){
  if(target!==undefined){const m=/^([^.]+)\.(\w+)$/.exec(target),found=sweepTargets(p).find(t=>m?p.components.find(c=>c.id===t.component)?.ref===m[1]&&t.property===m[2]:target==='temperatura'&&!p.components.some(c=>c.id===t.component));out.target=found?{component:found.component,property:found.property}:fail(`No se puede barrer ${target}. Usá schematic.signals para ver la lista.`);}
  if(analysis!==undefined)out.analysis=request(p,analysis,true);if(inner)return out;
  const outputs=list=>list.map(s=>s.output&&s.output.allowed!==false?s.output:fail(`En un análisis no se puede medir ${s.name}: usá V(red), V(R1) o I(R1).`));
- if(args.type==='thevenin'){const one=name=>outputs(findSignals(p,[name??fail('Falta positive.')]))[0];out.positive=one(positive);if(negative!==undefined&&!/^(?:0|gnd)$/i.test(negative))out.negative=one(negative);if(exclude!==undefined)out.exclude=byRef(p,exclude).id;}
+ if(args.type==='thevenin'){
+  if(exclude!==undefined)out.exclude=byRef(p,exclude).id;
+  // The part that is taken away cannot say where its net is: another one that is joined to it does.
+  const one=name=>{const [o]=outputs(chosen(p,[name??fail('Falta positive.')]));if(!out.exclude||o.component!==out.exclude)return o;const top=topology(idealWires(p)),node=top.cp[o.component][o.terminal],near=[...p.components].sort((a,b)=>(b.type==='netlabel')-(a.type==='netlabel')).find(c=>c.id!==o.component&&c.type!=='note'&&top.cp[c.id].includes(node));return near?{...o,component:near.id,terminal:top.cp[near.id].indexOf(node)}:o;};
+  out.positive=one(positive);if(negative!==undefined&&!/^(?:0|gnd)$/i.test(negative))out.negative=one(negative);
+ }
  else if(args.type!=='op'){
   out.outputs=outputs(chosen(p,names));
   // The source that drives the analysis says nothing of the circuit: its own voltage is only an answer if it is asked for.
-  if(names===undefined&&out.source){const top=topology(p),drive=top.cp[out.source],others=out.outputs.filter(o=>o.kind==='node'?!drive.includes(o.node):o.component!==out.source);if(others.length)out.outputs=others;}
+  if(names===undefined&&out.source){const top=realTopology(p,out.simulation),drive=top.cp[out.source],others=out.outputs.filter(o=>o.kind==='node'?!drive.includes(o.node):o.component!==out.source);if(others.length)out.outputs=others;}
   out.output=out.outputs[0];
  }
  return out;

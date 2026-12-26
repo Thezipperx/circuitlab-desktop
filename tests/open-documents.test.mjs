@@ -9,13 +9,15 @@ import {DesktopSession} from '../dist/desktop-client.mjs';
 import {OpenDocuments} from '../dist/open-documents.mjs';
 import {StoredBoard} from '../dist/stored-board.mjs';
 import {loadExample} from '../dist/examples.mjs';
+import {readCopper} from '../dist/kicad/board.mjs';
+import {boardText} from './board-fixture.mjs';
 
 const plain=x=>JSON.parse(JSON.stringify(x)),named=(id,name,more={})=>({...plain(loadExample(id)),id:id+'-prueba',name,...more});
 /** The editor, the session and the desktop process together, with files on disk. */
 async function program({accept=()=>true,...options}={}){
  const main=await mainProcess(options),e=editor({project:named('rc','Inicial')}),notes=[],{ctx}=e;
  ctx.boards=new StoredBoard({storage:{getItem:()=>null,setItem(){},removeItem(){}}});
- const session=new DesktopSession({api:main.api,project:()=>ctx.project,document:()=>ctx.boards.attach(ctx.project),prepare:()=>true,load:p=>ctx.changeProject(p),notify:t=>notes.push(t),status(){},backup(){},confirmReplace:dirty=>!dirty||accept()});
+ const session=new DesktopSession({api:main.api,project:()=>ctx.project,document:()=>ctx.boards.attach(ctx.project),board:()=>ctx.boards.of(ctx.project.id),prepare:()=>true,load:p=>ctx.changeProject(p),notify:t=>notes.push(t),status(){},backup(){},confirmReplace:dirty=>!dirty||accept()});
  ctx.desktopSession=session;ctx.documents=new OpenDocuments({boards:ctx.boards,session:()=>session,entries:()=>[...ctx.undoStack,...ctx.redoStack]});await main.settle();
  const file=(name,project)=>{const f=path.join(main.profile,name);fs.writeFileSync(f,JSON.stringify(project));return f;},read=f=>JSON.parse(fs.readFileSync(f,'utf8'));
  const go=async(label,...answers)=>{main.answers.push(...answers);await main.press(label);},undo=()=>{ctx.$('undo-btn').onclick();return main.settle();},redo=()=>{ctx.$('redo-btn').onclick();return main.settle();},change=name=>{ctx.snapshot();ctx.project.name=name;session.changed();};
@@ -69,4 +71,10 @@ test('el historial olvida los circuitos a los que ya no puede volver',()=>{
  const boards=new StoredBoard({storage:{getItem:()=>null,setItem(){},removeItem(){}}});let entries=[];const d=new OpenDocuments({boards,entries:()=>entries}),project={id:'a',name:'a'};
  for(let n=0;n<200;n++){entries.push(d.leave('a')(project));entries=entries.slice(-80);}assert.ok(d.known.size<=81,String(d.known.size));
  const step=d.step(entries.at(-1),project);assert.equal(step.crosses,true);assert.equal(step.next.$document,undefined);assert.deepEqual(step.next,project);
+});
+test('cada circuito recuerda si su placa está guardada, también al deshacer (issue 42)',async()=>{
+ const copper=name=>({copper:readCopper(boardText({parts:[['R1',5,10,0,[['1',0,0,1,1,'N']]]]}),name)}),p=await program(),A=p.file('A.circuitlab',named('rc','Circuito A')),B=p.file('B.circuitlab',named('divider','Circuito B')),put=name=>{p.ctx.boards.put(p.ctx.project.id,copper(name));p.session.changed();};
+ await p.go('Abrir…',A);assert.equal(p.session.dirty,false);put('una');assert.equal(p.session.dirty,true);await p.go('Guardar');assert.equal(p.session.dirty,false);assert.equal(p.read(A).pcb.copper.name,'una');put('otra');
+ await p.go('Abrir…',B);assert.equal(p.session.dirty,false);await p.undo();assert.equal(p.name(),'Circuito A');assert.equal(p.ctx.boards.copper(p.ctx.project.id).name,'otra');assert.equal(p.session.dirty,true,'su placa nueva no está en el archivo');
+ await p.go('Guardar');assert.equal(p.read(A).pcb.copper.name,'otra');assert.equal(p.session.dirty,false);await p.redo();assert.equal(p.name(),'Circuito B');assert.equal(p.session.dirty,false);
 });

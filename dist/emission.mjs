@@ -51,23 +51,28 @@ export const LIMITS={
 export const limitAt=(limit,f)=>limit.bands.find(([a,b])=>f>=a&&f<=b)?.[2]??null;
 
 // ---- From a capture to its frequencies ----
+/** The lowest frequency that a window of that many seconds tells apart from what does not change: two turns of it. */
+export const lowest=span=>2/span;
 /** What a signal made of straight stretches holds at a frequency, over a window that starts and ends softly: the size and the
  * phase of its cosine, or its mean at 0 Hz. The rows may be at any distance from each other: every stretch counts whole. */
 export function component(times,values,frequency,from,to){
  // Where w(t)·x(t) is taken as straight between rows, long stretches are divided so that the window is followed too.
- const span=to-from,step=span/64,omega=2*Math.PI*frequency;let re=0,im=0,total=0;const soft=t=>.5-.5*Math.cos(2*Math.PI*(t-from)/span),n=times.length;
+ const span=to-from,step=span/64,omega=2*Math.PI*frequency;let re=0,im=0,total=0,most=0,mean=0,flatRe=0,flatIm=0;const soft=t=>.5-.5*Math.cos(2*Math.PI*(t-from)/span),n=times.length;
  let i=0;while(i+1<n&&times[i+1]<=from)i++;
  for(;i+1<n&&times[i]<to;i++){
   const a=Math.max(from,times[i]),b=Math.min(to,times[i+1]),d=times[i+1]-times[i];if(!(b>a)||!(d>0))continue;const slope=(values[i+1]-values[i])/d,parts=Math.max(1,Math.ceil((b-a)/step));
   for(let p=0;p<parts;p++){
-   const t1=a+(b-a)*p/parts,t2=a+(b-a)*(p+1)/parts,h=t2-t1,w1=soft(t1),w2=soft(t2),y1=w1*(values[i]+slope*(t1-times[i])),y2=w2*(values[i]+slope*(t2-times[i]));total+=(w1+w2)/2*h;
-   if(!omega){re+=(y1+y2)/2*h;continue;}
+   const t1=a+(b-a)*p/parts,t2=a+(b-a)*(p+1)/parts,h=t2-t1,w1=soft(t1),w2=soft(t2),v1=values[i]+slope*(t1-times[i]),v2=values[i]+slope*(t2-times[i]),y1=w1*v1,y2=w2*v2;total+=(w1+w2)/2*h;mean+=(y1+y2)/2*h;most=Math.max(most,Math.abs(v1),Math.abs(v2));
+   if(!omega)continue;
    // The integral of a straight stretch by e^(-jωt), from its middle.
-   const m=(t1+t2)/2-from,x=omega*h/2,c=Math.cos(omega*m),s=Math.sin(omega*m),flat=Math.abs(x)<1e-3?1-x*x/6:Math.sin(x)/x,tilt=Math.abs(x)<1e-2?x/3*(1-x*x/10):(Math.sin(x)/x-Math.cos(x))/x,mean=(y1+y2)/2*h*flat,odd=(y2-y1)/2*h*tilt;
-   re+=mean*c-odd*s;im+=-mean*s-odd*c;
+   const m=(t1+t2)/2-from,x=omega*h/2,c=Math.cos(omega*m),s=Math.sin(omega*m),flat=Math.abs(x)<1e-3?1-x*x/6:Math.sin(x)/x,tilt=Math.abs(x)<1e-2?x/3*(1-x*x/10):(Math.sin(x)/x-Math.cos(x))/x,even=(y1+y2)/2*h*flat,odd=(y2-y1)/2*h*tilt,ones=(w1+w2)/2*h*flat,rise=(w2-w1)/2*h*tilt;
+   re+=even*c-odd*s;im+=-even*s-odd*c;flatRe+=ones*c-rise*s;flatIm+=-ones*s-rise*c;
   }
  }
- const scale=total?(omega?2:1)/total:0;return [re*scale,im*scale];
+ if(!total)return [0,0];if(!omega)return [mean/total,0];
+ // The window has some of every frequency close to zero, and what does not change shows up there times its mean: that goes away.
+ // What is left of taking one large number from another one is nothing.
+ const level=mean/total,a=2/total*(re-level*flatRe),b=2/total*(im-level*flatIm);return Math.hypot(a,b)<=1e-13*most?[0,0]:[a,b];
 }
 /** The transform of a list whose length is a power of two, in place. */
 export function transform(re,im){

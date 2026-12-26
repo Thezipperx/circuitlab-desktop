@@ -2,16 +2,19 @@
 // SPICE has no equivalent for is written as a comment that says so.
 import {byType} from './catalog.mjs';
 import {topology} from './engine.mjs';
-import {resistance} from './controls.mjs';
+import {resistance,resistanceAt} from './controls.mjs';
 import {withCables} from './cables.mjs';
+import {withFidelity} from './fidelity.mjs';
+import {normalizeSimulation} from './settings.mjs';
+import {ratingsOf} from './ratings.mjs';
 import {share} from './flat-circuit.mjs';
-import {diodeParameters,diodeFamilies} from './semiconductors.mjs';
+import {diodeFamilies,gainAt,breakdownSlope,junctionAt,forwardLaw,channelLaw} from './semiconductors.mjs';
 import {parseExpression} from './expression.mjs';
 import {writeSource} from './spice-waves.mjs';
 
 const letters={R:['resistor','ldr','thermistor','fuse','lamp','switch','button','pot'],C:['capacitor','electrolytic'],L:['inductor'],V:['dc','battery','logic','ac','pulse','clock','ammeter','funcgen','pwl'],I:['current','isource'],D:['diode','schottky','led','zener'],Q:['npn','pnp'],M:['nmos','pmos'],J:['jfet','pjfet'],X:['opamp'],E:['vcvs'],G:['vccs'],H:['ccvs'],F:['cccs'],B:['bsource'],S:['vswitch'],K:['transformer','transformer2']};
 const letterOf=new Map(Object.entries(letters).flatMap(([letter,types])=>types.map(type=>[type,letter])));
-const silent=['ground','probe','voltmeter','netlabel','note'],plain=text=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const CURVED=['diode','schottky','led','zener','npn','pnp','nmos','pmos'],silent=['ground','probe','voltmeter','netlabel','note'],plain=text=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 /** Names that SPICE does not confuse, which makes no difference between capital and small letters. */
 class Names{
  constructor(busy=[]){this.used=new Set(busy.map(n=>n.toLowerCase()));}
@@ -20,7 +23,7 @@ class Names{
 // An amplifier as it is calculated here: its gain, one pole, how fast it can move and how far. A charge that follows
 // the input, held between two limits. Opened again it is an amplifier, and not its pieces.
 export const OPAMP='CL_OPAMP';
-const opamp=[`.subckt ${OPAMP} p n o A=100000 RAIL=12 GBW=1000000 SLEW=1e15`,'B1 0 x I=1e-9*min(max(6.283185307*{GBW}*V(p,n),-{SLEW}),{SLEW})','R1 x 0 {A/(6.283185307e-9*GBW)}','C1 x 0 1n','V1 u 0 {RAIL}','V2 d 0 {-RAIL}','D1 x u CL_LIMIT','D2 d x CL_LIMIT','E1 o 0 x 0 1','.model CL_LIMIT D(IS=1e-12 N=0.01)','.ends'];
+const opamp=[`.subckt ${OPAMP} p n o A=100000 RAIL=12 GBW=1000000 SLEW=1e15`,'B1 0 x I=1e-9*min(max(6.283185307*{GBW}*V(p,n),-{SLEW}),{SLEW})','R1 x 0 {A/(6.283185307e-9*GBW)}','C1 x 0 1n','V1 u 0 {RAIL}','V2 d 0 {-RAIL}','D1 x u CL_LIMIT TEMP=27','D2 d x CL_LIMIT TEMP=27','E1 o 0 x 0 1','.model CL_LIMIT D(IS=1e-12 N=0.01)','.ends'];
 const order=(a,b)=>a<b?-1:a>b?1:0;
 /** The name of each part: its own if it starts with the letter that SPICE asks for, and that letter before it if not. */
 function identifiers(components){
@@ -51,18 +54,28 @@ export function spiceFormula(text,names){
  return write(parseExpression(text,Object.keys(names)).tree);
 }
 
+/** The circuit as it is calculated: with its real cables and, if the level of fidelity asks for them, the usual defects of its parts. */
+const calculated=(project,{typical,cables}=normalizeSimulation(project.simulation))=>withCables(withFidelity(project,{typical,cables}));
 /** The name that the netlist gives to each node of a circuit, by its number. */
-export const spiceNodes=project=>{const whole=withCables(project),top=topology(whole),{node}=nodeNames(whole,top);return top.nodes.map((_,i)=>node(i));};
+export const spiceNodes=project=>{const whole=calculated(project),top=topology(whole),{node}=nodeNames(whole,top);return top.nodes.map((_,i)=>node(i));};
 export function netlist(drawn){
- const project=withCables(drawn),top=topology(project),{ids,names,order:sorted}=identifiers(project.components),{node,names:nodes}=nodeNames(project,top),sim=drawn.simulation||{},time=sim.duration>0?sim.duration:.02;
- const lines=['* '+project.name.replace(/[\r\n]/g,' '),'* CircuitLab Studio'],models=new Names(),written=new Map(),missing=[];
+ const settings=normalizeSimulation(drawn.simulation),celsius=settings.temperature,project=calculated(drawn,settings),top=topology(project),{ids,names,order:sorted}=identifiers(project.components),{node,names:nodes}=nodeNames(project,top),sim=drawn.simulation||{},time=sim.duration>0?sim.duration:.02;
+ const lines=['* '+project.name.replace(/[\r\n]/g,' '),'* CircuitLab Studio'],models=new Names(),written=new Map(),missing=[],has=types=>project.components.some(c=>types.includes(c.type));
+ if(settings.semiconductors==='ideal'&&has(CURVED))lines.push('* El simulador los calcula como ideales, y acá los semiconductores van con sus curvas');
+ if(settings.heating&&has(CURVED))lines.push(`* Lo que se calientan los semiconductores no se exporta: van todos a ${celsius} °C`);
+ if(celsius!==27&&has(['nmos','pmos']))lines.push(`* El umbral y la transconductancia de cada MOSFET son los de ${celsius} °C, y TEMP=27 evita que se corrijan otra vez`);
  // Two parts share a model only when it says the same.
  const model=(name,text)=>{const base=name.replace(/\W/g,'_'),key=base.toLowerCase()+' '+text;if(!written.has(key))written.set(key,{name:models.claim(base),text});return written.get(key).name;};
  // The helpers of a part get their names after all the parts, so that none takes the name of one of them.
  const spare=new Map(sorted.map(c=>[c.id,{element:(prefix,tail)=>names.claim(prefix+ids.get(c.id)+tail),node:tail=>nodes.claim(ids.get(c.id)+tail)}]));
  const num=v=>String(Number(v.toPrecision(12)));let amplifiers=false;
  const said={
-  R:(c,id,[a,b,wiper],s)=>c.type==='pot'?[`${id} ${a} ${wiper} ${num(c.value*share(c))}`,`${s.element('R','_B')} ${wiper} ${b} ${num(c.value*(1-share(c)))}`]:[`${id} ${a} ${b} ${['switch','button'].includes(c.type)?c.value?1e-3:1e12:resistance(c)}`],
+  R(c,id,[a,b,wiper],s){
+   if(c.type==='pot')return [`${id} ${a} ${wiper} ${num(c.value*share(c))}`,`${s.element('R','_B')} ${wiper} ${b} ${num(c.value*(1-share(c)))}`];if(['switch','button'].includes(c.type))return [`${id} ${a} ${b} ${c.value?1e-3:1e12}`];
+   const slope=(c.temperatureCoefficient||0)*1e-6;if(!slope)return [`${id} ${a} ${b} ${resistance(c)}`];
+   // A coefficient that takes nearly all of it away gives another thing there, and even a negative resistance.
+   return 1+slope*(celsius-27)<.01?[`* ${id}: a ${celsius} °C su coeficiente de temperatura no le deja nada, y va el 1 % que usa el simulador`,`${id} ${a} ${b} ${num(resistanceAt(c,celsius))}`]:[`${id} ${a} ${b} ${resistance(c)} TC=${num(slope)}`];
+  },
   C(c,id,[a,b],s){const start=c.ic?` IC=${c.ic}`:'';if(!(c.esr>0))return [`${id} ${a} ${b} ${c.value}${start}`];const middle=s.node('_X');return [`${id} ${a} ${middle} ${c.value}${start}`,`${s.element('R','_ESR')} ${middle} ${b} ${c.esr}`];},
   L(c,id,[a,b],s){const wire=c.windingResistance>0,middle=wire?s.node('_X'):b;return [...(c.coreSaturation>0?[`* ${id}: el núcleo satura en ${c.coreSaturation} A, y eso no se exporta`]:[]),`${id} ${a} ${middle} ${c.value}${c.ic?` IC=${c.ic}`:''}`,...(wire?[`${s.element('R','_DCR')} ${middle} ${b} ${c.windingResistance}`]:[])];},
   V(c,id,at,s){
@@ -70,12 +83,17 @@ export function netlist(drawn){
   },
   I:(c,id,[p,n],s)=>c.type==='current'?[`${id} ${p} ${n} DC ${c.value}`]:source(c,id,p,n,s,'I'),
   D(c,id,[a,k]){
-   const family=diodeFamilies[c.type],own=c.saturationCurrent>0,ideality=(own?c.ideality:0)||family.ideality,rs=c.seriesResistance||.5,{saturation}=diodeParameters({forwardVoltage:c.type==='zener'?.7:c.value,seriesResistance:rs,...family,...(own?{saturationCurrent:c.saturationCurrent,ideality}:{})});
-   return [`${id} ${a} ${k} ${model('D_'+(c.part||c.type+'_'+c.value),`D(IS=${num(saturation)} N=${ideality} RS=${rs}${c.junctionCapacitance?' CJO='+c.junctionCapacitance:''}${c.transitTime?' TT='+c.transitTime:''}${c.type==='zener'?' BV='+c.value+' IBV=0.01':''})`)}`];
+   // The voltage of a zener has what its resistance takes at that current; that of SPICE is the one of the junction alone.
+   const zener=c.type==='zener',series=ratingsOf(c).onResistance||.5,{saturation,rs}=forwardLaw(c,series),ideality=c.saturationCurrent>0?c.ideality||1.8:diodeFamilies[c.type].ideality,back=zener&&junctionAt(c.value,series);
+   return [`${id} ${a} ${k} ${model('D_'+(c.part||c.type+'_'+c.value),`D(IS=${num(saturation)} N=${ideality} RS=${rs}${c.junctionCapacitance?' CJO='+c.junctionCapacitance:''}${c.transitTime?' TT='+c.transitTime:''}${zener?` BV=${num(back.junction)} IBV=${num(back.reference)}${ideality===1.8?'':' NBV=1.8'}${celsius===27?'':` TCV=${num(-breakdownSlope(c.value))}`}`:''})`)}`];
   },
-  Q:(c,id,[col,base,emitter])=>[`${id} ${col} ${base} ${emitter} ${model('Q_'+(c.part||c.type+'_'+c.value),`${c.type.toUpperCase()}(BF=${c.value} XTB=1.5 IS=${c.saturationCurrent??1e-14} VAF=${c.earlyVoltage??100}${c.cje?' CJE='+c.cje:''}${c.cjc?' CJC='+c.cjc:''}${c.transitTime?' TF='+c.transitTime:''}${c.reverseTransitTime?' TR='+c.reverseTransitTime:''})`)}`],
+  // XTB moves both gains with the temperature, and in the simulator the one of the other way round stays at 1.
+  Q:(c,id,[col,base,emitter])=>[`${id} ${col} ${base} ${emitter} ${model('Q_'+(c.part||c.type+'_'+c.value),`${c.type.toUpperCase()}(BF=${c.value}${celsius===27?'':' BR='+num(1/gainAt(1,celsius))} XTB=1.5 IS=${c.saturationCurrent??1e-14} VAF=${c.earlyVoltage??100}${c.cje?' CJE='+c.cje:''}${c.cjc?' CJC='+c.cjc:''}${c.transitTime?' TF='+c.transitTime:''}${c.reverseTransitTime?' TR='+c.reverseTransitTime:''})`)}`],
   // The capacitances of the gate are for the whole transistor: in SPICE they are for each metre of its width.
-  M:(c,id,[drain,gate,from])=>[`${id} ${drain} ${gate} ${from} ${from} ${model('M_'+(c.part||c.type+'_'+c.value),`${c.type.toUpperCase()}(LEVEL=1 VTO=${c.value} KP=${c.transconductance??.1} LAMBDA=${c.lambda??.01}${c.cgs?' CGSO='+c.cgs:''}${c.cgd?' CGDO='+c.cgd:''})`)} W=1 L=1`],
+  M(c,id,[drain,gate,from]){
+   const {threshold,transconductance}=channelLaw(c,celsius);
+   return [`${id} ${drain} ${gate} ${from} ${from} ${model('M_'+(c.part||c.type+'_'+c.value),`${c.type.toUpperCase()}(LEVEL=1 VTO=${num(c.type==='pmos'?-threshold:threshold)} KP=${num(transconductance)} LAMBDA=${c.lambda??.01}${c.cgs?' CGSO='+c.cgs:''}${c.cgd?' CGDO='+c.cgd:''})`)} W=1 L=1${celsius===27?'':' TEMP=27'}`];
+  },
   J(c,id,[drain,gate,from]){const cut=c.type==='jfet'?c.value:-c.value;return [`${id} ${drain} ${gate} ${from} ${model('J_'+(c.part||c.type+'_'+c.value),`${c.type==='jfet'?'NJF':'PJF'}(VTO=${cut} BETA=${num((c.idss??.005)/(cut*cut))})`)}`];},
   E:(c,id,[cp,cn,p,n])=>[`${id} ${p} ${n} ${cp} ${cn} ${c.value}`],
   X(c,id,[plus,minus,out]){amplifiers=true;return [`${id} ${plus} ${minus} ${out} ${OPAMP} A=${c.value} RAIL=${c.rail||12} GBW=${c.gbw>0?c.gbw:1e12} SLEW=${c.slewRate>0?c.slewRate:1e15}`];},
@@ -105,6 +123,7 @@ export function netlist(drawn){
  }
  for(const {name,text}of written.values())lines.push(`.model ${name} ${text}`);
  if(amplifiers)lines.push(...opamp);
+ if(celsius!==27)lines.push('.temp '+celsius);
  if(sim.mode==='transient')lines.push(`.tran ${num(time/(sim.steps>1?sim.steps:400))} ${num(time)} 0 ${num(time/(sim.steps>1?sim.steps:400))}${sim.initialConditions==='op'?'':' uic'}`);else lines.push('.op');
  lines.push('.end');return lines.join('\n');
 }

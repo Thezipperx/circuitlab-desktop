@@ -104,20 +104,21 @@ export function readDeck(text,{whole=[]}={}){
  }
 
  // ---- the circuit, with its subcircuits opened ----
- const elements=[],shown=new Map(),seen=(key,name)=>{if(!shown.has(key))shown.set(key,name);return key;};
- function open(scope,prefix,ports,depth){
-  const net=name=>{const low=String(name).toLowerCase();if(low==='0'||low==='gnd'||low==='gnd!')return '0';if(ports.has(low))return ports.get(low);return globals.has(low)?seen(low,name):seen(prefix.toLowerCase()+low,prefix+name);};
+ // Inside, the key of a net or of an element is its path, x1.m, as SPICE calls it: no name of the outside is written like that.
+ const elements=[],shown=new Map(),within=new Set(),seen=(key,name)=>{if(!shown.has(key))shown.set(key,name);return key;};
+ function open(scope,prefix,path,ports,depth){
+  const net=name=>{const low=String(name).toLowerCase();if(low==='0'||low==='gnd'||low==='gnd!')return '0';if(ports.has(low))return ports.get(low);if(!path||globals.has(low))return seen(low,name);within.add(path+low);return seen(path+low,prefix+name);};
   for(const line of scope.block.lines){
    const [name,...words]=wordsOf(line);if(typeof name!=='string')continue;const ref=prefix+name,plain=words.filter(w=>typeof w==='string'),pairs=new Map(words.filter(w=>typeof w!=='string').map(w=>[w.key,w.value])),kind=name[0].toUpperCase();
    if(elements.length>=LIMIT)throw Error(`La netlist abre más de ${LIMIT} partes: es demasiado grande para dibujarla.`);
-   if(kind!=='X'||plain.some(w=>whole.includes(w.toUpperCase()))){elements.push({ref,kind,line,words,plain,pairs,net,number:(word,options)=>number(word,scope,options),model:word=>modelOf(scope,word),formula:text=>{const formula=plainFormula(text);return {formula,names:namesIn(formula),known:word=>known(scope,word),param:word=>param(scope,word)};},same:word=>(prefix+word).toLowerCase()});continue;}
+   if(kind!=='X'||plain.some(w=>whole.includes(w.toUpperCase()))){elements.push({ref,key:path+name.toLowerCase(),kind,line,words,plain,pairs,net,number:(word,options)=>number(word,scope,options),model:word=>modelOf(scope,word),formula:text=>{const formula=plainFormula(text);return {formula,names:namesIn(formula),known:word=>known(scope,word),param:word=>param(scope,word)};},same:word=>path+String(word).toLowerCase()});continue;}
    const list=plain.filter(w=>!/^params:?$/i.test(w)),wanted=list.pop(),at=wanted===undefined?null:lookUp(scope,'subckts',wanted);
    if(!at){skipped.push(ref);note(`${ref}: falta la definición de ${wanted??'su subcircuito'}. Pegala dentro de la netlist, desde .subckt hasta .ends.`);continue;}
    if(list.length!==at.found.nodes.length){skipped.push(ref);note(`${ref}: ${wanted} tiene ${at.found.nodes.length} terminales y se le dieron ${list.length}.`);continue;}
    if(depth>=20)throw Error(`El subcircuito ${wanted} se incluye a sí mismo.`);
-   try{open(scopeOf(at.found,at.scope,new Map([...pairs].map(([key,value])=>[key,number(value,scope)]))),ref+'_',new Map(at.found.nodes.map((node,i)=>[node.toLowerCase(),net(list[i])])),depth+1);}catch(error){if(/demasiado|a sí mismo/.test(error.message))throw error;skipped.push(ref);note(`${ref}: ${error.message}`);}
+   try{open(scopeOf(at.found,at.scope,new Map([...pairs].map(([key,value])=>[key,number(value,scope)]))),ref+'_',path+name.toLowerCase()+'.',new Map(at.found.nodes.map((node,i)=>[node.toLowerCase(),net(list[i])])),depth+1);}catch(error){if(/demasiado|a sí mismo/.test(error.message))throw error;skipped.push(ref);note(`${ref}: ${error.message}`);}
   }
  }
- const top=scopeOf(main,null);open(top,'',new Map(),0);
- return {title,elements,skipped,notes,commands,library:[...main.subckts.keys()],netText:key=>shown.get(key)??key,number:word=>number(word,top)};
+ const top=scopeOf(main,null);open(top,'','',new Map(),0);
+ return {title,elements,skipped,notes,commands,library:[...main.subckts.keys()],netText:key=>shown.get(key)??key,inside:key=>within.has(key),number:word=>number(word,top)};
 }

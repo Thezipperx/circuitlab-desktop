@@ -12,6 +12,8 @@ function* pieces(text,wanted){
   if(depth)throw Error('El archivo de la placa está incompleto.');
   if(wanted.has(name))yield [name,parseSexpr(text.slice(i,k))];i=k;
  }
+ // Whole blocks and nothing after them: the file was cut between two of them.
+ throw Error('El archivo de la placa está incompleto.');
 }
 const at=(node,name)=>{const p=find(node,name);return p?[Number(p[1]),Number(p[2])]:null;},fine=v=>Math.round(v*1e4)/1e4;
 /** The points of an arc through three, close enough for its copper. */
@@ -28,6 +30,8 @@ function simpler(points,most=.05){
 }
 const inside=(x,y,points)=>{let hit=false;for(let i=0,j=points.length-1;i<points.length;j=i++){const [xi,yi]=points[i],[xj,yj]=points[j];if(yi>y!==yj>y&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)hit=!hit;}return hit;};
 export const insidePolygon=inside;
+/** Where along a segment the closest place to a point is, from 0 to 1, and how far. */
+export function closest([x1,y1,x2,y2],x,y){const dx=x2-x1,dy=y2-y1,l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((x-x1)*dx+(y-y1)*dy)/l)):0;return [t,Math.hypot(x1+t*dx-x,y1+t*dy-y)];}
 /** How far a point is from a polygon: nothing inside of it. */
 export function fromPolygon(x,y,points){
  if(inside(x,y,points))return 0;let best=Infinity;for(let i=0,j=points.length-1;i<points.length;j=i++){const [ax,ay]=points[j],dx=points[i][0]-ax,dy=points[i][1]-ay,l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/l)):0;best=Math.min(best,Math.hypot(ax+t*dx-x,ay+t*dy-y));}return best;
@@ -93,12 +97,30 @@ export function readCopper(text,name=''){
  const islands=zones.map(z=>{
   const box=[Infinity,Infinity,-Infinity,-Infinity];for(const [x,y]of z.points){box[0]=Math.min(box[0],x);box[1]=Math.min(box[1],y);box[2]=Math.max(box[2],x);box[3]=Math.max(box[3],y);}
   const near=(x,y,m)=>x>box[0]-m&&x<box[2]+m&&y>box[1]-m&&y<box[3]+m,cell=2,grid=new Map();z.points.forEach((p,i)=>{const k=Math.floor(p[0]/cell)+','+Math.floor(p[1]/cell);if(!grid.has(k))grid.set(k,[]);grid.get(k).push(i);});
+  // Its sides, by the squares that they go through, since a long one has no corner near most of what touches it; and by the rows that
+  // they cross, which are the only ones that say whether a point is inside.
+  const sides=new Map(),rows=new Map(),into=(map,k,side)=>{const list=map.get(k);if(list)list.push(side);else map.set(k,[side]);};
+  z.points.forEach(([x,y],i)=>{
+   const [u,v]=z.points[i?i-1:z.points.length-1],side=[x,y,u,v],count=Math.max(1,Math.ceil(Math.hypot(u-x,v-y)/(cell/2)));let last='';for(let s=0;s<=count;s++){const k=Math.floor((x+(u-x)*s/count)/cell)+','+Math.floor((y+(v-y)*s/count)/cell);if(k===last)continue;last=k;into(sides,k,side);}
+   for(let r=Math.floor(Math.min(y,v)/cell),end=Math.floor(Math.max(y,v)/cell);r<=end;r++)into(rows,r,side);
+  });
+  const holds=(x,y)=>{let hit=false;const list=rows.get(Math.floor(y/cell));if(list)for(const [xi,yi,xj,yj]of list)if(yi>y!==yj>y&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)hit=!hit;return hit;};
+  /** The sides that may be closer than `m` to a point. */
+  const beside=(x,y,m)=>{const out=new Set(),r=m+cell/4;for(let gx=Math.floor((x-r)/cell);gx<=Math.floor((x+r)/cell);gx++)for(let gy=Math.floor((y-r)/cell);gy<=Math.floor((y+r)/cell);gy++)for(const side of sides.get(gx+','+gy)||[])out.add(side);return out;};
+  const edges=(x,y,m)=>{for(const side of beside(x,y,m))if(closest(side,x,y)[1]<m)return true;return false;};
+  /** Where along a track its copper is over a side of the outline, although the middle of the track never gets there. */
+  const along=t=>{
+   const m=t[4]/2-1e-3,l=Math.hypot(t[2]-t[0],t[3]-t[1]),count=Math.max(1,Math.ceil(l/cell)),found=new Set();for(let k=0;k<=count;k++)for(const side of beside(t[0]+k/count*(t[2]-t[0]),t[1]+k/count*(t[3]-t[1]),m+cell/2))found.add(side);
+   // Of two segments that do not cross, the closest places are always at the end of one of them.
+   let best=null,least=m;for(const side of found)for(const [s,d]of [[0,closest(side,t[0],t[1])[1]],[1,closest(side,t[2],t[3])[1]],closest(t,side[0],side[1]),closest(t,side[2],side[3])])if(d<least){least=d;best=s;}return best;
+  };
   const around=(x,y,m,test)=>{for(let gx=Math.floor((x-m)/cell);gx<=Math.floor((x+m)/cell);gx++)for(let gy=Math.floor((y-m)/cell);gy<=Math.floor((y+m)/cell);gy++)for(const i of grid.get(gx+','+gy)||[])if(test(...z.points[i]))return true;return false;};
   const touch={pads:[],vias:[],tracks:[]};
-  pads.forEach((p,i)=>{if(p.net!==z.net||!p.on.includes(z.layer))return;const m=p.more?Math.max(Math.hypot(p.w,p.h)/2,...p.more.flat().map(([x,y])=>Math.hypot(x-p.x,y-p.y))):Math.hypot(p.w,p.h)/2;if(!near(p.x,p.y,m))return;const shapes=padShapes(p);if(shapes.some(s=>sampled(s).some(([x,y])=>inside(x,y,z.points)))||around(p.x,p.y,m+.05,(x,y)=>shapes.some(s=>fromPolygon(x,y,s)<.02)))touch.pads.push(i);});
-  vias.forEach((v,i)=>{if(v[6]===z.net&&v[4]<=z.layer&&v[5]>=z.layer&&near(v[0],v[1],v[2])&&(inside(v[0],v[1],z.points)||around(v[0],v[1],v[2]/2+.05,(x,y)=>Math.hypot(x-v[0],y-v[1])<v[2]/2+.02)))touch.vias.push(i);});
-  // Of a track, its ends; or the first place where it goes over the zone, when both of them are outside.
-  tracks.forEach((t,i)=>{if(t[6]!==z.net||t[5]!==z.layer||Math.max(t[0],t[2])<box[0]||Math.min(t[0],t[2])>box[2]||Math.max(t[1],t[3])<box[1]||Math.min(t[1],t[3])>box[3])return;const on=s=>{const x=t[0]+s*(t[2]-t[0]),y=t[1]+s*(t[3]-t[1]);return near(x,y,t[4]/2)&&(inside(x,y,z.points)||around(x,y,t[4]/2,(a,b)=>Math.hypot(a-x,b-y)<t[4]/2));},ends=[0,1].filter(on);if(ends.length){for(const e of ends)touch.tracks.push([i,e]);return;}const count=Math.ceil(Math.hypot(t[2]-t[0],t[3]-t[1])/.5);for(let k=1;k<count;k++)if(on(k/count)){touch.tracks.push([i,fine(k/count)]);break;}});
+  pads.forEach((p,i)=>{if(p.net!==z.net||!p.on.includes(z.layer))return;const m=p.more?Math.max(Math.hypot(p.w,p.h)/2,...p.more.flat().map(([x,y])=>Math.hypot(x-p.x,y-p.y))):Math.hypot(p.w,p.h)/2;if(!near(p.x,p.y,m))return;const shapes=padShapes(p);if(shapes.some(s=>sampled(s).some(([x,y])=>holds(x,y)))||around(p.x,p.y,m+.05,(x,y)=>shapes.some(s=>fromPolygon(x,y,s)<.02)))touch.pads.push(i);});
+  vias.forEach((v,i)=>{if(v[6]===z.net&&v[4]<=z.layer&&v[5]>=z.layer&&near(v[0],v[1],v[2])&&(holds(v[0],v[1])||around(v[0],v[1],v[2]/2+.05,(x,y)=>Math.hypot(x-v[0],y-v[1])<v[2]/2+.02)||edges(v[0],v[1],v[2]/2)))touch.vias.push(i);});
+  // Of a track, its ends; or the first place where it goes over the zone, when both of them are outside. Its copper reaches half of its
+  // width to each side.
+  tracks.forEach((t,i)=>{const m=t[4]/2;if(t[6]!==z.net||t[5]!==z.layer||Math.max(t[0],t[2])+m<box[0]||Math.min(t[0],t[2])-m>box[2]||Math.max(t[1],t[3])+m<box[1]||Math.min(t[1],t[3])-m>box[3])return;const on=s=>{const x=t[0]+s*(t[2]-t[0]),y=t[1]+s*(t[3]-t[1]);return near(x,y,m)&&(holds(x,y)||around(x,y,m,(a,b)=>Math.hypot(a-x,b-y)<m));},ends=[0,1].filter(e=>on(e)||edges(t[2*e],t[2*e+1],m-1e-3));if(ends.length){for(const e of ends)touch.tracks.push([i,e]);return;}const count=Math.ceil(Math.hypot(t[2]-t[0],t[3]-t[1])/.5);for(let k=1;k<count;k++)if(on(k/count)){touch.tracks.push([i,fine(k/count)]);return;}const s=along(t);if(s!==null)touch.tracks.push([i,s===0||s===1?s:fine(s)]);});
   let area=0;for(let i=0,j=z.points.length-1;i<z.points.length;j=i++)area+=z.points[j][0]*z.points[i][1]-z.points[i][0]*z.points[j][1];
   return {net:z.net,layer:z.layer,area:fine(Math.abs(area)/2),...touch,points:simpler(z.points).map(p=>p.map(v=>Math.round(v*100)/100))};
  }).filter(z=>z.points.length>2);

@@ -66,10 +66,12 @@ function interpolateAt(trace,x){
  return trace.y[lo]+t*(trace.y[hi]-trace.y[lo]);
 }
 
+let made=0;
 export class Plot{
  /** `small` is for a panel: less room around, and marks where they fit. */
  constructor(host,{small=false}={}){
-  this.small=small;this.host=host;this.data=null;this.hidden=new Set();this.zoom=null;this.hover=null;this.drag=null;
+  // Its own name in the document: another plot that is in it has areas of its own to clip to.
+  this.name='plot-'+ ++made;this.small=small;this.host=host;this.data=null;this.hidden=new Set();this.zoom=null;this.hover=null;this.drag=null;
   host.innerHTML='<div class="plot-legend"></div><div class="plot-area"><svg class="plot-svg" tabindex="0" role="img"></svg><div class="plot-tip" hidden></div></div>';
   this.legend=host.querySelector('.plot-legend');this.svg=host.querySelector('svg');this.tip=host.querySelector('.plot-tip');
   this.legend.addEventListener('click',e=>{const b=e.target.closest('[data-series]');if(!b)return;const name=b.dataset.series;if(this.hidden.has(name))this.hidden.delete(name);else this.hidden.add(name);this.draw();});
@@ -157,7 +159,7 @@ export class Plot{
    const apart=logarithmic?Math.max(1,Math.ceil(ticks.length*15/this.geom.height)):1;
    for(const [n,y]of ticks.entries()){out+=`<path class="plot-grid" d="M${left} ${toY(y)}H${left+this.geom.width}"/>${n%apart?'':`<text class="plot-label" x="${left-7}" y="${toY(y)+3.5}" text-anchor="end">${esc(tickText(y,panel.unit,logarithmic?0:ticks[1]-ticks[0]))}</text>`}`;}
    out+=`<text class="plot-title" x="${left}" y="${y0-7}">${esc(panel.label+(panel.unit?' ('+panel.unit+')':''))}</text>`;
-   out+=`<clipPath id="plot-clip-${index}"><rect x="${left}" y="${y0}" width="${this.geom.width}" height="${y1-y0}"/></clipPath><g clip-path="url(#plot-clip-${index})">`;
+   out+=`<clipPath id="${this.name}-clip-${index}"><rect x="${left}" y="${y0}" width="${this.geom.width}" height="${y1-y0}"/></clipPath><g clip-path="url(#${this.name}-clip-${index})">`;
    panel.traces.forEach((trace,i)=>{
     if(this.hidden.has(trace.name))return;
     const color=panel.overlay?seriesColor(0):seriesColor(this.slot(trace,i));

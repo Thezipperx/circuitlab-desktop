@@ -43,7 +43,7 @@ export function validateCable(cable){
   if(!Number.isFinite(height)||height<0||height>100)throw Error('La distancia al plano de masa va de 0 (no hay) a 100 mm.');
   // What was read on a board is not equally wide all along: its narrowest part is the one that limits the current.
   const {narrow}=cable;if(narrow!==undefined&&(!Number.isFinite(narrow)||narrow<.01||narrow>width))throw Error('La parte más angosta de una pista no puede ser más ancha que ella.');
-  return {length,section:Number((width*thickness).toPrecision(12)),kind,fast:fast?1:0,width,thickness,height,...(narrow!==undefined?{narrow}:{})};
+  return {length,section:Number((width*thickness).toPrecision(12)),kind,fast:fast?1:0,width,thickness,height,...(narrow!==undefined?{narrow}:{}),...(cable.board?{board:1}:{})}; // `board`: its measures were read there, and not written by somebody
  }
  if(!Number.isFinite(length)||length<.001||length>10000)throw Error('El largo del cable va de 1 mm a 10 km.');
  if(!Number.isFinite(section)||section<.01||section>400)throw Error('La sección del cable va de 0.01 a 400 mm².');

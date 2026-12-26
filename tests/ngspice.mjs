@@ -8,13 +8,13 @@ import {execFile,spawnSync} from 'node:child_process';
 const PROGRAM=process.platform==='win32'?'ngspice_con':'ngspice',found=spawnSync(PROGRAM,['--version'],{encoding:'utf8',timeout:20000,windowsHide:true});
 export const version=found.error?null:/ngspice-[\d.]+/.exec(found.stdout+found.stderr)?.[0]||null;
 const run=(args,cwd)=>new Promise(resolve=>execFile(PROGRAM,args,{cwd,maxBuffer:1<<26,timeout:120000,windowsHide:true},(error,out,err)=>resolve(out+err+(error?.killed?' (tardó demasiado)':''))));
-/** The vectors of a binary file of results, by name and in lower case. */
+/** The vectors of a binary file of results, by name and in lower case. Of what is complex, as an AC analysis gives, its size. */
 function readRaw(data){
  const mark=data.indexOf('Binary:');if(mark<0)return {};
  const start=data.indexOf('\n',mark)+1,head=data.subarray(0,mark).toString('latin1').replaceAll('\r',''),count=Number(/No\. Variables:\s*(\d+)/.exec(head)[1]),points=Number(/No\. Points:\s*(\d+)/.exec(head)[1]),wide=/Flags:.*complex/.test(head)?2:1,vectors={};
  // With an error in the netlist, all it writes are its constants.
  if(/Plotname: constants/i.test(head))return {};
- head.slice(head.indexOf('\nVariables:\n')+12).trim().split('\n').slice(0,count).forEach((line,k)=>{const values=vectors[line.trim().split(/\s+/)[1].toLowerCase()]=new Array(points);for(let i=0;i<points;i++)values[i]=data.readDoubleLE(start+8*wide*(i*count+k));});
+ head.slice(head.indexOf('\nVariables:\n')+12).trim().split('\n').slice(0,count).forEach((line,k)=>{const values=vectors[line.trim().split(/\s+/)[1].toLowerCase()]=new Array(points);for(let i=0;i<points;i++){const at=start+8*wide*(i*count+k);values[i]=wide>1?Math.hypot(data.readDoubleLE(at),data.readDoubleLE(at+8)):data.readDoubleLE(at);}});
  return vectors;
 }
 /** Runs netlists, {name: text}, and gives {name: {vectors, log, value(node, time)}}. */

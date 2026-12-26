@@ -4,6 +4,9 @@ export function resistance(c){
  if(c.type==='ldr')return Math.max(.01,Math.min(1e12,c.value*Math.pow((c.referenceLux??100)/Math.max(.1,c.illumination??100),c.gamma??.7)));
  return c.value;
 }
+/** The same at a temperature, in °C, for a part with a coefficient: its value is that of 27 °C, and it never gets to nothing. */
+export const heatFactor=(c,celsius=27)=>Math.max(.01,1+c.temperatureCoefficient*1e-6*(celsius-27));
+export const resistanceAt=(c,celsius=27)=>c.temperatureCoefficient?resistance(c)*heatFactor(c,celsius):resistance(c);
 export function control(c){
  if(c.type==='pot')return {property:'position',min:0,max:1,step:.01,value:c.position??.5,label:'Posición',text:Number(((c.position??.5)*100).toFixed(1)).toLocaleString('es-AR')+' %'};
  if(c.type==='lm35')return {property:'temperature',min:0,max:150,step:1,value:c.temperature??25,label:'Temperatura',text:Number((c.temperature??25).toFixed(1)).toLocaleString('es-AR')+' °C'};
