@@ -40,7 +40,7 @@ html:root body .component.multi-selected .symbol{color:var(--ui-accent);filter:d
 html:root body [data-wire].multi-selected .wire{stroke:var(--ui-accent);stroke-width:3}
 #probe-tip{position:absolute;z-index:30;display:flex;gap:9px;align-items:baseline;padding:5px 9px;border-radius:7px;background:var(--ui-chrome);color:var(--ui-chrome-text);box-shadow:var(--ui-sh2);font:500 11.5px var(--mono);white-space:nowrap;pointer-events:none}
 #probe-tip[hidden]{display:none}
-body:has(dialog[open]) #probe-tip{display:none}
+html:root body.dialog-open #probe-tip{display:none}
 #probe-tip b{font:600 11.5px var(--font);color:#fff}
 #empty-state{position:absolute;inset:0;margin:auto;width:min(460px,86%);height:max-content;text-align:center;color:var(--ui-sub)}
 #empty-state[hidden]{display:none}
