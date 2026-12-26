@@ -364,7 +364,7 @@ html:root body .damage-notice button:hover{background:var(--ui-accent-hi)}
 .damage-notice button:focus-visible{outline:2px solid var(--ui-accent);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.damage-notice{animation:none}}
 /* El avance del cálculo y los avisos breves salen en el mismo sitio: cada uno deja lugar al otro. */
-.canvas-wrap:has(.run-progress:not([hidden])) .damage-notice{top:74px}
-body:has(.damage-notice:not([hidden])) #toast{margin-top:50px}
-body:has(.damage-notice:not([hidden])):has(.run-progress:not([hidden])) #toast{margin-top:114px}
+html:root body.progress-open .damage-notice{top:74px}
+html:root body.damage-open #toast{margin-top:50px}
+html:root body.damage-open.progress-open #toast{margin-top:114px}
 html:root body .simulation-panel .restart{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;height:32px;margin-top:10px;border:1px solid var(--ui-border-strong);border-radius:6px;color:var(--ui-ink);font-size:12.5px;font-weight:600}

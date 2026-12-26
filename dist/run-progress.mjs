@@ -29,5 +29,5 @@ export class RunProgress{
   this.element.hidden=false;this.element.querySelector('progress').value=progress;
   this.element.querySelector('.run-progress-text').textContent=[Math.floor(progress*100)+' %',`${format(time,'s')} de ${format(duration,'s')}`,remainingText(this.estimate.remaining())].filter(Boolean).join(' · ');
  }
- hide(){this.run=null;this.estimate=null;this.element.hidden=true;}
+ hide(){this.run=null;this.estimate=null;if(!this.element.hidden)this.element.hidden=true;}
 }

@@ -213,7 +213,7 @@ html:root body .reading strong{font:500 13px var(--mono)}
 html:root body .reading span{font-size:11px}
 html:root body #toast{inset:calc(var(--ui-header) + var(--ui-toolbar) + 12px) auto auto 50%;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 40px));height:auto;margin:0;border:0;padding:9px 16px;border-radius:8px;font-size:12.5px;line-height:1.4;text-align:center;z-index:90}
 /* Cede el lugar al avance del cálculo, que aparece en el mismo sitio. */
-body:has(.run-progress:not([hidden])) #toast{margin-top:62px}
+html:root body.progress-open #toast{margin-top:62px}
 
 @media print{
  #print-sheet .sheet-art .symbol,#print-sheet .sheet-art .component{color:#000!important}
