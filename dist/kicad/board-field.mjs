@@ -113,11 +113,18 @@ export class BoardField{
  height(view,h){return (view==='bottom'?this.bottom+h:this.top-h)*1e-3;}
  /** The field over the board, at `h` millimetres from it. */
  map({frequency=0,view='top',h=5,box=this.frame(),nx=96,ny=72,edge=0,window=this.window}){const wires=this.wires(frequency,{view,edge,window});return fieldMap(wires,{x0:box.x0*1e-3,y0:box.y0*1e-3,x1:box.x1*1e-3,y1:box.y1*1e-3,z:this.height(view,h),nx,ny},frequency);}
- /** The field at a point over the board and who makes it: parts and nets, from the one that adds the most. */
- share({x,y,h=5,frequency=0,view='top',edge=0,wires=null,count=8}){
-  const w=wires||this.wires(frequency,{view,edge}),at=wires?[x,y,h]:[x*1e-3,y*1e-3,this.height(view,h)],whole=fieldAt(...at,w,frequency),size=whole.reduce((s,v)=>s+v*v,0),owners=[...new Set(w.owner)];
+ /** The field at a point over the board and who makes it: parts and nets, from the one that adds the most. With `near`, the
+ * millimetres between the points of a picture, it is the highest place around that point: a picture only has some of them. */
+ share({x,y,h=5,frequency=0,view='top',edge=0,wires=null,count=8,near=null}){
+  const w=wires||this.wires(frequency,{view,edge});if(near)[x,y]=this.highest({x,y,z:this.height(view,h),frequency,wires:w,step:near});const at=wires?[x,y,h]:[x*1e-3,y*1e-3,this.height(view,h)],whole=fieldAt(...at,w,frequency),size=whole.reduce((s,v)=>s+v*v,0),owners=[...new Set(w.owner)];
   const list=owners.map(o=>{const f=fieldAt(...at,w,frequency,new Float64Array(6),o);let dot=0;for(let i=0;i<6;i++)dot+=f[i]*whole[i];return {name:this.owners[o],part:this.links.parts[o]?.id||null,share:size?dot/size:0,field:strength(f)*VACUUM};}).filter(s=>s.share).sort((a,b)=>Math.abs(b.share)-Math.abs(a.share));
-  return {field:strength(whole)*VACUUM,from:list.slice(0,count)};
+  return {field:strength(whole)*VACUUM,x,y,from:list.slice(0,count)};
+ }
+ /** Climbs from a point to the highest one around it, with steps that get shorter. */
+ highest({x,y,z,frequency,wires,step:[dx,dy]}){
+  const f=new Float64Array(6),value=(a,b)=>strength(fieldAt(a*1e-3,b*1e-3,z,wires,frequency,f));let best=value(x,y);
+  for(let turn=0;turn<16&&Math.max(dx,dy)>.02;turn++){let at=null;for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)if(i||j){const a=x+i*dx,b=y+j*dy,v=value(a,b);if(v>best){best=v;at=[a,b];}}if(at)[x,y]=at;else{dx/=2;dy/=2;}}
+  return [x,y];
  }
  /** What the board radiates, line by line, next to a limit. The floor of the test site reflects, and adds up to the double. */
  emission({limit='fcc',edge=5e-9,count=160,most=1e9}={}){

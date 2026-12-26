@@ -69,7 +69,7 @@ export class BoardPanel{
   if(!board){this.session.forget();this.fields();const kicad=this.project().components.some(c=>c.padList);this.message(kicad?'Este esquema de KiCad no tiene su placa.':'La placa viene con los proyectos de KiCad.',kicad?'<span>Con ella los cables toman la medida de sus pistas y se ve el campo que producen.</span><button type="button" class="dialog-action" data-board="pick">Elegir la placa…</button>':'<span>Abrí un esquema de KiCad desde Archivo: si tiene su .kicad_pcb al lado, se lee también.</span>');return;}
   try{
    this.loading=true;await this.load();if(!alive())return;this.cost=performance.now()-this.last;
-   if(this.view==='emision'||this.view==='ondas'){if(!this.known.emission){if(this.view==='ondas'&&this.known.capture&&!this.running){this.measure();return;}this.message(this.known.capture?'Medí la emisión para ver el espectro.':'Simulá el circuito en el tiempo para saber qué irradia.');return;}if(this.known.emission.still){this.message('Ninguna corriente cambia: este circuito no irradia.');return;}}
+   if(this.view==='emision'||this.view==='ondas'){if(!this.known.emission){const waves=this.view==='ondas',measure='<button type="button" class="dialog-action" data-board="measure">Medir emisión</button>';if(this.running)this.message('Midiendo la emisión…');else if(!this.known.capture)this.message('Simulá el circuito en el tiempo para saber qué irradia.');else if(waves&&this.stopped!==this.known.series)this.measure();else this.message(waves?'Medí la emisión para ver las ondas.':'Medí la emisión para ver el espectro.',waves?measure:'');return;}if(this.known.emission.still){this.message('Ninguna corriente cambia: este circuito no irradia.');return;}}
    if(this.view==='emision'){this.spectrum();return;}
    this.empty.hidden=true;this.plotHost.hidden=true;this.stage.hidden=false;await this[this.view](board,alive);if(alive())this.paint();
   }catch(error){if(alive()&&!/Se canceló/.test(error.message))this.message(error.message);}
@@ -101,7 +101,7 @@ export class BoardPanel{
   let h;try{h=parseValue(this.form.height);}catch{h=NaN;}if(!(h>=.5&&h<=1000))throw Error('La altura va de 0.5 a 1000 mm.');
   const frequency=this.frequency(),view=this.form.side,z=(view==='bottom'?board.layers.at(-1).depth+h:board.layers[0].depth-h)*1e-3,area=()=>{const {x0,y0,x1,y1}=this.window(board),k=Math.min(2.4,520/this.canvas.clientWidth*1);const w=this.canvas.clientWidth||600,H=this.canvas.clientHeight||300;return {box:{x0:x0*1e-3,y0:y0*1e-3,x1:x1*1e-3,y1:y1*1e-3},z,nx:Math.max(32,Math.round(w*Math.min(1,k))),ny:Math.max(24,Math.round(H*Math.min(1,k)))};},picture=await this.field({frequency,view,h,area},alive);if(!picture)return;
   const {map,nx,ny}=picture,size=new Float32Array(nx*ny);let most=0,at=0;for(let i=0;i<size.length;i++){size[i]=strength(map.subarray(i*6,i*6+6))*VACUUM;if(size[i]>most){most=size[i];at=i;}}
-  const {box}=picture,x=this.probe?.x??(box.x0+(box.x1-box.x0)*(at%nx+.5)/nx)*1e3,y=this.probe?.y??(box.y0+(box.y1-box.y0)*(Math.floor(at/nx)+.5)/ny)*1e3,share=await this.link.ask('share',{x,y,h,frequency,view});if(!alive())return;
+  const {box}=picture,wide=(box.x1-box.x0)*1e3/nx,tall=(box.y1-box.y0)*1e3/ny,share=await this.link.ask('share',this.probe?{...this.probe,h,frequency,view}:{x:box.x0*1e3+wide*(at%nx+.5),y:box.y0*1e3+tall*(Math.floor(at/nx)+.5),h,frequency,view,near:[wide,tall]});if(!alive())return;const {x,y}=share;
   this.picture={...picture,size,most,unit:'T',mark:{x,y}};const who=share.from.filter(s=>Math.abs(s.share)>.02).slice(0,4).map(s=>`${s.part?`<button type="button" class="board-part" data-part="${esc(s.part)}">${esc(s.name)}</button>`:esc(s.name)} ${Math.round(100*s.share)} %`).join(' · ');
   this.fact([[frequency?'Frecuencia':'Corriente continua',n(frequency||0,'Hz')],[this.probe?'En el punto marcado':'Donde es mayor',`${n(share.field,'T')} · x ${x.toFixed(1)}, y ${y.toFixed(1)} mm`],['Lo producen',who||'—']]);
  }
@@ -117,13 +117,15 @@ export class BoardPanel{
  edge(){try{const v=parseValue(this.form.edge);if(v>=0&&v<1)return v;}catch{}throw Error('El flanco va de 0 a 1 s, como 5n.');}
  async measure(){
   if(this.running||!this.known.capture){if(!this.running)this.message('Simulá el circuito en el tiempo para saber qué irradia.');return;}
-  const turn=++this.turn;try{
-   const edge=this.edge(),estimate=new ProgressEstimate();this.running=true;this.fields();this.message('Midiendo la emisión…');
-   await this.session.emission({limit:this.form.limit,edge,progress:p=>{estimate.add(p,performance.now());const left=remainingText(estimate.remaining());this.message(`Midiendo la emisión · ${Math.floor(100*p)} %${left?' · '+left:''}`);}});this.form.wave='';
-  }catch(error){if(!/Se canceló/.test(error.message)){this.running=false;this.fields();this.message(error.message);return;}}
-  this.running=false;this.fields();if(turn===this.turn)this.show();
+  const watched=()=>this.view==='emision'||this.view==='ondas';this.stopped=null;try{
+   const estimate=new ProgressEstimate(),asked=()=>this.form.limit+' '+this.form.edge;let now;this.edge();this.running=true;this.fields();this.message('Midiendo la emisión…');
+   // Another limit chosen in the meantime only needs what was already heard.
+   do{now=asked();await this.session.emission({limit:this.form.limit,edge:this.edge(),progress:p=>{estimate.add(p,performance.now());const left=remainingText(estimate.remaining());if(watched())this.message(`Midiendo la emisión · ${Math.floor(100*p)} %${left?' · '+left:''}`);}});}while(now!==asked());this.form.wave='';
+  }catch(error){if(/Se canceló/.test(error.message))return;this.running=false;this.fields();if(watched())this.message(error.message);return;}
+  this.running=false;this.fields();if(watched())this.show();
  }
- cancel(){this.link.close();this.session.forget();this.running=false;this.fields();this.show();}
+ /** Whoever stops a measurement does not want it to begin again by itself, at least until there is another capture. */
+ cancel(){this.stopped=this.result()?.series;this.link.close();this.session.forget();this.running=false;this.fields();this.show();}
  spectrum(){
   const e=this.known.emission,{lines,rule,worst}=e;this.stage.hidden=this.empty.hidden=true;this.plotHost.hidden=false;const edges=rule.bands.flatMap(([a,b,v])=>[[a,v],[Math.min(b,Math.max(e.most,a)),v]]).filter(([f])=>f<=Math.max(e.most,3e7));
   this.plot.setData({x:{label:'Frecuencia',unit:'Hz',scale:'log'},panels:[{label:`Campo eléctrico a ${rule.distance} m`,unit:'dBµV/m',traces:[{name:'Emisión',x:lines.map(l=>l.frequency),y:lines.map(l=>l.level),stems:true},...(edges.length>1?[{name:rule.name,x:edges.map(p=>p[0]),y:edges.map(p=>p[1])}]:[])]}]});

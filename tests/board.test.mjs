@@ -121,3 +121,18 @@ test('un asistente ve la placa, le toma las medidas, y mide el campo y la emisi�
  const e=await x.run('board.emission',{limit:'cispr3',lines:4});assert.equal(e.lines.length,4);assert.match(e.limit,/CISPR 32/);assert.ok(e.worst.over<0&&e.worst.through.some(t=>t.name==='D1'));assert.match(await x.refuse('board.emission',{limit:'otro'}),/fcc, cispr/);
  const w=await x.run('board.wires',{fast:true});assert.equal(w.wires,18);assert.ok(x.state.project.wires.filter(w=>w.cable).every(w=>w.cable.fast===1));
 });
+test('el campo es mayor en el mismo lugar con pocos puntos que con muchos',()=>{
+ const {project,text}=buckBoard(),f=new BoardField({board:readCopper(text),project}),{terminals}=f.links;const s=simulate(project,{...app,mode:'transient',duration:1e-3,steps:1000,captureEvents:true}),rows=s.series.filter(r=>!r.synthetic);f.use({times:Float64Array.from(rows,r=>r.time),flows:terminals.map(t=>flowOf(rows,t.id,t.terminal))});
+ const found=[[24,18],[60,45],[240,180]].map(([nx,ny])=>{const frame=f.frame(),map=f.map({frequency:5e4,nx,ny});let at=0,most=0;for(let i=0;i<nx*ny;i++){const v=strength(map.subarray(i*6,i*6+6));if(v>most){most=v;at=i;}}const near=[(frame.x1-frame.x0)/nx,(frame.y1-frame.y0)/ny],q=f.share({x:frame.x0+near[0]*(at%nx+.5),y:frame.y0+near[1]*(Math.floor(at/nx)+.5),frequency:5e4,near});assert.ok(q.field>=most*VACUUM*.9999);return q;});
+ for(const q of found.slice(1)){near(q.field,found[0].field,1e-3);assert.ok(Math.hypot(q.x-found[0].x,q.y-found[0].y)<.1,`${q.x}, ${q.y}`);}
+ // A point that somebody chose stays where it is.
+ const own=f.share({x:5,y:35,frequency:5e4});assert.deepEqual([own.x,own.y],[5,35]);
+});
+test('cambiar algo mientras se mide la emisión no la pierde, y Cancelar no la empieza otra vez',async()=>{
+ const {BoardPanel}=await import('../dist/board-panel.mjs'),said=[],drawn=[],asked=[];let finish,stop;const series=[1,2,3],known=()=>({capture:{lines:[]},series,emission:null}),session={known:known(),forget(){this.known={};},emission:async({limit,edge})=>{asked.push(limit+' '+edge);await new Promise((done,fail)=>{finish=done;stop=()=>fail(Error('Se canceló.'));});session.known.emission={lines:[1]};}};
+ const panel=Object.assign(Object.create(BoardPanel.prototype),{view:'ondas',form:{limit:'fcc',edge:'5n',range:'3',wave:''},turn:0,session,link:{close:()=>stop()},fields(){},message:(text,action='')=>said.push(text+(action?' [botón]':'')),board:()=>({}),revision:()=>1,result:()=>({series}),project:()=>({components:[]}),load:async()=>{if(!session.known.capture)session.known=known();},ondas:async()=>drawn.push('ondas'),spectrum:()=>drawn.push('espectro'),paint(){},empty:{},plotHost:{},stage:{},facts:{}}),turn=()=>new Promise(r=>setTimeout(r,1));
+ void panel.show();await turn();assert.deepEqual(said,['Midiendo la emisión…']);panel.form.range='10';void panel.show();await turn();assert.equal(said.at(-1),'Midiendo la emisión…');assert.equal(asked.length,1);finish();await turn();assert.deepEqual(drawn,['ondas']);
+ // Another limit in the middle: what is shown at the end is of that one.
+ session.known=known();void panel.show();await turn();panel.form.limit='cispr3';session.known.emission=null;void panel.show();await turn();finish();await turn();assert.deepEqual(asked.slice(1),['fcc 5e-9','cispr3 5e-9']);finish();await turn();assert.equal(drawn.length,2);
+ session.known=known();void panel.show();await turn();const before=asked.length;panel.cancel();await turn();assert.equal(panel.running,false);assert.equal(said.at(-1),'Medí la emisión para ver las ondas. [botón]');await panel.show();assert.equal(asked.length,before);void panel.measure();await turn();assert.equal(asked.length,before+1);finish();await turn();assert.equal(drawn.length,3);
+});
