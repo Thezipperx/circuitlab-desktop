@@ -25,6 +25,10 @@ test('en pausa la rueda acerca donde está el puntero, sin volver a simular',()=
   d.iv.timebase('auto');d.draw();near(d.iv.frame.duration,.02);
  }finally{d.finish();}
 });
+test('acercarse a un pico más angosto que un punto de la pantalla lo deja bajo el puntero',()=>{
+ const p=validateProject(buildProject({name:'Pico',parts:[{type:'pwl',ref:'V1',value:1,points:'0 0, 0.01 0, 0.01005 5, 0.0101 0, 0.02 0',pins:['A','GND']},{type:'resistor',ref:'R1',value:1000,pins:['A','GND']}]}).project),r=simulate(p,{mode:'transient',duration:.02,steps:400,captureEvents:true,timestep:'adaptive'}),id=ref=>p.components.find(c=>c.ref===ref).id,d=instrumentFixture(p,r,{a:id('V1'),b:id('R1')});
+ try{d.context.chips=true;d.draw();const x=.5+5/d.iv.frame.width;for(let i=0;i<10;i++){turn(d,x,.5,-100);d.draw();}const f=d.iv.frame,at=(.01005-f.start)/f.duration;assert.ok(f.duration<=1e-4);assert.ok(Math.abs(at-x)<.02,String(at));}finally{d.finish();}
+});
 test('en vivo la rueda cambia la escala de lo que se captura',()=>{
  const d=rc();try{d.context.liveMode=true;d.draw();let calls=0;d.iv.wheel({...at(d,.5,.5),deltaY:-100,deltaX:0},{live:true,changed:()=>calls++});assert.equal(calls,1);assert.equal(Number(d.get('time-div').value),.001);assert.equal(d.iv.view,null);}finally{d.finish();}
 });

@@ -73,11 +73,11 @@ export class InstrumentView {
  }
  extent(){const {result}=this.context,record=this.context.record||result;return [Math.max(record.startTime||0,record.series[0].time),Math.max(record.series.at(-1).time,(result.startTime||0)+result.duration)];}
  /** Turns the knob of the time to a scale, around a point of the screen. False when the capture does not reach. */
- timebase(value,x=.5){
+ timebase(value,x=.5,time=null){
   if($('scope-view').value!=='time'||!this.still()||!this.frame)return false;
   if(value==='auto'){const f=this.frame,{result}=this.context;if(this.view){const at=result.startTime||0;this.positions.time=this.positions.time.map(p=>(f.start+p*f.duration-at)/result.duration);}this.view=null;return true;}
   const duration=Number(value)*10,[from,to]=this.extent();if(!(duration>0)||duration>(to-from)*(1+1e-9)&&!this.context.record?.state?.key)return false;
-  const f=this.frame;return this.look(f.start+x*f.duration-x*duration,duration,200);
+  const f=this.frame;return this.look((time??f.start+x*f.duration)-x*duration,duration,200);
  }
  setVertical(trace,{scale,center,coupling}={}){
   const all=this.positions.vertical??={},list=$('scope-link').checked?this.traces.filter(t=>t.available!==false&&t.unit===trace.unit):[trace];
@@ -103,14 +103,22 @@ export class InstrumentView {
   }
   const next=nextStep(timeSteps,f.duration/10,direction);if(!next)return;
   if(!live&&direction>0&&this.still()){const [from,to]=this.extent();if(this.view&&f.duration>=(to-from)*(1-1e-9))return;}
-  if(live||!this.timebase(next,x)){$('time-div').value=this.option(next);changed();return;}
+  if(live||!this.timebase(next,x,this.held(at,x))){$('time-div').value=this.option(next);changed();return;}
   $('time-div').value=this.option(next);this.redraw?.();this.persist?.();
+ }
+ /** The instant that a turn of the wheel leaves in its place. A narrow peak takes less than a point of the screen: the one beside
+ * the pointer is taken, and it stays while the wheel turns without moving the pointer. */
+ held(at,x){
+  const f=this.frame,kept=this.anchor;if(kept&&kept.result===this.context.result&&Math.abs(kept.x-at.x)<=1&&Math.abs(kept.time-f.start-x*f.duration)<f.duration/50)return kept.time;
+  let time=f.start+x*f.duration;const trace=this.active(),r=trace&&f.ranges[trace.key],reach=4/f.width*f.duration;
+  if(r&&time>=this.times[0]&&time<=this.times.at(-1)){const here=interpolate(this.times,trace.values,time);let most=(r.max-r.min)*.1,best=null;this.times.forEach((t,i)=>{if(Math.abs(t-time)>reach)return;const d=Math.abs(trace.values[i]-here);if(d>most){most=d;best=t;}});if(best!==null)time=best;}
+  this.anchor={x:at.x,time,result:this.context.result};return time;
  }
  option(value){return [...$('time-div').options].find(o=>Math.abs(Number(o.value)-value)<=value*1e-9)?.value||'auto';}
  /** Cursors that were left out of the screen come back to it. */
  recoverCursors(){for(const [key,back]of [['time',[.25,.75]],['level',[.35,.65]]])if(this.positions[key].some(p=>!(p>=0&&p<=1)))this.positions[key]=back;}
  draw(context){this.context=context;this.marks=null;const {result,project,liveMode}=context;if(this.view&&(liveMode||this.view.result!==result||$('scope-view').value!=='time'))this.view=null;const svg=$('scope'),W=Math.max(240,svg.clientWidth||720),H=Math.max(70,svg.clientHeight||160);
-  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);this.W=W;this.H=H;this.geom={left:58,top:20,width:W-76,height:H-(context.chips?36:30)};this.series=this.view?this.stretch((context.record||result).series):result?.series||[];this.times=this.series.map(s=>s.time);
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);this.W=W;this.H=H;this.geom={left:58,top:20,width:W-76,height:H-(context.chips?36:30)};this.series=this.view?this.stretch(context.detail?.seriesFor(result,this.view.start,this.view.duration)||(context.record||result).series):result?.series||[];this.times=this.series.map(s=>s.time);
   const channels=scopeChannels($),data=scopeTraces(this.series,channels,$('scope-math').value,{project,result,expression:$('scope-expression')?.value});this.traces=data.traces;if($('scope-view').value==='time')this.couple(result);
   const mode=$('scope-view').value;$('scope-view').closest('.instrument-tabs').querySelector('.scope-menu').classList.toggle('fft-active',mode==='fft');$('cursor-mode').disabled=$('cursor-active').disabled=mode!=='time';
   svg.setAttribute('aria-label',mode==='xy'?'Gráfico XY de Lissajous':mode==='fft'?'Espectro de amplitud FFT':'Osciloscopio temporal con cursores');
@@ -120,6 +128,7 @@ export class InstrumentView {
   svg.innerHTML=out;const holes=data.traces.find(t=>t.missing)?.missing,note=(holes?`ƒ sin valor en ${holes} de ${this.realIndices().length} muestras`:'')||result?.resolutionWarning&&(liveMode&&this.context.chips?'Pocos puntos por ciclo: elegí un s/div menor.':result.resolutionWarning)||(result?.historyPartial?'Historial parcial: se conservan muestras consecutivas recientes sin alterar su frecuencia.':'')||(result?.protocol?.captureLimited?'Captura parcial: reducí s/div para ver todos los pulsos.':'');const line=[reading,note].filter(Boolean).join(' · '),place=$('cursor-reading');place.textContent=line;place.title=line; // whole, when it does not fit
   this.trouble=data.incompatibility==='expression'&&result?data.expressionError:holes?`No tiene un valor definido en ${holes} de las ${this.realIndices().length} muestras: ahí la curva se corta.`:'';const axis=svg.nextElementSibling;axis.style.marginLeft=this.geom.left+'px';axis.style.marginRight=(W-this.geom.left-this.geom.width)+'px';
   this.measures();
+  if(context.detail){if(this.view){const {start,duration}=this.view,[from,to]=this.extent();context.detail.want({project,result,start,duration,from,to:Math.min(to,(context.record||result).series.at(-1).time),count:this.times.reduce((n,t)=>n+(t>=start&&t<=start+duration),0)});}else context.detail.stop();}
  }
  /** The samples of the stretch that is being looked at, with the one before and the one after. */
  stretch(series){
@@ -129,7 +138,7 @@ export class InstrumentView {
  /** What a channel in AC does not let through: its mean over the whole capture, which does not change on looking closer. */
  couple(result){
   for(const t of this.traces){if(this.positions.vertical?.[t.key]?.coupling!=='ac'||t.available===false)continue;t.coupling='ac';
-   const mean=this.whole(result).means[t.key]??0;t.values=t.values.map(v=>v-mean);}
+   const mean=t.level=this.whole(result).means[t.key]??0;t.values=t.values.map(v=>v-mean);}
  }
  /** The signals of the whole capture: their means, and what the automatic scales take into account. */
  whole(result){
@@ -195,9 +204,11 @@ export class InstrumentView {
  triggerLevel(active){const source=active.find(t=>t.name===($('trigger-source')?.value||'A'));return ['rising','falling'].includes($('trigger-mode')?.value)&&source?{source,level:Number(settingValue($('trigger-level')))||0}:{};}
  time(){this.frame=null;const {result,project,liveMode}=this.context;let duration=result?.duration||.02,start=result?.startTime||0;
   const active=this.traces.filter(t=>t.available!==false);const trigger=result?this.view?{start:this.view.start,duration:this.view.duration,...this.triggerLevel(active)}:this.triggerWindow(active,start,duration):{start,duration};start=trigger.start;duration=trigger.duration;if(!active.length&&result)return {out:text(this.W/2,this.H/2,'Señal no disponible','#e7ba66','middle'),reading:'Elegí otro punto de medición.'};const chosen=this.active();
-  const basis=this.view?this.whole(result).traces.filter(t=>t.available!==false).map(t=>{const now=active.find(a=>a.key===t.key);return {...t,coupling:now?.coupling,values:now?.coupling==='ac'?t.values.map(v=>v-this.full.means[t.key]):t.values};}):active;
+  const basis=this.view?this.whole(result).traces.filter(t=>t.available!==false).map(t=>{const now=active.find(a=>a.key===t.key);return {...t,coupling:now?.coupling,level:now?.level,values:now?.coupling==='ac'?t.values.map(v=>v-this.full.means[t.key]):t.values};}):active;
   const drawn=!this.view&&this.series[0]?.synthetic?1:0,forRange=basis.map(t=>({...t,values:t.values.slice(drawn)}));
   if(liveMode&&!project.components.some(c=>['ac','pulse','clock','funcgen'].includes(c.type)))for(const t of forRange)if(t.unit==='V'&&t.coupling!=='ac'&&['capacitor','electrolytic'].includes(project.components.find(c=>c.id===t.id)?.type))t.values.push(0,...project.components.filter(c=>['dc','battery'].includes(c.type)).map(c=>c.value));
+  // What is left of a flat level without it are the last digits of the calculation: they are not a signal.
+  for(const t of forRange)if(t.level)t.values.push(-1e-5*Math.abs(t.level),1e-5*Math.abs(t.level));
   if(!result)forRange.forEach(t=>t.values=[-5,5]);
   const fixed=id=>$(id).value==='auto'?null:Number($(id).value),ranges=traceRanges(forRange,this.positions.vertical,{volts:fixed('volts-a'),amps:fixed('amps-div'),offset:Number(settingValue($('offset-a')))||0});
   const panels=$('scope-layout').value==='separate'?active.map(t=>[t]):[...new Set(active.map(t=>t.unit))].map(u=>active.filter(t=>t.unit===u));
@@ -226,7 +237,7 @@ export class InstrumentView {
   if(result&&['level','both'].includes(mode)){if(leveled){const r=ranges[leveled.key],v=this.positions.level.map(f=>r.max-f*(r.max-r.min)),selected=leveled;reading+=chips?`${selected.key==='M'?'ƒ':selected.name} · ΔY ${format(v[1]-v[0],selected.unit)}`:`${reading?' · ':''}${selected.name} · Y1 ${format(v[0],selected.unit)} · Y2 ${format(v[1],selected.unit)} · Δ ${format(v[1]-v[0],selected.unit)}`;}else reading='El canal de medición no está disponible.';}
   else if(!marks&&result&&this.hover&&!(chips&&start+this.hover.x*duration>this.times.at(-1)+duration*1e-6)){const t=start+this.hover.x*duration;reading='t '+format(tidy(t-origin,duration),'s')+' · '+measured.traces.map(c=>c.name+' '+format(interpolate(measured.times,c.values,t),c.unit)).join(' · ');const x=58+this.hover.x*(this.W-76);out+=`<path d="M${x} ${whole.top}V${whole.top+whole.height}" stroke="#e2e4e7" stroke-dasharray="3 3"/>`;}
   else if(!marks&&liveMode&&result)reading=chips?'':'t '+format(result.state.time,'s')+(this.context.liveLag?' · cálculo limitado':'');
-  if(this.view&&!reading){const count=this.series.reduce((n,s)=>n+(s.time>=start&&s.time<=start+duration),0);if(count<40)reading=`${count} ${count===1?'muestra':'muestras'} en pantalla: para más detalle, seguí la simulación con esta escala`;}
+  if(this.view&&!reading){const count=this.series.reduce((n,s)=>n+(s.time>=start&&s.time<=start+duration),0);if(this.context.detail?.busy)reading='Calculando más detalle…';else if(count<40)reading=`${count} ${count===1?'muestra':'muestras'} en pantalla: para más detalle, seguí la simulación con esta escala`;}
   $('time-scale').textContent=format(duration/10,'s')+' / div';return {out,reading};
  }
  xy(){const a=this.traces[0],b=this.traces.find(t=>t.name==='B');if(!b||a.available===false||b.available===false)throw Error('XY necesita dos señales disponibles.');const range=trace=>{const scale=$(trace.unit==='A'?'amps-div':'volts-a').value;return channelRange(trace.values.length?trace.values:[-5,5],scale==='auto'?null:Number(scale),trace.unit==='V'?Number(settingValue($('offset-a')))||0:0);},rx=range(a),ry=range(b);
