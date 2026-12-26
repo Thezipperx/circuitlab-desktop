@@ -57,7 +57,11 @@ const longer=list=>{const next=new list.constructor(2*list.length);next.set(list
  * Nearly every chip is a straight line between one threshold and the next. A model that takes its decisions
  * with the comparisons below, and no number of its answer from a voltage, says so in `steady`: while every
  * comparison gives the same, so does the model, and nobody has to ask again. With 1, that holds for what
- * enters the equations; with 2, also for its state, and then `show` gives what it shows. */
+ * enters the equations; with 2, also for its state, and then `show` gives what it shows.
+ *
+ * A model that also looks at the clock or that keeps moving inside, as a board with its program, may leave in
+ * `still` a function for when its comparisons give the same at another moment: it brings `next` up to date and
+ * says whether what enters the equations is what it was. */
 export class Device{
  /** `nodes` says where each pin is among the voltages of the circuit; the last of these is the reference. */
  constructor(nodes=null){
@@ -71,11 +75,11 @@ export class Device{
   this.wireSlots=new Int32Array(96);this.linkSlots=new Int32Array(32);this.placedWires=this.placedLinks=0;
   this.laws=null;this.junctions=0;
   this.context=null;this.c=null;this.v=this.frozen=this.past=null;this.prior=NOTHING;this.dc=true;this.physical=false;this.temperature=27;
-  this.left=null;this.told=null;this.show=null;this.notes=null;this.voltage=ACROSS;this.currentPin=0;this.steady=0;this.partial=false;
+  this.left=null;this.told=null;this.show=null;this.notes=null;this.voltage=ACROSS;this.currentPin=0;this.steady=0;this.partial=false;this.still=null;
  }
  open(c,context){
   const own=context instanceof Moment;this.context=context;this.c=c;this.v=context.v;this.frozen=(own?context.sample:context.sampleV)||null;this.past=(own?context.accepted:context.acceptedV)||null;this.prior=context.prior||NOTHING;this.dc=context.dc;this.physical=context.physical===true;this.temperature=context.temperature??27;
-  this.wires=this.feeds=this.links=this.guards=this.decisions=this.junctions=0;this.left=null;this.told=null;this.show=null;this.notes=null;this.voltage=ACROSS;this.currentPin=0;this.steady=0;this.partial=false;this.unchanged=false;return this;
+  this.wires=this.feeds=this.links=this.guards=this.decisions=this.junctions=0;this.left=null;this.told=null;this.show=null;this.notes=null;this.voltage=ACROSS;this.currentPin=0;this.steady=0;this.partial=false;this.unchanged=false;this.still=null;return this;
  }
  get dt(){return this.context.dt;}
  get time(){return this.context.time;}
@@ -154,6 +158,7 @@ export class Device{
  sawBelowSpan(a,b,supply,share){return this.compare(FROZEN|SHARE|LESS,a,b,supply,share);}
  /** And on those of the last accepted step. */
  was(a,b,limit){return this.compare(ACCEPTED,a,b,-1,limit);}
+ wasBelowSpan(a,b,supply,share){return this.compare(ACCEPTED|SHARE|LESS,a,b,supply,share);}
  /** Any other decision, as a function of the present voltages. */
  decide(choose){const k=this.decisions++,answer=choose();this.decided[k]=choose;this.answers[k]=answer;return answer;}
  /** Whether every comparison gives the same at the voltages `x`, the frozen ones `y` and the accepted ones `z`. */
