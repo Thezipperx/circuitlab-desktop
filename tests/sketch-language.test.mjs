@@ -83,6 +83,18 @@ test('a port reads lines, waits its time and searches',()=>{
  assert.equal(out(loop,{input:'luz=12\r\nvel = 7\nfin\nxx'}),'luz:24 vel :14 listo?xx');
  assert.equal(out('void setup(){Serial.setTimeout(5);if(Serial.find("OK"))Serial.print(Serial.readString());if(!Serial.find("NO"))Serial.print("-");}',{input:'..OOK resto'}),' resto-');
 });
+test('a text is found wherever it begins, and each port waits its own time (issue 36)',()=>{
+ const find=(text,input)=>out(`void setup(){Serial.begin(9600);Serial.setTimeout(5);Serial.print(Serial.find("${text}"));Serial.print(",");Serial.print(Serial.read());}void loop(){}`,{input});
+ // The same as looking for it in the whole text.
+ for(const [text,input]of [['AAB','AAAB!'],['AAB','AAB!'],['1112','11112x'],['ABABAC','ABABABAC.'],['ABAB','ABAABAB?'],['AABAAC','AABAABAAC;'],['XY','ZZZ'],['A','A'],['ABC','ABABAB']]){const at=input.indexOf(text),next=at<0?-1:input.charCodeAt(at+text.length)||-1;assert.equal(find(text,input),`${at<0?0:1},${next}`,text+' en '+input);}
+ let seed=3;const letters=n=>Array.from({length:n},()=>'AB'[(seed=seed*1103515245+12345&0x7fffffff)>>16&1]).join('');for(let n=0;n<40;n++){const text=letters(2+n%5),input=letters(12)+'C',at=input.indexOf(text);assert.equal(find(text,input),at<0?'0,-1':'1,'+input.charCodeAt(at+text.length),text+' en '+input);}
+ const wait=(before,after)=>out(`void setup(){Serial.begin(9600);Serial1.begin(9600);${before}${after}Serial.println(millis());}void loop(){}`,{board:'arduinomega',time:.3}).trim();
+ assert.equal(wait('Serial.setTimeout(5);Serial1.setTimeout(90);','Serial.readString();'),'5');assert.equal(wait('Serial.setTimeout(5);Serial1.setTimeout(90);','Serial1.readString();'),'90');assert.equal(wait('Serial1.setTimeout(20);Serial.setTimeout(7);','Serial1.readString();Serial.readString();'),'27');
+ assert.equal(out('#include <SoftwareSerial.h>\nSoftwareSerial a(2,3);SoftwareSerial b(4,5);void setup(){Serial.begin(9600);a.begin(9600);b.begin(9600);a.setTimeout(6);b.setTimeout(40);a.readString();Serial.print(millis());}void loop(){}',{time:.3}),'6');
+});
+test('all that is written for a program waits for it (issue 36)',()=>{
+ for(const count of [4095,4096,8191])assert.equal(out('void setup(){Serial.begin(9600);Serial.print(Serial.available());Serial.print(",");Serial.print(Serial.read());}void loop(){}',{input:'A'+'B'.repeat(count)}),`${count+1},65`);
+});
 test('what is not there says so, and says what to use',()=>{
  for(const [text,pattern]of [['class A{};'+setup(''),/usá struct/],['struct A{int f(){return 1;}};'+setup(''),/estructuras con funciones/],[setup('goto a;'),/goto/],[setup('int*p=new int;'),/no está disponible|punteros/],[setup('int v[2][2][2];'),/dos dimensiones/],['struct P{int x;};P f(){P p;return p;}'+setup(''),/referencia/],[setup('nada();'),/no compatible: nada/],[setup('String s;s.nada();'),/no compatible: s.nada/],[setup('Serial.leer();'),/no compatible: Serial.leer/]])fails(text,pattern);
  fails(setup('char b[3];b="ab";'),/strcpy/);fails(setup('char b[4]="demasiado";'),/Array inválido/);
