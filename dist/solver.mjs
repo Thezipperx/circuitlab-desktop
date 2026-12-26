@@ -24,24 +24,29 @@ export class SingularMatrixError extends Error {
 
 const PIVOT_FLOOR=1e-16,ORDERED_SIZE=48,KEEP_DIAGONAL=.1,SPLIT=134217729;
 const lowest=bits=>31-Math.clz32(bits&-bits);
+const bitCount=v=>{v-=v>>>1&0x55555555;v=(v&0x33333333)+(v>>>2&0x33333333);return Math.imul(v+(v>>>4)&0x0f0f0f0f,0x01010101)>>>24;};
 
 // Minimum degree order of a pattern given as one bit per entry. An unknown without a diagonal, as the
 // current of a source, waits until a neighbour gives it one.
 export function eliminationOrder(pattern,size,words){
- const links=Int32Array.from(pattern),ready=new Uint8Array(size),left=new Uint8Array(size).fill(1),order=new Int32Array(size);
+ const links=Int32Array.from(pattern),ready=new Uint8Array(size),order=new Int32Array(size);
  for(let i=0;i<size;i++){
   if(pattern[i*words+(i>>5)]>>>(i&31)&1)ready[i]=1;
   for(let w=0;w<words;w++)for(let bits=pattern[i*words+w];bits!==0;bits&=bits-1)links[((w<<5)+lowest(bits))*words+(i>>5)]|=1<<(i&31);
  }
  for(let i=0;i<size;i++)links[i*words+(i>>5)]&=~(1<<(i&31));
- const count=v=>{v-=v>>>1&0x55555555;v=(v&0x33333333)+(v>>>2&0x33333333);return (v+(v>>>4)&0x0f0f0f0f)*0x01010101>>>24;};
- const degree=new Int32Array(size),measure=i=>{let n=0;for(let w=0;w<words;w++)n+=count(links[i*words+w]);degree[i]=n;};for(let i=0;i<size;i++)measure(i);
+ // The unknowns still to go, by cost: one row of bits for each. The next one is the first of the lowest row,
+ // and the lowest row only goes back when a neighbour gets a lower cost.
+ const cost=new Int32Array(size),queue=new Int32Array(2*size*words);let lowestCost=2*size;
+ const place=(i,n)=>{const c=cost[i]=n+(ready[i]?0:size);queue[c*words+(i>>5)]|=1<<(i&31);if(c<lowestCost)lowestCost=c;};
+ for(let i=0;i<size;i++){let n=0;for(let w=0;w<words;w++)n+=bitCount(links[i*words+w]);place(i,n);}
  for(let k=0;k<size;k++){
-  let next=-1,best=Infinity;for(let i=0;i<size;i++)if(left[i]){const cost=degree[i]+(ready[i]?0:size);if(cost<best){best=cost;next=i;}}
-  order[k]=next;left[next]=0;const own=next*words;
+  let next=-1;for(;next<0;lowestCost++){const row=lowestCost*words;for(let w=0;w<words;w++)if(queue[row+w]!==0){next=(w<<5)+lowest(queue[row+w]);break;}if(next>=0)break;}
+  order[k]=next;queue[cost[next]*words+(next>>5)]&=~(1<<(next&31));const own=next*words;
   for(let w=0;w<words;w++)for(let bits=links[own+w];bits!==0;bits&=bits-1){
-   const j=(w<<5)+lowest(bits),row=j*words;for(let v=0;v<words;v++)links[row+v]|=links[own+v];
-   links[row+(j>>5)]&=~(1<<(j&31));links[row+(next>>5)]&=~(1<<(next&31));ready[j]=1;measure(j);
+   const j=(w<<5)+lowest(bits),row=j*words;links[row+(next>>5)]&=~(1<<(next&31));let n=0;
+   for(let v=0;v<words;v++){let all=links[row+v]|links[own+v];if(v===j>>5)all&=~(1<<(j&31));links[row+v]=all;n+=bitCount(all);}
+   queue[cost[j]*words+(j>>5)]&=~(1<<(j&31));ready[j]=1;place(j,n);
   }
  }
  return order;
@@ -57,23 +62,31 @@ export function eliminationOrder(pattern,size,words){
 // touches, the address of the next choice, the factors of its columns, and for each row its factor followed
 // by those that change. After the last step comes the block that solves with the factors.
 const LONGEST=4e6;
+// The factor of each cell, from 1 on, takes a whole table, and only whoever writes a program asks for it. All the
+// eliminations share one: it is filled again from the list of cells when another one needs it.
+let table=new Int32Array(0),tenant=null;
+function tableOf(elimination){
+ if(tenant===elimination)return table;const {size,cells}=elimination;
+ if(table.length<size*size)table=new Int32Array(size*size);else if(tenant)for(const at of tenant.cells)table[at]=0;
+ for(let f=1;f<cells.length;f++)table[cells[f]]=f;tenant=elimination;return table;
+}
 class Elimination{
  constructor(size,pattern,order,positionOf,keep){
   this.size=size;this.words=size+31>>5;this.order=order;this.positionOf=positionOf;this.keep=keep;
   this.pattern=pattern; // in the places of the elimination, one bit per entry
-  this.where=new Int32Array(size*size); // the factor of each cell, from 1 on
-  this.cells=[0]; // and the cell of each factor
+  this.cells=[0]; // the cell of each factor, from 1 on
   this.code=new Int32Array(1024);
   this.rowBits=new Int32Array(pattern.length);this.columnBits=new Int32Array(pattern.length);this.pending=new Int32Array(this.words);
   this.rowAt=new Int32Array(size);this.placeOf=new Int32Array(size); // row at each place, and the other way round
   this.trail=new Int32Array(size); // the choices of the present elimination
   this.taken=new Int32Array(size); // those that the pattern above has been through
-  this.depth=0;this.stuck=-1;
+  this.depth=this.agreed=0;this.stuck=-1;
   for(let i=0;i<size;i++)for(let w=0;w<this.words;w++)for(let bits=pattern[i*this.words+w];bits!==0;bits&=bits-1)this.factorOf(i,(w<<5)+lowest(bits));
   this.forget();
  }
  forget(){this.used=1;this.rewind();this.start=this.choice(0);}
- factorOf(row,column){const at=row*this.size+column;let f=this.where[at];if(f===0){f=this.where[at]=this.cells.length;this.cells.push(at);}return f;}
+ get where(){return tableOf(this);}
+ factorOf(row,column){const where=tableOf(this),at=row*this.size+column;let f=where[at];if(f===0){f=where[at]=this.cells.length;this.cells.push(at);}return f;}
  put(value){if(this.used===this.code.length){const longer=new Int32Array(this.used*2);longer.set(this.code);this.code=longer;}this.code[this.used++]=value;}
  rewind(){
   const {size,words,pattern,rowBits,columnBits,pending,rowAt,placeOf}=this;this.depth=0;rowBits.set(pattern);columnBits.fill(0);
@@ -106,9 +119,9 @@ class Elimination{
  }
  // Writes the step of a pivot that had not come up after those before it.
  extend(k,pick){
-  const {trail,taken}=this;let known=this.depth===k;for(let m=0;known&&m<k;m++)known=taken[m]===trail[m];
+  const {trail,taken}=this;let known=this.depth===k;for(let m=this.agreed;known&&m<k;m++)known=taken[m]===trail[m];
   if(!known){this.rewind();for(let m=0;m<k;m++)this.take(m,trail[m]);}
-  const {pivot,columns,rows}=this.take(k,pick),at=this.used;
+  const {pivot,columns,rows}=this.take(k,pick),at=this.used;this.agreed=k+1; // of this run, what the pattern has been through
   this.put(this.code[pick]);this.put(columns.length);this.put(rows.length);this.put(0);for(const j of columns)this.put(this.factorOf(pivot,j));
   for(const i of rows){this.put(this.factorOf(i,k));for(const j of columns)this.put(this.factorOf(i,j));}
   const next=k+1<this.size?this.choice(k+1):this.solution();this.code[at+3]=next;this.code[pick+1]=at;return at;
@@ -126,7 +139,7 @@ class Elimination{
   * if there is no pivot for the unknown `stuck`. */
  run(factors){
   if(this.used>LONGEST)this.forget();
-  const {size,keep,trail}=this;let code=this.code,at=this.start;
+  const {size,keep,trail}=this;let code=this.code,at=this.start;this.agreed=0;
   for(let k=0;k<size;k++){
    const first=at+1,end=first+2*code[at],diagonal=Math.abs(factors[code[first]]);let best=diagonal,pick=first;
    for(let c=first+2;c<end;c+=2){const value=Math.abs(factors[code[c]]);if(value>best){best=value;pick=c;}}

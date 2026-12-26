@@ -46,3 +46,30 @@ test('what is remembered about a part belongs to one simulation',()=>{
  const c=(type,value,nets,more={})=>Object.assign(makeComponent(type,0,0,[]),{id:type,ref:type,value,netPins:Object.fromEntries(nets.map((n,i)=>[i,n])),...more}),led=c('led',2,['B','GND']),p={version:1,id:'p',name:'p',wires:[],components:[c('ground',0,['GND']),c('dc',9,['A','GND']),c('resistor',1000,['A','B']),led]};
  const before=simulate(p,{mode:'dc',semiconductors:'physical'}).readings.led.voltage;led.value=3;const after=simulate(p,{mode:'dc',semiconductors:'physical'}).readings.led.voltage;assert.ok(after-before>.8,`${before} ${after}`);
 });
+// The definition, looking at every unknown each time: the first of those with the lowest cost.
+function plainOrder(pattern,size,words){
+ const links=Array.from({length:size},()=>new Set()),ready=[],left=new Set(Array.from({length:size},(_,i)=>i)),order=[];
+ for(let i=0;i<size;i++)for(let j=0;j<size;j++)if(pattern[i*words+(j>>5)]>>>(j&31)&1){if(i===j)ready[i]=true;else{links[i].add(j);links[j].add(i);}}
+ while(left.size){
+  let next=-1,best=Infinity;for(const i of left){const cost=links[i].size+(ready[i]?0:size);if(cost<best){best=cost;next=i;}}
+  order.push(next);left.delete(next);for(const j of links[next]){for(const i of links[next])if(i!==j)links[j].add(i);links[j].delete(next);ready[j]=true;}
+ }
+ return order;
+}
+test('el orden de eliminación es el de siempre, también con empates y sin diagonal',()=>{
+ let seed=11;const next=()=>(seed=seed*48271%2147483647)/2147483647;
+ for(let t=0;t<150;t++){
+  const size=1+Math.floor(next()*(t%10?70:200)),words=size+31>>5,pattern=new Int32Array(size*words),density=next()*next()*.2,diagonal=next();
+  for(let i=0;i<size;i++)for(let j=0;j<size;j++)if(next()<(i===j?diagonal:density))pattern[i*words+(j>>5)]|=1<<(j&31);
+  assert.deepEqual([...eliminationOrder(pattern,size,words)],plainOrder(pattern,size,words));
+ }
+});
+test('varios circuitos que se calculan por turnos no se mezclan',()=>{
+ // Other values bring other pivots: each program goes on being written while the others are too.
+ const sizes=[150,60,90,20],turns=6,systems=sizes.map(n=>{const {A,b}=network(n,3);return Array.from({length:turns},(_,t)=>({b,A:A.map((row,i)=>Array.from(row,(v,j)=>i===j&&(i+t)%3===0?v*1e-3**(t%3):v))}));});
+ const alone=systems.map(list=>{const solver=new LinearSolver(list[0].b.length);return list.map(({A,b})=>solver.solve(A,b));});
+ // So many patterns in between that the programs above are forgotten.
+ for(let k=2;k<44;k++)new LinearSolver(k).solve(Array.from({length:k},(_,i)=>Array.from({length:k},(_,j)=>i===j?1:0)),Array(k).fill(1));
+ const solvers=systems.map(list=>new LinearSolver(list[0].b.length));
+ for(let t=0;t<turns;t++)systems.forEach((list,i)=>assert.deepEqual(solvers[i].solve(list[t].A,list[t].b),alone[i][t]));
+});
