@@ -20,6 +20,8 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - run: npm ci
+      # Con ngspice, las pruebas comparan contra él lo que entra y lo que sale en SPICE.
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ngspice
       - run: npm test
       - run: npm run build:linux
       - uses: actions/upload-artifact@v7

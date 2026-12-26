@@ -12,7 +12,7 @@ import {designReview} from './design-rules.mjs';
 import {allItems,alignItems,copyItems,distributeItems,itemsInBox,mirrorGroup,normalizeBox,pasteItems,removeItems,renumber,rotateGroup,translate} from './selection.mjs';
 import {applyPart,partsFor} from './parts.mjs';
 import {importNetlist} from './spice-import.mjs';
-import {netlist} from './engine.mjs';
+import {netlist,leftOut} from './spice-export.mjs';
 import {GRID} from './geometry.mjs';
 
 const $=id=>document.getElementById(id);
@@ -391,10 +391,10 @@ export class Studio{
  // ---- exchange ----
  importSpice(){
   const input=document.createElement('input');input.type='file';input.accept='.cir,.sp,.spice,.net,.txt';
-  input.onchange=async()=>{try{const file=input.files[0];if(!file)return;if(file.size>500000)throw Error('La netlist supera 500 kB.');const {project,skipped}=importNetlist(await file.text(),file.name.replace(/\.[^.]+$/,'').slice(0,100));this.api.loadProject(project);this.api.toast(project.components.length+' elementos importados'+(skipped.length?' · sin importar: '+skipped.slice(0,6).join(', '):''));}catch(error){this.api.toast(error.message);}};
+  input.onchange=async()=>{try{const file=input.files[0];if(!file)return;if(file.size>500000)throw Error('La netlist supera 500 kB.');const {project,skipped,notes}=importNetlist(await file.text(),file.name.replace(/\.[^.]+$/,'').slice(0,100));this.api.loadProject(project);for(const note of notes)this.logMessage('warning',note);this.api.toast(project.components.length+' elementos importados'+(skipped.length?' · sin importar: '+skipped.slice(0,6).join(', ')+(skipped.length>6?` y ${skipped.length-6} más`:''):'')+(notes.length?' · los motivos están en el Registro':''));}catch(error){this.api.toast(error.message);}};
   input.click();
  }
- async copyNetlist(){try{await navigator.clipboard.writeText(netlist(this.api.project()));this.api.toast('Netlist copiada.');}catch{this.api.download(netlist(this.api.project()),'circuito.cir');}}
+ async copyNetlist(){const out=leftOut(this.api.project());try{await navigator.clipboard.writeText(netlist(this.api.project()));this.api.toast('Netlist copiada.'+(out.length?' Sin equivalente en SPICE: '+out.slice(0,6).join(', ')+(out.length>6?` y ${out.length-6} más`:'')+'.':''));}catch{this.api.download(netlist(this.api.project()),'circuito.cir');}}
  renumberAll(){this.apply(renumber(this.api.project()),[]);this.api.toast('Referencias renumeradas.');}
  sheetMarkup(area){
   const project=this.api.project(),art=$('schematic').cloneNode(true),title=esc(project.name),today=new Date().toLocaleDateString('es-AR');

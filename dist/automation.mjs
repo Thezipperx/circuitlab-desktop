@@ -3,7 +3,8 @@
 // does not exist says so in `gap`, so the list doubles as an inventory of what the
 // editor can and cannot do. Arguments and results are plain JSON, and answers are short:
 // whoever reads them has little room.
-import {simulate,topology,checkCircuit,netlist} from './engine.mjs';
+import {simulate,topology,checkCircuit} from './engine.mjs';
+import {netlist,leftOut} from './spice-export.mjs';
 import {idealWires,validateCable,cableModel} from './cables.mjs';
 import {adviseCircuit} from './part-advice.mjs';
 import {samplingPlan} from './sampling.mjs';
@@ -69,7 +70,7 @@ define('project.importKicad',{summary:'Abre un esquema de KiCad ya leído. La ho
   return {project:p.name,components:p.components.length,pages:p.pages?.length||1,...summary};
  }});
 define('project.importSpice',{summary:'Abre un circuito a partir del texto de una netlist SPICE, y lo dibuja.',ui:'Proyectos → Importar netlist SPICE',params:{text:'la netlist',name:'nombre · opcional'},
- run:({text,name}={})=>{if(typeof text!=='string'||text.length>5e5)fail('text debe ser una netlist de hasta 500 kB.');const {project,skipped}=importNetlist(text,String(name||'Netlist importada').slice(0,100));page().load(project);return {...built(),...(skipped.length?{skipped}:{})};}});
+ run:({text,name}={})=>{if(typeof text!=='string'||text.length>5e5)fail('text debe ser una netlist de hasta 500 kB.');const {project,skipped,notes}=importNetlist(text,String(name||'Netlist importada').slice(0,100));page().load(project);return {...built(),...(skipped.length?{skipped}:{}),...(notes.length?{notes:notes.slice(0,30)}:{})};}});
 define('project.examples',{summary:'Busca entre los circuitos de ejemplo, incluidos los grandes.',ui:'Ejemplos',params:{text:'palabras, como "buck" o "555 led" · opcional',category:'categoría · opcional',limit:'cantidad · por defecto 25'},
  run:({text='',category='',limit=25}={})=>{const found=findExamples(String(text),String(category)),most=num(limit,'limit',{min:1,max:1000});return {total:found.length,...(text||category?{}:{categories:[...new Set(allExamples.map(e=>e.category))]}),examples:found.slice(0,most).map(({id,name,description,category,large,time})=>({id,name,...(text||category?{description}:{}),category,...(large?{large:true,takes:time}:{})}))};}});
 define('project.example',{summary:'Abre un circuito de ejemplo, también los grandes.',ui:'Ejemplos',params:{id:'identificador de project.examples'},
@@ -135,7 +136,7 @@ define('schematic.signals',{summary:'Señales que se pueden medir, fuentes que s
  run:()=>{const p=current(),refOf=id=>p.components.find(c=>c.id===id)?.ref,{nets,parts}=listSignals(p);return {signals:nets.map(n=>`V(${n})`),parts,note:'De cada parte: V(R1), I(R1) y P(R1). De cualquier terminal: V(U1.OUT). Entre dos puntos: V(A,B).',sources:stimulusSources(p).map(c=>c.ref),targets:sweepTargets(p).map(t=>refOf(t.component)?`${refOf(t.component)}.${t.property}`:'temperatura')};}});
 define('schematic.materials',{summary:'Lista de materiales: piezas iguales juntas, con su valor y sus referencias.',ui:'Lista de materiales',params:{format:'lista | csv · por defecto lista'},
  run:({format='lista'}={})=>format==='csv'?{text:materialsCSV(current())}:{materials:materialGroups(current()).map(({name,value,refs})=>({name,value,refs,quantity:refs.length}))}});
-define('schematic.spice',{summary:'Devuelve el circuito como netlist SPICE.',ui:'Exportar → Netlist SPICE',run:()=>({text:netlist(current())})});
+define('schematic.spice',{summary:'Devuelve el circuito como netlist SPICE.',ui:'Exportar → Netlist SPICE',run:()=>{const missing=leftOut(current());return {text:netlist(current()),...(missing.length?{notExported:missing}:{})};}});
 define('edit.undo',{summary:'Deshace los últimos cambios.',ui:'Edición → Deshacer (Ctrl+Z)',params:{steps:'cantidad · por defecto 1'},run:({steps=1}={})=>({undone:page().undo?.(num(steps,'steps',{min:1,max:80}))??0,project:current().name})});
 define('edit.redo',{summary:'Rehace lo deshecho.',ui:'Edición → Rehacer (Ctrl+Y)',params:{steps:'cantidad · por defecto 1'},run:({steps=1}={})=>({redone:page().redo?.(num(steps,'steps',{min:1,max:80}))??0,project:current().name})});
 

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeComponent,pins,catalog} from '../dist/catalog.mjs';
-import {simulate,netlist,topology} from '../dist/engine.mjs';
+import {simulate,topology} from '../dist/engine.mjs';
+import {netlist} from '../dist/spice-export.mjs';
 import {validateProject} from '../dist/project.mjs';
 import {loadExample,examples} from '../dist/examples.mjs';
 import {allItems,copyItems,itemsInBox,normalizeBox,pasteItems,removeItems,rigidWires,rotateGroup,translate} from '../dist/selection.mjs';
@@ -140,8 +141,8 @@ test('Solo se ofrecen como barrido los valores que se pueden variar',()=>{
 
 test('Netlist SPICE incluye semiconductores, op-amps y fuentes controladas',()=>{
  const amp=netlist(loadExample('lab-ce-amp'));
- assert.match(amp,/^Q\S+ \d+ \d+ \d+ Q_npn/m);assert.match(amp,/\.model Q_npn_150 NPN\(BF=150/);assert.match(amp,/AC 1/);
- assert.match(netlist(loadExample('lab-opamp-inverting')),/^E\S+ \d+ 0 /m);
+ assert.match(amp,/^Q1 \S+ \S+ \S+ Q_npn/m);assert.match(amp,/\.model Q_npn_150 NPN\(BF=150/);assert.match(amp,/AC 1/);
+ assert.match(netlist(loadExample('lab-opamp-inverting')),/^XU1 0 \d+ \d+ CL_OPAMP A=100000 /m);
  assert.match(netlist(loadExample('component-cccs')),/^VF\S+_S /m);
  assert.doesNotMatch(netlist(loadExample('component-led')),/NO EXPORTADO/);
 });

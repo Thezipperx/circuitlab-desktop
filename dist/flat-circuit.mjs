@@ -33,7 +33,8 @@ const IDLE=0,RESISTANCE=1,SWITCH=2,SUPPLY=3,SOURCE=4,CAPACITY=5,WINDING=6,RECTIF
 const readAs=new Map(Object.entries({resistor:RESISTANCE,ldr:RESISTANCE,thermistor:RESISTANCE,fuse:RESISTANCE,lamp:RESISTANCE,switch:SWITCH,button:SWITCH,current:SOURCE,logic:LOGIC,capacitor:CAPACITY,electrolytic:CAPACITY,inductor:WINDING,diode:RECTIFIER,schottky:RECTIFIER,led:RECTIFIER,zener:REGULATOR,pot:DIVIDER,npn:BIPOLAR,pnp:BIPOLAR,nmos:CHANNEL,pmos:CHANNEL,emi:OUTSIDE,opamp:GATE,comparator:GATE}));
 for(const type of gateTypes)readAs.set(type,GATE);
 for(const type of voltageTypes)if(!readAs.has(type))readAs.set(type,SUPPLY);
-const share=c=>Math.max(.001,Math.min(.999,c.position??.5));
+/** How much of a potentiometer is on the side of its first terminal. */
+export const share=c=>Math.max(.001,Math.min(.999,c.position??.5));
 const out=new Float64Array(3);
 const samePins=(v,ix,x)=>{for(let i=0;i<ix.length;i++)if(v[i]!==x[ix[i]])return false;return true;};
 const pinsAt=(ix,x,v=new Array(ix.length))=>{for(let i=0;i<ix.length;i++)v[i]=x[ix[i]]+0;return v;};
