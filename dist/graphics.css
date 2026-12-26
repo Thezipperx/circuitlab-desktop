@@ -55,7 +55,9 @@
  background:radial-gradient(120% 110% at 50% 35%,#23262b 0%,#1a1c20 62%,#141518 100%);
  border-radius:8px;box-shadow:inset 0 0 0 1px #35383f,inset 0 0 28px rgba(0,0,0,.45);
 }
-.scope-grid{stroke:#3f434a;stroke-width:.6;stroke-dasharray:2 4}
+.scope-grid{stroke:#4a4f58;stroke-width:.7;stroke-dasharray:1 3}
+.scope-axes{stroke:#5c626d;stroke-width:.8;fill:none}
+.scope-mark{stroke:none}
 .scope-trace{stroke-width:2px}
 .scope-trace[style]{filter:drop-shadow(0 0 3px currentColor)}
 .scope-settings select,.scope-settings input{border-radius:5px}

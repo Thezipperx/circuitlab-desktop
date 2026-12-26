@@ -47,7 +47,7 @@ test('the plot has its times on the axis, does not repeat the names and puts the
   assert.match(table,/<th>T1 · 5 ms<\/th><th>T2 · 15 ms<\/th><th>Δ 10 ms · 100 Hz<\/th><th>RMS<\/th>/);assert.equal((table.match(/<tr>/g)||[]).length,3);
   // The rounding left by the calculation of a sine at its zero is a zero.
   assert.match(table,/>A<\/th><td>0 V<\/td><td>0 V<\/td><td>0 V<\/td>/);
-  assert.deepEqual(d.iv.scales,{time:.002,V:5});
+  assert.deepEqual(d.iv.scales,{time:.002,V:2});
   // With two units there are two plots, and each one names its signals.
   d.get('quantity-b').value='current';d.draw();const two=d.get('scope').innerHTML;assert.equal((two.match(/scope-clip-\d"><rect/g)||[]).length,2);assert.match(two,/>A<\/text>/);assert.match(two,/>B<\/text>/);assert.equal((two.match(/>20 ms</g)||[]).length,1);
  }finally{d.finish();}

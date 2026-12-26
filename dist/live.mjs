@@ -44,6 +44,8 @@ export function liveWindow({span,rate,speed,shown=null}){
  if(shown&&shown<span&&shown>.6*ideal&&shown<2.5*ideal)return shown;
  const wanted=10*niceDivision(ideal/10);return wanted<.8*span?wanted:span;
 }
+/** How many screens are kept behind the one that is seen, to go back over them in pause. */
+export const HISTORY=10;
 /** The end of a trace, in a shorter window. The rest is kept for when there is room for it. */
 export function viewTrace(trace,window){
  if(!(window<trace.duration))return trace;

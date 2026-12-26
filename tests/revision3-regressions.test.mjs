@@ -71,9 +71,9 @@ test('R3-01: real current traces, axis and cursors stay fixed under voltage offs
     const m=svg.innerHTML.match(new RegExp(`data-trace="${name}" d="M[^ ]+ ([^H" ]+)[^"\\n]*" clip-path="url\\(#scope-clip-(\\d+)\\)"`));assert.ok(m,svg.innerHTML);
     const clip=svg.innerHTML.match(new RegExp(`<clipPath id="scope-clip-${m[2]}"><rect x="[^"]+" y="([^"]+)" width="[^"]+" height="([^"]+)"`));return {y:+m[1],top:+clip[1],height:+clip[2]};};
     return {a:trace(current),v:trace(voltage),cursor:d.get('cursor-reading').textContent,stats:d.get('scope-measures').innerHTML};};
-   const base=draw(0);near(base.a.y,base.a.top+base.a.height*(ascale==='auto'?.125:.25));assert.ok(base.a.y>=base.a.top&&base.a.y<=base.a.top+base.a.height);
-   if(ascale!== 'auto')assert.match(base.cursor,/Y1 3 mA · Y2 -3 mA/);
-   for(const offset of [5,-5,1.25]){const next=draw(offset);assert.deepEqual(next.a,base.a);assert.equal(next.cursor,base.cursor);assert.equal(next.stats,base.stats);near(next.v.y-base.v.y,vscale==='auto'?0:offset/4*base.v.height);}
+   const base=draw(0);near(base.a.y,base.a.top+base.a.height*(ascale==='auto'?.5:.375));assert.ok(base.a.y>=base.a.top&&base.a.y<=base.a.top+base.a.height);
+   if(ascale!== 'auto')assert.match(base.cursor,/Y1 6 mA · Y2 -6 mA/);
+   for(const offset of [5,-5,1.25]){const next=draw(offset);assert.deepEqual(next.a,base.a);assert.equal(next.cursor,base.cursor);assert.equal(next.stats,base.stats);near(next.v.y-base.v.y,vscale==='auto'?0:offset/8*base.v.height);}
   }
  }finally{delete globalThis.document;}
 });

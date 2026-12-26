@@ -68,13 +68,22 @@ export function niceDivision(v){
  const decade=10**Math.floor(Math.log10(v));
  return ([1,2,2.5,5,10].find(n=>n*decade>=v*(1-1e-12))||10)*decade;
 }
+/** The screen has eight divisions of height and ten of width, as on the bench. */
+export const DIVISIONS=8;
 export function channelRange(values,voltsPerDiv=null,offset=0){
- if(voltsPerDiv!==null){if(!Number.isFinite(voltsPerDiv)||voltsPerDiv<=0||!Number.isFinite(offset))throw Error('Escala vertical inválida');return {min:offset-voltsPerDiv*2,max:offset+voltsPerDiv*2,voltsPerDiv};}
+ if(voltsPerDiv!==null){if(!Number.isFinite(voltsPerDiv)||voltsPerDiv<=0||!Number.isFinite(offset))throw Error('Escala vertical inválida');return {min:offset-voltsPerDiv*DIVISIONS/2,max:offset+voltsPerDiv*DIVISIONS/2,voltsPerDiv};}
  let rawLo=0,rawHi=0;for(const value of values){rawLo=Math.min(rawLo,value);rawHi=Math.max(rawHi,value);}const noise=Math.max(Math.abs(rawLo),Math.abs(rawHi))*1e-6;
  const lo=Math.abs(rawLo)<=noise?0:rawLo,hi=Math.abs(rawHi)<=noise?0:rawHi;
  // Leave space for the stroke at peaks, including exact engineering steps.
- // The zero goes on one of the three lines: the middle, unless the signal is much larger to one side.
- const bipolar=lo<0&&hi>0,scale=below=>niceDivision(Math.max(-lo*1.1/below,hi*1.1/(4-below),1e-6));
- let below=bipolar?2:lo<0?3:1,division=scale(below);if(bipolar)for(const other of [1,3])if(scale(other)<division*.999){below=other;division=scale(other);}
- return {min:-below*division,max:(4-below)*division,voltsPerDiv:division};
+ // The zero goes on a line: the middle, unless the signal is much larger to one side.
+ const bipolar=lo<0&&hi>0,scale=below=>niceDivision(Math.max(-lo*1.1/below,hi*1.1/(DIVISIONS-below),1e-6));
+ let below=bipolar?DIVISIONS/2:lo<0?DIVISIONS-1:1,division=scale(below);if(bipolar)for(const other of [2,6,1,7])if(scale(other)<division*.999){below=other;division=scale(other);}
+ return {min:-below*division,max:(DIVISIONS-below)*division,voltsPerDiv:division};
+}
+/** The automatic scale of a wave. A level that hardly moves goes in the middle, with the zero still on screen: what matters of
+ * a supply of 5 V happens around 5 V. */
+export function waveRange(values){
+ let lo=Infinity,hi=-Infinity;for(const v of values){if(v<lo)lo=v;if(v>hi)hi=v;}
+ const far=Math.max(Math.abs(lo),Math.abs(hi));if(!(lo*hi>0)||!(far>1e-9)||hi-lo>.25*far)return channelRange(values);
+ const division=niceDivision(far*1.1/(DIVISIONS/2)),fine=division/20,center=Number((Math.round((lo+hi)/2/fine)*fine).toPrecision(12));return channelRange([],division,center);
 }
