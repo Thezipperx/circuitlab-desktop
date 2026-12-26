@@ -1,5 +1,5 @@
 import {simulate} from './engine.mjs';
-import {runAnalysis} from './analysis.mjs';
+import {runAnalysis,planAnalysis} from './analysis.mjs';
 import {adviseCircuit} from './part-advice.mjs';
 import {packSeries,buffersOf} from './packed-series.mjs';
 import {sameData} from './values.mjs';
@@ -9,7 +9,15 @@ let last=null;
 const steady=project=>last!==null&&sameData(last,project)?last:(last=project);
 // Whoever asks for it hears how far a long calculation is, a few times per second.
 const FIRST_REPORT=500,EVERY=200;
+// The analysis that several threads are doing among them, for the pieces that are still to come.
+let work=null;
+function pieces({id,from,to,project,request}){
+ if(project)work=planAnalysis(project,request);const started=performance.now(),values=[],answer=more=>self.postMessage({id,from,values,spent:performance.now()-started,...more});
+ for(let i=from;i<to;i++)try{values.push(work.run(i));}catch(error){answer({error:error.message,components:error.components||[]});return;}
+ answer();
+}
 self.onmessage=({data})=>{try{
+ if(data.kind==='pieces'){pieces(data);return;}
  if(data.kind==='analysis'){self.postMessage({id:data.id,result:runAnalysis(data.project,data.request)});return;}
  let next=performance.now()+FIRST_REPORT;
  const onProgress=(progress,time,duration)=>{const now=performance.now();if(now<next||progress>=1)return;next=now+EVERY;self.postMessage({id:data.id,progress,time,duration});};
