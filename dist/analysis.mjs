@@ -6,6 +6,7 @@
 
 import {simulate,topology} from './engine.mjs';
 import {withCables} from './cables.mjs';
+import {withFidelity} from './fidelity.mjs';
 import {LinearSolver,solveComplex} from './solver.mjs';
 import {resistance} from './controls.mjs';
 import {format,byType} from './catalog.mjs';
@@ -112,7 +113,7 @@ function reactivePatches(project,top,size,readings={},temperature=27){
   }
   if(['nmos','pmos'].includes(c.type)&&(c.cgs>0||c.cgd>0))add((re,im,w)=>{stampAdmittance(re,im,size,ns[1],ns[2],0,w*(c.cgs||0));stampAdmittance(re,im,size,ns[1],ns[0],0,w*(c.cgd||0));});
   if(['capacitor','electrolytic'].includes(c.type))add(c.esr>0?(re,im,w)=>{const [yr,yi]=reciprocal(c.esr,-1/(w*c.value));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);}:(re,im,w)=>stampAdmittance(re,im,size,ns[0],ns[1],0,w*c.value));
-  else if(c.type==='inductor'){const slope=c.coreSaturation>0?saturatedCurrent(fluxOf(readings[c.id]?.current||0,c.coreSaturation),c.coreSaturation).slope:1;add((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-1e6,0);stampAdmittance(re,im,size,ns[0],ns[1],0,-slope/(w*c.value));});}
+  else if(c.type==='inductor'){const slope=c.coreSaturation>0?saturatedCurrent(fluxOf(readings[c.id]?.current||0,c.coreSaturation),c.coreSaturation).slope:1,wire=c.windingResistance>0?c.windingResistance:0;add((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-(wire?1/wire:1e6),0);const [yr,yi]=wire?reciprocal(wire,w*c.value/slope):[0,-slope/(w*c.value)];stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});}
   else if(c.type==='ferrite')add((re,im,w)=>{const dc=c.dcResistance??.1,x=w*c.value/(TWO_PI*(c.cornerFrequency??3e7)),norm=c.value**2+x*x,[yr,yi]=reciprocal(dc+c.value*x*x/norm,c.value**2*x/norm);stampAdmittance(re,im,size,ns[0],ns[1],yr-1/dc,yi);});
   else if(c.type==='speaker')add((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-1/c.value,0);const [yr,yi]=reciprocal(c.value,w*(c.inductance??.0002));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});
   else if(c.type==='relay')add((re,im,w)=>{const r=c.windingResistance??400;stampAdmittance(re,im,size,ns[0],ns[1],-1/r,0);const [yr,yi]=reciprocal(r,w*(c.inductance??.5));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});
@@ -560,8 +561,13 @@ function sensitivityPlan(project,{output,tolerances=null,measure='dc',frequency=
 
 const plans={dc:dcPlan,parameter:parameterPlan,montecarlo:monteCarloPlan,sensitivity:sensitivityPlan};
 /** The analysis in pieces, or nothing when it is a single calculation. */
-export const planAnalysis=(project,request)=>Object.hasOwn(plans,request.type)?plans[request.type](project,request):null;
-export function runAnalysis(project,request){
+export const planAnalysis=(project,request)=>Object.hasOwn(plans,request.type)?plans[request.type](...asReal(project,request)):null;
+/** The circuit that the level of fidelity asks for: from there on it is a circuit like any other. */
+function asReal(project,request){
+ const {typical,cables,...simulation}=request.simulation||{};return [withFidelity(project,{typical,cables}),{...request,simulation}];
+}
+export function runAnalysis(drawn,asked){
+ const [project,request]=asReal(drawn,asked);
  switch(request.type){
   case 'noise':return noiseAnalysis(project,request);
   case 'fourier':return fourierAnalysis(project,request);

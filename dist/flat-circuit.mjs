@@ -17,7 +17,7 @@ import {Moment,NOTHING} from './device-core.mjs';
 import {copyData,sameData} from './values.mjs';
 import {sourceLevel} from './sources.mjs';
 import {disturbance} from './interference.mjs';
-import {LAW,setLaw,setCharge,diodeInto,chargedInto,saturatedCurrent,fluxOf,diodeParameters,diodeFamilies,bjtEvaluate,mosEvaluate,junctionLimit,criticalVoltage,saturationAt} from './semiconductors.mjs';
+import {LAW,setLaw,setCharge,diodeInto,chargedInto,saturatedCurrent,fluxOf,diodeParameters,diodeFamilies,bjtEvaluate,mosEvaluate,junctionLimit,criticalVoltage,saturationAt,gainAt,channelAt,breakdownAt,thermalVoltage} from './semiconductors.mjs';
 
 export const voltageTypes=['dc','battery','ac','pulse','clock','logic','ammeter','funcgen','pwl',...gateTypes,'opamp','comparator'];
 // Basic devices are worked out below. Avoid allocating extended-model contexts and dispatching unrelated
@@ -39,9 +39,12 @@ const out=new Float64Array(3);
 const samePins=(v,ix,x)=>{for(let i=0;i<ix.length;i++)if(v[i]!==x[ix[i]])return false;return true;};
 const pinsAt=(ix,x,v=new Array(ix.length))=>{for(let i=0;i<ix.length;i++)v[i]=x[ix[i]]+0;return v;};
 
+// The parts that heat up, and as far as they go: past this, silicon is not one any more.
+const HEATED=new Set([RECTIFIER,REGULATOR,BIPOLAR,CHANNEL]),HOTTEST=300;
+
 export class FlatCircuit{
  /** `parts` brings, for each component, what the engine knows about it; `outside` says what comes from the outside. */
- constructor({parts,nodes,sources,linear,physical,temperature,vt,integration,adaptive,faults,limits,followsEdges,energized,warnings,moments=null}){
+ constructor({parts,nodes,sources,linear,physical,temperature,vt,integration,adaptive,faults,limits,followsEdges,energized,warnings,moments=null,tolerance,heating=false}){
   const n=parts.length,ground=linear.size,list=pick=>Int32Array.from(parts,pick);
   Object.assign(this,{parts,nodes,sources,linear,ground,physical,temperature,vt,adaptive,faults,followsEdges,energized,warnings});
   this.b=new Float64Array(ground+1);this.previous=new Float64Array(ground+1);
@@ -58,20 +61,16 @@ export class FlatCircuit{
   // Constant junction capacitances of the commercial part models.
   this.parasitics=parts.filter(p=>p.c.type==='crystal').map(p=>({id:p.c.id+'#c0',part:p,a:0,b:1,value:p.c.parallelCapacitance??3e-12})).concat(physical?parts.flatMap(p=>{const {c}=p,cap=(suffix,a,b,value)=>value>0?[{id:c.id+'#'+suffix,part:p,a,b,value}]:[];if(['diode','schottky','led','zener'].includes(c.type))return cap('j',0,1,c.junctionCapacitance);if(['npn','pnp'].includes(c.type))return [...cap('be',1,2,c.cje),...cap('bc',1,0,c.cjc)];if(['nmos','pmos'].includes(c.type))return [...cap('gs',1,2,c.cgs),...cap('gd',1,0,c.cgd)];return [];}):[]);
   for(const j of this.parasitics)j.charge=keep(j.id);
-  this.charges=new Charges(ids,integration,adaptive);
+  this.charges=new Charges(ids,integration,adaptive,tolerance);
   // The laws of the junctions: a zener has one for each direction.
-  this.laws=new Float64Array(2*LAW*n);const known=new Map();
-  const lawOf=(forwardVoltage,seriesResistance,family,part=null)=>{const id=forwardVoltage+'|'+seriesResistance+'|'+family+'|'+(part?.saturationCurrent||0)+'|'+(part?.ideality||0)+'|'+(part?.seriesResistance||0);let law=known.get(id);if(!law)known.set(id,law=diodeParameters({forwardVoltage,seriesResistance,temperature,...(diodeFamilies[family]||diodeFamilies.generic),...(part?.saturationCurrent>0?{saturationCurrent:part.saturationCurrent,ideality:part.ideality||1.8,seriesResistance:part.seriesResistance||seriesResistance}:{})}));return law;};
-  if(physical)for(const {c,index,onResistance}of parts){
-   if(['diode','schottky','led'].includes(c.type))setLaw(this.laws,2*LAW*index,lawOf(c.value,onResistance,c.type,c));
-   else if(c.type==='zener'){setLaw(this.laws,2*LAW*index,lawOf(.7,onResistance,'zener'));setLaw(this.laws,2*LAW*index+LAW,lawOf(c.value,onResistance,'zener'));}
-  }
+  this.laws=new Float64Array(2*LAW*n);this.known=new Map();
   this.charged=parts.filter(p=>p.transit&&this.charge[p.index]>=0&&[RECTIFIER,REGULATOR].includes(this.reads[p.index]));
   for(const part of parts){
-   const {c}=part;part.sign=c.type==='pnp'||c.type==='pmos'?-1:1;part.slots=null;
-   if(['npn','pnp'].includes(c.type)){part.law={betaForward:c.value,saturation:saturationAt(c.saturationCurrent??1e-14,temperature),betaReverse:c.reverseBeta??1,early:c.earlyVoltage??100,vt};part.critical=criticalVoltage(part.law.saturation,vt);part.vbe=.6;part.vbc=0;}
-   else if(['nmos','pmos'].includes(c.type))part.law={threshold:Math.abs(c.value),transconductance:c.transconductance??.1,lambda:c.lambda??.01};
+   const {c}=part;part.sign=c.type==='pnp'||c.type==='pmos'?-1:1;part.slots=null;part.vbe=.6;part.vbc=0;this.setLaws(part,temperature);
   }
+  // The parts whose law moves with their own temperature: how much each watt heats them, how long they take, and how far they are
+  // from the air. `used` is the one that their law has.
+  this.hot=heating&&physical?parts.filter(p=>HEATED.has(this.reads[p.index])).flatMap(part=>{const q=limits[part.index],each=Math.min((q.maxTemperature-25)/q.maxPower,part.c.type==='led'?350:Infinity);return each>0&&Number.isFinite(each)?[{part,each,time:q.thermalTime||1,rise:0,used:0,energy:0,span:0}]:[];}):[];
   this.bipolars=parts.filter(p=>this.reads[p.index]===BIPOLAR);this.chips=parts.filter(p=>p.extended);
   // Each source is one more unknown: its current.
   this.unknown=new Int32Array(n).fill(-1);this.level=new Float64Array(sources.length);this.sourceSlots=new Int32Array(4*sources.length).fill(-1);
@@ -83,6 +82,32 @@ export class FlatCircuit{
   this.exposed=new Set();this.entries=[];this.noises=[];this.jumps=[];
   this.arranged=false;
  }
+ /** What a junction or a channel does at a temperature. */
+ setLaws(part,celsius){
+  const {c,index,onResistance}=part,{laws,known}=this;
+  const lawOf=(forwardVoltage,family,own=null,given=27)=>{const id=forwardVoltage+'|'+onResistance+'|'+family+'|'+(own?.saturationCurrent||0)+'|'+(own?.ideality||0)+'|'+(own?.seriesResistance||0)+'|'+celsius;let law=known.get(id);if(!law){if(known.size>4096)known.clear();known.set(id,law=diodeParameters({forwardVoltage,seriesResistance:onResistance,temperature:celsius,given,...(diodeFamilies[family]||diodeFamilies.generic),...(own?.saturationCurrent>0?{saturationCurrent:own.saturationCurrent,ideality:own.ideality||1.8,seriesResistance:own.seriesResistance||onResistance}:{})}));}return law;};
+  if(['npn','pnp'].includes(c.type)){const vt=celsius===this.temperature?this.vt:thermalVoltage(celsius);part.law={betaForward:gainAt(c.value,celsius),saturation:saturationAt(c.saturationCurrent??1e-14,celsius),betaReverse:c.reverseBeta??1,early:c.earlyVoltage??100,vt};part.critical=criticalVoltage(part.law.saturation,vt);}
+  else if(['nmos','pmos'].includes(c.type))part.law=channelAt({threshold:Math.abs(c.value),transconductance:c.transconductance??.1,lambda:c.lambda??.01},celsius);
+  else if(!this.physical)return;
+  else if(['diode','schottky','led'].includes(c.type))setLaw(laws,2*LAW*index,lawOf(c.value,c.type,c));
+  else if(c.type==='zener'){setLaw(laws,2*LAW*index,lawOf(.7,'zener'));setLaw(laws,2*LAW*index+LAW,lawOf(breakdownAt(c.value,celsius),'zener',null,celsius));}
+ }
+ // ---- The heat of each part ----
+ /** Each part goes towards the temperature that its power asks for, and its law follows it. */
+ warm(dt){
+  for(const h of this.hot){
+   const power=Math.max(0,this.watts[h.part.index]),aim=power*h.each;h.rise=aim+(h.rise-aim)*Math.exp(-dt/h.time);h.energy+=power*dt;h.span+=dt;
+   if(Math.abs(h.rise-h.used)>.1)this.heatTo(h,h.rise);
+  }
+ }
+ /** At rest there is time for all of it. Returns whether something is still far from its place. */
+ warmAtRest(){
+  let far=false;for(const h of this.hot){const power=Math.max(0,this.watts[h.part.index]),aim=Math.min(power*h.each,HOTTEST-this.temperature);h.energy=power;h.span=1;if(Math.abs(aim-h.rise)>.02){far=true;this.heatTo(h,h.rise+.6*(aim-h.rise));}}return far;
+ }
+ heatTo(h,rise){h.rise=h.used=Math.min(rise,HOTTEST-this.temperature);this.setLaws(h.part,this.temperature+h.rise);}
+ /** What another capture needs to go on from this one, and back. */
+ warmth(){return Object.fromEntries(this.hot.map(h=>[h.part.c.id,h.rise]));}
+ warmFrom(saved){for(const h of this.hot)if(Number.isFinite(saved[h.part.c.id]))this.heatTo(h,saved[h.part.c.id]);}
  /** The noises that come from outside: where each one enters, and along which cables. */
  expose(noises,entries,cables){this.noises=noises;this.entries=entries;this.exposed=new Set(cables.map(({part})=>part));this.arranged=false;}
  broken(i){return this.faults&&this.wear.failed[i]!==0;}
@@ -98,7 +123,7 @@ export class FlatCircuit{
     case DIVIDER:conduct(p,z,1/(c.value*share(c)));conduct(z,n,1/(c.value*(1-share(c))));break;
     case SWITCH:conduct(p,n,c.value?1000:1e-12);break;
     case CAPACITY:if(!dc)conduct(p,n,0,CAPACITOR,charge[index],part);break;
-    case WINDING:if(dc)conduct(p,n,1e6);else if(part.core)plain(CORE);else conduct(p,n,0,COIL,charge[index],part);break;
+    case WINDING:if(dc)conduct(p,n,part.winding?1/part.winding:1e6);else if(part.core)plain(CORE);else conduct(p,n,0,COIL,charge[index],part);break;
     case SOURCE:plain(CURRENT);break;
     case RECTIFIER:plain(DIODE);break;
     case REGULATOR:plain(ZENER);break;
@@ -128,7 +153,7 @@ export class FlatCircuit{
    charges.begin(dt,restart);const {alpha,beta}=charges;
    for(const {at,rule,index,what}of this.moving){
     if(rule===CAPACITOR){const {c,esr}=what,part=esr?1/(1+alpha[index]*c.value*esr):1;g[at]=c.value*alpha[index]*part;j[at]=c.value*beta[index]*part;}
-    else if(rule===COIL){g[at]=1/(what.c.value*alpha[index]);j[at]=-beta[index]/alpha[index];}
+    else if(rule===COIL){const L=what.c.value;if(what.winding){g[at]=1/(L*alpha[index]+what.winding);j[at]=-L*beta[index]*g[at];}else{g[at]=1/(L*alpha[index]);j[at]=-beta[index]/alpha[index];}}
     else if(rule===CABLE)j[at]=what.emf?-what.emf/what.resistance:0;
     else {const each=what.value/dt;g[at]=each;j[at]=-each*(this.previous[what.node]+this.jumps[index]);}
    }
@@ -203,7 +228,7 @@ export class FlatCircuit{
     case BJT:if(physical){if(this.stampBipolar(parts[who[o]],x,p,n,opZ[o]))late=true;}else this.stampSwitch(parts[who[o]],x,p,n,opZ[o]);break;
     case MOS:this.stampChannel(parts[who[o]],x,p,n,opZ[o]);break;
     case CORE:{
-     if(slots[at]<0)this.place(at,p,n);const part=parts[who[o]],{c}=part,k=charge[who[o]],alpha=charges.alpha[k],v=x[p]-x[n],e=saturatedCurrent((v/c.value-charges.beta[k])/alpha,part.core),G=e.slope/(c.value*alpha),J=e.current-G*v;
+     if(slots[at]<0)this.place(at,p,n);const part=parts[who[o]],{c}=part,k=charge[who[o]],alpha=charges.alpha[k],v=x[p]-x[n],e=saturatedCurrent(this.fluxIn(part,k,v),part.core),G=e.slope/(c.value*alpha+part.winding*e.slope),J=e.current-G*v;
      V[slots[at]]+=G;V[slots[at+1]]+=G;V[slots[at+2]]-=G;V[slots[at+3]]-=G;b[p]-=J;b[n]+=J;break;
     }
     case BROKEN:{const {ix}=parts[who[o]];for(let k=1;k<ix.length;k++)this.conduct(p,ix[k],1e-10);break;}
@@ -213,6 +238,12 @@ export class FlatCircuit{
   if(this.stray)for(let i=0;i<this.nodes;i++){V[linear.slot(i,i)]+=this.stray;b[i]+=this.stray*this.previous[i];}
   if(this.shunt>0)for(let i=0;i<this.nodes;i++)V[linear.slot(i,i)]+=this.shunt;
   b[ground]=0;return late;
+ }
+ /** The flux of a coil at the end of a step, as the current that would give it without saturation. Its wire takes part of the voltage. */
+ fluxIn({c,core,winding},k,v){
+  const L=c.value,alpha=this.charges.alpha[k],beta=this.charges.beta[k];if(!winding)return (v/L-beta)/alpha;
+  let u=(v-L*beta)/(L*alpha+winding);for(let i=0;core&&i<30;i++){const e=saturatedCurrent(u,core),step=(L*(alpha*u+beta)+winding*e.current-v)/(L*alpha+winding*e.slope);u-=step;if(Math.abs(step)<=1e-14*Math.max(Math.abs(u),1e-12))break;}
+  return u;
  }
  /** What a single part puts in the equations at the voltages `x`: a matrix with nothing else. */
  alone(part,x){
@@ -243,7 +274,7 @@ export class FlatCircuit{
  // Ebers-Moll in NPN coordinates. Limit each junction against its last Newton value, then stamp the
  // linearization at the limited point.
  stampBipolar(part,x,p,n,z){
-  const {linear,b,vt,charges}=this,{law,critical,sign:s,c,index}=part,V=linear.values,toEmitter=s*(x[n]-x[z]),toCollector=s*(x[n]-x[p]),vbe=junctionLimit(toEmitter,part.vbe,vt,critical),vbc=junctionLimit(toCollector,part.vbc,vt,critical),e=bjtEvaluate(vbe,vbc,law);
+  const {linear,b,charges}=this,{law,critical,sign:s,c,index}=part,{vt}=law,V=linear.values,toEmitter=s*(x[n]-x[z]),toCollector=s*(x[n]-x[p]),vbe=junctionLimit(toEmitter,part.vbe,vt,critical),vbc=junctionLimit(toCollector,part.vbc,vt,critical),e=bjtEvaluate(vbe,vbc,law);
   part.vbe=vbe;part.vbc=vbc;
   let q=part.slots;if(q===null)q=part.slots=Int32Array.of(linear.slot(p,n),linear.slot(p,z),linear.slot(p,p),linear.slot(z,n),linear.slot(z,z),linear.slot(z,p),linear.slot(n,n),linear.slot(n,z),linear.slot(n,p));
   let a=e.dCollectorVbe,d=e.dCollectorVbc,J=s*(e.collector-a*vbe-d*vbc);
@@ -335,8 +366,8 @@ export class FlatCircuit{
      if(esr){I=c.value*(alpha[k]*v+beta[k])/(1+alpha[k]*c.value*esr);charges.accept(k,v-esr*I);}else{I=c.value*(alpha[k]*v+beta[k]);charges.accept(k,v);}break;
     }
     case WINDING:{
-     const {c,core}=parts[i];if(dc){I=v*1e6;charges.rest(k,core?fluxOf(I,core):I);break;}
-     I=(v/c.value-beta[k])/alpha[k];charges.accept(k,I);if(core)I=saturatedCurrent(I,core).current;break;
+     const part=parts[i],{core,winding}=part;if(dc){I=winding?v/winding:v*1e6;charges.rest(k,core?fluxOf(I,core):I);break;}
+     I=this.fluxIn(part,k,v);charges.accept(k,I);if(core)I=saturatedCurrent(I,core).current;break;
     }
     case RECTIFIER:{
      if(physical){I=this.junctionCurrent(i,v);break;}
@@ -438,7 +469,10 @@ export class FlatCircuit{
  /** What a part measured in the last accepted step: complete, or only what a trace needs. */
  reading(part){
   const {ix,index:i,extended,model}=part,at=this.flowAt[i],meta=model?model.meta:{},own={voltage:this.volts[i],current:this.amps[i],power:this.watts[i],node:this.reads[i]===OUTSIDE?this.volts[i]:this.previous[this.first[i]],pinVoltages:pinsAt(ix,this.previous),terminalCurrents:Array.from(this.flows.subarray(at,at+ix.length)),referenceCurrent:this.back[i]};
-  const reading=extended?{...meta,meta,...own}:own;reading.effect=this.wear.effect(i,meta.brightness||0);return reading;
+  const reading=extended?{...meta,meta,...own}:own;reading.effect=this.wear.effect(i,meta.brightness||0);
+  // Where it is now, and where it would end with the power that it had on average.
+  const h=this.hot.length?this.hot.find(h=>h.part===part):null;if(h)Object.assign(reading,{temperature:this.temperature+h.rise,settledTemperature:this.temperature+(h.span>0?h.energy/h.span*h.each:h.rise)});
+  return reading;
  }
  compact(part){const {ix,index:i}=part,at=this.flowAt[i];return {voltage:this.volts[i],current:this.amps[i],power:this.watts[i],node:this.reads[i]===OUTSIDE?this.volts[i]:this.previous[this.first[i]],pinVoltages:pinsAt(ix,this.previous),terminalCurrents:Array.from(this.flows.subarray(at,at+ix.length)),referenceCurrent:this.back[i],energy:this.wear.energy[i]};}
 }

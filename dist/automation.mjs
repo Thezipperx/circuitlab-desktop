@@ -17,6 +17,8 @@ import {importNetlist} from './spice-import.mjs';
 import {boardSpecs} from './mcu-board.mjs';
 import {buildProject,describeParts,addParts,connectPins,disconnectPins,removeParts,movePart,renamePart,setFields,editable,defaults,describeType,searchTypes,netNames,netLabels,longPrograms} from './circuit-builder.mjs';
 import {lawInputs} from './parts.mjs';
+import {fidelityLevels,levelOf} from './fidelity.mjs';
+const FIDELITY=['accuracy','heating','typical','cables'];
 import {terminalNames,terminalKey} from './terminals.mjs';
 import {findSignals,listSignals,valueAt,report,tidy} from './signal-report.mjs';
 import {materialGroups,materialsCSV} from './materials.mjs';
@@ -155,7 +157,19 @@ define('firmware.serial',{summary:'Lo que la placa escribió por el puerto serie
  run:({ref,last=2000}={})=>{const c=boardOf(ref),r=page().result?.()||fail('Primero simulá el circuito con simulation.run.'),meta=r.readings?.[c.id]?.meta||{},text=meta.serialOutput||'';return {ref,output:text.slice(-whole(last,'last',{min:1,max:100000})),length:text.length,...(meta.runtimeError?{error:meta.runtimeError}:{})};}});
 
 // ---- simulation -----------------------------------------------------------------------------
-const engineOptions=project=>{const s=normalizeSimulation(project.simulation||{});return {integration:s.integration,semiconductors:s.semiconductors,initialConditions:s.initialConditions,timestep:s.timestep,temperature:s.temperature,automaticReference:s.automaticReference};};
+const engineOptions=project=>{const s=normalizeSimulation(project.simulation||{});return {integration:s.integration,semiconductors:s.semiconductors,initialConditions:s.initialConditions,timestep:s.timestep,temperature:s.temperature,automaticReference:s.automaticReference,...Object.fromEntries(FIDELITY.map(key=>[key,s[key]]))};};
+// What a level of fidelity sets, and the rest of what the calculation takes from the simulation menu.
+const CHOICES={semiconductors:['ideal','physical'],accuracy:['normal','fine','finest'],cables:['ideal','drawn','all'],integration:['gear2','trapezoidal','euler'],timestep:['adaptive','fixed'],initialConditions:['zero','op']};
+const FLAGS=['typical','heating','faults','automaticReference'];
+define('simulation.settings',{summary:'Cómo se calcula: el nivel de fidelidad y cada cosa que incluye. Sin parámetros, dice lo que hay; con ellos, lo cambia.',ui:'Simulación → Fidelidad y Qué incluye',
+ params:{fidelity:`${Object.keys(fidelityLevels).join(' | ')} · ideal: umbrales fijos; standard: curvas reales; detailed: además, defectos comunes en las piezas genéricas, calentamiento y pasos más cortos; full: además, todos los cables cuentan`,temperature:'°C, de −55 a 175',...Object.fromEntries(Object.entries(CHOICES).map(([key,list])=>[key,list.join(' | ')])),typical:'true: las piezas genéricas tienen los defectos comunes de su tipo',heating:'true: los semiconductores cambian al calentarse',faults:'true: lo que se sobrecarga se daña',automaticReference:'true: sin GND, se elige una referencia'},
+ run:(args={})=>{
+  const p=current(),changes={};if(args.fidelity!==undefined)Object.assign(changes,(Object.hasOwn(fidelityLevels,args.fidelity)?fidelityLevels[args.fidelity]:fail(`fidelity debe ser ${Object.keys(fidelityLevels).join(', ')}.`)).set);
+  for(const [key,allowed]of Object.entries(CHOICES))if(args[key]!==undefined)changes[key]=allowed.includes(args[key])?args[key]:fail(`${key} debe ser ${allowed.join(', ')}.`);
+  for(const key of FLAGS)if(args[key]!==undefined)changes[key]=flag(args[key],key);if(args.temperature!==undefined)changes.temperature=num(args.temperature,'temperature',{min:-55,max:175});
+  if(Object.keys(changes).length){if(page().settings)page().settings(changes);else page().replace({...p,simulation:normalizeSimulation({...p.simulation,...changes})});}
+  const s=normalizeSimulation((page().document?.()??current()).simulation||{});return {fidelity:levelOf(s),temperature:s.temperature,...Object.fromEntries([...Object.keys(CHOICES),...FLAGS].map(key=>[key,s[key]]))};
+ }});
 /** The signals asked for, or the ones that the oscilloscope shows. */
 function chosen(project,names){
  if(names!==undefined)return findSignals(project,list(names,'signals'));const shown=(page().shown?.()||[]).filter(Boolean);

@@ -314,3 +314,12 @@ html:root body dialog[data-kind=assistant]{width:min(780px,calc(100vw - 48px));m
 .assistant-tabs button{height:28px;padding:0 12px;border:1px solid var(--ui-border);border-radius:7px;background:transparent;color:inherit;font:500 12px var(--font);cursor:pointer}
 .assistant-tabs button[aria-selected=true]{background:var(--ui-accent);border-color:var(--ui-accent);color:var(--ui-on-accent,#fff)}
 #assistant-clients pre{align-self:stretch;margin:0;padding:12px;border:1px solid var(--ui-border);border-radius:8px;background:var(--ui-field);color:var(--ui-ink);font:12px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+/* What a level of fidelity is made of: folded, for whoever wants to choose it piece by piece. */
+.fine-settings{margin:0 0 12px;border:1px solid var(--ui-border);border-radius:6px;background:color-mix(in srgb,var(--ui-ink) 2%,transparent)}
+.fine-settings[open]{padding:0 10px 4px}
+html:root body .header .hud-menu .fine-settings>summary{display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--ui-ink);font:500 12px var(--font);cursor:pointer;list-style:none}
+html:root body .header .hud-menu .fine-settings[open]>summary{margin:0 -10px 6px}
+html:root body .header .hud-menu .fine-settings>summary:hover{background:var(--ui-field);color:var(--ui-ink)}
+.fine-settings[open]>summary .chevron{transform:rotate(180deg)}
+.fine-settings .faults-control{margin-bottom:8px}
+#fidelity-hint{min-height:2.6em}
