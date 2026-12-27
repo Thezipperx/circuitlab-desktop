@@ -339,7 +339,7 @@ const knobs=new ScopeKnobs({body:$('scope-body')}),steering=()=>({live:liveMode,
 knobs.onTurn=(knob,steps)=>{instrument.turn(knob,steps,steering());drawScope();};knobs.onPress=knob=>{instrument.press(knob,steering());drawScope();};knobs.onRun=what=>$({run:'simulate-btn',single:'scope-single',auto:'scope-auto'}[what]).click();
 function singleShot(){
  if(instrument.single){instrument.disarm();drawScope();return;}
- if(commitProperties()===false)return;const lives=$('simulation-playback').value==='live'&&$('analysis').value==='transient',fresh=instrument.arm(liveState?.time??-1);persist();
+ if(commitProperties()===false)return;const lives=$('simulation-playback').value==='live'&&$('analysis').value==='transient',before=$('trigger-level').value,set=$('trigger-mode').value!=='off',fresh=instrument.arm(liveState?.time??-1);persist();if(set&&$('trigger-level').value!==before)toast(`La señal no llega a ${before}: el nivel del disparo pasó a ${$('trigger-level').value}.`);
  if(!lives){instrument.disarm();if(liveMode)setLive(false);runSimulation();return;}
  if(!liveMode)setLive(true);else if(fresh)calculationChanged();else drawScope();
 }
