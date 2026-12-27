@@ -1,4 +1,4 @@
-# CircuitLab Studio 0.36.1
+# CircuitLab Studio 0.36.2
 
 Aplicación de escritorio para Windows y Linux de 64 bits para dibujar y simular circuitos analógicos, digitales y de potencia, que también abre esquemas de KiCad: 322 componentes con partes comerciales, recomendación de piezas reales según lo que mide cada circuito, con su velocidad y sus fallas, su curva y su temperatura, cuatro niveles de fidelidad, cables con largo y sección o como pistas de placa, ruido externo, osciloscopio de cuatro canales, análisis AC, ruido, Fourier, barridos, Monte Carlo y peor caso, 371 ejemplos, programación de Arduino, ESP32, ESP8266, Raspberry Pi Pico y STM32 con sketches, y de los AVR y los ESP32 también en C, en ensamblador y con ESP-IDF, con interrupciones, puerto serie, SPI, I2C y 1-Wire, pantallas LCD, tiras WS2811/WS2812 y electromecánica. Un asistente como Claude o Codex puede armar, simular y medir circuitos en su ventana. Novedades: [MEJORAS-0.36.md](MEJORAS-0.36.md); lo que trajo la 0.35 y sus límites: [MEJORAS-0.35.md](MEJORAS-0.35.md).
 
@@ -10,13 +10,13 @@ En **Ejemplos → Circuitos grandes** hay dieciséis proyectos completos, con su
 
 En Windows:
 
-- **Instalador:** `release/CircuitLab-Studio-0.36.1-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
-- **Sin instalación:** `release/CircuitLab-Studio-0.36.1-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
+- **Instalador:** `release/CircuitLab-Studio-0.36.2-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
+- **Sin instalación:** `release/CircuitLab-Studio-0.36.2-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
 
 En Linux:
 
-- **Ubuntu, Debian y derivadas:** `sudo apt install ./CircuitLab-Studio-0.36.1-Linux-amd64.deb`. Queda en el menú de aplicaciones y abre los archivos `.circuitlab`. Con los paquetes recomendados desactivados, instalá también `xdg-desktop-portal-gtk` si tu escritorio no trae un portal de archivos: sin él, Enter y el doble clic no sirven en los diálogos de abrir y guardar.
-- **Cualquier distribución:** `chmod +x CircuitLab-Studio-0.36.1-Linux-x86_64.AppImage` y abrirlo. No se instala.
+- **Ubuntu, Debian y derivadas:** `sudo apt install ./CircuitLab-Studio-0.36.2-Linux-amd64.deb`. Queda en el menú de aplicaciones y abre los archivos `.circuitlab`. Con los paquetes recomendados desactivados, instalá también `xdg-desktop-portal-gtk` si tu escritorio no trae un portal de archivos: sin él, Enter y el doble clic no sirven en los diálogos de abrir y guardar.
+- **Cualquier distribución:** `chmod +x CircuitLab-Studio-0.36.2-Linux-x86_64.AppImage` y abrirlo. No se instala.
 - **Nix, con flakes:** `nix run github:Thezipperx/circuitlab-desktop` lo abre y `nix profile install github:Thezipperx/circuitlab-desktop` lo instala. Mientras el repositorio sea privado hace falta una cuenta con acceso; con una clave SSH, la dirección es `git+ssh://git@github.com/Thezipperx/circuitlab-desktop`.
 
 Todas las variantes incluyen todo lo necesario: no requieren Node.js, terminal, navegador ni un servidor en ejecución. Diseñar y simular funciona sin conexión. Consultar índices de placas o importar una biblioteca desde una URL sí requiere Internet. 
@@ -61,10 +61,10 @@ En las mediciones de la primera edición de escritorio, el motor fue **1,17–1,
 
 ## Validación
 
-Versión 0.36.1, en Linux x64 con Node.js 24.24 y ngspice 42:
+Versión 0.36.2, en Linux x64 con Node.js 24.24 y ngspice 42:
 
-- **Pruebas:** 1363 en total; 1342 aprobadas, 0 fallas y 21 omitidas, que necesitan KiCad instalado. Incluyen comparaciones con ngspice. Resultado: [qa/VALIDACION-0.36.1.txt](qa/VALIDACION-0.36.1.txt).
-- **Comparación del motor con la 0.36.0:** 1113 de 1113 comparaciones exactas en los 371 ejemplos, con DC, transitorio y continuación. Resultado: [qa/COMPARACION-0.36.1.txt](qa/COMPARACION-0.36.1.txt).
+- **Pruebas:** 1385 en total; 1364 aprobadas, 0 fallas y 21 omitidas, que necesitan KiCad instalado. Incluyen comparaciones con ngspice. Resultado: [qa/VALIDACION-0.36.2.txt](qa/VALIDACION-0.36.2.txt).
+- **Comparación del motor con la 0.36.1:** 1113 de 1113 comparaciones exactas en los 371 ejemplos, con DC, transitorio y continuación. Resultado: [qa/COMPARACION-0.36.2.txt](qa/COMPARACION-0.36.2.txt).
 
 Registros de la primera edición de escritorio (0.16), que no describen la versión actual: [495 pruebas](qa/VALIDACION-desktop-final.txt), [327 comparaciones exactas con la 0.15.5 en los 109 ejemplos de entonces](qa/RENDIMIENTO.md) y [rendimiento](qa/PERFORMANCE-desktop.json).
 

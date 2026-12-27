@@ -1,5 +1,44 @@
 # CircuitLab Studio 0.36
 
+## 0.36.2 · Los 20 issues de la 0.36.1
+
+**Osciloscopio**
+
+- **La operación entre canales y el CSV** usan lo que deja pasar cada canal: con acople CA, sin el nivel continuo.
+- **Acercar la captura o volver a la escala automática** ya no mueve los cursores ni cambia lo que dicen.
+- **+ Ref** guarda el tramo que estás mirando, también al recorrer el historial en pausa.
+- **Centrar el disparo** deja el nivel dentro de la señal, aunque sea un rizado de milivoltios sobre una tensión continua.
+- **Única** ya no queda esperando un flanco que no puede llegar.
+- **En Normal,** no hay medidas hasta el primer disparo, y el estado ya no pasa por EN VIVO mientras espera.
+- **En FFT y XY,** la lectura se ve entera aunque la ventana sea chica. Los dos ejes de XY tienen las mismas divisiones.
+
+**Archivos y Ajustes**
+
+- **Guardar como:** si volvés al circuito con Deshacer antes de que termine, `Ctrl+S` guarda en el archivo nuevo. Antes podía pisar el original.
+- **Dos cambios rápidos** de la aceleración por hardware dejan la última elección.
+
+**KiCad**
+
+- **Un tramo angosto en cobre más fino** ya no impide leer la placa, y conserva su límite de corriente.
+- **Un valor que nombra otro campo del símbolo** se lee bien también en los archivos de KiCad 6.
+- **«5 V», con espacio,** se lee igual que «5V» en `Sim.Params`. Antes daba 0 V.
+
+**Netlists de SPICE (`.ic`)**
+
+- **Dentro de un subcircuito,** vale para la red de cada copia, y no para otra de afuera con el mismo nombre.
+- **Acepta espacios** en la expresión, y avisa lo que no entiende.
+- **Un capacitor flotante** conserva la tensión inicial de cada uno de sus nodos.
+
+**Placas con programa**
+
+- **ESP32:** mandar el texto pendiente no suelta un pin retenido, y un temporizador LEDC desconfigurado no se reanuda sin configurarlo otra vez.
+- **NVS:** dos espacios con barras en el nombre o en la clave ya no se confunden.
+- **AVR:** un temporizador apagado con `power_timer1_disable` deja de contar.
+
+**Puede dar distinto que en la 0.36.1:** una netlist con `.ic`, un programa que apague temporizadores o desconfigure LEDC, y las medidas entre canales con acople CA. Los 371 ejemplos dan lo mismo, dígito por dígito.
+
+Corrige #156 a #175.
+
 ## 0.36.1 · El osciloscopio, más completo
 
 **Lo nuevo del osciloscopio**
