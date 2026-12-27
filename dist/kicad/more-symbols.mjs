@@ -165,7 +165,7 @@ export function recognizeMore(h){
   const left=functional.filter(p=>p.x<0).sort((a,b)=>b.y-a.y).map(p=>p.number),right=functional.filter(p=>p.x>0).sort((a,b)=>b.y-a.y).map(p=>p.number),drawn=lib==='Transformer'&&left.length===2&&left.length+right.length===functional.length;
   const two=/^TEZ.*D-2$/.test(name)?numbered('1','5','6','7','9','10'):pick([['AA'],['AB'],['SA'],['SB'],['SC'],['SD']])||(/^TRANSFORMER_1P_2S/.test(name)?numbered('1','2','3','4','5','6'):null),tapped=/^TRANSFORMER_1P_SS/.test(name)?pick([['AA'],['AB'],['SA'],['SC'],['SC'],['SB']])||numbered('1','2','3','4','4','5'):null,one=drawn&&right.length===2?[...left,...right]:null,middle=drawn&&right.length===3?[...left,right[0],right[1],right[1],right[2]]:null;
   // A small mains transformer loses some 15 % at full load in its windings, a large one 5 %: with its power written, that gives their resistance.
-  const va=num(/(\d+(?:[.,]\d+)?)\s*VA\b/i.exec(value)?.[1]?.replace(',','.')),volts=num(ratio?.[2])/(tapped||two?1:2),loss=va<50?.15:va<200?.1:.05,wound=va>0&&volts>0&&num(ratio[1])>=100?{windingResistance:+(loss*2*volts*volts/va).toPrecision(3)}:{};
+  const va=num(/(\d+(?:[.,]\d+)?)\s*VA\b/i.exec(value)?.[1]?.replace(',','.')),volts=num(ratio?.[2])/(tapped||two?1:2),loss=va<50?.15:va<200?.1:.05,wound=va>0&&volts>0&&num(ratio[1])>=100?{windingResistance:+(loss*2*volts*volts/va).toPrecision(3),ratings:{maxPower:Math.max(10,2*loss*va),maxCurrent:Math.max(3,va/volts),thermalTime:60}}:{};
   if(two||tapped)return match('transformer2',two||tapped,{...(r>0?{value:r,ratio2:r}:{}),...wound},extra);
   if(middle)return match('transformer2',middle,{...(r>0?{value:2*r,ratio2:2*r}:{}),...wound},extra);
   if(one)return match('transformer',one,r>0?{value:r}:{},extra);

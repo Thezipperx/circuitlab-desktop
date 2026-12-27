@@ -2,7 +2,7 @@
 // on the I2C bus. The program sends it commands and bytes of eight dots, as to the real one.
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false,options=null)=>({label,value,unit,min,max,integer,...(options?{options}:{})});
 export const oledDefinitions={
- oled:{summary:'Pantalla OLED gráfica de 0,96″ con controlador SSD1306 por I2C. Entiende sus comandos: modos de direccionamiento, ventanas de columnas y páginas, espejado, desplazamiento de la línea inicial, inversión y contraste. Como en el módulo real, no se ve nada hasta activar la bomba de carga (0x8D, 0x14) y encenderla (0xAF). Sin el desplazamiento automático.',fields:{size:field('Tamaño',0,'',0,1,true,['128 × 64','128 × 32']),address:field('Dirección I2C',0,'',0,1,true,['0x3C','0x3D']),color:field('Color',0,'',0,2,true,['Blanco','Azul','Amarillo y azul']),pullUp:field('Resistencias a VCC en SDA y SCL (0 = no tiene)',4700,'Ω',0),quiescentCurrent:field('Consumo con la pantalla negra',.0015,'A',0)}},
+ oled:{summary:'Pantalla OLED gráfica de 0,96″ con controlador SSD1306 por I2C. Entiende sus comandos: modos de direccionamiento, ventanas de columnas y páginas, espejado, desplazamiento de la línea inicial, inversión y contraste. Como en el módulo real, no se ve nada hasta activar la bomba de carga (0x8D, 0x14) y encenderla (0xAF). Sin el desplazamiento automático.',fields:{size:field('Tamaño',0,'',0,1,true,['128 × 64','128 × 32']),address:field('Dirección I2C',0,'',0,1,true,['0x3C','0x3D']),screenColor:field('Color',0,'',0,2,true,['Blanco','Azul','Amarillo y azul']),pullUp:field('Resistencias a VCC en SDA y SCL (0 = no tiene)',4700,'Ω',0),quiescentCurrent:field('Consumo con la pantalla negra',.0015,'A',0)}},
 };
 export const oledPins={oled:['GND','VCC','SCL','SDA'].map((name,i)=>({x:-130,y:i*20-30,name}))};
 export const oledCatalog=[{type:'oled',name:'Pantalla OLED 128×64 (SSD1306)',category:'Digitales',value:3.3,unit:'V nominal',prefix:'OLED',symbol:'oled',model:'dynamic'}];
@@ -80,11 +80,11 @@ export function oledShape(c){
 const pictures=new Map(),inks=['#f4f8ff','#5fc6ff','#5fc6ff'];
 /** The glass with what the program drew. */
 export function oledPicture(c,m){
- const o=m.oled,key=[c.size,c.color,m.powered,o.on,o.pump,o.contrast,o.invert,o.all,o.flipY,o.start,o.shift,o.rows,o.ram].join();let out=pictures.get(key);if(out)return out;
+ const o=m.oled,key=[c.size,c.screenColor,m.powered,o.on,o.pump,o.contrast,o.invert,o.all,o.flipY,o.start,o.shift,o.rows,o.ram].join();let out=pictures.get(key);if(out)return out;
  const glass=glassOf(c),lit=m.powered===false?()=>false:oledView(o,c),left=glass[0]+3,top=glass[1]+3;let upper='',lower='';
- for(let y=0;y<oledRows(c);y++)for(let x=0;x<WIDE;x++){if(!lit(x,y))continue;const from=x;while(x+1<WIDE&&lit(x+1,y))x++;const run=`M${f(left+from*DOT)} ${f(top+(y+.5)*DOT)}h${f((x-from+1)*DOT)}`;if(c.color===2&&y<16)upper+=run;else lower+=run;}
+ for(let y=0;y<oledRows(c);y++)for(let x=0;x<WIDE;x++){if(!lit(x,y))continue;const from=x;while(x+1<WIDE&&lit(x+1,y))x++;const run=`M${f(left+from*DOT)} ${f(top+(y+.5)*DOT)}h${f((x-from+1)*DOT)}`;if(c.screenColor===2&&y<16)upper+=run;else lower+=run;}
  // The eye sees little difference between contrasts.
  const ink=(d,color)=>d?`<path d="${d}" fill="none" stroke="${color}" stroke-width="${DOT}" stroke-linecap="butt" opacity="${f(.55+.45*o.contrast/255)}"/>`:'';
- out=`<g class="lcd-glass" pointer-events="none">${rect(glass,'rx="3" fill="#07090d" stroke="currentColor" stroke-width="1.8"')}${ink(upper,'#ffd84a')}${ink(lower,inks[c.color]||inks[0])}</g>`;
+ out=`<g class="lcd-glass" pointer-events="none">${rect(glass,'rx="3" fill="#07090d" stroke="currentColor" stroke-width="1.8"')}${ink(upper,'#ffd84a')}${ink(lower,inks[c.screenColor]||inks[0])}</g>`;
  if(pictures.size>40)pictures.clear();pictures.set(key,out);return out;
 }

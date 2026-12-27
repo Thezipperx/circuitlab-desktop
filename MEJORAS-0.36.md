@@ -20,6 +20,7 @@
 **KiCad**
 
 - **Los símbolos propios** de una toma de red, una fuente cerrada (LRS, HLK), un módulo reductor, una OLED, un encoder, un fusible o un interruptor se reconocen por sus terminales y por lo que dicen.
+- **Los límites que dice el esquema** llegan a cada parte: los 50 V de un capacitor, los 3 W de una resistencia, los VA de un transformador y los de la hoja de datos de un transistor o un diodo conocido. Antes se juzgaban como partes chicas y aparecían avisos falsos.
 - **Un transformador con su potencia escrita** trae la resistencia de sus devanados, y un fusible lento («250 mA T») deja pasar el arranque.
 
 **Correcciones**

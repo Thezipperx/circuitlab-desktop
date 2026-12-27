@@ -1,5 +1,6 @@
 // What a whole instrument needs beside its circuit: the display, the knob, the inlet of the mains and the module of its converter.
 import test from 'node:test';
+import {statedRatings} from '../dist/kicad/stated-ratings.mjs';
 import assert from 'node:assert/strict';
 import {makeComponent} from '../dist/catalog.mjs';
 import {loadExample} from '../dist/examples.mjs';
@@ -73,4 +74,10 @@ test('un símbolo propio de KiCad se reconoce por sus terminales y por lo que di
 });
 test('las partes de potencia y de precisión traen sus datos',()=>{
  for(const [type,text,part]of [['npn','TIP3055','TIP3055'],['npn','BD139-16','BD139'],['pnp','BD140','BD140'],['npn','BCP56-16','BCP56-16'],['opampsupply','LM6171BIM','LM6171'],['opampsupply','OP07CP','OP07']])assert.equal(knownPart(type,text)?.part,part,text);
+});
+test('los límites que dice el esquema llegan a cada parte',()=>{
+ const said=(...a)=>statedRatings(...a);
+ assert.deepEqual(said('electrolytic','470µ 50V'),{maxVoltage:50});assert.deepEqual(said('capacitor','100n/2kV'),{maxVoltage:2000});assert.equal(said('capacitor','4V7'),null);assert.equal(said('capacitor','100n'),null);
+ assert.deepEqual(said('resnet','0R05 3W Kelvin'),{maxPower:3});assert.deepEqual(said('resistor','10k 1/4W'),{maxPower:.25});assert.equal(said('resistor','0R22'),null);
+ assert.equal(said('nmos','IRF540','IRF540N').maxCurrent,33);assert.equal(said('diode','1N4001').maxReverse,50);assert.equal(said('npn','RARO'),null);assert.equal(knownPart('npn','TIP3055').ratings.maxPower,90);
 });

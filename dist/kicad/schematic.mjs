@@ -3,7 +3,8 @@
 import {parseSexpr,find,findAll,unquote,numberOf,textOf} from './sexpr.mjs';
 import {SCALE,px,plainText,effectsOf,placement,Drawing,readLibrarySymbol,unitPins,drawSymbol,drawField,drawLabel,drawSheetPin} from './draw.mjs';
 import {recognizeOwn} from './own-symbols.mjs';
-import {pinName,recognize} from './symbols.mjs';
+import {statedRatings} from './stated-ratings.mjs';
+import {knownPart,pinName,recognize} from './symbols.mjs';
 import {Nets,SheetNames,key,onSegment,netText,busAliases,sheetFinder} from './nets.mjs';
 import {pins,makeComponent} from '../catalog.mjs';
 import {boardSpecs} from '../mcu-board.mjs';
@@ -395,7 +396,7 @@ export function importSchematic(sheets,name='Proyecto KiCad'){
    const value=plainText(s.fields.Value||'').slice(0,40);
    if(value)c.part=value;
    c.padList=terminals.map(q=>(q?.number||'').slice(0,40));
-   if(model?.type)Object.assign(c,model.props);
+   if(model?.type){Object.assign(c,model.props);const stated=statedRatings(c.type,s.fields.Value,/^[np](pn|np|mos)$/.test(c.type)?knownPart(c.type,s.fields.Value||'')?.part:undefined);if(stated)c.ratings={...stated,...c.ratings};}
    else{
     c.pinList=terminals.map(p=>(p.name&&p.name!=='~'?plainText(p.name):p.number).slice(0,20));
     if(model?.inert)c.inert=true;
