@@ -33,6 +33,7 @@ export class Moment{
   this.clock=this.span=0;this.held=false;this.floor=false;this.brief=false;
   this.timed=this.phased=this.sampled=this.looked=false;
   this.good=false;this.state=undefined;this.revision=0; // of the accepted voltages
+  this.turn=this.cold=this.checked=-1; // of the present, the frozen and the accepted ones, the last time that the answer was good
   this.device=new Device(nodes);
  }
  /** For a part of a new calculation. */
@@ -65,7 +66,7 @@ const longer=list=>{const next=new list.constructor(2*list.length);next.set(list
 export class Device{
  /** `nodes` says where each pin is among the voltages of the circuit; the last of these is the reference. */
  constructor(nodes=null){
-  this.nodes=nodes;this.ground=0;this.unchanged=false;
+  this.nodes=nodes;this.ground=0;this.unchanged=false;this.serial=0; // of the present answer
   this.wires=0;this.wirePins=new Int32Array(32);this.wireValues=new Float64Array(32); // p n · g emf
   this.feeds=0;this.feedPins=new Int32Array(16);this.feedValues=new Float64Array(8); // p n · current
   this.links=0;this.linkPins=new Int32Array(32);this.linkValues=new Float64Array(8); // p n cp cn · g
@@ -78,8 +79,17 @@ export class Device{
   this.left=null;this.told=null;this.show=null;this.notes=null;this.voltage=ACROSS;this.currentPin=0;this.steady=0;this.partial=false;this.still=null;
  }
  open(c,context){
+  this.serial++;
   const own=context instanceof Moment;this.context=context;this.c=c;this.v=context.v;this.frozen=(own?context.sample:context.sampleV)||null;this.past=(own?context.accepted:context.acceptedV)||null;this.prior=context.prior||NOTHING;this.dc=context.dc;this.physical=context.physical===true;this.temperature=context.temperature??27;
   this.wires=this.feeds=this.links=this.guards=this.decisions=this.junctions=0;this.left=null;this.told=null;this.show=null;this.notes=null;this.voltage=ACROSS;this.currentPin=0;this.steady=0;this.partial=false;this.unchanged=false;this.still=null;return this;
+ }
+ /** Whether it puts the same in the equations, and in the same order, as another answer of the same part. */
+ puts(other){
+  const {wires,feeds,links}=this;if(wires!==other.wires||feeds!==other.feeds||links!==other.links)return false;
+  for(let i=0;i<2*wires;i++)if(this.wirePins[i]!==other.wirePins[i]||!Object.is(this.wireValues[i],other.wireValues[i]))return false;
+  for(let i=0;i<feeds;i++)if(this.feedPins[2*i]!==other.feedPins[2*i]||this.feedPins[2*i+1]!==other.feedPins[2*i+1]||!Object.is(this.feedValues[i],other.feedValues[i]))return false;
+  for(let i=0;i<links;i++)if(!Object.is(this.linkValues[i],other.linkValues[i])||this.linkPins[4*i]!==other.linkPins[4*i]||this.linkPins[4*i+1]!==other.linkPins[4*i+1]||this.linkPins[4*i+2]!==other.linkPins[4*i+2]||this.linkPins[4*i+3]!==other.linkPins[4*i+3])return false;
+  return true;
  }
  get dt(){return this.context.dt;}
  get time(){return this.context.time;}

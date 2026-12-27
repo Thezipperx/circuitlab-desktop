@@ -27,6 +27,7 @@ export const basicTypes=new Set([...voltageTypes,'resistor','ldr','thermistor','
 const OPEN_PART=1e-9;
 // How a stamp enters the equations, and what changes a conductance from one step to the next.
 const CONDUCT=1,CURRENT=2,CORE=3,DIODE=4,ZENER=5,BJT=6,MOS=7,MODEL=8,BROKEN=9;
+const OPEN=0,AMPLIFYING=1,CLOSED=2; // an ideal transistor
 const FIXED=0,CABLE=1,CAPACITOR=2,COIL=3,NOISE=4;
 const HOLD=1e6; // what keeps a capacitor at its first voltage while the rest of the circuit settles, in siemens
 // How a part is read.
@@ -37,9 +38,13 @@ for(const type of voltageTypes)if(!readAs.has(type))readAs.set(type,SUPPLY);
 /** How much of a potentiometer is on the side of its first terminal. */
 export const share=c=>Math.max(.001,Math.min(.999,c.position??.5));
 const out=new Float64Array(3);
+const alike=(a,b)=>a===b&&(a!==0||Object.is(a,b));
 const samePins=(v,ix,x)=>{for(let i=0;i<ix.length;i++)if(v[i]!==x[ix[i]])return false;return true;};
 const pinsAt=(ix,x,v=new Array(ix.length))=>{for(let i=0;i<ix.length;i++)v[i]=x[ix[i]]+0;return v;};
 
+// How many rounds decide whether to follow the voltages, how many go by before trying again, and how much of the
+// circuit may move.
+const TRIAL=32,REST=4096,BUSY=.1;
 // The parts that heat up, and as far as they go: past this, silicon is not one any more.
 const HEATED=new Set([RECTIFIER,REGULATOR,BIPOLAR,CHANNEL]),HOTTEST=300;
 
@@ -52,7 +57,7 @@ export class FlatCircuit{
   this.rooms=[0,1,2].map(()=>new Float64Array(ground+1));this.held=new Float64Array(ground+1);
   this.time=this.dt=0;this.dc=true;this.hold=false;this.sample=null;this.era=0;this.restarted=true;
   this.scale=1;this.stray=0;this.shunt=0;this.trial=null;
-  parts.forEach((part,i)=>{part.index=i;part.ix=part.ns.map(node=>node<0?ground:node);part.state=undefined;part.next=undefined;part.model=null;if(part.extended){part.era=-1;part.accepted=part.ix.map(()=>0);part.revision=0;part.moments=moments?.get(i)||[0,1].map(()=>new Moment(part.ix));moments?.set(i,part.moments);for(const m of part.moments)m.start(part,temperature,followsEdges,ground);part.build=null;}});
+  parts.forEach((part,i)=>{part.index=i;part.ix=part.ns.map(node=>node<0?ground:node);part.state=undefined;part.next=undefined;part.model=null;if(part.extended){part.age=-1;part.read={device:null,serial:-1,turn:-1};part.accepted=part.ix.map(()=>0);part.revision=0;part.moments=moments?.get(i)||[0,1].map(()=>new Moment(part.ix));moments?.set(i,part.moments);for(const m of part.moments)m.start(part,temperature,followsEdges,ground);part.build=null;}});
   const pin=k=>list(p=>p.ix[k]??ground);this.first=pin(0);this.second=pin(1);this.third=pin(2);
   this.reads=Uint8Array.from(parts,p=>p.extended?CHIP:readAs.get(p.c.type)??IDLE);
   // What each part keeps from one step to the next.
@@ -62,6 +67,7 @@ export class FlatCircuit{
   // Constant junction capacitances of the commercial part models.
   this.parasitics=parts.filter(p=>p.c.type==='crystal').map(p=>({id:p.c.id+'#c0',part:p,a:0,b:1,value:p.c.parallelCapacitance??3e-12})).concat(physical?parts.flatMap(p=>{const {c}=p,cap=(suffix,a,b,value)=>value>0?[{id:c.id+'#'+suffix,part:p,a,b,value}]:[];if(['diode','schottky','led','zener'].includes(c.type))return cap('j',0,1,c.junctionCapacitance);if(['npn','pnp'].includes(c.type))return [...cap('be',1,2,c.cje),...cap('bc',1,0,c.cjc)];if(['nmos','pmos'].includes(c.type))return [...cap('gs',1,2,c.cgs),...cap('gd',1,0,c.cgd)];return [];}):[]);
   for(const j of this.parasitics)j.charge=keep(j.id);
+  this.leaky=new Set(this.parasitics.map(j=>j.part));
   this.charges=new Charges(ids,integration,adaptive,tolerance);
   // The laws of the junctions: a zener has one for each direction.
   this.laws=new Float64Array(2*LAW*n);this.known=new Map();
@@ -76,10 +82,17 @@ export class FlatCircuit{
   // Each source is one more unknown: its current.
   this.unknown=new Int32Array(n).fill(-1);this.level=new Float64Array(sources.length);this.sourceSlots=new Int32Array(4*sources.length).fill(-1);
   this.supplies=sources.map((c,i)=>{const part=parts.find(p=>p.c===c),gate=gateTypes.includes(c.type),amplifier=['opamp','comparator'].includes(c.type);this.unknown[part.index]=nodes+i;return {c,part,gate,amplifier,p:gate?part.ix.at(-1):amplifier?part.ix[2]:c.type==='logic'?part.ix[1]:part.ix[0],n:gate||amplifier?ground:c.type==='logic'?part.ix[0]:part.ix[1]??ground};});
+  // Which chips are at each node, and how many times what each one sees has changed: now, in the frozen
+  // voltages and in those of the last accepted step. A chip that sees the same as before does not have to be looked at again.
+  this.around=Array.from({length:ground},()=>[]);for(const part of this.chips)for(const node of new Set(part.ix))if(node<ground)this.around[node].push(part.index);
+  this.seen=new Float64Array(ground);this.turns=new Float64Array(n);this.colds=new Float64Array(n);this.ages=new Float64Array(n);
+  this.watching=true;this.looks=this.moves=0; // whether that is worth it, and what tells
   // What each part measured.
   this.flowAt=new Int32Array(n);let pins=0;for(let i=0;i<n;i++){this.flowAt[i]=pins;pins+=parts[i].ix.length;}
   this.flows=new Float64Array(pins);this.volts=new Float64Array(n);this.amps=new Float64Array(n);this.watts=new Float64Array(n);this.back=new Float64Array(n);
   this.wear=new Wear(parts.map(p=>p.c),limits,faults);
+  // The answers in the equations as they are now, and whether these still say what was put in them.
+  this.answers=[];this.standing=false;this.stamped={scale:1,shunt:0};
   this.exposed=new Set();this.entries=[];this.noises=[];this.jumps=[];
   this.arranged=false;
  }
@@ -143,6 +156,10 @@ export class FlatCircuit{
   this.kind=Uint8Array.from(ops,o=>o.kind);this.opP=list(o=>o.p);this.opN=list(o=>o.n);this.opZ=list(o=>o.z);this.who=list(o=>o.index);this.owner=list(o=>o.owner);
   this.g=Float64Array.from(ops,o=>o.g);this.j=Float64Array.from(ops,o=>o.j||0);this.slots=new Int32Array(4*ops.length).fill(-1);
   this.moving=ops.flatMap((o,at)=>o.rule===FIXED?[]:[{at,rule:o.rule,index:o.index,what:o.what}]);
+  this.asked=ops.flatMap((o,at)=>o.kind===MODEL?[at]:[]);this.bends=ops.flatMap((o,at)=>o.kind===DIODE?[at]:[]);this.answers=new Array(ops.length).fill(null);this.standing=false;
+  // The rest depends on the voltages in ways that are not worth comparing.
+  this.switches=ops.flatMap((o,at)=>o.kind===BJT&&!this.physical?[at]:[]);this.regions=new Uint8Array(ops.length);
+  this.comparable=!ops.some(o=>[CORE,ZENER,MOS,BROKEN].includes(o.kind)||o.kind===BJT&&this.physical)&&!this.supplies.some(s=>s.amplifier||this.broken(s.part.index));
   this.arranged=true;
  }
  /** Starts a step: whatever stays the same while it is being solved. */
@@ -153,23 +170,53 @@ export class FlatCircuit{
   if(!dc){
    charges.begin(dt,restart);const {alpha,beta}=charges;
    for(const {at,rule,index,what}of this.moving){
-    if(rule===CAPACITOR){const {c,esr}=what,part=esr?1/(1+alpha[index]*c.value*esr):1;g[at]=c.value*alpha[index]*part;j[at]=c.value*beta[index]*part;}
-    else if(rule===COIL){const L=what.c.value;if(what.winding){g[at]=1/(L*alpha[index]+what.winding);j[at]=-L*beta[index]*g[at];}else{g[at]=1/(L*alpha[index]);j[at]=-beta[index]/alpha[index];}}
-    else if(rule===CABLE)j[at]=what.emf?-what.emf/what.resistance:0;
-    else {const each=what.value/dt;g[at]=each;j[at]=-each*(this.previous[what.node]+this.jumps[index]);}
+    if(rule===CAPACITOR){const {c,esr}=what,part=esr?1/(1+alpha[index]*c.value*esr):1;this.put(g,at,c.value*alpha[index]*part);this.put(j,at,c.value*beta[index]*part);}
+    else if(rule===COIL){const L=what.c.value;if(what.winding){this.put(g,at,1/(L*alpha[index]+what.winding));this.put(j,at,-L*beta[index]*g[at]);}else{this.put(g,at,1/(L*alpha[index]));this.put(j,at,-beta[index]/alpha[index]);}}
+    else if(rule===CABLE)this.put(j,at,what.emf?-what.emf/what.resistance:0);
+    else {const each=what.value/dt;this.put(g,at,each);this.put(j,at,-each*(this.previous[what.node]+this.jumps[index]));}
    }
    for(const {index,transit}of this.charged)setCharge(laws,2*LAW*index,transit,alpha[charge[index]],beta[charge[index]]);
   }
-  for(let i=0;i<supplies.length;i++){const s=supplies[i];if(!s.gate&&!s.amplifier)level[i]=sourceLevel(s.c,time,dc);}
+  for(let i=0;i<supplies.length;i++){const s=supplies[i];if(!s.gate&&!s.amplifier)this.put(level,i,sourceLevel(s.c,time,dc));}
  }
+ put(list,at,value){if(this.standing&&!alike(list[at],value))this.standing=false;list[at]=value;}
  /** An array for the next approximation, different from the two that are still in use. */
  room(x=null,older=null){for(const r of this.rooms)if(r!==x&&r!==older)return r;}
  /** The solution becomes the starting point of the next step. */
- accept(x){this.previous.set(x);this.era++;}
+ accept(x){if(this.watching)this.follow(this.previous,x,this.ages);else{this.previous.set(x);this.outdate(this.ages);}this.era++;}
  forgetJunctions(){for(const part of this.bipolars){part.vbe=.6;part.vbc=0;}}
  // The four places of a conductance between two nodes.
  place(at,p,n,slots=this.slots){const {linear}=this;slots[at]=linear.slot(p,p);slots[at+1]=linear.slot(n,n);slots[at+2]=linear.slot(p,n);slots[at+3]=linear.slot(n,p);}
  conduct(p,n,g){const {linear}=this,V=linear.values;V[linear.slot(p,p)]+=g;V[linear.slot(n,n)]+=g;V[linear.slot(p,n)]-=g;V[linear.slot(n,p)]-=g;}
+ /** Takes the voltages that the chips will be asked about. */
+ look(x){
+  if(!this.watching){if(++this.looks<REST)return;this.watching=true;this.looks=this.moves=0;this.outdate(this.turns);this.outdate(this.colds);}
+  this.moves+=this.follow(this.seen,x,this.turns);
+  if(++this.looks<TRIAL)return;
+  // Where nearly every voltage moves all the time, as in an analog circuit, following them only takes time.
+  if(this.moves>BUSY*this.looks*this.ground)this.watching=this.standing=false;
+  this.looks=this.moves=0;this.linear.remembers=this.watching;
+ }
+ outdate(count){for(const {index}of this.chips)count[index]++;}
+ /** Keeps the voltages that the clocked parts see while the rest settles. */
+ freeze(x){
+  if(this.watching)this.follow(this.held,x,this.colds);else this.held.set(x);
+  this.sample=this.held;this.hold=false;
+ }
+ follow(known,x,count){
+  const {around,ground}=this;let moved=0;
+  for(let i=0;i<ground;i++)if(x[i]!==known[i]||x[i]===0&&!Object.is(x[i],known[i])){known[i]=x[i];moved++;const near=around[i];for(let q=0;q<near.length;q++)count[near[q]]++;}
+  return moved;
+ }
+ // Whether an answer was already found good for exactly what the part sees.
+ knows(part,q,frozen,brief){
+  const {index,state}=part,{device}=q,{steady}=device;
+  if(q.turn!==this.turns[index]||q.cold!==(frozen===null?-1:this.colds[index])||q.checked!==part.revision||q.state!==state||q.dc!==this.dc||q.phased&&q.held!==this.hold||q.timed&&!(q.clock===this.time&&q.span===this.dt))return false;
+  if(steady===0)return brief||!device.partial;
+  return brief||steady===2;
+ }
+ // Notes that an answer is good for what the part sees.
+ note(part,q,frozen){const {index}=part;q.turn=this.turns[index];q.cold=frozen===null?-1:this.colds[index];q.checked=part.revision;}
  // The model of a part at the voltages `x`. `brief` asks only for what enters the equations.
  //
  // A model answers the same to the same: from one iteration to the next, and often from one step to the next,
@@ -177,15 +224,24 @@ export class FlatCircuit{
  // each of the two phases of a step.
  ask(part,x,brief){
   const {ix,moments,accepted,state}=part,{hold,previous}=this,frozen=this.sample!==null&&part.sampled?this.sample:null;
-  if(part.era!==this.era){part.era=this.era;if(!samePins(accepted,ix,previous)){pinsAt(ix,previous,accepted);part.revision++;}}
+  if(part.age!==this.ages[part.index]){part.age=this.ages[part.index];if(!samePins(accepted,ix,previous)){pinsAt(ix,previous,accepted);part.revision++;}}
   const q=moments[hold?1:0],other=moments[hold?0:1];
-  if(q.good&&this.repeats(part,q,x,frozen,brief))return q.device;if(other.good&&this.repeats(part,other,x,frozen,brief))return other.device;
+  if(this.watching){if(q.good&&this.serves(part,q,x,frozen,brief))return q.device;if(other.good&&this.serves(part,other,x,frozen,brief))return other.device;}
+  else{if(q.good&&this.repeats(part,q,x,frozen,brief))return q.device;if(other.good&&this.repeats(part,other,x,frozen,brief))return other.device;}
   pinsAt(ix,x,q.v);q.good=false;q.dc=this.dc;q.state=state;q.prior=state||NOTHING;q.clock=this.time;q.span=this.dt;q.held=hold;q.accepted=accepted;q.revision=part.revision;
   q.sample=frozen===null?null:pinsAt(ix,frozen,q.frozen);q.timed=q.phased=q.sampled=q.looked=false;q.brief=brief;q.poweredCircuit=part.meter&&this.energized(part.c,this.time,this.dc,x);
-  if(part.build===null){const build=builderOf(part.c.type),model=build(part.c,q);part.build=builderOf(part.c.type);q.good=!part.meter;return model;}
+  if(part.build===null){const build=builderOf(part.c.type),model=build(part.c,q);part.build=builderOf(part.c.type);q.good=!part.meter;this.note(part,q,frozen);return model;}
   const model=part.build(part.c,q);
   // The voltage of a live net reaches an ohmmeter from outside its terminals.
-  q.good=!part.meter;return model;
+  q.good=!part.meter;this.note(part,q,frozen);return model;
+ }
+ serves(part,q,x,frozen,brief){
+  if(this.knows(part,q,frozen,brief)){
+   const {device}=q;if(device.steady===1){if(device.decisions>0)device.partial=true;}else if(device.steady===2&&!brief){pinsAt(part.ix,x,q.v);if(device.show!==null)device.told=null;}
+   return true;
+  }
+  if(!this.repeats(part,q,x,frozen,brief))return false;
+  this.note(part,q,frozen);return true;
  }
  repeats(part,q,x,frozen,brief){
   if(q.dc!==this.dc||q.phased&&q.held!==this.hold)return false;
@@ -206,8 +262,31 @@ export class FlatCircuit{
   q.state=state;q.prior=device.prior=state||NOTHING;q.clock=this.time;q.span=this.dt;q.revision=part.revision;device.told=null;
   return q.good=device.still();
  }
+ // The straight line that a diode is around the voltages `x`. Returns whether it is another one.
+ bend(o,x){
+  const {opP,opN,who,g,j,parts,laws,physical,dc,trial,charge}=this,i=who[o],v=trial!==null&&trial[i]===trial[i]?trial[i]:x[opP[o]]-x[opN[o]];let G,J;
+  if(physical){if(charge[i]>=0&&!dc)chargedInto(out,laws,2*LAW*i,v);else diodeInto(out,laws,2*LAW*i,v);G=out[1];J=out[0]-G*v;}
+  else{const {c,onResistance}=parts[i];G=v>c.value?1/onResistance:1e-10;J=v>c.value?-G*c.value:0;}
+  const same=alike(g[o],G)&&alike(j[o],J);g[o]=G;j[o]=J;return !same;
+ }
+ // Asks every part that has to be asked around the voltages `x`. Returns whether they all say what the equations have.
+ stands(x){
+  const {asked,bends,switches,regions,answers,parts,who,supplies,level,stamped}=this;let same=this.standing&&!this.stray&&this.scale===stamped.scale&&this.shunt===stamped.shunt;this.standing=false;
+  for(let q=0;q<asked.length;q++){
+   const o=asked[q],known=answers[o],model=this.ask(parts[who[o]],x,true);
+   if(same&&!(known.model===model?known.serial===model.serial:known.serial===known.model.serial&&model.puts(known.model)))same=false;
+   if(known===null)answers[o]={model,serial:model.serial};else{known.model=model;known.serial=model.serial;}
+  }
+  for(let q=0;q<bends.length;q++)if(this.bend(bends[q],x))same=false;
+  for(let q=0;q<switches.length;q++){const o=switches[q],now=this.regionOf(parts[who[o]],x,this.opP[o],this.opN[o],this.opZ[o]);if(now!==regions[o]){regions[o]=now;same=false;}}
+  for(let i=0;i<supplies.length;i++)if(supplies[i].gate){const value=this.gateLevel(supplies[i],x);if(value!==level[i]){level[i]=value;same=false;}}
+  return this.standing=same;
+ }
  /** Puts the equations together around the voltages `x`. Returns whether a junction is still on its way to them. */
  stamp(x){
+  this.look(x);const comparable=this.comparable&&this.watching;
+  // Most rounds only confirm the one before: with the same answers, the equations are already there.
+  if(comparable){if(this.stands(x)){this.linear.repeated=true;return false;}}
   const {kind,opP,opN,opZ,who,g,j,slots,linear,b,parts,laws,physical,dc,trial,ground,charges,charge}=this,V=linear.values,count=kind.length;
   let late=false;linear.clear();b.fill(0);
   for(let o=0;o<count;o++){
@@ -219,9 +298,7 @@ export class FlatCircuit{
     }
     case CURRENT:{const I=parts[who[o]].c.value*this.scale;b[p]-=I;b[n]+=I;break;}
     case DIODE:{
-     if(slots[at]<0)this.place(at,p,n);const i=who[o],v=trial!==null&&trial[i]===trial[i]?trial[i]:x[p]-x[n];let G,J;
-     if(physical){if(charge[i]>=0&&!dc)chargedInto(out,laws,2*LAW*i,v);else diodeInto(out,laws,2*LAW*i,v);G=out[1];J=out[0]-G*v;}
-     else{const {c,onResistance}=parts[i];G=v>c.value?1/onResistance:1e-10;J=v>c.value?-G*c.value:0;}
+     if(slots[at]<0)this.place(at,p,n);if(!comparable)this.bend(o,x);const G=g[o],J=j[o];
      V[slots[at]]+=G;V[slots[at+1]]+=G;V[slots[at+2]]-=G;V[slots[at+3]]-=G;b[p]-=J;b[n]+=J;break;
     }
     case ZENER:{
@@ -233,7 +310,7 @@ export class FlatCircuit{
      else{const {c,onResistance}=parts[i];G=w>c.value?1/onResistance:1e-10;J=w>c.value?-G*c.value:0;}
      V[slots[at+1]]+=G;V[slots[at]]+=G;V[slots[at+3]]-=G;V[slots[at+2]]-=G;b[n]-=J;b[p]+=J;break;
     }
-    case MODEL:this.stampModel(parts[who[o]],x);break;
+    case MODEL:this.stampModel(parts[who[o]],comparable?this.answers[o].model:this.ask(parts[who[o]],x,true));break;
     case BJT:if(physical){if(this.stampBipolar(parts[who[o]],x,p,n,opZ[o]))late=true;}else this.stampSwitch(parts[who[o]],x,p,n,opZ[o]);break;
     case MOS:this.stampChannel(parts[who[o]],x,p,n,opZ[o]);break;
     case CORE:{
@@ -246,7 +323,7 @@ export class FlatCircuit{
   this.stampSources(x);
   if(this.stray)for(let i=0;i<this.nodes;i++){V[linear.slot(i,i)]+=this.stray;b[i]+=this.stray*this.previous[i];}
   if(this.shunt>0)for(let i=0;i<this.nodes;i++)V[linear.slot(i,i)]+=this.shunt;
-  b[ground]=0;return late;
+  b[ground]=0;if(comparable){this.standing=!this.stray;this.stamped.scale=this.scale;this.stamped.shunt=this.shunt;}return late;
  }
  /** The flux of a coil at the end of a step, as the current that would give it without saturation. Its wire takes part of the voltage. */
  fluxIn({c,core,winding},k,v){
@@ -258,10 +335,11 @@ export class FlatCircuit{
  alone(part,x){
   const names=['kind','opP','opN','opZ','who','g','j'],kept=names.map(n=>this[n]),{slots,supplies,stray,shunt}=this,mine=[];this.owner.forEach((i,o)=>{if(i===part.index)mine.push(o);});
   names.forEach((n,k)=>{this[n]=kept[k].constructor.from(mine,o=>kept[k][o]);});Object.assign(this,{slots:new Int32Array(4*mine.length).fill(-1),supplies:[],stray:0,shunt:0});
-  try{this.stamp(x);return this.linear.matrix();}finally{names.forEach((n,k)=>{this[n]=kept[k];});Object.assign(this,{slots,supplies,stray,shunt});}
+  const {comparable}=this;this.comparable=false;
+  try{this.stamp(x);return this.linear.matrix();}finally{this.comparable=comparable;this.standing=false;names.forEach((n,k)=>{this[n]=kept[k];});Object.assign(this,{slots,supplies,stray,shunt});}
  }
- stampModel(part,x){
-  const {linear,b}=this,V=linear.values,model=this.ask(part,x,true),{wires,feeds,links}=model;
+ stampModel(part,model){
+  const {linear,b}=this,V=linear.values,{wires,feeds,links}=model;
   if(model.placedWires<wires||model.placedLinks<links)this.placeModel(model,part.ix);
   const {wireValues,wireSlots:S,feedPins,feedValues,linkValues,linkSlots:T}=model;
   for(let k=0;k<wires;k++){
@@ -298,12 +376,16 @@ export class FlatCircuit{
   // Still on its way to the voltage of the nodes: the nodes may stand still while it gets there.
   return Math.abs(vbe-toEmitter)>1e-6||Math.abs(vbc-toCollector)>1e-6;
  }
- // An ideal transistor: closed, amplifying or saturated.
+ // An ideal transistor: open, amplifying or saturated. What it puts in the equations depends on nothing else.
+ regionOf({sign:s,c},x,p,n,z){
+  const vbe=s*(x[n]-x[z]);if(!(vbe>.7))return OPEN;
+  return c.value*(1/1000*(vbe-.7))>Math.max(0,s*(x[p]-x[z]))/.5?CLOSED:AMPLIFYING;
+ }
  stampSwitch(part,x,p,n,z){
-  const {linear,b}=this,{sign:s,c}=part,V=linear.values,vbe=s*(x[n]-x[z]),on=vbe>.7,gb=on?1/1000:1e-10;this.conduct(n,z,gb);
-  if(on){
-   let I=-s*.7*gb;b[n]-=I;b[z]+=I;const ib=gb*(vbe-.7),ce=s*(x[p]-x[z]),beta=c.value;
-   if(beta*ib>Math.max(0,ce)/.5)this.conduct(p,z,2);
+  const {linear,b}=this,{sign:s,c}=part,V=linear.values,region=this.regionOf(part,x,p,n,z),gb=region!==OPEN?1/1000:1e-10;this.conduct(n,z,gb);
+  if(region!==OPEN){
+   let I=-s*.7*gb;b[n]-=I;b[z]+=I;const beta=c.value;
+   if(region===CLOSED)this.conduct(p,z,2);
    else{V[linear.slot(p,n)]+=beta*gb;V[linear.slot(p,z)]+=-beta*gb;V[linear.slot(z,n)]+=-beta*gb;V[linear.slot(z,z)]+=beta*gb;I=-s*beta*gb*.7;b[p]-=I;b[z]+=I;}
   }
   this.conduct(p,z,1e-10);
@@ -321,6 +403,11 @@ export class FlatCircuit{
  // A comparator does not answer at once: its decision walks from one end to the other and the output changes at
  // the middle, `delay` after the inputs cross. A shorter pulse does not get through.
  decided({c,index},wanted){const k=this.charge[index],aim=wanted/(c.rail||12);return this.charges.known[k]===0?Math.sign(aim):Math.max(-1,Math.min(1,this.charges.value[k]+aim*this.dt/c.delay));}
+ gateLevel({c,part:{ix}},x){
+  const last=ix.length-1,limit=c.value/2;let high=0;for(let q=0;q<last;q++)if(x[ix[q]]>limit)high++;const one=x[ix[0]]>limit;let on;
+  switch(c.type){case 'and':on=high===last;break;case 'nand':on=high!==last;break;case 'or':on=high>0;break;case 'nor':on=high===0;break;case 'xor':on=one!==x[ix[1]]>limit;break;case 'xnor':on=one===x[ix[1]]>limit;break;case 'not':on=!one;break;default:on=one;}
+  return on?c.value:0;
+ }
  stampSources(x){
   const {linear,b,supplies,sourceSlots,level,nodes,ground,scale,physical,dc}=this,V=linear.values;
   for(let i=0;i<supplies.length;i++){
@@ -328,9 +415,7 @@ export class FlatCircuit{
    if(this.broken(part.index)){V[linear.slot(k,k)]+=1;b[k]=0;continue;}
    let value;
    if(gate){
-    const last=ix.length-1,limit=c.value/2;let high=0;for(let q=0;q<last;q++)if(x[ix[q]]>limit)high++;const one=x[ix[0]]>limit;let on;
-    switch(c.type){case 'and':on=high===last;break;case 'nand':on=high!==last;break;case 'or':on=high>0;break;case 'nor':on=high===0;break;case 'xor':on=one!==x[ix[1]]>limit;break;case 'xnor':on=one===x[ix[1]]>limit;break;case 'not':on=!one;break;default:on=one;}
-    value=on?c.value:0;
+    value=this.gateLevel(supplies[i],x);
    }else if(amplifier){
     value=Math.max(-(c.rail||12),Math.min(c.rail||12,c.value*(x[ix[0]]-x[ix[1]])));
     // A delayed output changes at the middle of the way.
@@ -359,7 +444,7 @@ export class FlatCircuit{
  /** Reads every part at the accepted solution, with what it keeps for the next step. */
  read(x){
   const {parts,reads,first,second,third,flowAt,flows,volts,amps,watts,back,wear,charges,charge,unknown,laws,physical,dc,dt}=this,{alpha,beta}=charges,count=parts.length;
-  wear.begin(dc?0:dt,this.restarted);
+  this.look(x);wear.begin(dc?0:dt,this.restarted);
   for(let i=0;i<count;i++){
    const how=reads[i];
    if(how===CHIP){this.readChip(parts[i],x);continue;}
@@ -444,16 +529,19 @@ export class FlatCircuit{
  readChip(part,x){
   const {flows,wear}=this,{c,ix,index:i}=part,model=this.ask(part,x,false),at=this.flowAt[i],count=ix.length,broken=this.broken(i);
   part.model=broken?null:model;
+  // With the same answer and the same voltages, its currents are those of before.
+  const {read}=part,turn=this.turns[i],again=this.watching&&read.device===model&&read.serial===model.serial&&read.turn===turn;read.device=!this.watching||broken||this.leaky.has(part)?null:model;read.serial=model.serial;read.turn=turn;
   if(broken)this.leak(part,x);
-  else{
+  else if(!again){
    const {wires,wirePins,wireValues,feeds,feedPins,feedValues,links,linkPins,linkValues}=model;for(let k=0;k<count;k++)flows[at+k]=0;
    for(let k=0;k<wires;k++){const p=wirePins[2*k],n=wirePins[2*k+1],I=wireValues[2*k]*((p<0?0:x[ix[p]])-(n<0?0:x[ix[n]])-wireValues[2*k+1]);if(p>=0)flows[at+p]+=I;if(n>=0)flows[at+n]-=I;}
    for(let k=0;k<feeds;k++){const p=feedPins[2*k],n=feedPins[2*k+1],I=feedValues[k];if(p>=0)flows[at+p]+=I;if(n>=0)flows[at+n]-=I;}
    for(let k=0;k<links;k++){const p=linkPins[4*k],n=linkPins[4*k+1],cp=linkPins[4*k+2],cn=linkPins[4*k+3],I=linkValues[k]*((cp<0?0:x[ix[cp]])-(cn<0?0:x[ix[cn]]));if(p>=0)flows[at+p]+=I;if(n>=0)flows[at+n]-=I;}
   }
-  let power=0,sum=0;for(let k=0;k<count;k++){power+=x[ix[k]]*flows[at+k];sum+=flows[at+k];}
+  let power=0;
+  if(again)power=this.watts[i];else{let sum=0;for(let k=0;k<count;k++){power+=x[ix[k]]*flows[at+k];sum+=flows[at+k];}this.back[i]=-sum;}
   const {p,n}=model.voltage,voltage=(p<0?0:x[ix[p]])-(n<0?0:x[ix[n]]),I=flows[at+model.currentPin]||0,reverse=voltage<0?-voltage:0;
-  this.volts[i]=voltage;this.amps[i]=I;this.watts[i]=power;this.back[i]=-sum;
+  this.volts[i]=voltage;this.amps[i]=I;this.watts[i]=power;
   if(broken){wear.advance(i,voltage,I,power,power,I,reverse);return;}
   part.next=boardSpecs[c.type]?model.next:this.kept(part,model);
   // A model that leaves for later what it shows has no ratings of its own.

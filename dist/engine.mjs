@@ -333,7 +333,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
    let converged=guess();if(!converged){restart();try{converged=stepping();}finally{gmin=0;flat.scale=1;}}
    if(!converged)converged=held();
    if(!converged){if(runaway)throw runaway;const near=restless<0?[]:cs.filter(c=>top.cp[c.id].includes(restless)),out=Error('El circuito no converge. Revisá realimentaciones y modelos no lineales; reducí el paso temporal.'+(near.length?' Ocurrió '+(dc?'':'en t = '+format(time,'s')+', ')+'cerca de '+near.slice(0,4).map(c=>c.ref).join(', ')+'.':''));out.components=near.map(c=>c.id);throw out;}
-   if(flat.hold){flat.held.set(x);flat.sample=flat.held;flat.hold=false;}
+   if(flat.hold)flat.freeze(x);
   }
   if(watched.length&&!dc){const end=shortened(x,time);if(end!==null&&end<time){restartIntegration=restarted;return end;}}
   flat.read(x);
