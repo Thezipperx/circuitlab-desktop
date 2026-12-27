@@ -72,11 +72,11 @@ function readInstance(files,fileName,path,prefix,nets,out,meta,within=[]){
    const libId=textOf(item,'lib_id'),lib=libs.get(textOf(item,'lib_name'))||libs.get(libId);
    const p=find(item,'at'),x=Number(p[1]),y=Number(p[2]),rot=Number(p[3]||0),mirror=find(item,'mirror')?.[1],style=numberOf(item,'body_style',1,numberOf(item,'convert',1,1));
    const props=findAll(item,'property'),fields=fieldsOf(props);
-   if(fields.Value?.includes('${'))fields.Value=filled(fields.Value,fields);
    let reference=fields.Reference,unit=numberOf(item,'unit',1,1);
    const instances=find(item,'instances');
    if(instances)for(const project of findAll(instances,'project'))for(const entry of findAll(project,'path'))if(unquote(entry[1])===here){reference=textOf(entry,'reference')||reference;unit=numberOf(entry,'unit')||unit;}
    const use=instances?null:out.instances.get(here.slice(rootOf(here).length)+'/'+textOf(item,'uuid'));if(use){reference=use.reference||reference;unit=use.unit||unit;if(use.value&&!lib?.power)fields.Value=use.value;}
+   if(fields.Value?.includes('${'))fields.Value=filled(fields.Value,fields);
    // The file has what each symbol is. Without that it cannot be drawn nor known, and the circuit is not whole.
    if(!lib){out.undefined.push({name:reference?.startsWith('#')?fields.Value||reference:reference||fields.Value||'un símbolo',libId,supply:!!reference?.startsWith('#')});continue;}
    const T=placement(rot,mirror);

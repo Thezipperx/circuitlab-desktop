@@ -246,6 +246,10 @@ export class Units{
    this.serveTo(s,s.cycle);const now=s.cycle-s.lag;for(const t of this.timers)t.sync(s,s.t[t.index]);if(v&1)s.fastFrom=now;if(v&2)s.slowFrom=now;s.held=!!(v&128&&v&3);s.m[at]=v&128?v:v&~3;if(old)old(s,v&~3,at);
    for(const t of this.timers)t.plan(s,s.t[t.index]);this.schedule(s);
   };}
+  // Without its clock a timer keeps its count, and goes on from there when it has it again.
+  for(const at of new Set(this.timers.map(t=>t.power&&R[t.power[0]]).filter(at=>at!=null)))writes[at]=(s,v)=>{
+   this.serveTo(s,s.cycle);for(const t of this.timers)t.sync(s,s.t[t.index]);s.m[at]=v;for(const t of this.timers)t.plan(s,s.t[t.index]);this.schedule(s);
+  };
   if(R.PLLCSR){reads[R.PLLCSR]=s=>s.m[R.PLLCSR]&~1|(s.m[R.PLLCSR]&2&&this.timeOf(s)>=(s.locked??0)?1:0);writes[R.PLLCSR]=(s,v)=>{if(v&2&&!(s.m[R.PLLCSR]&2))s.locked=this.timeOf(s)+1e-4;s.m[R.PLLCSR]=v;const odd=this.timers.find(t=>t.odd);if(odd){this.serveTo(s,s.cycle);odd.setup(s,s.t[odd.index]);this.schedule(s);}};}
   writes[R.SPMCSR]=(s,v)=>{if(v)this.note(s,'El programa intenta escribir su propia memoria (SPM), como un cargador de arranque: eso no se simula.');};
  }

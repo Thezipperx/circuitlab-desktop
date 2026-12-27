@@ -1,7 +1,7 @@
 import {tracePath} from './trace-path.mjs';
 import {settingValue} from './setting-inputs.mjs';
 import {format,parseValue,byType} from './catalog.mjs';
-import {scopeTraces,scopeChannels,traceRanges,selectedTrace,digitalTrace} from './scope.mjs';
+import {scopeTraces,scopeChannels,channelNames,traceRanges,selectedTrace,digitalTrace} from './scope.mjs';
 import {channelRange,niceDivision,DIVISIONS} from './sampling.mjs';
 import {cursorReadings,interpolate,statistics,spectrum,pulseMetrics,harmonicDistortion} from './measurements.mjs';
 const $=id=>document.getElementById(id), clamp=v=>Math.max(0,Math.min(1,v)),tidy=(v,span)=>Math.abs(v)<span*1e-9?0:v;
@@ -21,8 +21,12 @@ export function windowWithin(start,duration,from,to){return duration>=to-from?fr
 const GRAB=8;
 const setField=(id,value)=>{const el=$(id);el.value=String(value);if(el.dataset?.confirmedValue!==undefined)el.dataset.confirmedValue=el.value;};
 const edges=['rising','falling'];
+/** A level with the digits that it needs to stay where it was put: a wave of millivolts over some volts asks for more. */
+const levelWithin=(value,span)=>{for(let digits=3;digits<15;digits++){const v=Number(value.toPrecision(digits));if(Math.abs(v-value)<=span*.02)return v;}return value;};
+/** Whether a signal between two values goes through a level in the direction of the trigger. */
+const crosses=(mode,level,low,high)=>mode==='falling'?level>=low&&level<high:level>low&&level<=high;
 export class InstrumentView {
- constructor(){this.scales={};this.positions={time:[.25,.75],level:[.35,.65],vertical:{}};this.hover=null;this.drag=null;this.cache=null;this.view=null;this.frame=null;this.shown={};this.turned=0;this.zone=null;this.badge=null;this.single=null;this.caught=null;this.screen=null;this.status=null;this.reference=null;}
+ constructor(){this.scales={};this.positions={time:[.25,.75],level:[.35,.65],vertical:{}};this.hover=null;this.drag=null;this.cache=null;this.full=new WeakMap();this.bare=new WeakMap();this.view=null;this.frame=null;this.shown={};this.turned=0;this.zone=null;this.badge=null;this.single=null;this.caught=null;this.screen=null;this.status=null;this.reference=null;}
  /** Whether somebody moved what is seen away from the automatic one. */
  get moved(){return !!this.view||Object.values(this.positions.vertical||{}).some(v=>typeof v.scale==='number'||v.shift);}
  bind(redraw,wheel,persist=()=>{},acquire=()=>{}){this.redraw=redraw;this.persist=persist;const svg=$('scope');svg.setAttribute('tabindex','0');
@@ -70,7 +74,7 @@ export class InstrumentView {
   // In what is already captured the screen goes with the mark; while it is being captured, the mark says where the next one goes.
   if(d.kind==='moment'){const part=clamp((at.x-f.left)/f.width),near=Math.round(part*10)/10;if(this.view)this.look(f.moment.time-part*f.duration,f.duration);else setField('trigger-position',Math.round(100*(Math.abs(part-near)<.012?near:part)));return;}
   if(!panel&&d.kind!=='pan')return;
-  if(d.kind==='trigger'){const r=f.ranges[d.trace.key],v=r.max-clamp((at.y-panel.g.top)/panel.g.height)*(r.max-r.min);setField('trigger-level',Number(v.toPrecision(3)));return;}
+  if(d.kind==='trigger'){const r=f.ranges[d.trace.key],v=r.max-clamp((at.y-panel.g.top)/panel.g.height)*(r.max-r.min);setField('trigger-level',levelWithin(v,r.voltsPerDiv));return;}
   const dx=at.x-d.from.x,dy=at.y-d.from.y;if(!d.axis){if(Math.max(Math.abs(dx),Math.abs(dy))<4)return;d.axis=Math.abs(dx)>Math.abs(dy)&&this.still()?'pan':'channel';}
   if(d.axis==='pan'){if(Math.abs(dx)>2||this.view)this.look(d.start-dx/f.width*f.duration,f.duration);return;}
   // In automatic only its place is chosen: the scale goes on following the wave, which is not lost when it changes.
@@ -86,9 +90,14 @@ export class InstrumentView {
  /** Turns the knob of the time to a scale, around a point of the screen. False when the capture does not reach. */
  timebase(value,x=.5,time=null){
   if($('scope-view').value!=='time'||!this.still()||!this.frame)return false;
-  if(value==='auto'){const f=this.frame,{result}=this.context;if(this.view){const at=result.startTime||0;this.positions.time=this.positions.time.map(p=>(f.start+p*f.duration-at)/result.duration);}this.view=null;return true;}
+  if(value==='auto'){const f=this.frame,{result}=this.context;if(this.view){const home=this.homeWindow(result);this.positions.time=this.positions.time.map(p=>(f.start+p*f.duration-home.start)/home.duration);}this.view=null;return true;}
   const duration=Number(value)*10,[from,to]=this.extent();if(!(duration>0)||duration>(to-from)*(1+1e-9)&&!this.context.record?.state?.key)return false;
   const f=this.frame;return this.look((time??f.start+x*f.duration)-x*duration,duration,200);
+ }
+ /** What is seen of a capture when nobody is looking closer: with a trigger, the window around it. */
+ homeWindow(result){
+  const {series,times,traces}=this;this.series=result.series;this.times=this.series.map(s=>s.time);this.traces=this.signals(this.series).traces;this.couple(result);
+  const home=this.triggerWindow(this.traces.filter(t=>t.available!==false),result.startTime||0,result.duration);Object.assign(this,{series,times,traces});return home;
  }
  /** Whether the scale of a channel follows its wave, instead of being one that somebody chose. */
  automatic(t){const own=this.positions.vertical?.[t.key],common=t.unit==='V'?$('volts-a').value:t.unit==='A'?$('amps-div').value:'auto';return own?.unit===t.unit?own.scale==='auto':common==='auto';}
@@ -99,7 +108,7 @@ export class InstrumentView {
  }
  /** Lets the level of a channel through, or not. Its scale and its place stay, as on the bench, while the wave can still be seen with them. */
  setCoupling(trace,coupling){
-  const list=$('scope-link').checked?this.traces.filter(t=>t.available!==false&&t.unit===trace.unit):[trace],levels=this.levelsOf(this.context.result),now=t=>this.positions.vertical?.[t.key]?.coupling||'dc';
+  const list=$('scope-link').checked?this.traces.filter(t=>t.available!==false&&t.unit===trace.unit):[trace],levels={...this.levelsOf(this.context.result),...(list.some(t=>t.key==='M')?this.levelsOf(this.context.result,true):{})},now=t=>this.positions.vertical?.[t.key]?.coupling||'dc';
   const lost=list.filter(t=>{
    const r=this.frame?.ranges[t.key];if(!r||now(t)===coupling||this.automatic(t))return false;const shift=(levels[t.key]||0)*(coupling==='ac'?-1:1);let lo=Infinity,hi=-Infinity;for(const v of t.values){if(v<lo)lo=v;if(v>hi)hi=v;}
    return !(lo+shift>=r.min&&hi+shift<=r.max)||coupling==='ac'&&hi-lo<r.voltsPerDiv/2;
@@ -145,7 +154,7 @@ export class InstrumentView {
  recoverCursors(){for(const [key,back]of [['time',[.25,.75]],['level',[.35,.65]]])if(this.positions[key].some(p=>!(p>=0&&p<=1)))this.positions[key]=back;}
  draw(context){context=this.steady(context);this.context=context;this.marks=null;const {result,project,liveMode}=context;if(this.view&&(liveMode||this.view.result!==result||$('scope-view').value!=='time'))this.view=null;const svg=$('scope'),W=Math.max(240,svg.clientWidth||720),H=Math.max(70,svg.clientHeight||160);
   svg.setAttribute('viewBox',`0 0 ${W} ${H}`);this.W=W;this.H=H;this.geom={left:58,top:20,width:W-76,height:H-(context.chips?36:30)};this.series=this.view?this.stretch(context.detail?.seriesFor(result,this.view.start,this.view.duration)||(context.record||result).series):result?.series||[];this.times=this.series.map(s=>s.time);
-  const channels=scopeChannels($),data=scopeTraces(this.series,channels,$('scope-math').value,{project,result,expression:$('scope-expression')?.value});this.traces=data.traces;if($('scope-view').value==='time')this.couple(result);
+  const data=this.signals(this.series);this.traces=data.traces;if($('scope-view').value==='time')this.couple(result);
   const mode=$('scope-view').value;$('scope-view').closest('.instrument-tabs').querySelector('.scope-menu').classList.toggle('fft-active',mode==='fft');$('cursor-mode').disabled=$('cursor-active').disabled=mode!=='time';
   svg.setAttribute('aria-label',mode==='xy'?'Gráfico XY de Lissajous':mode==='fft'?'Espectro de amplitud FFT':'Osciloscopio temporal con cursores');
   this.aside='';let out='',reading='';try{({out,reading}=mode==='xy'?this.xy():mode==='fft'?this.fft():this.time());}catch(err){out=text(W/2,H/2,err.message,'#e7ba66','middle');reading='';}
@@ -165,35 +174,54 @@ export class InstrumentView {
   const {start,duration}=this.view,find=time=>{let a=0,b=series.length;while(a<b){const m=(a+b)>>>1;if(series[m].time<time)a=m+1;else b=m;}return a;};
   return series.slice(Math.max(0,find(start)-1),Math.min(series.length,find(start+duration)+1));
  }
+ /** The probes that are in AC, whose level does not get to the operation either. */
+ coupled(){return $('scope-view').value==='time'?channelNames.filter(name=>this.positions.vertical?.[name]?.coupling==='ac'):[];}
+ /** The probes as they come, and the operation with what each one lets through. */
+ signals(series){
+  const {project,result}=this.context,math=$('scope-math').value,ac=math!=='none'&&result?this.coupled():[],all=ac.length?this.levelsOf(result):null;
+  return scopeTraces(series,scopeChannels($),math,{project,result,expression:$('scope-expression')?.value,...(all?{levels:Object.fromEntries(ac.map(name=>[name,all[name]??0]))}:{})});
+ }
+ /** The signals of a capture as they are on the screen, to take them somewhere else. */
+ seen(context){
+  const before=this.context,own=this.traces;this.context={...before,...context};
+  try{this.traces=this.signals(context.result.series).traces;if($('scope-view').value==='time')this.couple(context.result);return this.traces.filter(t=>t.available!==false);}finally{this.context=before;this.traces=own;}
+ }
  /** What a channel in AC does not let through: its level, which does not change on looking closer. */
  couple(result){
-  let levels=null;for(const t of this.traces){if(this.positions.vertical?.[t.key]?.coupling!=='ac'||t.available===false)continue;levels??=this.levelsOf(result);t.coupling='ac';
-   const level=t.level=levels[t.key]??0;t.values=t.values.map(v=>v-level);}
+  let levels=null;for(const t of this.traces){if(this.positions.vertical?.[t.key]?.coupling!=='ac'||t.available===false)continue;t.coupling='ac';if(t.key!=='M')levels??=this.levelsOf(result);
+   const level=t.level=(t.key==='M'?this.levelsOf(result,true):levels)[t.key]??0;t.values=t.values.map(v=>v-level);}
  }
  /** The level of each signal, from all that is kept of it and not only from what is seen: a piece of a slow wave is not a level.
   * In live, a faster scale keeps less time than before; the level goes on from the one there was, as in a capacitor in series. */
- levelsOf(result){
-  const record=this.context.record||result,series=record?.series||[],key=this.signalsKey(),kept=this.kept;if(kept?.series===series&&kept.key===key)return kept.levels;
+ levelsOf(result,math=false){
+  const record=this.context.record||result,series=record?.series||[],slot=math?'keptMath':'kept',key=this.signalsKey()+(math?this.coupled():''),kept=this[slot];if(kept?.series===series&&kept.key===key)return kept.levels;
   const to=series.at(-1)?.time??0,span=to-(series[0]?.time??0),follows=(this.context.liveMode||record!==result)&&kept?.key===key&&to>=kept.to;if(follows&&to-kept.to<span/20)return kept.levels;
-  const {means}=this.whole(series),slow=follows&&span<kept.span*.9,part=slow?Math.min(1,(to-kept.to)/kept.span):1,levels=slow?Object.fromEntries(Object.entries(means).map(([k,v])=>[k,kept.levels[k]===undefined?v:kept.levels[k]+(v-kept.levels[k])*part])):means;
-  this.kept={series,key,to,span:slow?kept.span:span,levels};return levels;
+  const {means}=math?this.whole(series):this.probes(series),slow=follows&&span<kept.span*.9,part=slow?Math.min(1,(to-kept.to)/kept.span):1,levels=slow?Object.fromEntries(Object.entries(means).map(([k,v])=>[k,kept.levels[k]===undefined?v:kept.levels[k]+(v-kept.levels[k])*part])):means;
+  this[slot]={series,key,to,span:slow?kept.span:span,levels};return levels;
  }
  signalsKey(){return [...scopeChannels($).map(c=>c.name+c.id+c.quantity),$('scope-math').value,$('scope-expression')?.value].join('|');}
  /** The signals of a whole capture: their means, and what the automatic scales take into account. */
  whole(series){
-  const key=this.signalsKey();
-  if(this.full?.series!==series||this.full.key!==key){
-   const all=scopeTraces(series,scopeChannels($),$('scope-math').value,{project:this.context.project,result:this.context.result,expression:$('scope-expression')?.value}).traces,real=series.flatMap((s,i)=>s.synthetic?[]:[i]),means={};
-   for(const t of all){if(t.available===false)continue;t.values=real.map(i=>t.values[i]);const kept=t.missing?real.filter((_,k)=>!Number.isNaN(t.values[k])):null;
-    // Two instants of the same time weigh nothing: the mean is the area over the time.
-    const times=(kept||real).map(i=>series[i].time),values=kept?t.values.filter(v=>!Number.isNaN(v)):t.values;let area=0;for(let i=1;i<values.length;i++)area+=(times[i]-times[i-1])*(values[i]+values[i-1])/2;const long=times.at(-1)-times[0];means[t.key]=long>0?area/long:values[0]??0;}
-   this.full={series,key,traces:all,means};
-  }
-  return this.full;
+  const key=this.signalsKey()+this.coupled(),kept=this.full.get(series);if(kept?.key===key)return kept;
+  const made={key,...this.gathered(series,this.signals(series).traces)};this.full.set(series,made);return made;
+ }
+ /** The same for the probes alone, which do not depend on what each one lets through. */
+ probes(series){
+  const key=this.signalsKey(),kept=this.bare.get(series);if(kept?.key===key)return kept;
+  const made={key,...this.gathered(series,scopeTraces(series,scopeChannels($),'none',{project:this.context.project,result:this.context.result}).traces)};this.bare.set(series,made);return made;
+ }
+ gathered(series,all){
+  const real=series.flatMap((s,i)=>s.synthetic?[]:[i]),means={};
+  for(const t of all){if(t.available===false)continue;t.values=real.map(i=>t.values[i]);const kept=t.missing?real.filter((_,k)=>!Number.isNaN(t.values[k])):null;
+   // Two instants of the same time weigh nothing: the mean is the area over the time.
+   const times=(kept||real).map(i=>series[i].time),values=kept?t.values.filter(v=>!Number.isNaN(v)):t.values;let area=0;for(let i=1;i<values.length;i++)area+=(times[i]-times[i-1])*(values[i]+values[i-1])/2;const long=times.at(-1)-times[0];means[t.key]=long>0?area/long:values[0]??0;}
+  return {traces:all,means};
  }
  // The figures of each signal under the plot: what the cursors mark and the automatic measures.
  measures(){
   const host=$('scope-measures'),automatic=$('scope-statistics').checked,marks=this.context.chips?this.marks:null;host.hidden=!this.context.result||!automatic&&!marks;if(host.hidden)return;
+  // Until something triggers there is nothing to measure, as there is nothing on the screen.
+  if(this.context.blank){host.innerHTML=`<table><thead><tr><th></th><th>RMS</th><th>Pico a pico</th><th>Media</th></tr></thead><tbody>${this.traces.filter(t=>t.available!==false).map(t=>`<tr><th style="color:${t.color}">${t.key==='M'?'ƒ':t.name}</th><td>—</td><td>—</td><td>—</td></tr>`).join('')}</tbody></table>`;return;}
   const real=this.realIndices(),rows=this.traces.filter(t=>t.available!==false).map(t=>{
    const indices=t.missing?real.filter(i=>!Number.isNaN(t.values[i])):real,times=indices.map(i=>this.times[i]),values=indices.map(i=>t.values[i]),s=statistics(times,values);if(!s)return null;
    // Next to the swing of the signal, the last digits of the calculation are a zero.
@@ -256,7 +284,7 @@ export class InstrumentView {
   // Pausing does not change what is seen.
   if(!liveMode)return this.screen?.result&&this.screen.last===result&&this.screen.result!==result?shown():context;
   if(this.single&&this.single.from>result.state?.time)this.single.from=-1;
-  this.context=context;this.series=result.series;this.times=this.series.map(s=>s.time);this.traces=scopeTraces(this.series,scopeChannels($),$('scope-math').value,{project:context.project,result,expression:$('scope-expression')?.value}).traces;this.couple(result);
+  this.context=context;this.series=result.series;this.times=this.series.map(s=>s.time);this.traces=this.signals(this.series).traces;this.couple(result);
   if(this.triggerWindow(this.traces.filter(t=>t.available!==false),result.startTime||0,result.duration).armed){this.screen={key,result,record:context.record,last:result};return context;}
   if(this.screen)this.screen.last=result;this.status='waiting';return shown();
  }
@@ -264,20 +292,20 @@ export class InstrumentView {
  arm(from=-1){
   const mode=$('trigger-mode'),fresh=!edges.includes(mode.value),chosen=this.active(),{result,record,blank}=this.context||{};
   if(fresh){mode.value='rising';if(chosen&&chosen.key!=='M')$('trigger-source').value=chosen.name;}
-  const [low,high]=this.reach();if(high>low&&!(this.level()>low&&this.level()<=high))this.centerLevel();
+  const [low,high]=this.reach();if(high>low&&!crosses(mode.value,this.level(),low,high))this.centerLevel();
   this.single={from};this.caught=null;this.screen=fresh||!result||blank?null:{key:this.context.project?.id+'|'+$('time-div').value,result,record,last:result};return fresh;
  }
  disarm(){this.single=null;}
  level(){return Number(settingValue($('trigger-level')))||0;}
- /** Between which values the signal of the trigger moves. */
- reach(){const source=(this.traces||[]).find(t=>t.name===$('trigger-source')?.value&&t.available!==false);let low=Infinity,high=-Infinity;if(source&&this.context?.result)for(const v of source.values){if(v<low)low=v;if(v>high)high=v;}return [low,high];}
+ /** Between which values the signal of the trigger moves. The row that only says where the drawing starts is not one of them. */
+ reach(source=(this.traces||[]).find(t=>t.name===$('trigger-source')?.value&&t.available!==false)){let low=Infinity,high=-Infinity;if(source&&this.context?.result)source.values.forEach((v,i)=>{if(this.series[i]?.synthetic)return;if(v<low)low=v;if(v>high)high=v;});return [low,high];}
  /** The level to the middle of the wave, as on pressing its knob. */
- centerLevel(){const [low,high]=this.reach();if(high>=low){const v=(low+high)/2;setField('trigger-level',Math.abs(v)<(high-low)*1e-3?0:Number(v.toPrecision(3)));}}
+ centerLevel(){const [low,high]=this.reach();if(high>=low){const v=(low+high)/2;setField('trigger-level',Math.abs(v)<(high-low)*1e-3?0:levelWithin(v,high-low));}}
  triggerLevel(active){const source=active.find(t=>t.name===($('trigger-source')?.value||'A'));return edges.includes($('trigger-mode')?.value)&&source?{source,level:this.level()}:{};}
  time(){this.frame=null;const {result,project,liveMode}=this.context;let duration=result?.duration||.02,start=result?.startTime||0;
   const active=this.traces.filter(t=>t.available!==false),chips0=!!this.context.chips;const trigger=result?this.view?{start:this.view.start,duration:this.view.duration,...this.triggerLevel(active)}:this.triggerWindow(active,start,duration):{start,duration};start=trigger.start;duration=trigger.duration;if(!this.view)this.base={result,time:trigger.armed?trigger.time:start,armed:!!trigger.armed};const base=this.base?.result===result?this.base:{time:start,armed:false},blank=!!this.context.blank;if(trigger.source&&chips0&&!this.status)this.status=liveMode?trigger.armed?'triggered':'free':this.caught?.result===result?'caught':null;if(!active.length&&result)return {out:text(this.W/2,this.H/2,'Señal no disponible','#e7ba66','middle'),reading:'Elegí otro punto de medición.'};const chosen=this.active();
   // Going back to screens from before, the automatic scale takes in what happened there.
-  const back=this.view&&(start<(result.startTime||0)-duration*1e-6||start+duration>(result.startTime||0)+result.duration+duration*1e-6),basis=this.view?this.whole((back&&this.context.record||result).series).traces.filter(t=>t.available!==false).map(t=>{const now=active.find(a=>a.key===t.key);return {...t,coupling:now?.coupling,level:now?.level,values:now?.coupling==='ac'?t.values.map(v=>v-now.level):t.values};}):active;
+  const basis=this.view?this.whole(this.captureSeen().series).traces.filter(t=>t.available!==false).map(t=>{const now=active.find(a=>a.key===t.key);return {...t,coupling:now?.coupling,level:now?.level,values:now?.coupling==='ac'?t.values.map(v=>v-now.level):t.values};}):active;
   const drawn=!this.view&&this.series[0]?.synthetic?1:0,forRange=basis.map(t=>({...t,values:t.values.slice(drawn)}));
   if(liveMode&&!project.components.some(c=>['ac','pulse','clock','funcgen'].includes(c.type)))for(const t of forRange)if(t.unit==='V'&&t.coupling!=='ac'&&['capacitor','electrolytic'].includes(project.components.find(c=>c.id===t.id)?.type))t.values.push(0,...project.components.filter(c=>['dc','battery'].includes(c.type)).map(c=>c.value));
   // What is left of a flat level without it are the last digits of the calculation: they are not a signal.
@@ -289,7 +317,7 @@ export class InstrumentView {
   // On another coupling the wave has another height: the place that was chosen gives way so that it is seen whole.
   if(this.settle){for(const t of forRange){const own=this.positions.vertical?.[t.key],r=ranges[t.key];if(!this.settle.includes(t.key)||!own?.shift)continue;let lo=Infinity,hi=-Infinity;for(const v of t.values){if(v<lo)lo=v;if(v>hi)hi=v;}if(!(hi>=lo))continue;
    const div=r.voltsPerDiv,shift=Math.min(own.shift+Math.floor((lo-r.min)/div*10)/10,Math.max(own.shift+Math.ceil((hi-r.max)/div*10)/10,own.shift)),by=(shift-own.shift)*div;if(shift)own.shift=Number(shift.toFixed(1));else delete own.shift;ranges[t.key]={...r,min:r.min+by,max:r.max+by};}this.settle=null;}
-  let unmet='';if(result&&trigger.source&&!trigger.armed&&!this.view&&this.context.chips&&!blank){let lo=Infinity,hi=-Infinity;for(const v of trigger.source.values){if(v<lo)lo=v;if(v>hi)hi=v;}if(hi<trigger.level||lo>trigger.level)unmet=`Sin disparo: ${trigger.source.name} no llega a ${format(trigger.level,trigger.source.unit)}`;}
+  let unmet='';if(result&&trigger.source&&!trigger.armed&&!this.view&&this.context.chips&&!blank){const [lo,hi]=this.reach(trigger.source);if(!crosses($('trigger-mode').value,trigger.level,lo,hi))unmet=`Sin disparo: ${trigger.source.name} no ${hi<trigger.level||lo>trigger.level?'llega a':'cruza'} ${format(trigger.level,trigger.source.unit)}`;}
   const panels=$('scope-layout').value==='separate'?active.map(t=>[t]):[...new Set(active.map(t=>t.unit))].map(u=>active.filter(t=>t.unit===u));
   const selected=selectedTrace(this.traces,$('measure-channel').value),chips=!!this.context.chips,cursorMode=$('cursor-mode').value,leveled=cursorMode==='both'?chosen:selected,levelPanel=panels.findIndex(items=>items.includes(leveled)),named=!chips||panels.length>1,margins=chips?{heading:named?17:8,footing:16}:{},origin=this.view?this.view.origin:trigger.armed&&chips?trigger.time:chips&&(liveMode||result?.startTime>0)?start:0;this.scales={time:duration/10,...Object.fromEntries(active.toReversed().map(t=>[t.unit,ranges[t.key].voltsPerDiv]))};this.shown=Object.fromEntries(active.map(t=>[t.key,{unit:t.unit,div:ranges[t.key].voltsPerDiv,auto:!(this.positions.vertical?.[t.key]?.unit===t.unit&&typeof this.positions.vertical[t.key].scale==='number'),coupling:t.coupling||'dc',active:t===chosen}]));let out='';
   this.frame={start,duration,origin,left:58,width:this.W-76,ranges,panels:[],marks:[],trigger:null,moment:null,cursors:{time:['time','both'].includes(cursorMode),level:['level','both'].includes(cursorMode)&&!!leveled},levelPanel:null};
@@ -315,21 +343,34 @@ export class InstrumentView {
   // Pointer geometry for levels is the selected panel; time spans the full chart.
   const whole=chips?{left:58,top:margins.heading,width:this.W-76,height:this.H-margins.heading-margins.footing}:{left:58,top:20,width:this.W-76,height:this.H-30};this.geom=cursorMode==='level'&&levelPanel>=0?panelGeometry(this.W,this.H,panels.length,levelPanel,margins):whole;
   let reading='';const mode=cursorMode;
-  const measured=result?this.measured(active):null,marks=result&&this.frame.cursors.time?cursorReadings(measured.times.map(time=>({time})),measured.traces,...this.positions.time.map(f=>start+f*duration)):null;
+  const measured=result?this.measured(active):null,marks=result&&!blank&&this.frame.cursors.time?this.atCursors(measured,start,duration):null;
   // The table under the plot has a column for each cursor; without it, they go in one line.
   if(marks&&chips)this.marks={...marks,t1:tidy(marks.t1-origin,duration),t2:tidy(marks.t2-origin,duration)};
   if(marks&&!chips)reading=`T1 ${format(marks.t1,'s')} · T2 ${format(marks.t2,'s')} · Δt ${format(marks.dt,'s')} · 1/|Δt| ${marks.inverse===null?'—':format(marks.inverse,'Hz')} · `+marks.channels.map(t=>`${t.name}: ${format(t.a,t.unit)} → ${format(t.b,t.unit)} · Δ ${format(t.delta,t.unit)}`).join(' · ');
   if(result&&['level','both'].includes(mode)){if(leveled){const r=ranges[leveled.key],v=this.positions.level.map(f=>r.max-f*(r.max-r.min)),selected=leveled;reading+=chips?`${selected.key==='M'?'ƒ':selected.name} · ΔY ${format(v[1]-v[0],selected.unit)}`:`${reading?' · ':''}${selected.name} · Y1 ${format(v[0],selected.unit)} · Y2 ${format(v[1],selected.unit)} · Δ ${format(v[1]-v[0],selected.unit)}`;}else reading='El canal de medición no está disponible.';}
-  else if(!marks&&result&&this.hover&&!(chips&&start+this.hover.x*duration>this.times.at(-1)+duration*1e-6)){const t=start+this.hover.x*duration;reading='t '+format(tidy(t-origin,duration),'s')+' · '+measured.traces.map(c=>c.name+' '+format(interpolate(measured.times,c.values,t),c.unit)).join(' · ');const x=58+this.hover.x*(this.W-76);out+=`<path d="M${x} ${whole.top}V${whole.top+whole.height}" stroke="#e2e4e7" stroke-dasharray="3 3"/>`;}
+  else if(!marks&&result&&!blank&&this.hover&&!(chips&&start+this.hover.x*duration>this.times.at(-1)+duration*1e-6)){const t=start+this.hover.x*duration;reading='t '+format(tidy(t-origin,duration),'s')+' · '+measured.traces.map(c=>c.name+' '+format(interpolate(measured.times,c.values,t),c.unit)).join(' · ');const x=58+this.hover.x*(this.W-76);out+=`<path d="M${x} ${whole.top}V${whole.top+whole.height}" stroke="#e2e4e7" stroke-dasharray="3 3"/>`;}
   else if(!marks&&liveMode&&result)reading=chips?'':'t '+format(result.state.time,'s')+(this.context.liveLag?' · cálculo limitado':'');
   if(this.zone)reading=this.zone==='volts'?`Rueda: V/div de ${chosen?chosen.key==='M'?'ƒ':chosen.name:'la señal'}`:'Rueda: tiempo por división';
   if(this.view&&!reading){const count=this.series.reduce((n,s)=>n+(s.time>=start&&s.time<=start+duration),0);if(this.context.detail?.busy)reading='Calculando más detalle…';else if(!count&&(start>=this.times.at(-1)||start+duration<=this.times[0]))reading='En este tramo no hay nada capturado';else if(count<40)reading=`${count} ${count===1?'muestra':'muestras'} en pantalla: para más detalle, seguí la simulación con esta escala`;}
   $('time-scale').textContent=format(duration/10,'s')+' / div';return {out,reading};
  }
+ /** What is kept of the capture where the screen is: going back to screens from before, all that there is. */
+ captureSeen(){
+  const {result,record}=this.context,v=this.view,from=result.startTime||0,slack=v?v.duration*1e-6:0;return v&&(v.start<from-slack||v.start+v.duration>from+result.duration+slack)&&record||result;
+ }
+ /** The cursors read what is on the screen and, out of it, the capture: looking closer does not change what they say. */
+ atCursors(measured,start,duration){
+  const [t1,t2]=this.positions.time.map(f=>start+f*duration),marks=cursorReadings(measured.times.map(time=>({time})),measured.traces,t1,t2),outside=[t1,t2].map(t=>!!this.view&&(t<start||t>start+duration));
+  if(outside.includes(true)){
+   const {series}=this.context.record||this.context.result,times=series.filter(s=>!s.synthetic).map(s=>s.time),{traces}=this.whole(series);
+   marks.channels.forEach((c,i)=>{const t=measured.traces[i],values=traces.find(x=>x.key===t.key)?.values;if(!values?.length)return;['a','b'].forEach((k,n)=>{if(outside[n])c[k]=interpolate(times,values,n?t2:t1)-(t.level||0);});c.delta=c.b-c.a;});
+  }
+  return marks;
+ }
  /** Keeps the chosen wave as it is on the screen, to compare it with the next ones. */
  keepReference(){
   const t=this.active(),{result,project}=this.context||{};if(!t||!result||!this.base||this.context.blank)return false;
-  const {traces}=this.whole(result.series),full=traces.find(x=>x.key===t.key),times=result.series.filter(s=>!s.synthetic).map(s=>s.time-this.base.time);if(!full||times.length<2)return false;
+  const {series}=this.captureSeen(),{traces}=this.whole(series),full=traces.find(x=>x.key===t.key),times=series.filter(s=>!s.synthetic).map(s=>s.time-this.base.time);if(!full||times.length<2)return false;
   let low=Infinity,high=-Infinity;const values=full.values.map(v=>{const own=v-(t.level||0);if(own<low)low=own;if(own>high)high=own;return own;});if(!(high>=low))return false;
   this.reference={key:t.key,name:t.key==='M'?'ƒ':t.name,unit:t.unit,times,values,low,high,linear:t.key!=='M'&&digitalTrace(t,project),project:project.id,parts:new Map(project.components.map(c=>[c.ref,[c.value,c.frequency]]))};return true;
  }

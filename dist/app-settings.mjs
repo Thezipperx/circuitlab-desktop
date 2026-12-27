@@ -15,7 +15,7 @@ export const pendingRestart=({wanted,active})=>wanted===active?'':wanted
 export class AppSettings{
  /** `ask` gives {wanted, active}, and with a boolean it changes what is wanted. `apply` receives whether the card can be used now. */
  constructor({document,modal,ask,apply,notify,desktop=false}){
-  Object.assign(this,{document,modal,ask,apply,notify,desktop});this.state={wanted:true,active:true};
+  Object.assign(this,{document,modal,ask,apply,notify,desktop});this.state={wanted:true,active:true};this.choices=0;
   document.getElementById('dialog-content')?.addEventListener('change',e=>{if(e.target.id==='hardware-acceleration')return this.choose(e.target.checked);});
  }
  use(state){this.state=state;this.apply(state.wanted&&state.active);}
@@ -26,9 +26,10 @@ export class AppSettings{
   this.tell();
  }
  tell(){const el=this.document.getElementById('hardware-pending');if(!el)return;el.textContent=pendingRestart(this.state);el.hidden=!el.textContent;}
+ /** While a choice is being written there can be another one: only the last one says how the switch and the calculation stay. */
  async choose(wanted){
-  try{this.use(await this.ask(wanted));}
-  catch(error){this.notify('No se pudo guardar el ajuste: '+error.message);}
+  const turn=++this.choices;let failure=null;try{this.state=await this.ask(wanted);}catch(error){failure=error;}
+  if(turn!==this.choices)return;this.use(this.state);if(failure)this.notify('No se pudo guardar el ajuste: '+failure.message);
   const box=this.document.getElementById('hardware-acceleration');if(box)box.checked=this.state.wanted;this.tell();
  }
 }
