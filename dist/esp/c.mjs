@@ -10,7 +10,7 @@ import {espChips} from './units.mjs';
 import {EspCMachine,BASE,FUNCTIONS,KEPT,LASTING,ROOM} from './machine.mjs';
 
 /** Cycles of an instruction. Only two of these chips know about decimals: the other one works them out with whole numbers. */
-const costs=soft=>(op,a,b,more)=>{
+export const costs=soft=>(op,a,b,more)=>{
  const real=a===CLASS.f32,double=a===CLASS.f64,wide=a===CLASS.i64||a===CLASS.u64;
  switch(op){
   case OP.PUSH:case OP.PUSHK:case OP.POP:case OP.DUP:case OP.SWAP:case OP.TURN:return 0;case OP.LEA:case OP.PLUS:return .5;case OP.LDL:return more?.volatile?2:0;case OP.STL:return more?.volatile?2:.5;

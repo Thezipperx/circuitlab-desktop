@@ -2,9 +2,12 @@
 // it is; each symbol gets the model it stands for, or stays open when it has none.
 import {parseSexpr,find,findAll,unquote,numberOf,textOf} from './sexpr.mjs';
 import {SCALE,px,plainText,effectsOf,placement,Drawing,readLibrarySymbol,unitPins,drawSymbol,drawField,drawLabel,drawSheetPin} from './draw.mjs';
-import {pinName,recognize} from './symbols.mjs';
+import {recognizeOwn} from './own-symbols.mjs';
+import {statedRatings} from './stated-ratings.mjs';
+import {knownPart,pinName,recognize} from './symbols.mjs';
 import {Nets,SheetNames,key,onSegment,netText,busAliases,sheetFinder} from './nets.mjs';
 import {pins,makeComponent} from '../catalog.mjs';
+import {boardSpecs} from '../mcu-board.mjs';
 import {topology,simulatedCount} from '../engine.mjs';
 import {readDeck} from '../spice-deck.mjs';
 import {timesOf} from '../spice-import.mjs';
@@ -186,6 +189,7 @@ const FAMILIES=[['Relay',/^(G2RL?-\d|G5(LE|NB|Q|V|L)|G6[A-Z]|FINDER-\d|JQC-|HF(3
 const familyLibrary=(lib,name)=>STOCK.has(lib)?null:FAMILIES.find(([,pattern])=>pattern.test(name))?.[0];
 /** What a symbol is, also when its library is a private one. */
 function recognizeNamed(d,unit,end){
+ const own=recognizeOwn(d,STOCK.has(d.lib));if(own)return own;
  const origin=gatheredName(d.lib,d.name);
  if(!origin){const lib=familyLibrary(d.lib,d.name);return lib&&recognize({...d,lib},unit,end)||recognize(d,unit,end);}
  const [lib,name]=origin,moved=()=>recognize({...d,lib,name},unit,end);
@@ -253,7 +257,7 @@ function groundNet(labels,nets,notes){
 // What the person has to know before trusting the simulation, one line per subject.
 function importWarnings(project,expected,notes,powerNets){
  const list=(items,limit=10)=>items.slice(0,limit).join(', ')+(items.length>limit?` y ${items.length-limit} más`:''),out=[];
- const fed=new Set(),needed=new Set(),gives={dc:[0,1],battery:[0,1],ac:[0,1],pulse:[0,1],pwl:[0,1],solarcell:[0,1],regulator:[1],lm317:[1],regulatorneg:[1],bridge:[1,3],arduino:[1],tl431:[0]};
+ const fed=new Set(),needed=new Set(),gives={dc:[0,1],battery:[0,1],ac:[0,1],pulse:[0,1],pwl:[0,1],solarcell:[0,1],regulator:[1],lm317:[1],regulatorneg:[1],bridge:[1,3],arduino:[1],tl431:[0],mains:[0,1,2],acdc:[2,3],dcdc:[2,3],buckmodule:[2,3],chargepump:[4],threephase:[0,1,2,3],...Object.fromEntries(Object.entries(boardSpecs).filter(([,b])=>b.regulator?.input!==undefined).map(([type,b])=>[type,b.powerPins.filter(i=>i!==b.regulator.input)]))};
  for(const c of project.components){
   if(['kicadpart','netlabel','ground','note'].includes(c.type))continue;
   (expected.get(c.id)||[]).forEach((net,i)=>{if(net)(gives[c.type]?.includes(i)?fed:needed).add(net);});
@@ -392,7 +396,7 @@ export function importSchematic(sheets,name='Proyecto KiCad'){
    const value=plainText(s.fields.Value||'').slice(0,40);
    if(value)c.part=value;
    c.padList=terminals.map(q=>(q?.number||'').slice(0,40));
-   if(model?.type)Object.assign(c,model.props);
+   if(model?.type){Object.assign(c,model.props);const stated=statedRatings(c.type,s.fields.Value,/^[np](pn|np|mos)$/.test(c.type)?knownPart(c.type,s.fields.Value||'')?.part:undefined);if(stated)c.ratings={...stated,...c.ratings};}
    else{
     c.pinList=terminals.map(p=>(p.name&&p.name!=='~'?plainText(p.name):p.number).slice(0,20));
     if(model?.inert)c.inert=true;

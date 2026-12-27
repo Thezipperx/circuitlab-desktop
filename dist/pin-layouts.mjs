@@ -9,6 +9,7 @@ import {logicPins,logicTypes} from './logic-devices.mjs';
 import {arrayPins,arrayChipTypes} from './array-devices.mjs';
 import {interferencePins} from './interference.mjs';
 import {powerPins,powerChipTypes} from './power-devices.mjs';
+import {panelPins,panelChipTypes} from './panel-devices.mjs';
 import {coupledPins,coupledChipTypes} from './coupled-devices.mjs';
 import {controllerPins,controllerTypes} from './converter-control.mjs';
 import {busPins,busTypes} from './bus-devices.mjs';
@@ -41,8 +42,8 @@ export const extraPins={
  dac:chip(['D0','D1','D2','D3'],['OUT','VREF','GND','VCC']),
 };
 // Round rows to the shared editor grid; odd/even banks can have different lengths.
-Object.assign(extraPins,knownPins,boardPins,stripPins,industrialPins,controlPins,proPins,supplyPins,arrayPins,powerPins,coupledPins,controllerPins,busPins,logicPins,interferencePins);
+Object.assign(extraPins,knownPins,boardPins,stripPins,industrialPins,controlPins,proPins,supplyPins,arrayPins,powerPins,panelPins,coupledPins,controllerPins,busPins,logicPins,interferencePins);
 for(const rows of Object.values(extraPins))for(const p of rows)p.y=Math.round(p.y/10)*10;
 // These have a drawing of their own instead of a box with names.
-const drawn=['ujt','put','optoac','lcd1602','lcdi2c','relay2','relaylatch'];
-export const chipTypes=['dff','counter','mux','display',...Object.keys(boardPins),'555','seven','adc','dac',...Object.keys(knownPins),...industrialChipTypes,...proChipTypes,...supplyChipTypes,...arrayChipTypes,...powerChipTypes,...coupledChipTypes,...controllerTypes,...busTypes,...logicTypes].filter(type=>!drawn.includes(type));
+const drawn=['ujt','put','optoac','lcd1602','lcdi2c','oled','relay2','relaylatch'];
+export const chipTypes=['dff','counter','mux','display',...Object.keys(boardPins),'555','seven','adc','dac',...Object.keys(knownPins),...industrialChipTypes,...proChipTypes,...supplyChipTypes,...arrayChipTypes,...powerChipTypes,...panelChipTypes,...coupledChipTypes,...controllerTypes,...busTypes,...logicTypes].filter(type=>!drawn.includes(type));

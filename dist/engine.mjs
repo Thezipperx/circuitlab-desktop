@@ -18,6 +18,7 @@ import {switchingTypes,switchingFrequency,switchingEdges} from './power-devices.
 import {controllerTiming,controllerSwitching,edgeOscillators} from './converter-control.mjs';
 import {crossingMargins,changedOutput,delayedTypes,hastyTypes,triggered} from './crossings.mjs';
 import {busTypes,nextBusEvent} from './bus-devices.mjs';
+import {panelEventTypes,nextPanelEvent} from './panel-devices.mjs';
 import {withCables,cableEffects} from './cables.mjs';
 import {Recorder,rowsOf,EVENT,EDGE,SYNTHETIC} from './packed-series.mjs';
 import {withFidelity,ACCURACY} from './fidelity.mjs';
@@ -100,7 +101,7 @@ function resistanceEnergization(cs,top,chargeOf,stateOf){
   for(const c of cs){let active=false;
    if(['dc','battery','logic','current','isource'].includes(c.type))active=c.value!==0;
    else if(['ac','pulse','clock','funcgen'].includes(c.type))active=dc?sourceLevel(c,time,true)!==0:c.value!==0||(c.offset||0)!==0;
-   else if(['pwl','threephase','cell','solarcell'].includes(c.type))active=true;
+   else if(['pwl','threephase','mains','cell','solarcell'].includes(c.type))active=true;
    // MCU value is a nominal rating. Its regulators/GPIO use energy from its
    // connected supply, whose real source or stored history is checked here.
    else if(gateTypes.includes(c.type)||['opamp','comparator','counter','mux','seven','adc','cd4017','hc595','hc165'].includes(c.type))active=(c.value||c.rail||0)>0;
@@ -206,7 +207,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  const previous=flat.previous;if(resume)previous.set(initialState.solution);else if(Array.isArray(initialGuess)&&initialGuess.length===size)previous.set(initialGuess);
  const broken=part=>faults&&wear.failed[part.index]!==0,stateOf=part=>part.state||{},partsOf=choose=>parts.filter(part=>choose(part.c)),at=node=>node<0?0:previous[node];
  const partById=new Map(parts.map(part=>[part.c.id,part])),meterEnergized=resistanceEnergization(cs,top,c=>charges.value[flat.charge[partById.get(c.id).index]]||0,c=>stateOf(partById.get(c.id)));
- const protocolParts=partsOf(c=>c.type==='wscontroller'||isStrip(c)),protocolSources=partsOf(c=>c.type==='wscontroller'),microcontrollers=partsOf(c=>boardSpecs[c.type]),busParts=partsOf(c=>busTypes.includes(c.type)),dampedParts=partsOf(c=>dampedTypes.has(c.type)),plainDiodes=partsOf(c=>['diode','schottky'].includes(c.type)),chips=parts.filter(part=>part.extended);
+ const protocolParts=partsOf(c=>c.type==='wscontroller'||isStrip(c)),protocolSources=partsOf(c=>c.type==='wscontroller'),microcontrollers=partsOf(c=>boardSpecs[c.type]),busParts=partsOf(c=>busTypes.includes(c.type)),panelParts=partsOf(c=>panelEventTypes.has(c.type)),dampedParts=partsOf(c=>dampedTypes.has(c.type)),plainDiodes=partsOf(c=>['diode','schottky'].includes(c.type)),chips=parts.filter(part=>part.extended);
  const hasSampled=cs.some(c=>sampledTypes.has(c.type));let restartIntegration=!resume,lastSourceTime=startTime,dt=outputDt;
  // What comes from outside: a small capacitance from its source to the nodes and a voltage along the cables.
  const outside=mode==='transient'?cs.filter(c=>c.type==='emi'):[],noises=outside.filter(c=>followed(c,duration)),entry=noises.length?reachOf(noises,cs,top.cp,pins):{nodes:[],cables:new Map()},exposed=parts.filter(part=>entry.cables.has(part.c.id)).map(part=>({part,fields:entry.cables.get(part.c.id)}));
@@ -398,7 +399,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  // Between two samples, a step is never shorter than this part of the way.
  const finest=finer<1?1024:256;
  const paced=adaptive&&cs.some(c=>['capacitor','electrolytic','inductor'].includes(c.type));let pace=Infinity,shorter=Infinity;
- let protocolTime=startTime,protocolSteps=0,mcuSettlement=Infinity;const protocolLimit=100000;
+ let protocolTime=startTime,protocolSteps=0,mcuSettlement=Infinity;const protocolLimit=protocolParts.length||watched.length?100000:400000;
  // A program written for its chip counts cycles: it has to see the edge of a source at its instant, not at the end of the step.
  const cycled=agendaMCU&&boards.some(countsCycles);
  const runProtocolTo=target=>{let cut=Infinity;const span=target-protocolTime;if(locating)newSpan(protocolTime,target);if(paced)pace=Math.min(pace,span);
@@ -406,7 +407,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
    for(const part of protocolParts){if(broken(part))continue;const next=nextProtocolEventTime(part.c,stateOf(part),protocolTime,false);
     if(next!==Infinity&&(!Number.isFinite(next)||next<=protocolTime))throw Error('Agenda WS2812 inválida: el próximo evento debe estar en el futuro.');event=Math.min(event,next);}
    let mcuEvent=Infinity;if(agendaMCU)for(const part of microcontrollers){if(broken(part))continue;mcuEvent=Math.min(mcuEvent,nextMicrocontrollerEventTime(part.c,stateOf(part),protocolTime,false));}event=Math.min(event,mcuEvent,mcuSettlement);
-   let busEvent=Infinity;for(const part of busParts)if(!broken(part))busEvent=Math.min(busEvent,nextBusEvent(part.c,part.state,protocolTime));event=Math.min(event,busEvent);
+   let busEvent=Infinity;for(const part of busParts)if(!broken(part))busEvent=Math.min(busEvent,nextBusEvent(part.c,part.state,protocolTime));for(const part of panelParts)if(!broken(part))busEvent=Math.min(busEvent,nextPanelEvent(part.c,part.state,protocolTime));event=Math.min(event,busEvent);
    let next=target;if(event<=target+tolerance){const before=event-1e-9;next=Math.min(next,before>protocolTime+tolerance?before:event);}
    if(protocolReactive&&protocolSources.some(part=>!broken(part)&&protocolFrameActive(part.c,stateOf(part),protocolTime))){
     // Refine threshold crossings more closely than a stable HIGH/LOW. A 50 ns
@@ -418,7 +419,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
    next=Math.min(next,protocolTime+shorter,cut,landing>protocolTime?landing:Infinity);if(lines.length)next=Math.min(next,protocolTime+sloping(protocolTime,span));let reset=false,struckEdge=Infinity;
    if(switchers.length||noises.length||lines.length||waiting.length||(paced||watched.length)&&(periodic.length||watched.length&&few&&carriers.length)){const edge=nextEdge(protocolTime,next,1e-12);if(edge<next&&edge<=protocolTime+longestStep)reset=ramp;next=Math.min(next,protocolTime+longestStep,edge<Infinity?edge:next);if(cycled)struckEdge=edge;}next=Math.min(next,protocolTime+resonantStep);
    if(Math.abs(next-target)<=tolerance)next=target;if(!(next>protocolTime))throw Error('Agenda WS2812 sin avance temporal.');
-   if(++protocolSteps>(watched.length?10:1)*protocolLimit)throw Error(!protocolParts.length?'Comunicación digital: se superó el límite de '+(watched.length?'1 000 000':'100 000')+' pasos internos. Reducí la duración de captura o hacé menos transferencias.':'Datos WS: se superó el límite de 100 000 pasos internos. Reducí la duración de captura, la frecuencia de tramas o la cantidad de píxeles.');
+   if(++protocolSteps>(watched.length?10:1)*protocolLimit)throw Error(!protocolParts.length?'Comunicación digital: se superó el límite de '+(watched.length?'1 000 000':'400 000')+' pasos internos. Reducí la duración de captura o hacé menos transferencias.':'Datos WS: se superó el límite de 100 000 pasos internos. Reducí la duración de captura, la frecuencia de tramas o la cantidad de píxeles.');
    charges.error=0;const taken=next-protocolTime;try{const end=run(next,false,taken);if(end!==null){cut=end;continue;}cut=Infinity;}catch(error){
     // A failed step changes nothing yet, so retry it shorter, as between plain samples.
     cut=Infinity;

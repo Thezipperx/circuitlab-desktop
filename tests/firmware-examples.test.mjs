@@ -27,4 +27,6 @@ test('hacen lo que dicen',()=>{
  const tasks=run('fw-esp-tasks');assert.match(tasks.text,/^I \(0\) brillo: lectura 24\d\d, brillo 60 %\nI \(20\) brillo/);near(tasks.mean('R1','voltage',.021),1.131*.6,.05);assert.deepEqual(tasks.meta.cpu.tasks.map(t=>t.name).sort(),['iluminar','leer']);
  assert.match(run('fw-esp-i2c').text,/31\.5 grados/);
  const own=run('fw-uno-registers'),swing=ref=>{const id=own.p.components.find(c=>c.ref===ref).id,v=own.r.series.filter(f=>f.time>.025).map(f=>f.readings[id].voltage);return Math.max(...v)-Math.min(...v);};assert.ok(swing('C1')<.02,String(swing('C1')));assert.ok(swing('C2')>.3,String(swing('C2')));
+ // 62.5 million samples each second over a table of 64: 976.5625 kHz, on the ladder and its capacitor.
+ const wave=run('fw-pico-dds'),out=wave.p.components.find(c=>c.ref==='C1').id,late=wave.r.series.filter(f=>f.time>1.3e-5),v=late.map(f=>f.readings[out].voltage),ups=late.flatMap((f,k)=>k&&v[k-1]<1.65&&v[k]>=1.65?[f.time]:[]);near((ups.at(-1)-ups[0])/(ups.length-1),64/62.5e6,.01);assert.ok(ups.length>1);near(Math.max(...v)-Math.min(...v),3.3*254/256/Math.hypot(1,2*Math.PI*976562.5*1000*47e-12),.03);
 });

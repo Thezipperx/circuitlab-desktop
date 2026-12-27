@@ -3,7 +3,7 @@ import {mnemonics} from './avr/assembler.mjs';
 // the system; a painted copy behind it shows the words in colour, and a margin numbers the lines.
 const words={
  key:'if else while do for switch case default break continue return struct enum class typedef using const static volatile unsigned signed sizeof inline extern constexpr goto PROGMEM IRAM_ATTR',
- type:'void int long short float double bool boolean byte char word String auto size_t uint8_t uint16_t uint32_t uint64_t int8_t int16_t int32_t int64_t Servo Stepper EEPROM SoftwareSerial OneWire DallasTemperature DHT LiquidCrystal LiquidCrystal_I2C SPISettings hw_timer_t Wire SPI Serial Serial1 Serial2 Serial3 Timer1 MsTimer2',
+ type:'void int long short float double bool boolean byte char word String auto size_t uint8_t uint16_t uint32_t uint64_t int8_t int16_t int32_t int64_t Servo Stepper EEPROM SoftwareSerial OneWire DallasTemperature DHT LiquidCrystal LiquidCrystal_I2C Adafruit_SSD1306 SPISettings hw_timer_t Wire SPI Serial Serial1 Serial2 Serial3 Timer1 MsTimer2',
  value:'true false HIGH LOW INPUT OUTPUT INPUT_PULLUP INPUT_PULLDOWN LED_BUILTIN NULL nullptr PI TWO_PI HALF_PI RISING FALLING CHANGE HEX DEC BIN OCT SDA SCL MISO MOSI SCK SS A0 A1 A2 A3 A4 A5 A6 A7',
 };
 const kinds=new Map(Object.entries(words).flatMap(([kind,list])=>list.split(' ').map(w=>[w,kind])));

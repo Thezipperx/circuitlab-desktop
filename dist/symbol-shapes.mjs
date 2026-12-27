@@ -3,6 +3,7 @@
 // each other, and what is behind goes first.
 import {format} from './catalog.mjs';
 import {lcdShape} from './character-lcd.mjs';
+import {oledShape} from './oled-display.mjs';
 
 // ---- Pieces -------------------------------------------------------------------------------------------
 // What stays level however the part is turned: a sign, a letter in the middle, the shape of a wave.
@@ -95,6 +96,7 @@ export const shapes={
  current:source(line('M-14 0H8')+head(-14,0,15,0,9)),
  isource:source(line('M-13 -7H8')+head(-13,-7,15,-7,8)+wave('M-11 9C-8 2 -3 2 0 9S8 16 11 9')),
  threephase:circle()+line('M-50 0H-24M50 -30H16V-18M50 0H24M50 30H16V18')+letter('3~',5,13)+text('N',-38,-5,8)+text('L1',38,-34,8)+text('L2',38,-4,8)+text('L3',38,26,8),
+ mains:box(-34,-34,62,68,4)+line('M28 -20H50M28 0H50M28 20H50')+wave('M-26 0C-23 -10 -18 -10 -15 0S-7 10 -4 0')+text('L',19,-16,9)+text('N',19,4,9)+text('PE',16,24,9),
  ground:line('M0 -30V0M-20 0H20M-13 7H13M-6 14H6'),
  vcvs:commanded(diamond(volts)),vccs:commanded(diamond(amps)),ccvs:commanded(diamond(volts),true),cccs:commanded(diamond(amps),true),
  bsource:commanded(line('M50 -20H22V-14M50 20H22V14')+circle(14,22,0)+text('B',22,4.5,13,level)),
@@ -139,6 +141,8 @@ export const shapes={
  switch:c=>line(`M-50 0H-20M20 0H50M-20 0L${c.value?'20 0':'17 -18'}`)+contact(-20,0)+contact(20,0),
  button:c=>push(!!c.value),
  dpdt:c=>{const on=Number(c.value)>=1;return dashed('M-2 -30V30')+[-30,30].map(y=>line(`M-50 ${y}H-20M20 ${y-10}H50M20 ${y+10}H50M-20 ${y}L17 ${on?y+9:y-9}`)+dot(-20,y)+contact(20,y-10)+contact(20,y+10)).join('');},
+ // The knob, with its two contacts to the common one, and the button of its shaft.
+ encoder:(c,reading)=>{const m=reading?.meta,turn=m?.clicks??c.value,down=!!c.pressed;return box(-34,-34,68,68,3)+line('M-50 -20H-34M-50 0H-34M-50 20H-34M50 -20H26V-9M50 20H26V9')+contact(26,-7)+contact(26,7)+line(down?'M21 -9V9M21 0H12':'M17 -9V9M17 0H12')+circle(14,-4,0)+`<g transform="rotate(${n(turn*18%360)} -4 0)">${line('M-4 -4V-11',' stroke-width="2.6"')}</g>`+text('A',-28,-22,8)+text('C',-28,3,8)+text('B',-28,29,8);},
  limitswitch:c=>{const pressed=c.value===1;return line(`M-50 0H-20M20 -20H50M20 20H50M0 -35V${pressed?6:-11}M-7 -35H7M-20 0L17 ${pressed?18:-18}`)+dot(-20,0)+contact(20,-20)+contact(20,20)+text('NC',39,-26,8)+text('NO',39,33,8);},
  dip:c=>box(-30,-35,60,70)+[-20,0,20].map((y,i)=>line(`M-50 ${y}H-15M18 ${y}H50M-15 ${y}L${c.value&1<<i?`13 ${y}`:`12 ${y-10}`}`)+dot(-15,y)+contact(15,y)).join(''),
  relay:(c,reading)=>box(-30,-76,60,100,3)+line('M-50 0H-10M10 0H50')+coil(0,0,20,30)+dashed(`M0 -15V${n(relayArm(0,relayContacts.relay[0],closedRelay(reading)))}`)+poles('relay',reading)+line('M-50 -60H-23V-45H-16M18.7 -60H50M18.7 -30H50')+text('COM',-40.5,-65.5,7.5)+text('NC',40.5,-65,8)+text('NO',40.5,-35,8)+text('A1',-40.5,-5,8)+text('A2',40.5,-5,8),
@@ -173,7 +177,7 @@ export const shapes={
  regulator:c=>threeLegs(standard(c.value,'78')),regulatorneg:c=>threeLegs(standard(c.value,'79')),
  voltmeter:source(letter('V',5.5,15)),ammeter:source(letter('A',5.5,15)),ohmmeter:source(letter('Ω',5.5,15)),
  wattmeter:circle()+line('M-50 -20H-13.3M-50 20H-13.3M50 -20H13.3M50 20H13.3')+letter('W',5.5,15)+text('I',-38,4,10)+text('V',38,4,10),
- probe:line('M0 -30V-8')+circle(8),lcd1602:lcdShape,lcdi2c:lcdShape,
+ probe:line('M0 -30V-8')+circle(8),lcd1602:lcdShape,lcdi2c:lcdShape,oled:oledShape,
  emi:line('M0 50V-6')+dot(0,-6,3.4)+[11,20,29].map(r=>{const k=n(r*Math.SQRT1_2),a=n(-6-k),b=n(-6+k);return line(`M${k} ${a}A${r} ${r} 0 0 1 ${k} ${b}M${-k} ${a}A${r} ${r} 0 0 0 ${-k} ${b}`);}).join(''),
  logic:c=>line('M-50 0H-23M23 0H50')+box(-23,-17,46,34,3)+letter(c.value?'1':'0',5,14),
 };

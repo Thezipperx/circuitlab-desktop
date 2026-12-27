@@ -11,7 +11,7 @@ export function rcTimeConstant(project){
 // there a shunt resistor or a decoupling capacitor would set an endless wait.
 export function liveRate(project,mode,span){
  if(mode!=='auto')return Number(mode);
- const tau=rcTimeConstant(project),hasPeriodic=project.components.some(c=>['ac','pulse','clock','funcgen','isource','threephase','pwl','emi'].includes(c.type)||switchingTypes.has(c.type)||boardSpecs[c.type]);
+ const tau=rcTimeConstant(project),hasPeriodic=project.components.some(c=>['ac','pulse','clock','funcgen','isource','threephase','mains','pwl','emi'].includes(c.type)||switchingTypes.has(c.type)||boardSpecs[c.type]);
  return tau&&!hasPeriodic?tau:span/4;
 }
 // A fixed, finer live step keeps slow motion fluid without consuming future time.

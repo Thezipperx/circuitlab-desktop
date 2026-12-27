@@ -20,7 +20,7 @@ const TWO_PI=2*Math.PI;
 export const sweepProperties={
  value:'Valor',frequency:'Frecuencia',position:'Posición',temperature:'Temperatura',illumination:'Iluminación',offset:'Offset',duty:'Ciclo de trabajo',
 };
-const notSweepable=new Set(['ground','probe','netlabel','note','wattmeter','bsource','voltmeter','ammeter','ohmmeter','switch','button','logic','dip','limitswitch']);
+const notSweepable=new Set(['ground','probe','netlabel','note','wattmeter','bsource','voltmeter','ammeter','ohmmeter','switch','button','logic','dip','limitswitch','encoder']);
 
 // Numeric properties of the circuit that a sweep can drive.
 export function sweepTargets(project){

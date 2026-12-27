@@ -14,7 +14,7 @@ const TEXT=16384,FIFO=128;
 
 export class EspUnits{
  constructor(chip){
-  this.chip={...chip,pins:Object.fromEntries(chip.pins.map(n=>[n,[n>>3,n&7]])),clock:CLOCK,voltage:3.3,compare:null,adc12:true};this.ports=span(0,Math.ceil(chip.count/8)-1);this.now=null;
+  this.chip={...chip,pins:Object.fromEntries(chip.pins.map(n=>[n,[n>>3,n&7]])),clock:CLOCK,voltage:3.3,compare:null,adc12:true};this.monitor=0;this.ports=span(0,Math.ceil(chip.count/8)-1);this.now=null;
   // Everything that has something to do at a cycle of its own.
   this.clocks=[{due:s=>s.ledcDue,fire:s=>this.pwm(s)},{due:s=>this.first(s.uarts,'due'),fire:s=>this.each(s,'uarts','due',(u,n)=>this.sent(s,u,n))},{due:s=>this.first(s.uarts,'look'),fire:s=>this.each(s,'uarts','look',(u,n)=>this.heardBit(s,u,n))},{due:s=>s.typed&&s.typed.at<s.typed.list.length&&s.uarts[0]?.open&&s.uarts[0].got.length<100?Math.max(s.typedAt,this.when(s)):Infinity,fire:s=>this.type(s)},{due:s=>this.first(s.i2c,'due'),fire:s=>this.each(s,'i2c','due',(b,n)=>this.i2c(s,b,n))},{due:s=>this.first(s.spi,'due'),fire:s=>this.each(s,'spi','due',(b,n)=>this.spi(s,b,n))},{due:s=>this.first(s.waves,'due'),fire:s=>this.each(s,'waves','due',(w,n)=>this.wave(s,w,n))},{due:s=>this.first(s.timers,'due'),fire:s=>this.each(s,'timers','due',(t,n)=>this.timer(s,t,n))}];
  }
@@ -40,6 +40,8 @@ export class EspUnits{
  serve(s){this.serveTo(s,s.cycle,true);}
  serveTo(s,cycle,one=false){while(s.next<=cycle&&!(one&&s.stop)){const at=s.next;this.now=at;for(const c of this.clocks)if(c.due(s)<=at){c.fire(s);break;}this.now=null;this.schedule(s);}}
  when(s){return this.now??s.cycle;}
+ /** The clock that the times are counted with. */
+ hertz(){return CLOCK;}
  timeOf(s,cycle=s.cycle){return cycle/CLOCK;}
  cycleAt(s,time){return Math.floor(time*CLOCK+1e-3);}
 
@@ -103,8 +105,10 @@ export class EspUnits{
  frameOf(u,byte){const data=byte&(1<<u.bits)-1;let frame=data<<1,n=u.bits+1;if(u.parity){let ones=0;for(let i=0;i<u.bits;i++)ones^=data>>i&1;frame|=(u.parity===2?ones:1-ones)<<n++;}for(let i=0;i<Math.round(u.stops);i++)frame|=1<<n++;return [frame,n];}
  /** Puts bytes in line to go out. The console shows them when they are written. */
  send(s,n,bytes){
-  let u=s.uarts[n];u={...u,queue:[...u.queue,...bytes]};if(u.at<0)u=this.next(s,u,s.cycle);this.set(s,'uarts',n,u);if(n===0){const text=String.fromCharCode(...bytes);s.text=(s.text+text).slice(-TEXT);s.told?.push([s.cycle,text]);}this.schedule(s);
+  let u=s.uarts[n];u={...u,queue:[...u.queue,...bytes]};if(u.at<0)u=this.next(s,u,s.cycle);this.set(s,'uarts',n,u);if(n===this.monitor)this.say(s,bytes);this.schedule(s);
  }
+ /** What the serial monitor shows. */
+ say(s,bytes){const text=String.fromCharCode(...bytes);s.text=(s.text+text).slice(-TEXT);s.told?.push([s.cycle,text]);}
  next(s,u,at){if(!u.queue.length){this.drive(s,u.tx,1);return {...u,at:-1,due:Infinity};}const [frame,size]=this.frameOf(u,u.queue[0]);this.drive(s,u.tx,0);return this.wait(s,{...u,queue:u.queue.slice(1),frame,size,at,step:0});}
  // A line that nobody looks at only has to tell when each byte ends.
  wait(s,u){const seen=u.tx!==null&&s.watch[u.tx>>3]>>(u.tx&7)&1,step=seen?u.step+1:u.size;return {...u,step,due:u.at+step*this.bit(u)};}
@@ -121,7 +125,7 @@ export class EspUnits{
  // ---- I²C, as master: what is to be done comes as a list ----
  /** ops: 'start', 'stop', {write:byte, check}, {read:count, last}. The answer is how many bytes came, or that nobody was there. */
  restI2c(s,n,sda,scl){for(const pin of [sda,scl]){s.g[pin]|=IN|OUT|DRAIN;this.route(s,pin,200+n,1);}}
- startI2c(s,n,{sda,scl,speed,ops,stretch=13e-3}){for(const pin of [sda,scl]){s.g[pin]|=IN|OUT|DRAIN;if(s.from[pin]!==200+n)this.route(s,pin,200+n,1);}this.listen(s,'scl'+n,{kind:'scl',port:n,pin:scl});s.heard[sda>>3]|=1<<(sda&7);this.set(s,'i2c',n,{sda,scl,half:CLOCK/speed/2,ops,i:0,step:0,count:0,byte:0,got:[],due:s.cycle+CLOCK/speed/2,rising:false,most:Math.round(stretch*CLOCK),down:!!s.i2c[n]?.held});this.schedule(s);}
+ startI2c(s,n,{sda,scl,speed,ops,stretch=13e-3}){for(const pin of [sda,scl]){s.g[pin]|=IN|OUT|DRAIN;if(s.from[pin]!==200+n)this.route(s,pin,200+n,1);}this.listen(s,'scl'+n,{kind:'scl',port:n,pin:scl});s.heard[sda>>3]|=1<<(sda&7);this.set(s,'i2c',n,{sda,scl,half:this.hertz(s)/speed/2,ops,i:0,step:0,count:0,byte:0,got:[],due:s.cycle+this.hertz(s)/speed/2,rising:false,most:Math.round(stretch*this.hertz(s)),down:!!s.i2c[n]?.held});this.schedule(s);}
  i2c(s,b,n){
   const now=this.now,op=b.ops[b.i],put=q=>this.set(s,'i2c',n,{...b,...q}),wait=(step,q={})=>put({step,due:now+b.half,...q}),end=(error,q={})=>{put({due:Infinity,done:true,error,...q});s.events=[...s.events,{kind:'i2c',port:n}];};
   // The clock goes up when it is let go: whoever is on the other side may hold it down for a while.

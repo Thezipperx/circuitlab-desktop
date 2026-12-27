@@ -3,8 +3,9 @@
 // shows on the oscilloscope and fails when a wire or a pull-up is missing.
 // A call to Object.method(a, b) runs Object__method__2 or Object__method.
 import {lcdLibraries} from './lcd-library.mjs';
+import {oledLibraries} from './oled-library.mjs';
 export const sketchLibraries={
-...lcdLibraries,
+...lcdLibraries,...oledLibraries,
 'SPI.h':{classes:{SPISettings:{}},source:`
 float SPI__half = 1.25e-7;
 uint8_t SPI__idle = 0, SPI__phase = 0, SPI__first = 1;

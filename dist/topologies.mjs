@@ -6,7 +6,7 @@ import {circuitGraph} from './circuit-kind.mjs';
 
 const of3=v=>Number(v.toPrecision(3)),hz=f=>format(of3(f),'Hz'),volts=v=>format(of3(v),'V'),TAU=2*Math.PI;
 const isR=c=>['resistor','ldr','thermistor'].includes(c.type),isC=c=>c.type==='capacitor'||c.type==='electrolytic',isL=c=>c.type==='inductor',isD=c=>['diode','schottky'].includes(c.type);
-const signalTypes=new Set(['ac','funcgen','pulse','clock','pwl','isource','threephase']),steadyTypes=new Set(['dc','battery','cell']);
+const signalTypes=new Set(['ac','funcgen','pulse','clock','pwl','isource','threephase','mains']),steadyTypes=new Set(['dc','battery','cell']);
 const bjt=new Set(['npn','pnp','darlington']),fet=new Set(['nmos','pmos','nmosdep','igbt']),small=new Set(['jfet','pjfet']),valve=new Set(['triode','pentode']);
 const three=c=>bjt.has(c.type)||fet.has(c.type)||small.has(c.type)||valve.has(c.type);
 export const amplifierPins=c=>({opamp:[0,1,2],comparator:[0,1,2],opampsupply:[0,1,4],lm393:[0,1,3]})[c.type];
@@ -278,7 +278,7 @@ const families=[
  ['multiplexores','multiplexor',/^(mux|hc(151|153|157|158|251|253|257|258|352)|cd40(51|52|53|66|67)|analogspdt)$/],
  ['decodificadores','decodificador',/^(seven|hc(42|47|137|138|139|145|147|148|154|155|156|237|238)|cd4028|cd4543)$/],
  ['circuitos aritméticos','circuito aritmético',/^hc(85|181|280|283|688)$/],['buffers de bus','buffer de bus',/^hc(125|126|240|241|244|245|365|366|367|368|540|541)$/],
- ['monoestables','monoestable',/^(hc(121|123|221)|cd4538)$/],['memorias','memoria',/^(parmemory|i2ceeprom|spimemory)$/],['pantallas','pantalla',/^(display|segdisplay|lcd1602|lcdi2c)$/]];
+ ['monoestables','monoestable',/^(hc(121|123|221)|cd4538)$/],['memorias','memoria',/^(parmemory|i2ceeprom|spimemory)$/],['pantallas','pantalla',/^(display|segdisplay|lcd1602|lcdi2c|oled)$/]];
 export function logicShapes(s){
  const io=c=>{const n=s.of(c);return {c,ins:n.slice(0,-1),out:n.at(-1)};},gates=(...types)=>s.list(c=>types.includes(c.type)).map(io),simple=gates('and','or','not','nand','nor','xor','xnor');
  for(const type of ['nand','nor'])for(const a of gates(type))for(const b of gates(type))if(a!==b&&s.free(a.c,b.c)&&a.ins.includes(b.out)&&b.ins.includes(a.out))s.add('Biestable RS con compuertas '+type.toUpperCase(),[a.c,b.c]);
@@ -292,7 +292,7 @@ export function logicShapes(s){
  const plain=chips.every(c=>simple.some(g=>g.c===c)),say=f=>f.parts.length+' '+(f.parts.length>1?f.many:f.one);
  s.out.push({kind:'logic',name:plain?(chips.length>1?`Lógica combinacional de ${chips.length} compuertas`:`Compuerta ${chips[0].type.toUpperCase()}`):chips.length===1?found[0].one==='compuerta'?'Compuerta lógica':found[0].one[0].toUpperCase()+found[0].one.slice(1)+' digital':'Sistema digital: '+found.slice(0,5).map(say).join(', '),parts:chips});
 }
-const partners={lcd1602:'pantalla LCD',lcdi2c:'pantalla LCD',servo:'servo',hcsr04:'ultrasonido',dht:'sensor DHT',ds18b20:'sensor DS18B20',mpu6050:'acelerómetro',si7021:'sensor de humedad',i2ctemp:'sensor de temperatura',lm35:'sensor LM35',ldr:'sensor de luz',thermistor:'termistor',ws2812:'tira de LED',ws2811:'tira de LED',rgbstrip:'tira RGB',rgbled:'LED RGB',led:'LED',button:'pulsador',switch:'interruptor',pot:'potenciómetro',buzzer:'zumbador',speaker:'parlante',relay:'relé',relay2:'relé',l293d:'puente H',uln2003:'ULN2003',stepper:'motor paso a paso',motor:'motor',hc595:'registro 74HC595',rtc:'reloj',i2ceeprom:'memoria',spimemory:'memoria SPI',mcp3008:'conversor A/D',ads1115:'conversor A/D',mcp4725:'conversor D/A',mcp4922:'conversor D/A',hx711:'celda de carga',pcf8574:'expansor de puertos',mcp23017:'expansor de puertos',segdisplay:'display',display:'display',hallswitch:'sensor Hall'};
+const partners={lcd1602:'pantalla LCD',lcdi2c:'pantalla LCD',oled:'pantalla OLED',encoder:'encoder',servo:'servo',hcsr04:'ultrasonido',dht:'sensor DHT',ds18b20:'sensor DS18B20',mpu6050:'acelerómetro',si7021:'sensor de humedad',i2ctemp:'sensor de temperatura',lm35:'sensor LM35',ldr:'sensor de luz',thermistor:'termistor',ws2812:'tira de LED',ws2811:'tira de LED',rgbstrip:'tira RGB',rgbled:'LED RGB',led:'LED',button:'pulsador',switch:'interruptor',pot:'potenciómetro',buzzer:'zumbador',speaker:'parlante',relay:'relé',relay2:'relé',l293d:'puente H',uln2003:'ULN2003',stepper:'motor paso a paso',motor:'motor',hc595:'registro 74HC595',rtc:'reloj',i2ceeprom:'memoria',spimemory:'memoria SPI',mcp3008:'conversor A/D',ads1115:'conversor A/D',mcp4725:'conversor D/A',mcp4922:'conversor D/A',hx711:'celda de carga',pcf8574:'expansor de puertos',mcp23017:'expansor de puertos',segdisplay:'display',display:'display',hallswitch:'sensor Hall'};
 const boardNames={arduino:'Arduino Uno',arduinomega:'Arduino Mega',arduinomicro:'Arduino Micro',atmega328:'ATmega328',attiny85:'ATtiny85',esp32:'ESP32',esp8266:'ESP8266',esp32c3:'ESP32-C3',esp32s3:'ESP32-S3',pico:'Raspberry Pi Pico',bluepill:'STM32 Blue Pill'};
 export function boardShapes(s){
  for(const c of s.list(c=>boardSpecs[c.type])){

@@ -361,7 +361,7 @@ export function parse(tokens,{classes={},library=false,reserved={},only=null}={}
   const kind=take(),n=identifier();let list=[];
   if(is('['))fail('Los arrays de objetos de biblioteca no están disponibles',n.line);
   if(is('=')){take();if(!is(kind.v))fail(`Se esperaba ${kind.v}(…)`,at().line);take();}
-  if(is('('))list=args();
+  if(is('('))list=args().filter(a=>!(a.kind==='address'&&a.of.kind==='var'&&a.of.name==='Wire')); // the only bus there is
   expect(';');objects[n.v]=kind.v;
   const spec=classes[kind.v],item=(name,init,i=0)=>({type:spec.types?.[i]||'int',constant:!spec.state,name,dims:[],init,line:n.line}),zero=literal(spec.missing??0,n.line);
   if(kind.v==='SPISettings')return {kind:'declare',decls:[item(n.v,{kind:'call',name:'SPISettings',args:list,line:n.line})],line:n.line};

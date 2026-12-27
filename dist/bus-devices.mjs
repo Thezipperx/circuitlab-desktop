@@ -4,6 +4,7 @@
 import {answer,complete} from './device-core.mjs';
 import {sameData} from './values.mjs';
 import {lcdDefinitions,lcdPins,lcdCatalog,lcdParts} from './character-lcd.mjs';
+import {oledDefinitions,oledPins,oledCatalog,oledParts} from './oled-display.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false,options=null)=>({label,value,unit,min,max,integer,...(options?{options}:{})});
 const pin=(x,y,name)=>({x,y,name});
@@ -13,7 +14,7 @@ const idle=amps=>({quiescentCurrent:field('Consumo',amps,'A',0)});
 const any=(label,value,unit,min,max,integer=false)=>field(label,value,unit,min,max,integer);
 
 export const busDefinitions={
- ...lcdDefinitions,
+ ...lcdDefinitions,...oledDefinitions,
  mcp3008:{summary:'Conversor A/D de 8 canales por SPI (MCP3004/3008 de 10 bits, MCP3204/3208 de 12). La referencia es VREF. Admite canales simples y pares diferenciales.',fields:{resolution:field('Resolución',0,'',0,1,true,['10 bits (MCP300x)','12 bits (MCP320x)']),...idle(.0004)}},
  ads1115:{summary:'Conversor A/D de 4 canales por I2C con ganancia programable (ADS1115 de 16 bits, ADS1015 de 12). ADDR elige la dirección 0x48 a 0x4B. Respeta el tiempo de conversión. Sin el comparador de ALERT.',fields:{resolution:field('Modelo',0,'',0,1,true,['ADS1115 (16 bits)','ADS1015 (12 bits)']),...idle(.00015)}},
  hx711:{summary:'Conversor A/D de 24 bits para celdas de carga. DOUT baja cuando hay un dato y PD_SCK lo desplaza; los pulsos 25 a 27 eligen canal y ganancia. La referencia es VCC.',fields:{sampleRate:field('Muestras por segundo',10,'Hz'),...idle(.0015)}},
@@ -34,7 +35,7 @@ export const busDefinitions={
 };
 const I2C=['SDA','SCL'],A3=['A0','A1','A2'];
 export const busPins={
- ...lcdPins,
+ ...lcdPins,...oledPins,
  mcp3008:chip(names('CH',0,7),['VDD','VREF','AGND','CLK','DOUT','DIN','CS̅','DGND']),
  ads1115:chip([...names('AIN',0,3),'ADDR'],['VDD','GND','SDA','SCL','ALERT']),
  hx711:chip(['INA+','INA−','INB+','INB−'],['VCC','GND','SCK','DOUT']),
@@ -53,7 +54,7 @@ export const busPins={
 const spec=(type,name,category,value,unit)=>({type,name,category,value,unit,prefix:'U',symbol:'box',model:'dynamic'});
 const blank=item=>({...item,contents:''});
 export const busCatalog=[
- ...lcdCatalog,
+ ...lcdCatalog,...oledCatalog,
  spec('mcp3008','MCP3008 · ADC de 8 canales SPI','Conversores',5,'V nominal'),spec('ads1115','ADS1115 · ADC de 4 canales I2C','Conversores',5,'V nominal'),spec('hx711','HX711 · ADC para celda de carga','Conversores',5,'V nominal'),
  spec('mcp4922','MCP4922 · DAC doble SPI','Conversores',5,'V nominal'),spec('mcp4725','MCP4725 · DAC I2C','Conversores',5,'V nominal'),
  blank(spec('i2ceeprom','24LC256 · EEPROM I2C','Memorias',5,'V nominal')),blank(spec('spimemory','25LC256 · memoria SPI','Memorias',5,'V nominal')),blank(spec('parmemory','62256 · memoria paralela 32K × 8','Memorias',5,'V nominal')),
@@ -320,7 +321,7 @@ const parts={
    s.high=!!s.end&&time>=s.start-1e-12;
   },edge:s=>[s.start,s.end],drive(d,c,s){d.input(1,3,1e5);tri(d,2,3,0,s.high?1:0,100);},meta:(s,c)=>({distance:c.value})},
 };
-Object.assign(parts,lcdParts(i2cSlave,pull));
+Object.assign(parts,lcdParts(i2cSlave,pull),oledParts(i2cSlave,pull));
 function tri(d,out,g,supply,level,resistance){if(level===null||level===undefined)d.input(out,g);else if(level)d.branch(out,supply,1/resistance);else d.branch(out,g,1/resistance);}
 
 // Next instant, after `from`, when the part acts on its own.
@@ -331,7 +332,7 @@ export function nextBusEvent(c,prior,from){
 const solved=new WeakMap();
 // Parts that only answer to their lines: while none of these moves, a state that did not change once does not
 // change again.
-const answering=new Set(['mcp3008','mcp4725','parmemory','i2ctemp','mpu6050','pcf8574','mcp23017']),resting=new WeakMap();
+const answering=new Set(['mcp3008','mcp4725','parmemory','i2ctemp','mpu6050','pcf8574','mcp23017','oled']),resting=new WeakMap();
 function answered(p,component,c,d,vs,g){
  const {prior}=d;if(!d.saw(vs,g,1.7))return {};
  const before=prior.levels||{},levels={};let moved=false;for(const i of p.lines){levels[i]=d.sawSpan(i,g,vs,before[i]?.4:.6);if(levels[i]!==before[i])moved=true;}
@@ -342,7 +343,7 @@ function answered(p,component,c,d,vs,g){
 }
 export function buildBus(component,context){
  const p=parts[component.type];if(!p)return null;
- const c=complete(component,defaults),d=answer(c,context),[vs,g]=p.rails,{prior}=d,powered=d.over(vs,g,1.7);
+ const c=complete(component,defaults),d=answer(c,context),[vs,g]=p.rails,{prior}=d,powered=d.over(vs,g,d.dc?1.7:d.was(vs,g,1.7)?1:2.2); // as the last accepted step left it, unless the supply jumps: on one that rises slowly the load of the chip would turn it off again
  let s=prior;const still=answering.has(component.type);
  if(still){if(!d.dc&&!d.holdSequential)s=answered(p,component,c,d,vs,g);}
  else if(!d.dc&&!d.holdSequential){
@@ -362,7 +363,7 @@ export function buildBus(component,context){
  }
  d.next=s;
  busPins[c.type].forEach((_,i)=>{if(i!==g)d.input(i,g,1e9);});
- d.consume(vs,g,c.quiescentCurrent,powered);if(powered){p.drive(d,c,s,i=>d.overSpan(i,g,vs,.5));}
+ p.always?.(d,c); d.consume(vs,g,c.quiescentCurrent,powered);if(powered){p.drive(d,c,s,i=>d.overSpan(i,g,vs,.5));}
  d.voltage={p:vs,n:g};d.currentPin=vs;d.meta={powered,...(p.meta?.(s,c,still?0:d.time||0)||{})};
  // Its state comes from the frozen levels, and it drives its terminals as that state says.
  return d.describe(p.analog?0:2);

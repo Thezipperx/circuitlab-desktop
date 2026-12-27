@@ -11,6 +11,7 @@ import {supplyCatalog} from './supply-devices.mjs';
 import {logicCatalog} from './logic-devices.mjs';
 import {arrayCatalog} from './array-devices.mjs';
 import {powerCatalog} from './power-devices.mjs';
+import {panelCatalog} from './panel-devices.mjs';
 import {coupledCatalog} from './coupled-devices.mjs';
 import {controllerCatalog} from './converter-control.mjs';
 import {busCatalog} from './bus-devices.mjs';
@@ -25,7 +26,7 @@ export const catalog=[
  c('voltmeter','Voltímetro','Instrumentos','meter',0,'V','VM'),c('ammeter','Amperímetro','Instrumentos','meter',0,'A','AM'),c('probe','Sonda de tensión','Instrumentos','probe',0,'V','TP'),c('ohmmeter','Ohmímetro','Instrumentos','meter',0,'Ω','OM','symbol'),
  ...[['arduino','Arduino Uno'],['esp32','ESP32'],['555','Temporizador NE555'],['regulator','Regulador 7805'],['crystal','Cristal de cuarzo'],['jfet','Transistor JFET'],['scr','Tiristor SCR'],['triac','TRIAC'],['bridge','Puente rectificador'],['optocoupler','Optoacoplador'],['speaker','Altavoz'],['buzzer','Buzzer'],['servo','Servomotor'],['connector','Conector'],['dip','DIP switch'],['seven','Decoder BCD'],['adc','Conversor ADC'],['dac','Conversor DAC']].map(([t,n])=>c(t,n,t==='arduino'||t==='esp32'?'Microcontroladores':'Otros','box',5,'V','U','symbol')),
 ];
-catalog.push(...knownCatalog,...stripCatalog,...industrialCatalog,...controlCatalog,...proCatalog,...supplyCatalog,...arrayCatalog,...powerCatalog,...coupledCatalog,...controllerCatalog,...busCatalog,...logicCatalog,...interferenceCatalog);
+catalog.push(...knownCatalog,...stripCatalog,...industrialCatalog,...controlCatalog,...proCatalog,...supplyCatalog,...arrayCatalog,...powerCatalog,...panelCatalog,...coupledCatalog,...controllerCatalog,...busCatalog,...logicCatalog,...interferenceCatalog);
 catalog.push(...boardCatalog);
 for(const d of catalog)if(boardSpecs[d.type])Object.assign(d,{model:'dynamic',firmware:defaultSketches[d.type],libraries:[],serialInput:'',outputResistance:boardSpecs[d.type].resistance,quiescentCurrent:boardSpecs[d.type].consumption});
 const nominalOverrides={esp32:{name:'ESP32 Dev Module',value:3.3,unit:'V'},crystal:{value:16e6,unit:'Hz'},speaker:{value:8,unit:'Ω'},bridge:{value:.7,unit:'V umbral'},optocoupler:{value:100,unit:'% CTR'},connector:{value:2,unit:'contactos'},jfet:{value:-2,unit:'V corte'},scr:{value:.01,unit:'A puerta'},triac:{value:.01,unit:'A puerta'}};

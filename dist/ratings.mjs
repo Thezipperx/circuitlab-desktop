@@ -23,6 +23,8 @@ export function ratingDefaults(type){
  if(['hc00','hc86','hc02','hc04','hc08','hc32','hc132','cd4050','cd4077'].includes(type))return {...common,maxPower:.5,maxCurrent:.05,maxVoltage:6};
  if(['cd4051','cd4066'].includes(type))return {...common,maxPower:.2,maxCurrent:.01,maxVoltage:20};
  if(type==='hallswitch')return {...common,maxPower:.2,maxCurrent:.02,maxVoltage:24};
+ if(type==='encoder')return {...common,maxCurrent:.05,maxPower:.5};
+ if(type==='buckmodule')return {...common,maxPower:20,maxCurrent:8,maxVoltage:40};
  if(type==='relay')return {...common,maxPower:2,maxCurrent:.1,maxVoltage:30};
  if(type==='transformer')return {...common,maxPower:10,maxCurrent:2,maxVoltage:250};
  if(type==='motor')return {...common,maxPower:30,maxCurrent:3,maxVoltage:24};

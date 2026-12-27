@@ -74,7 +74,7 @@ function poses(item,nets,fixedTurn){
 }
 // A wire leaves a terminal along its lead: to reach what is behind, it has to go around.
 const around=(dx,dy,lead)=>{const ahead=dx*DX[lead]+dy*DY[lead];return ahead>0?0:ahead===0?14:44+Math.min(90,-ahead);};
-const outputs=/^(?:OUT|VOUT|[1-9]?[QY]\d*|SW)$/,sources=new Set(['ac','pulse','clock','funcgen','pwl','logic','threephase',...steady,'current']);
+const outputs=/^(?:OUT|VOUT|[1-9]?[QY]\d*|SW)$/,sources=new Set(['ac','pulse','clock','funcgen','pwl','logic','threephase','mains',...steady,'current']);
 
 /** Gives a place to each part that has none, and leaves it in its component. A part that comes with `fixed`
  * stays where it is; one with `turned` keeps its turn. No part goes over `walls`, the wires that are there. */
