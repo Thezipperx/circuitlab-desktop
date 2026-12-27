@@ -66,13 +66,15 @@ export function buildPanel(component,context){
   let charge=0;if(!dc){const gc=1/(c.outputEsr+dt/c.outputCapacitance);charge=(prior.charge??0);const ic=d.branch(out,back,gc,charge);charge+=ic*dt/c.outputCapacitance;}else charge=d.diff(out,back);
   // The error drives an integrator; what it asks for reaches the output through a resistance, only outwards. While the
   // output cannot follow, the integrator waits just beyond it, as the compensation of the real one does.
-  const gain=dc?1e4:2*Math.PI*c.bandwidth*dt,past=dc?0:Math.max(Math.min(prior.drive??0,top),was-1),g=1/c.outputResistance,high=dc?Math.max(0,supply-c.dropout):top;
+  const gain=dc?1e4:Math.min(3,2*Math.PI*c.bandwidth*dt),past=dc?0:Math.max(Math.min(prior.drive??0,top),was-1),g=1/c.outputResistance,high=dc?Math.max(0,supply-c.dropout):top;
   let drive=0,current=0;
   if(on){
    const wanted=()=>past+gain*(c.value-d.diff(fb,back));
-   const side=d.decide(()=>{const w=wanted(),t=Math.min(high,Math.max(0,w)),i=g*(t-d.diff(out,back));return i<=0?0:i>c.maxCurrent?3:w>=high?2:1;});
+   const settled=()=>Math.abs(c.value-d.diff(fb,back))<.03*c.value; // at rest there is no last step to start from: first it goes to where the feedback, if it is a divider, comes to the reference
+   const side=d.decide(()=>{if(dc&&settled())return 1;if(dc&&d.diff(out,back)>high)return 4;const w=wanted(),t=Math.min(high,Math.max(0,w)),i=g*(t-d.diff(out,back));return i<=0?0:i>c.maxCurrent?3:w>=high?2:1;});
    drive=Math.min(high,Math.max(0,wanted()));
    if(side===3){d.current(back,out,c.maxCurrent);current=c.maxCurrent;drive=Math.min(drive,d.diff(out,back)+c.maxCurrent*c.outputResistance);}
+   else if(side===4)d.branch(out,back,g,d.diff(fb,back)>0?Math.min(high,d.diff(out,back)*c.value/d.diff(fb,back)):0);
    else if(side===2)current=-d.branch(out,back,g,high);
    else if(side===1){current=-(d.branch(out,back,g,past+gain*c.value)+d.coupled(out,back,fb,back,g*gain));}
   }

@@ -64,7 +64,8 @@ export const oledParts=(i2cSlave,pull)=>({
     // A control byte says whether commands or dots follow it: one alone, with Co, or all until the end.
     write(byte){if(s.control===null||s.control===undefined){s.control=byte;return;}s.oled=s.control&64?drawOled(s.oled,byte):commandOled(s.oled,byte);if(s.control&128)s.control=null;}});
   },
-  drive(d,c,s){pull(3,0)(d,c,s);if(c.pullUp>0){d.resistor(3,1,c.pullUp);d.resistor(2,1,c.pullUp);}if(s.oled){const share=litShare(s.oled,c);if(share)d.consume(1,0,share*(.004+.018*s.oled.contrast/255));}},
+  always(d,c){if(c.pullUp>0){d.resistor(3,1,c.pullUp);d.resistor(2,1,c.pullUp);}},
+  drive(d,c,s){pull(3,0)(d,c,s);if(s.oled){const share=litShare(s.oled,c);if(share)d.consume(1,0,share*(.004+.018*s.oled.contrast/255));}},
   meta(s,c){const o=s.oled||wakeOled();return {oled:o,lit:litShare(o,c)};}},
 });
 

@@ -225,6 +225,68 @@ void loop() {
   delay(5);
 }
 `;
+const waveform=`// Un generador de señal con el SDK de C: el PIO saca una muestra de 8 bits cada 16 ns y dos
+// canales de DMA repiten la tabla. El procesador queda libre: el lazo principal no hace nada.
+#include "pico/stdlib.h"
+#include "hardware/pio.h"
+#include "hardware/dma.h"
+#include "muestras.pio.h"
+
+#define D0 0                    // GPIO0 a GPIO7, a la escalera R-2R
+#define RELOJ 8
+#define PUNTOS 64               // 62,5 MS/s / 64 = 977 kHz
+
+static const uint8_t seno[PUNTOS] __attribute__((aligned(4))) = {
+    128, 140, 152, 164, 176, 187, 198, 208, 217, 226, 233, 240, 245, 249, 252, 254,
+    254, 254, 252, 249, 245, 240, 233, 226, 217, 208, 198, 187, 176, 164, 152, 140,
+    128, 115, 103,  91,  79,  68,  57,  47,  38,  29,  22,  15,  10,   6,   3,   1,
+      0,   1,   3,   6,  10,  15,  22,  29,  38,  47,  57,  68,  79,  91, 103, 115
+};
+static const void *inicio = seno;
+
+int main() {
+    PIO pio = pio0;
+    uint sm = pio_claim_unused_sm(pio, true);
+    muestras_init(pio, sm, pio_add_program(pio, &muestras_program), D0, RELOJ);
+
+    int datos = dma_claim_unused_channel(true), control = dma_claim_unused_channel(true);
+    // Cuatro muestras por palabra, al ritmo que pide el PIO; al terminar, dispara al otro canal.
+    dma_channel_config c = dma_channel_get_default_config(datos);
+    channel_config_set_dreq(&c, pio_get_dreq(pio, sm, true));
+    channel_config_set_chain_to(&c, control);
+    dma_channel_configure(datos, &c, &pio->txf[sm], seno, PUNTOS / 4, false);
+    // El otro le vuelve a escribir la dirección de la tabla, y con eso lo arranca de nuevo.
+    c = dma_channel_get_default_config(control);
+    channel_config_set_read_increment(&c, false);
+    dma_channel_configure(control, &c, &dma_hw->ch[datos].al3_read_addr_trig, &inicio, 1, true);
+
+    pio_sm_set_enabled(pio, sm, true);
+    while (true) tight_loop_contents();
+}
+`;
+const samples=`; Los datos cambian con el reloj en bajo; un latch los tomaría al subir.
+.program muestras
+.side_set 1
+.wrap_target
+    out pins, 8     side 0
+    nop             side 1
+.wrap
+
+% c-sdk {
+static inline void muestras_init(PIO pio, uint sm, uint offset, uint dato, uint reloj) {
+    pio_sm_config c = muestras_program_get_default_config(offset);
+    for (uint n = 0; n < 8; n++) pio_gpio_init(pio, dato + n);
+    pio_gpio_init(pio, reloj);
+    sm_config_set_out_pins(&c, dato, 8);
+    sm_config_set_sideset_pins(&c, reloj);
+    sm_config_set_out_shift(&c, true, true, 32);
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);
+    pio_sm_set_consecutive_pindirs(pio, sm, dato, 8, true);
+    pio_sm_set_consecutive_pindirs(pio, sm, reloj, 1, true);
+    pio_sm_init(pio, sm, offset, &c);
+}
+%}
+`;
 const all=[
  ['fw-avr-pwm','ATmega328P en C · PWM de 20 kHz por registros','El temporizador 1 genera el PWM y el conversor, con su interrupción, le pone el ciclo del potenciómetro. Un MOSFET atenúa la lámpara de 12 V.',()=>({parts:[
    {ref:'V1',type:'dc',value:5,pins:['VCC','GND']},{ref:'V2',type:'dc',value:12,pins:['12V','GND']},{ref:'RV1',type:'pot',value:'10k',position:.35,pins:['VCC','GND','_CICLO']},
@@ -241,6 +303,10 @@ const all=[
    {ref:'U2',type:'i2ctemp',value:31.5,pins:{SDA:'_SDA',SCL:'_SCL',OS:'_OS',VCC:'3V3',GND:'GND',A0:'GND',A1:'GND',A2:'GND'}},{ref:'R3',type:'resistor',value:220,pins:['_LED','_A']},{ref:'D1',type:'led',pins:['_A','GND']}],simulation:play(.0012,1000,'U2','U2')}),{signalA:['U2','SDA'],signalB:['U2','SCL']}],
  ['fw-uno-registers','Arduino Uno · un sketch con registros','TCCR1B lleva el PWM de D9 a 31 kHz, mientras D3 sigue en 490 Hz. Con filtros iguales, compará el rizado de las dos salidas.',()=>({parts:[
    {ref:'V1',type:'dc',value:5,pins:['VCC','GND']},{ref:'U1',type:'arduino',firmware:fastPwm,pins:{'5V':'VCC',GND:'GND','D9/PWM':'_PWM9','D3/PWM':'_PWM3',A0:'FILTRO9',A1:'FILTRO3'}},{ref:'R1',type:'resistor',value:'4k7',pins:['_PWM9','FILTRO9']},{ref:'C1',type:'capacitor',value:'1u',pins:['FILTRO9','GND']},{ref:'R2',type:'resistor',value:'4k7',pins:['_PWM3','FILTRO3']},{ref:'C2',type:'capacitor',value:'1u',pins:['FILTRO3','GND']}],simulation:play(.03,2000,'C1','C2')})],
+ ['fw-pico-dds','Raspberry Pi Pico con su SDK · seno de 1 MHz con PIO y DMA','El PIO saca 62,5 millones de muestras por segundo a una escalera R-2R de 8 bits y el DMA repite la tabla sin usar el procesador. El programa del PIO está en su propia pestaña, muestras.pio.',()=>({parts:[
+   {ref:'V1',type:'dc',value:3.3,pins:['3V3','GND']},{ref:'U1',type:'pico',language:'c',firmware:waveform,libraries:[{name:'muestras.pio',source:samples}],pins:{'3V3':'3V3',GND:'GND',...Object.fromEntries([0,1,2,3,4,5,6,7].map(n=>['GP'+n,'_D'+n])),GP8:'_RELOJ'}},
+   {ref:'R1',type:'resistor',value:'2k',pins:['_N0','GND']},...[0,1,2,3,4,5,6,7].flatMap(n=>[{ref:'R'+(2*n+2),type:'resistor',value:'2k',pins:['_D'+n,n<7?'_N'+n:'SALIDA']},...(n<7?[{ref:'R'+(2*n+3),type:'resistor',value:'1k',pins:['_N'+n,n<6?'_N'+(n+1):'SALIDA']}]:[])]),
+   {ref:'C1',type:'capacitor',value:'47p',pins:['SALIDA','GND']}],simulation:play(1.6e-5,2000,'C1')}),{signalB:['U1','GP7']}],
 ];
 export const firmwareExamples=all.map(([id,name,description,circuit,signals={}])=>({id,name,description,category:'Microcontroladores',available:true,build:()=>{
  const {project}=buildProject({name,description,...circuit()});

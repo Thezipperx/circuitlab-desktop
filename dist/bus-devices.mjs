@@ -343,7 +343,7 @@ function answered(p,component,c,d,vs,g){
 }
 export function buildBus(component,context){
  const p=parts[component.type];if(!p)return null;
- const c=complete(component,defaults),d=answer(c,context),[vs,g]=p.rails,{prior}=d,powered=d.over(vs,g,1.7);
+ const c=complete(component,defaults),d=answer(c,context),[vs,g]=p.rails,{prior}=d,powered=d.over(vs,g,d.dc?1.7:d.was(vs,g,1.7)?1:2.2); // as the last accepted step left it, unless the supply jumps: on one that rises slowly the load of the chip would turn it off again
  let s=prior;const still=answering.has(component.type);
  if(still){if(!d.dc&&!d.holdSequential)s=answered(p,component,c,d,vs,g);}
  else if(!d.dc&&!d.holdSequential){
@@ -363,7 +363,7 @@ export function buildBus(component,context){
  }
  d.next=s;
  busPins[c.type].forEach((_,i)=>{if(i!==g)d.input(i,g,1e9);});
- d.consume(vs,g,c.quiescentCurrent,powered);if(powered){p.drive(d,c,s,i=>d.overSpan(i,g,vs,.5));}
+ p.always?.(d,c); d.consume(vs,g,c.quiescentCurrent,powered);if(powered){p.drive(d,c,s,i=>d.overSpan(i,g,vs,.5));}
  d.voltage={p:vs,n:g};d.currentPin=vs;d.meta={powered,...(p.meta?.(s,c,still?0:d.time||0)||{})};
  // Its state comes from the frozen levels, and it drives its terminals as that state says.
  return d.describe(p.analog?0:2);

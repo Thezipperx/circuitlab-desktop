@@ -5,6 +5,9 @@ import {pinName} from './symbols.mjs';
 
 const figure=text=>Number(String(text).replace(',','.')),amount=(text,unit)=>{const m=new RegExp(`(?:^|[^\\w.,])(\\d+(?:[.,]\\d+)?)\\s*(m)?${unit}(?![A-Za-z])`).exec(text);return m?figure(m[1])*(m[2]?1e-3:1):null;};
 /** The model of a symbol of that kind, or null. `stock`: its library is one of those of KiCad. */
+// A slow fuse, «250 mA T», lets the inrush of a transformer through: it opens in some seconds at twice its current and in some
+// hundredths at ten times.
+const SLOW=/\d\s*M?A\s*,?\s*T\b|\bT\s*\d+(?:[.,]\d+)?\s*M?A\b|SLOW|\bLENTO|RETARDO|TIME.?LAG/;
 export function recognizeOwn(d,stock){
  if(d.excluded||d.sim.device||d.sim.primitive||d.units>1||/^(DNP|DNF|NC|NM|NP|DNI)$/i.test(d.value))return null;
  const pins=[...new Map(d.pins.filter(p=>p.type!=='no_connect').map(p=>[p.number,p])).values()],names=pins.map(p=>pinName(p.name)),said=`${d.name} ${d.value} ${d.description}`,upper=said.toUpperCase();
@@ -29,7 +32,7 @@ export function recognizeOwn(d,stock){
  if(/\bOLED\b|_OLED_|SSD1306/.test(upper)&&all(ground,supply,scl,sda)&&!/SH110|SPI/.test(upper))return match('oled',[ground,supply,scl,sda],/128\s*[X×]\s*32/.test(upper)?{size:1}:{});
  if(pins.length===2){
   const two=pins.map(p=>p.number),plain=names.every((n,i)=>['',pins[i].number,'A','B'].includes(n)||/^PIN_?\d$/.test(n));
-  if(plain&&(/^F\d/.test(d.reference)&&!/FERRITE|FILTER|FILTRO/.test(upper)||/^(FUSE|FUSIBLE)\b/i.test(d.description))){const amps=amount(d.value,'A');return match('fuse',two,amps?{ratings:{maxCurrent:amps}}:{},amps?{}:{unread:true});}
+  if(plain&&(/^F\d/.test(d.reference)&&!/FERRITE|FILTER|FILTRO/.test(upper)||/^(FUSE|FUSIBLE)\b/i.test(d.description))){const amps=amount(d.value,'A');return match('fuse',two,amps?{ratings:{maxCurrent:amps,...(SLOW.test(upper)?{thermalTime:5}:{})}}:{},amps?{}:{unread:true});}
   if(plain&&/^(S|SW|SB|Q)\d/.test(d.reference)&&/\bSPST\b|\bSINGLE THROW\b|^\s*(INTERRUPTOR|LLAVE)\b/i.test(`${d.value}\n${d.description}`)&&!/PUSH|PULSADOR|BUTTON/.test(upper))return match('switch',two,{value:1});
  }
  // The terminals that take the wires in and out of the board.
