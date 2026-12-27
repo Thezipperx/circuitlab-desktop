@@ -83,3 +83,17 @@ test('cada perilla cambia lo suyo y vuelve a su inicio al presionarla',()=>{
   let asked=0;d.context.liveMode=true;d.draw();d.iv.turn('time',1,{live:true,changed:()=>asked++});assert.equal(asked,1);
  }finally{d.finish();}
 });
+test('la lectura que no entra al pie se lee dentro de la pantalla, también en FFT y XY',()=>{
+ const d=pulses();try{
+  let added='';Object.assign(d.get('cursor-reading'),{scrollWidth:451,clientWidth:364});d.get('scope').insertAdjacentHTML=(_,html)=>{added=html;};
+  for(const [view,said] of [['time',/B \d/],['fft',/Δf/],['xy',/^.*t .* · A /]]){added='';d.get('scope-view').value=view;d.iv.hover={x:.4,y:.5};d.draw();assert.match(added,said,view);assert.equal(d.get('cursor-reading').textContent,'');}
+  // With nothing under the pointer the figures of the peak stay at the foot, and do not cover the spectrum.
+  added='';d.get('scope-view').value='fft';d.iv.hover=null;d.draw();assert.equal(added,'');
+ }finally{d.finish();}
+});
+test('en XY los dos ejes tienen las mismas divisiones, con números que no se tocan',()=>{
+ const d=pulses();try{
+  d.get('scope').clientHeight=200;d.get('scope-view').value='xy';d.draw();const {left,top,width,height}=d.iv.geom,html=d.get('scope').innerHTML,below=[...html.matchAll(/<text x="([^"]*)" y="([^"]*)"[^>]*>([^<]*)</g)].filter(m=>Number(m[2])>top+height+4);
+  assert.deepEqual(below.map(m=>m[3]),['-1 V','1 V','3 V','5 V','7 V']);assert.equal(Number(below[0][1]),left);assert.equal([...html.matchAll(/scope-grid" d="M[^"]*V/g)].length,9);assert.ok(width<260);
+ }finally{d.finish();}
+});
