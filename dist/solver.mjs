@@ -175,6 +175,9 @@ function eliminationOf(plan,sorted){
  return plan[sorted?'sorted':'plain']=new Elimination(size,placed,order,positionOf,sorted?KEEP_DIAGONAL:1);
 }
 
+// A zero with another sign is another number: it may show in the answer.
+const sameNumbers=(a,b,count)=>{for(let i=0;i<count;i++)if(a[i]!==b[i]||a[i]===0&&!Object.is(a[i],b[i]))return false;return true;};
+
 export class LinearSolver {
  constructor(size){
   this.size=size;
@@ -189,6 +192,10 @@ export class LinearSolver {
   this.arranged=-1;this.sorted=this.plain=this.elimination=null;this.solving=0;this.filled=0;
   this.refined=size>=ORDERED_SIZE;
   this.valid=false;
+  // The last system that was solved: what it had on the right and its answer.
+  this.given=new Float64Array(size);this.found=new Float64Array(size);this.answered=false;
+  this.remembers=true; // whoever knows that no system comes back says so
+  this.repeated=false; // whoever stamps says so when nothing changed since then
   this.factorizations=0;
   this.reuses=0;
  }
@@ -197,7 +204,7 @@ export class LinearSolver {
   const {size}=this;if(!(row>=0&&row<size&&column>=0&&column<size))return 0;
   const at=row*size+column;let slot=this.slots[at];if(slot===0){slot=this.slots[at]=this.cells.length;this.cells.push(at);}return slot;
  }
- clear(){this.values.fill(0,0,this.cells.length);}
+ clear(){this.repeated=false;this.values.fill(0,0,this.cells.length);}
  add(row,column,value){this.values[this.slot(row,column)]+=value;}
  // The matrix as an array of rows, for the small-signal analyses.
  matrix(){const {size,cells,values}=this,rows=Array.from({length:size},()=>new Float64Array(size));for(let e=1;e<cells.length;e++)rows[cells[e]/size|0][cells[e]%size]=values[e];return rows;}
@@ -272,10 +279,16 @@ export class LinearSolver {
  }
  /** Solves what was stamped. */
  solveStamped(b,x=new Array(this.size)){
-  if(this.sameMatrix())this.reuses++;else this.factor();
-  const {size}=this;this.substitute(b,x);
+  const {size,given,found}=this;let known=this.repeated&&this.answered;
+  if(known)this.reuses++;
+  else if(this.sameMatrix()){this.reuses++;known=this.answered&&sameNumbers(b,given,size);}
+  else{this.answered=false;this.factor();}
+  // The same system has the same answer.
+  if(known){for(let i=0;i<size;i++)x[i]=found[i];return x;}
+  this.answered=false;this.substitute(b,x);
   if(this.refined){const correction=this.substitute(this.residual(b,x),this.correction);for(let i=0;i<size;i++){const more=correction[i];if(more-more===0)x[i]+=more;}} // unless it is not finite
   for(let i=0;i<size;i++)if(!(Math.abs(x[i])<=1e12))throw new OutOfRangeError();
+  if(this.remembers){for(let i=0;i<size;i++){given[i]=b[i];found[i]=x[i];}this.answered=true;}
   return x;
  }
  // A is an array of row-like arrays. It is never modified.
