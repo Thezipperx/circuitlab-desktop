@@ -18,10 +18,11 @@ import {KicadImport} from '../dist/kicad/open.mjs';
 import {validateProject} from '../dist/project.mjs';
 import {simulate,topology} from '../dist/engine.mjs';
 import {unpackResult,flowOf} from '../dist/packed-series.mjs';
-import {withCables,idealWires,cableModel,cableLabels,trackLimit,TRACK} from '../dist/cables.mjs';
+import {withCables,idealWires,cableModel,cableLabels,trackLimit,MOST_CURRENT,TRACK} from '../dist/cables.mjs';
 import {editCable} from '../dist/cable-ui.mjs';
 import {radiated,strength,fieldAt,component,VACUUM} from '../dist/emission.mjs';
 import {boardText,buckBoard} from './board-fixture.mjs';
+import {demos} from './kicad-fixture.mjs';
 
 const near=(a,b,part,what='')=>assert.ok(Math.abs(a-b)<=part*Math.abs(b)+1e-15,`${what} ${a} en vez de ${b}`),RHO=1.75e-8,SHEET=RHO/35e-6,pad=(b,ref,n='1')=>b.pads.findIndex(p=>p.ref===ref&&p.number===n);
 const between=(b,...who)=>{const all=new BoardTracks(b),list=who.map(w=>pad(b,...w.split('.'))),{pads,network}=all.net(b.pads[list[0]].net);return network.between(list.map(i=>pads.get(i)));};
@@ -109,8 +110,13 @@ test('la placa viaja con el proyecto, sin entrar en su historia, y se abre con e
  const said=[];let opened;const k=new KicadImport({toast:t=>said.push(t),log:t=>said.push(t),load:q=>{opened=q;},readBoard:async(file,q)=>{if(file.text==='mala')throw Error('no se entiende');return {board,wires:q.wires,report:{wires:3,nets:2,error:0,apart:[],strange:[],missing:[]}};}}),sheets=[{name:'a.kicad_sch',text:'(kicad_sch (version 20250114) (uuid "u") (paper "A4") (lib_symbols (symbol "Device:R" (symbol "R_1_1" (pin passive line (at 0 3.81 270) (length 1) (name "~") (number "1")) (pin passive line (at 0 -3.81 90) (length 1) (name "~") (number "2"))))) (symbol (lib_id "Device:R") (at 100 100 0) (unit 1) (uuid "r") (property "Reference" "R1" (at 0 0 0)) (property "Value" "1k" (at 0 0 0))))'}];
  await k.importBundle({name:'x',sheets,board:{name:'x.kicad_pcb',text:'buena'}});assert.equal(opened.pcb.copper,board);assert.match(said.join('|'),/3 cables con las medidas de su pista/);await k.importBundle({name:'x',sheets,board:{name:'x.kicad_pcb',text:'mala'}});assert.equal(opened.pcb,undefined);assert.match(said.join('|'),/No se pudo leer la placa x\.kicad_pcb: no se entiende/);
 });
+test('una pista al lado de un plano que lleva casi toda la corriente no deja sin medidas a la placa',()=>{
+ // Two halves of a plane, and a track with 1.1 millionths of the current: its limit comes to more than a cable can have.
+ const p=twoParts(),board=readCopper(pairBoard()),pieces=[1e-3,1e-3,5e-4/1.1e-6].map((resistance,i)=>({a:0,b:1,resistance,length:40,width:1,from:0,...(i===2?{track:0}:{})})),network=new ResistiveNet(2,pieces),tracks={net:()=>({pins:new Map(board.pads.map((q,i)=>[i,q.x<25?0:1])),network,pieces}),above:()=>0};
+ assert.ok(trackLimit(board.layers[0].thickness)/1.1e-6>MOST_CURRENT);
+ const {project,report}=wiresFromBoard(p,board,{tracks});assert.equal(report.wires,1);assert.equal(project.wires[0].cable.limit,MOST_CURRENT);validateProject(project);
+});
 // With KiCad on this computer, its own boards: every net of a finished one is a single piece of copper, as its rules check says.
-const demos=process.platform==='win32'?path.join(process.env.LOCALAPPDATA||'','Programs/KiCad/10.0/share/kicad/demos'):'/usr/share/kicad/demos';
 for(const [file,missing]of [['ecc83/ecc83-pp',0],['pic_programmer/pic_programmer',0],['interf_u/interf_u',0],['stickhub/StickHub',0],['royalblue54L_feather/RoyalBlue54L-Feather',0],['cm5_minima/CM5_MINIMA_3',0],['multichannel/multichannel_mixer-unrouted',148]]){
  const at=path.join(demos,file+'.kicad_pcb');test('ejemplo de KiCad: '+file,{skip:!fs.existsSync(at)&&'KiCad no está en esta máquina'},()=>{const b=readCopper(fs.readFileSync(at,'utf8')),all=new BoardTracks(b);let count=0;const touched=new Set(b.zones.filter(z=>!z.pads.length&&!z.vias.length&&!z.tracks.length).map(z=>z.net));b.nets.forEach((_,k)=>{if(k){const {network}=all.net(k);if(network.clusters)count+=network.clusters-1-(touched.has(k)?b.zones.filter(z=>z.net===k&&!z.pads.length&&!z.vias.length&&!z.tracks.length).length:0);}});assert.equal(count,missing);});
 }
