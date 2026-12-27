@@ -15,7 +15,7 @@ export function recognizeBus(h){
  // ---- Isolation
  if(lib==='Isolator'||/^Driver_FET/.test(lib)){
   const v1=get('VDD1','VCC1','VDDA','VDD1A'),v2=get('VDD2','VCC2','VDDB','VDD2A'),g1=get('GND1','GNDA'),g2=get('GND2','GNDB');
-  if(lib==='Isolator'&&need(v1,v2,g1,g2)&&!/I2C|I²C|POWER|GATE/.test(text)){
+  if(lib==='Isolator'&&need(v1,v2,g1,g2)&&!/I2C|I²C|(?<!LOW[- ])POWER|GATE/.test(text)){
    const sides=new Map();
    for(const p of functional){const m=/^V?(IN|I|OUT|O)([A-F]|\d)$/.exec(label(p.name)),w=/^([AB])(\d)$/.exec(label(p.name));if(m){const q=sides.get(channelKey(m[2]))||{};q[m[1][0]==='I'?'from':'to']=p;sides.set(channelKey(m[2]),q);}else if(w){const q=sides.get('ch'+w[2])||{};q[p.type==='input'?'from':'to']=p;sides.set('ch'+w[2],q);}}
    const channels=[...sides.values()].filter(q=>q.from&&q.to);

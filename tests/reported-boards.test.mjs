@@ -20,6 +20,19 @@ test('un símbolo juntado en una biblioteca propia se reconoce como el de KiCad'
   for(const id of [`Propia:${lib}_${name}`,`Propia:${lib}-${name}`]){const c=open(id,ref,value,pins);for(const key of ['type','value','part','padList','gbw'])assert.deepEqual(c[key],own[key],`${id}: ${key}`);}
  }
 });
+test('una familia conocida se reconoce aunque la biblioteca propia no diga de cuál salió',()=>{
+ const contact=(n,x,y)=>pin('',n,x,y),relay=contact('A1',-10.16,7.62)+contact('A2',-10.16,-7.62)+contact(11,0,-7.62)+contact(12,-2.54,7.62)+contact(14,2.54,7.62)+contact(21,10.16,-7.62)+contact(22,7.62,7.62)+contact(24,12.7,7.62),
+  isolator=pin('VCC1',1,-10.16,5.08,'power_in')+pin('OUTA',2,-10.16,2.54,'output')+pin('INB',3,-10.16,0,'input')+pin('GND1',4,-10.16,-2.54,'power_in')+pin('GND2',5,10.16,-2.54,'power_in')+pin('OUTB',6,10.16,0,'output')+pin('INA',7,10.16,2.54,'input')+pin('VCC2',8,10.16,5.08,'power_in');
+ for(const [lib,name,ref,value,pins,type]of [['Relay','G2RL-2','K2','G2RL-2 12V',relay,'relay2'],['Isolator','ISO7721D','U1','ISO7721D',isolator,'digiso']]){
+  const own=open(`${lib}:${name}`,ref,value,pins,'Low Power Dual-Channel'),c=open(`Propia:${name}`,ref,value,pins,'Low Power Dual-Channel');assert.equal(own.type,type,name);for(const key of ['type','value','part','padList','elements'])assert.deepEqual(c[key],own[key],`${name}: ${key}`);
+ }
+ // Both poles of the relay are there, not only the first.
+ assert.deepEqual(open('Propia:G2RL-2','K2','G2RL-2 12V',relay).padList,['A1','A2','11','12','14','21','22','24']);
+ // An isolator that also carries power is another part.
+ assert.equal(open('Isolator:ISOW7741','U1','ISOW7741',isolator,'Digital isolator with integrated power').type,'kicadpart');
+ // The name alone is not enough: the pins have to be those of the part.
+ assert.equal(open('Propia:ISO7721D','U1','ISO7721D',pin('1',1,-5,0)+pin('2',2,5,0)+pin('3',3,0,5)).type,'kicadpart');
+});
 test('un nombre que ya empieza como una biblioteca no se corta',()=>{
  const coil=pin('AA',1,-7,3)+pin('AB',2,-7,-3)+pin('SA',3,7,3)+pin('SB',4,7,-3);
  for(const id of ['Device:Transformer_1P_1S','Propia:Transformer_1P_1S','Propia:Device_Transformer_1P_1S']){const c=open(id,'T1','10:1',coil);assert.deepEqual([c.type,c.value],['transformer',10],id);}

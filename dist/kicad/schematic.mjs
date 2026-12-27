@@ -181,9 +181,13 @@ function gatheredName(lib,name){
 }
 // KiCad itself has symbols called "Transformer_1P_1S", "Relay_SPDT" or "LED_RGB": there the first word is part of the name.
 const OWN_WORD=new Set(['Connector','Jumper','LED','Motor','Relay','Transformer']);
-/** What a symbol is, also when the name of its library is inside its own. */
+// Families whose part number says the library by itself: a private one may keep KiCad's name and nothing else ("MyBoard:G2RL-2").
+const FAMILIES=[['Relay',/^(G2RL?-\d|G5(LE|NB|Q|V|L)|G6[A-Z]|FINDER-\d|JQC-|HF(3-\d|115F)|E[CE]2-\d|FRT5)/i],['Isolator',/^(ADUM\d|ISOW?[67]\d{3}|CA-IS\d|6N13\d|HCPL-?\d|HCNW\d|H11[AL]|SI86\d\d)/i]];
+const familyLibrary=(lib,name)=>STOCK.has(lib)?null:FAMILIES.find(([,pattern])=>pattern.test(name))?.[0];
+/** What a symbol is, also when its library is a private one. */
 function recognizeNamed(d,unit,end){
- const origin=gatheredName(d.lib,d.name);if(!origin)return recognize(d,unit,end);
+ const origin=gatheredName(d.lib,d.name);
+ if(!origin){const lib=familyLibrary(d.lib,d.name);return lib&&recognize({...d,lib},unit,end)||recognize(d,unit,end);}
  const [lib,name]=origin,moved=()=>recognize({...d,lib,name},unit,end);
  return OWN_WORD.has(lib)&&!name.startsWith(lib)?recognize(d,unit,end)||moved():moved();
 }
