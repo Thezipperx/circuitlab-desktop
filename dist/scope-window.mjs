@@ -24,7 +24,7 @@ export function scopeMinimizedRect(value={},bounds={width:1280,height:720}){
 
 export class ScopeWindow{
  constructor({document=globalThis.document,window=globalThis.window,onChange=()=>{},storageKey:key=storageKey,defaults={}}={}){
-  this.document=document;this.window=window;this.onChange=onChange;this.storageKey=key;
+  this.full=false;this.document=document;this.window=window;this.onChange=onChange;this.storageKey=key;
   this.board=document.querySelector('.workbench');this.element=document.querySelector('.instruments');
   this.heading=this.element.querySelector('.instrument-heading');this.toggle=document.getElementById('scope-toggle');
   this.opener=document.getElementById('scope-window-open');this.resizer=document.querySelector('.scope-resizer');
@@ -67,9 +67,13 @@ export class ScopeWindow{
  minimize(){this.state.open=true;this.state.minimized=!this.state.minimized;this.closeMenus();this.apply();this.toggle.focus({preventScroll:true});}
  maximize(){this.state.open=true;this.state.minimized=false;this.state.maximized=!this.state.maximized;this.state.mode='floating';this.closeMenus();this.apply();}
  dock(){this.state.mode=this.state.mode==='floating'?'docked':'floating';this.state.maximized=false;this.state.open=true;this.closeMenus();this.apply();}
+ /** Docked, over the whole workbench or sharing it with the schematic. */
+ toggleFull(){if(this.state.mode!=='docked')return;this.state.open=true;this.state.minimized=false;this.full=!this.full;this.closeMenus();this.apply();}
  closeMenus(){this.element.querySelectorAll('details[open]').forEach(menu=>menu.open=false);}
  apply({save=true}={}){
-  const s=this.state,b=this.bounds(),floating=s.mode==='floating';s.rect=scopeWindowRect(s.rect,b);
+  const s=this.state,b=this.bounds(),floating=s.mode==='floating';
+  // Out of the way, or in a window of its own, it gives the schematic its place back.
+  this.full=this.full&&!floating&&s.open&&!s.minimized;this.board.classList.toggle('dock-full',this.full);const large=s.maximized||this.full;s.rect=scopeWindowRect(s.rect,b);
   const parent=floating?this.board:this.home;if(this.element.parentElement!==parent){if(floating)parent.append(this.element);else parent.insertBefore(this.element,this.anchor.nextSibling);}
   this.element.hidden=!s.open;this.element.classList.toggle('scope-floating',floating);this.element.classList.toggle('scope-minimized',s.minimized);this.element.classList.toggle('scope-maximized',s.maximized&&!s.minimized);
   this.board.classList.toggle('scope-open',s.open&&!s.minimized);this.resizer.hidden=floating||!s.open||s.minimized;
@@ -79,8 +83,8 @@ export class ScopeWindow{
   else{for(const property of ['left','top','width','height'])this.element.style.removeProperty(property);}
   this.toggle.setAttribute('aria-expanded',String(s.open&&!s.minimized));this.toggle.title=s.minimized?'Restaurar osciloscopio':'Minimizar osciloscopio';
   this.opener.setAttribute('aria-expanded',String(s.open&&!s.minimized));this.opener.setAttribute('aria-controls','scope-window');this.opener.setAttribute('aria-pressed',String(s.open&&!s.minimized));this.opener.title=s.open&&!s.minimized?'Minimizar osciloscopio':'Abrir osciloscopio';
-  this.setButton('dock',floating?'Acoplar osciloscopio':'Separar osciloscopio',floating?'attach':'detach');this.setButton('minimize',s.minimized?'Restaurar osciloscopio':'Minimizar osciloscopio',s.minimized?'expand':floating?'minus':'collapse');this.setButton('maximize',s.maximized?'Restaurar tamaño del osciloscopio':'Maximizar osciloscopio',s.maximized?'restore':'maximize');
-  this.buttons.maximize.setAttribute('aria-pressed',String(s.maximized));this.buttons.dock.setAttribute('aria-pressed',String(!floating));this.grip.hidden=!floating||s.minimized||s.maximized;
+  this.setButton('dock',floating?'Acoplar osciloscopio':'Separar osciloscopio',floating?'attach':'detach');this.setButton('minimize',s.minimized?'Restaurar osciloscopio':'Minimizar osciloscopio',s.minimized?'expand':floating?'minus':'collapse');this.setButton('maximize',large?'Restaurar tamaño del osciloscopio':'Maximizar osciloscopio',large?'restore':'maximize');
+  this.buttons.maximize.setAttribute('aria-pressed',String(large));this.buttons.dock.setAttribute('aria-pressed',String(!floating));this.grip.hidden=!floating||s.minimized||s.maximized;
   if(save){try{this.window.localStorage.setItem(this.storageKey,JSON.stringify(s));}catch{}}
   if(s.open&&!s.minimized)this.onChange();
  }

@@ -57,7 +57,7 @@ import {choiceSignal,signalValues,signalLabel,anchorNode,netView} from './net-ui
 import {compileExpression,incomplete,unitOf} from './expression.mjs';
 import {terminalNames,terminalTag} from './terminals.mjs';
 /** The range of each signal on the screen, by its key. Each channel has its own scale and position once somebody moves it; those
- * in automatic share one for each unit, so that they can be compared. `common` is the scale of a circuit saved with a single one. */
+ * in automatic share one for each unit, so that they can be compared, and `shift` says how many divisions each one was moved. `common` is the scale of a circuit saved with a single one. */
 export function traceRanges(traces,vertical={},{volts=null,amps=null,offset=0}={}){
  const out={},groups=new Map();
  for(const t of traces){
@@ -66,6 +66,6 @@ export function traceRanges(traces,vertical={},{volts=null,amps=null,offset=0}={
   if(common!==null&&own?.scale!=='auto'){out[t.key]=channelRange([],common,t.unit==='V'?offset:0);continue;}
   const group=t.unit+(t.coupling==='ac'?' ~':'');if(!groups.has(group))groups.set(group,[]);groups.get(group).push(t);
  }
- for(const list of groups.values()){const range=waveRange(list.flatMap(t=>t.missing||t.key==='M'?t.values.filter(Number.isFinite):t.values));for(const t of list)out[t.key]=range;}
+ for(const list of groups.values()){const range=waveRange(list.flatMap(t=>t.missing||t.key==='M'?t.values.filter(Number.isFinite):t.values));for(const t of list){const shift=vertical[t.key]?.unit===t.unit&&vertical[t.key].shift*range.voltsPerDiv||0;out[t.key]=shift?{...range,min:range.min+shift,max:range.max+shift}:range;}}
  return out;
 }

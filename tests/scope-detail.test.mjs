@@ -36,3 +36,8 @@ test('una captura única se recalcula desde el comienzo, y su final también se 
 test('si el tramo no se puede calcular, queda la captura',()=>{
  const b=bench(),result=live(b.detail);b.detail.want(window(result));b.run();b.workers[0].onmessage({data:{id:b.sent[0].id,error:'no converge'}});assert.equal(b.detail.busy,false);assert.equal(b.detail.seriesFor(result,.0123,2e-5),null);
 });
+test('cambiar la escala de tiempo en vivo no pierde los momentos guardados',()=>{
+ const b=bench(),result=live(b.detail),count=b.detail.moments.length;
+ b.detail.keep({...base,duration:.0001,steps:50,initialState:result.state,displaySpan:.001,frequency:100,adjusted:true,limited:false,requestedSpan:.001,timePerDiv:.0001},.001);assert.equal(b.detail.moments.length,count+1);
+ b.detail.want(window(result));b.run();assert.equal(b.detail.busy,true);
+});

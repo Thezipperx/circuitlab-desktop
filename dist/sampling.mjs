@@ -84,6 +84,9 @@ export function channelRange(values,voltsPerDiv=null,offset=0){
  * a supply of 5 V happens around 5 V. */
 export function waveRange(values){
  let lo=Infinity,hi=-Infinity;for(const v of values){if(v<lo)lo=v;if(v>hi)hi=v;}
- const far=Math.max(Math.abs(lo),Math.abs(hi));if(!(lo*hi>0)||!(far>1e-9)||hi-lo>.25*far)return channelRange(values);
+ const far=Math.max(Math.abs(lo),Math.abs(hi));
+ // Nothing but the last digits of a calculation: there is no detail to look for in them.
+ if(far<=1e-9)return channelRange([],1);
+ if(!(lo*hi>0)||!(far>1e-9)||hi-lo>.25*far)return channelRange(values);
  const division=niceDivision(far*1.1/(DIVISIONS/2)),fine=division/20,center=Number((Math.round((lo+hi)/2/fine)*fine).toPrecision(12));return channelRange([],division,center);
 }
