@@ -42,7 +42,7 @@ export class Dock{
  /** A tab that only some circuits have. */
  offer(name,shown){const tab=this.nav.querySelector(`button[data-pane="${name}"]`);if(!tab||tab.hidden===!shown)return;tab.hidden=!shown;if(!shown&&this.active===name){const was=this.collapsed;this.show('scope');if(was)this.scopeWindow.minimize();}}
  togglePane(name){if(!this.collapsed&&this.active===name)this.scopeWindow.minimize();else this.show(name);}
- toggleFull(){this.board.classList.toggle('dock-full');const full=this.board.classList.contains('dock-full');this.scopeWindow.buttons.maximize.setAttribute('aria-pressed',String(full));this.onShow(this.active);}
+ toggleFull(){this.scopeWindow.toggleFull();this.onShow(this.active);}
  badge(name,count,level=''){
   const b=this.nav.querySelector(`button[data-pane="${name}"] b`);
   if(!b)return;

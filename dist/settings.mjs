@@ -13,7 +13,7 @@ export function temperatureOf(text){let v;try{v=parseValue(text);}catch{v=NaN;}r
 export function normalizeVertical(input){
  const out={};for(const key of ['A','B','C','D','M']){
   const v=input&&typeof input==='object'&&Object.hasOwn(input,key)?input[key]:null;if(!v||typeof v!=='object')continue;
-  const one={unit:typeof v.unit==='string'?v.unit.slice(0,24):'V',scale:Number.isFinite(v.scale)&&v.scale>=1e-12&&v.scale<=1e12?v.scale:'auto',center:Number.isFinite(v.center)&&Math.abs(v.center)<=1e15?v.center:0};if(v.coupling==='ac')one.coupling='ac';out[key]=one;
+  const one={unit:typeof v.unit==='string'?v.unit.slice(0,24):'V',scale:Number.isFinite(v.scale)&&v.scale>=1e-12&&v.scale<=1e12?v.scale:'auto',center:Number.isFinite(v.center)&&Math.abs(v.center)<=1e15?v.center:0};if(one.scale==='auto'&&Number.isFinite(v.shift)&&v.shift&&Math.abs(v.shift)<=100)one.shift=v.shift;if(v.coupling==='ac')one.coupling='ac';out[key]=one;
  }
  return out;
 }

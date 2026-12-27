@@ -124,3 +124,13 @@ test('The minimized title supports arrow movement and keyboard restoration after
  f.heading.fire('pointerdown',{target:f.toggle});f.heading.fire('pointermove',{clientY:40});f.heading.fire('pointerup');
  f.toggle.onclick({detail:0});assert.equal(f.scope.state.minimized,false);assert.equal(f.scope.state.maximized,true);
 });
+
+test('A docked panel over the whole workbench gives its place back when it is minimized, detached or closed',()=>{
+ const leave={minimize:s=>s.minimize(),detach:s=>s.dock(),close:s=>s.close(),restore:s=>s.toggleFull()};
+ for(const [name,go]of Object.entries(leave)){
+  const f=fixture({mode:'docked',open:true}),full=()=>f.board.classList.contains('dock-full');f.scope.toggleFull();assert.equal(full(),true,name);assert.equal(f.scope.buttons.maximize.attrs['aria-pressed'],'true');assert.match(f.scope.buttons.maximize.title,/^Restaurar/);
+  go(f.scope);assert.equal(full(),false,name);assert.match(f.scope.buttons.maximize.title,/^Maximizar/);f.scope.open({focus:false});assert.equal(full(),false,name);
+ }
+ // In a window of its own, it is the window that is maximized.
+ const f=fixture({mode:'floating',open:true});f.scope.toggleFull();assert.equal(f.board.classList.contains('dock-full'),false);
+});

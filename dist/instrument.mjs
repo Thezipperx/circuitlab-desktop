@@ -22,12 +22,12 @@ const GRAB=8;
 export class InstrumentView {
  constructor(){this.scales={};this.positions={time:[.25,.75],level:[.35,.65],vertical:{}};this.hover=null;this.drag=null;this.cache=null;this.view=null;this.frame=null;this.shown={};this.turned=0;}
  /** Whether somebody moved what is seen away from the automatic one. */
- get moved(){return !!this.view||Object.values(this.positions.vertical||{}).some(v=>typeof v.scale==='number');}
+ get moved(){return !!this.view||Object.values(this.positions.vertical||{}).some(v=>typeof v.scale==='number'||v.shift);}
  bind(redraw,wheel,persist=()=>{},acquire=()=>{}){this.redraw=redraw;this.persist=persist;const svg=$('scope');svg.setAttribute('tabindex','0');
   for(const id of ['scope-view','cursor-mode','cursor-active','measure-channel','fft-window','fft-scale','fft-max','fft-dc','scope-statistics','scope-link'])$(id).addEventListener('change',()=>{this.hover=null;if(id==='cursor-mode')this.recoverCursors();if(id==='scope-view'){$('scope-tab').onclick();acquire();}redraw();persist();});
   svg.onpointerdown=e=>{if(e.button!==0||$('scope-view').value!=='time')return;const grip=this.gripAt(this.pixel(e));if(!grip)return;
    if(grip.cursor)$('cursor-active').value=String(grip.active);if(grip.trace&&grip.kind==='channel')$('measure-channel').value=grip.trace.key;
-   const f=this.frame,at=this.pixel(e);this.drag={...grip,from:at,start:f.start,range:grip.trace&&f.ranges[grip.trace.key],axis:grip.kind==='channel'?null:grip.kind};svg.setPointerCapture(e.pointerId);svg.focus({preventScroll:true});svg.style.outline='none';e.preventDefault();redraw();};
+   const f=this.frame,at=this.pixel(e);this.drag={...grip,from:at,start:f.start,range:grip.trace&&f.ranges[grip.trace.key],shift:grip.trace&&this.automatic(grip.trace)?this.positions.vertical?.[grip.trace.key]?.shift||0:null,axis:grip.kind==='channel'?null:grip.kind};svg.setPointerCapture(e.pointerId);svg.focus({preventScroll:true});svg.style.outline='none';e.preventDefault();redraw();};
   svg.onpointermove=e=>{const p=this.point(e);if(this.drag)this.dragTo(this.pixel(e));else{this.hover=p;if($('scope-view').value==='time')svg.style.cursor=this.gripAt(this.pixel(e))?.shape||'default';else svg.style.cursor='';}redraw();};
   svg.onpointerup=svg.onpointercancel=()=>{if(this.drag)persist();this.drag=null;};svg.onpointerleave=()=>{if(!this.drag){this.hover=null;redraw();}};
   svg.onkeydown=e=>{svg.style.outline='';const mode=$('cursor-mode').value,across=['ArrowLeft','ArrowRight'].includes(e.key),key=mode==='both'?across?'time':'level':mode;if($('scope-view').value!=='time'||mode==='off'||key==='level'&&!this.active()||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();const a=Number($('cursor-active').value);this.positions[key][a]=clamp(this.positions[key][a]+(['ArrowLeft','ArrowUp'].includes(e.key)?-1:1)*(e.shiftKey?.001:.01));redraw();persist();};
@@ -45,10 +45,11 @@ export class InstrumentView {
  gripAt({x,y}){
   const f=this.frame;if(!f)return null;const {left,width}=f,near=(a,b)=>Math.abs(a-b)<=GRAB;
   const panel=f.panels.find(p=>y>=p.g.top-GRAB&&y<=p.g.top+p.g.height+GRAB);if(!panel||x<left-GRAB||x>left+width+16)return null;
+  // The mark of a wave takes little room, and a cursor can be taken anywhere along its line.
+  for(const m of f.marks)if(panel.keys.includes(m.key)&&x<=m.x+15&&x>=m.x-2&&near(y,m.y))return {kind:'channel',trace:this.traces.find(t=>t.key===m.key),shape:'ns-resize'};
   if(f.cursors.time)for(const i of [1,0])if(near(x,left+this.positions.time[i]*width))return {kind:'time',cursor:true,active:i,shape:'ew-resize'};
   if(f.cursors.level&&panel===f.levelPanel)for(const i of [1,0])if(near(y,panel.g.top+this.positions.level[i]*panel.g.height))return {kind:'level',cursor:true,active:i,shape:'ns-resize'};
   if(f.trigger&&panel.keys.includes(f.trigger.key)&&x>left+width-22&&near(y,f.trigger.y))return {kind:'trigger',trace:f.trigger.trace,shape:'ns-resize'};
-  for(const m of f.marks)if(panel.keys.includes(m.key)&&x<=m.x+15&&x>=m.x-2&&near(y,m.y))return {kind:'channel',trace:this.traces.find(t=>t.key===m.key),shape:'ns-resize'};
   const time=f.start+(x-left)/width*f.duration,last=this.times.at(-1);let best=null;
   if(time>=this.times[0]&&time<=last)for(const key of panel.keys){const t=this.traces.find(t=>t.key===key),v=interpolate(this.times,t.values,time),d=Math.abs(this.heightOf(key,v)-y);if(d<=GRAB&&(!best||d<best.d-1||key===this.active()?.key&&d<best.d+1))best={d,trace:t};}
   if(best)return {kind:'channel',trace:best.trace,shape:'grab'};
@@ -64,6 +65,8 @@ export class InstrumentView {
   if(d.kind==='trigger'){const r=f.ranges[d.trace.key],v=r.max-clamp((at.y-panel.g.top)/panel.g.height)*(r.max-r.min),el=$('trigger-level');el.value=String(Number(v.toPrecision(3)));if(el.dataset?.confirmedValue!==undefined)el.dataset.confirmedValue=el.value;return;}
   const dx=at.x-d.from.x,dy=at.y-d.from.y;if(!d.axis){if(Math.max(Math.abs(dx),Math.abs(dy))<4)return;d.axis=Math.abs(dx)>Math.abs(dy)&&this.still()?'pan':'channel';}
   if(d.axis==='pan'){if(Math.abs(dx)>2||this.view)this.look(d.start-dx/f.width*f.duration,f.duration);return;}
+  // In automatic only its place is chosen: the scale goes on following the wave, which is not lost when it changes.
+  if(d.shift!==null){this.setVertical(d.trace,{shift:Math.round((d.shift+dy/panel.g.height*DIVISIONS)*10)/10});return;}
   const r=d.range,fine=r.voltsPerDiv/10,center=Math.round(((r.min+r.max)/2+dy/panel.g.height*(r.max-r.min))/fine)*fine;this.setVertical(d.trace,{scale:r.voltsPerDiv,center});
  }
  /** Looks at another stretch of a capture that is already there. The cursors stay on their instants. */
@@ -79,10 +82,21 @@ export class InstrumentView {
   const duration=Number(value)*10,[from,to]=this.extent();if(!(duration>0)||duration>(to-from)*(1+1e-9)&&!this.context.record?.state?.key)return false;
   const f=this.frame;return this.look((time??f.start+x*f.duration)-x*duration,duration,200);
  }
- setVertical(trace,{scale,center,coupling}={}){
+ /** Whether the scale of a channel follows its wave, instead of being one that somebody chose. */
+ automatic(t){const own=this.positions.vertical?.[t.key],common=t.unit==='V'?$('volts-a').value:t.unit==='A'?$('amps-div').value:'auto';return own?.unit===t.unit?own.scale==='auto':common==='auto';}
+ setVertical(trace,{scale,center,coupling,shift}={}){
   const all=this.positions.vertical??={},list=$('scope-link').checked?this.traces.filter(t=>t.available!==false&&t.unit===trace.unit):[trace];
   for(const t of list){const own=all[t.key]?.unit===t.unit?all[t.key]:{unit:t.unit,scale:'auto',center:0,...(all[t.key]?.coupling?{coupling:all[t.key].coupling}:{})};
-   if(scale!==undefined)own.scale=scale;if(center!==undefined)own.center=Number(center.toPrecision(9));if(coupling==='ac')own.coupling='ac';else if(coupling==='dc')delete own.coupling;all[t.key]=own;}
+   if(scale!==undefined){own.scale=scale;delete own.shift;}if(shift!==undefined){if(shift)own.shift=shift;else delete own.shift;}if(center!==undefined)own.center=Number(center.toPrecision(9));if(coupling==='ac')own.coupling='ac';else if(coupling==='dc')delete own.coupling;all[t.key]=own;}
+ }
+ /** Lets the level of a channel through, or not. Its scale and its place stay, as on the bench, while the wave can still be seen with them. */
+ setCoupling(trace,coupling){
+  const list=$('scope-link').checked?this.traces.filter(t=>t.available!==false&&t.unit===trace.unit):[trace],levels=this.levelsOf(this.context.result),now=t=>this.positions.vertical?.[t.key]?.coupling||'dc';
+  const lost=list.filter(t=>{
+   const r=this.frame?.ranges[t.key];if(!r||now(t)===coupling||this.automatic(t))return false;const shift=(levels[t.key]||0)*(coupling==='ac'?-1:1);let lo=Infinity,hi=-Infinity;for(const v of t.values){if(v<lo)lo=v;if(v>hi)hi=v;}
+   return !(lo+shift>=r.min&&hi+shift<=r.max)||coupling==='ac'&&hi-lo<r.voltsPerDiv/2;
+  });
+  this.setVertical(trace,{coupling});for(const t of lost)this.positions.vertical[t.key].scale='auto';
  }
  /** Changes the volts of each division leaving in its place the value at a height of the screen: 0 is the top and 1 the bottom. */
  scaleVertical(trace,scale,y=.5){
@@ -135,16 +149,25 @@ export class InstrumentView {
   const {start,duration}=this.view,find=time=>{let a=0,b=series.length;while(a<b){const m=(a+b)>>>1;if(series[m].time<time)a=m+1;else b=m;}return a;};
   return series.slice(Math.max(0,find(start)-1),Math.min(series.length,find(start+duration)+1));
  }
- /** What a channel in AC does not let through: its mean over the whole capture, which does not change on looking closer. */
+ /** What a channel in AC does not let through: its level, which does not change on looking closer. */
  couple(result){
-  for(const t of this.traces){if(this.positions.vertical?.[t.key]?.coupling!=='ac'||t.available===false)continue;t.coupling='ac';
-   const mean=t.level=this.whole(result).means[t.key]??0;t.values=t.values.map(v=>v-mean);}
+  let levels=null;for(const t of this.traces){if(this.positions.vertical?.[t.key]?.coupling!=='ac'||t.available===false)continue;levels??=this.levelsOf(result);t.coupling='ac';
+   const level=t.level=levels[t.key]??0;t.values=t.values.map(v=>v-level);}
  }
- /** The signals of the whole capture: their means, and what the automatic scales take into account. */
- whole(result){
-  const channels=scopeChannels($),key=[...channels.map(c=>c.name+c.id+c.quantity),$('scope-math').value,$('scope-expression')?.value].join('|');
-  if(this.full?.series!==result?.series||this.full.key!==key){
-   const series=result?.series||[],all=scopeTraces(series,channels,$('scope-math').value,{project:this.context.project,result,expression:$('scope-expression')?.value}).traces,real=series.flatMap((s,i)=>s.synthetic?[]:[i]),means={};
+ /** The level of each signal, from all that is kept of it and not only from what is seen: a piece of a slow wave is not a level.
+  * In live, a faster scale keeps less time than before; the level goes on from the one there was, as in a capacitor in series. */
+ levelsOf(result){
+  const record=this.context.record||result,series=record?.series||[],key=this.signalsKey(),kept=this.kept;if(kept?.series===series&&kept.key===key)return kept.levels;
+  const to=series.at(-1)?.time??0,span=to-(series[0]?.time??0),follows=(this.context.liveMode||record!==result)&&kept?.key===key&&to>=kept.to;if(follows&&to-kept.to<span/20)return kept.levels;
+  const {means}=this.whole(series),slow=follows&&span<kept.span*.9,part=slow?Math.min(1,(to-kept.to)/kept.span):1,levels=slow?Object.fromEntries(Object.entries(means).map(([k,v])=>[k,kept.levels[k]===undefined?v:kept.levels[k]+(v-kept.levels[k])*part])):means;
+  this.kept={series,key,to,span:slow?kept.span:span,levels};return levels;
+ }
+ signalsKey(){return [...scopeChannels($).map(c=>c.name+c.id+c.quantity),$('scope-math').value,$('scope-expression')?.value].join('|');}
+ /** The signals of a whole capture: their means, and what the automatic scales take into account. */
+ whole(series){
+  const key=this.signalsKey();
+  if(this.full?.series!==series||this.full.key!==key){
+   const all=scopeTraces(series,scopeChannels($),$('scope-math').value,{project:this.context.project,result:this.context.result,expression:$('scope-expression')?.value}).traces,real=series.flatMap((s,i)=>s.synthetic?[]:[i]),means={};
    for(const t of all){if(t.available===false)continue;t.values=real.map(i=>t.values[i]);const kept=t.missing?real.filter((_,k)=>!Number.isNaN(t.values[k])):null;
     // Two instants of the same time weigh nothing: the mean is the area over the time.
     const times=(kept||real).map(i=>series[i].time),values=kept?t.values.filter(v=>!Number.isNaN(v)):t.values;let area=0;for(let i=1;i<values.length;i++)area+=(times[i]-times[i-1])*(values[i]+values[i-1])/2;const long=times.at(-1)-times[0];means[t.key]=long>0?area/long:values[0]??0;}
@@ -204,11 +227,12 @@ export class InstrumentView {
  triggerLevel(active){const source=active.find(t=>t.name===($('trigger-source')?.value||'A'));return ['rising','falling'].includes($('trigger-mode')?.value)&&source?{source,level:Number(settingValue($('trigger-level')))||0}:{};}
  time(){this.frame=null;const {result,project,liveMode}=this.context;let duration=result?.duration||.02,start=result?.startTime||0;
   const active=this.traces.filter(t=>t.available!==false);const trigger=result?this.view?{start:this.view.start,duration:this.view.duration,...this.triggerLevel(active)}:this.triggerWindow(active,start,duration):{start,duration};start=trigger.start;duration=trigger.duration;if(!active.length&&result)return {out:text(this.W/2,this.H/2,'Señal no disponible','#e7ba66','middle'),reading:'Elegí otro punto de medición.'};const chosen=this.active();
-  const basis=this.view?this.whole(result).traces.filter(t=>t.available!==false).map(t=>{const now=active.find(a=>a.key===t.key);return {...t,coupling:now?.coupling,level:now?.level,values:now?.coupling==='ac'?t.values.map(v=>v-this.full.means[t.key]):t.values};}):active;
+  // Going back to screens from before, the automatic scale takes in what happened there.
+  const back=this.view&&(start<(result.startTime||0)-duration*1e-6||start+duration>(result.startTime||0)+result.duration+duration*1e-6),basis=this.view?this.whole((back&&this.context.record||result).series).traces.filter(t=>t.available!==false).map(t=>{const now=active.find(a=>a.key===t.key);return {...t,coupling:now?.coupling,level:now?.level,values:now?.coupling==='ac'?t.values.map(v=>v-now.level):t.values};}):active;
   const drawn=!this.view&&this.series[0]?.synthetic?1:0,forRange=basis.map(t=>({...t,values:t.values.slice(drawn)}));
   if(liveMode&&!project.components.some(c=>['ac','pulse','clock','funcgen'].includes(c.type)))for(const t of forRange)if(t.unit==='V'&&t.coupling!=='ac'&&['capacitor','electrolytic'].includes(project.components.find(c=>c.id===t.id)?.type))t.values.push(0,...project.components.filter(c=>['dc','battery'].includes(c.type)).map(c=>c.value));
   // What is left of a flat level without it are the last digits of the calculation: they are not a signal.
-  for(const t of forRange)if(t.level)t.values.push(-1e-5*Math.abs(t.level),1e-5*Math.abs(t.level));
+  for(const t of forRange)if(t.level)t.values.push(-1e-3*Math.abs(t.level),1e-3*Math.abs(t.level));
   if(!result)forRange.forEach(t=>t.values=[-5,5]);
   const fixed=id=>$(id).value==='auto'?null:Number($(id).value),ranges=traceRanges(forRange,this.positions.vertical,{volts:fixed('volts-a'),amps:fixed('amps-div'),offset:Number(settingValue($('offset-a')))||0});
   const panels=$('scope-layout').value==='separate'?active.map(t=>[t]):[...new Set(active.map(t=>t.unit))].map(u=>active.filter(t=>t.unit===u));
@@ -237,7 +261,7 @@ export class InstrumentView {
   if(result&&['level','both'].includes(mode)){if(leveled){const r=ranges[leveled.key],v=this.positions.level.map(f=>r.max-f*(r.max-r.min)),selected=leveled;reading+=chips?`${selected.key==='M'?'ƒ':selected.name} · ΔY ${format(v[1]-v[0],selected.unit)}`:`${reading?' · ':''}${selected.name} · Y1 ${format(v[0],selected.unit)} · Y2 ${format(v[1],selected.unit)} · Δ ${format(v[1]-v[0],selected.unit)}`;}else reading='El canal de medición no está disponible.';}
   else if(!marks&&result&&this.hover&&!(chips&&start+this.hover.x*duration>this.times.at(-1)+duration*1e-6)){const t=start+this.hover.x*duration;reading='t '+format(tidy(t-origin,duration),'s')+' · '+measured.traces.map(c=>c.name+' '+format(interpolate(measured.times,c.values,t),c.unit)).join(' · ');const x=58+this.hover.x*(this.W-76);out+=`<path d="M${x} ${whole.top}V${whole.top+whole.height}" stroke="#e2e4e7" stroke-dasharray="3 3"/>`;}
   else if(!marks&&liveMode&&result)reading=chips?'':'t '+format(result.state.time,'s')+(this.context.liveLag?' · cálculo limitado':'');
-  if(this.view&&!reading){const count=this.series.reduce((n,s)=>n+(s.time>=start&&s.time<=start+duration),0);if(this.context.detail?.busy)reading='Calculando más detalle…';else if(count<40)reading=`${count} ${count===1?'muestra':'muestras'} en pantalla: para más detalle, seguí la simulación con esta escala`;}
+  if(this.view&&!reading){const count=this.series.reduce((n,s)=>n+(s.time>=start&&s.time<=start+duration),0);if(this.context.detail?.busy)reading='Calculando más detalle…';else if(!count&&(start>=this.times.at(-1)||start+duration<=this.times[0]))reading='En este tramo no hay nada capturado';else if(count<40)reading=`${count} ${count===1?'muestra':'muestras'} en pantalla: para más detalle, seguí la simulación con esta escala`;}
   $('time-scale').textContent=format(duration/10,'s')+' / div';return {out,reading};
  }
  xy(){const a=this.traces[0],b=this.traces.find(t=>t.name==='B');if(!b||a.available===false||b.available===false)throw Error('XY necesita dos señales disponibles.');const range=trace=>{const scale=$(trace.unit==='A'?'amps-div':'volts-a').value;return channelRange(trace.values.length?trace.values:[-5,5],scale==='auto'?null:Number(scale),trace.unit==='V'?Number(settingValue($('offset-a')))||0:0);},rx=range(a),ry=range(b);

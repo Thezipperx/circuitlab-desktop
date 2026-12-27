@@ -87,3 +87,38 @@ test('las perillas van de 1, 2 y 5, y una ventana no se sale de la captura',()=>
  assert.equal(nextStep(scaleSteps,2.5,-1),2);assert.equal(nextStep(scaleSteps,2.5,1),5);assert.equal(nextStep(timeSteps,1,1),undefined);assert.equal(nextStep(timeSteps,1e-9,-1),undefined);
  assert.equal(windowWithin(-1,2,0,10),0);assert.equal(windowWithin(9,2,0,10),8);assert.equal(windowWithin(3,20,0,10),0);
 });
+test('mover una señal en automático elige su lugar y no fija la escala de ese momento',()=>{
+ const d=supply();try{
+  const B=()=>d.iv.traces[1],s=d.get('scope'),pull=y=>{const m=d.iv.frame.marks.find(m=>m.key==='B'),div=d.iv.frame.panels[0].g.height/8;s.onpointerdown({button:0,clientX:m.x+4,clientY:m.y,preventDefault(){},pointerId:1});s.onpointermove({clientX:m.x+4,clientY:m.y+y*div});s.onpointerup();d.draw();};
+  d.iv.setCoupling(B(),'ac');d.draw();const small=d.iv.frame.ranges.B.voltsPerDiv,zero=()=>{const r=d.iv.frame.ranges.B;return r.max/r.voltsPerDiv;},before=zero();pull(2);near(zero(),before+2,.06);assert.equal(d.iv.shown.B.auto,true);assert.equal(d.iv.moved,true);
+  // A wave a thousand times larger: the scale follows it, and it stays where it was put.
+  const large={...d.r,series:d.r.series.map(x=>({...x,readings:Object.fromEntries(Object.entries(x.readings).map(([k,v])=>[k,{...v,voltage:(v.voltage-5)*1000+5}]))}))};
+  d.context.result=large;d.draw();assert.ok(d.iv.frame.ranges.B.voltsPerDiv>100*small);near(zero(),before+2,.06);
+  assert.equal(normalizeSimulation({vertical:d.iv.positions.vertical}).vertical.B.shift,d.iv.positions.vertical.B.shift);
+  d.iv.setVertical(B(),{scale:'auto'});d.draw();near(zero(),before,1e-9);
+ }finally{d.finish();}
+});
+test('una señal sin nada que ver no se amplía hasta los últimos dígitos del cálculo',()=>{
+ assert.equal(waveRange([0,1e-13,-1e-13]).voltsPerDiv,1);
+ const d=supply();try{d.iv.setCoupling(d.iv.traces[0],'ac');d.draw();assert.ok(d.iv.frame.ranges.A.voltsPerDiv>=1e-3);}finally{d.finish();}
+});
+test('cambiar el acople deja la escala elegida si la onda se sigue viendo, y si no vuelve al automático',()=>{
+ const d=supply();try{
+  const B=()=>d.iv.traces[1];d.iv.setVertical(B(),{scale:.01,center:5});d.draw();d.iv.setCoupling(B(),'ac');d.draw();assert.equal(d.iv.shown.B.auto,true);
+  d.iv.setVertical(B(),{scale:.01,center:0});d.draw();d.iv.setCoupling(B(),'dc');d.draw();assert.equal(d.iv.shown.B.auto,true);const {min,max}=d.iv.frame.ranges.B;assert.ok(min<4.98&&max>5.02);
+ }finally{d.finish();}
+ const e=rc();try{const B=()=>e.iv.traces[1];e.iv.setVertical(B(),{scale:2,center:1});e.draw();e.iv.setCoupling(B(),'ac');e.draw();assert.deepEqual(e.iv.positions.vertical.B,{unit:'V',scale:2,center:1,coupling:'ac'});}finally{e.finish();}
+});
+test('en vivo, acercarse a una onda con acople CA no la aplana',()=>{
+ const p=loadExample('rc'),id=t=>p.components.find(c=>c.type===t).id,step=(state,duration)=>simulate(p,{mode:'transient',duration,steps:200,...(state?{initialState:state}:{})});
+ let r=step(null,.04),trace=appendTrace(null,r,.2);const d=instrumentFixture(p,trace,{a:id('ac'),b:id('capacitor')});
+ try{
+  const show=span=>{const seen=viewTrace(trace,span);Object.assign(d.context,{result:seen,record:trace,liveMode:true,chips:true});d.draw();};d.iv.setVertical(d.iv.traces[0],{coupling:'ac'});show(.02);const level=d.iv.traces[0].level;assert.ok(Math.abs(level)<.1);
+  // A fast screen of a slow wave: what is seen is a piece of it, far from its mean.
+  let far=0;for(let i=0;i<12;i++){r=step(r.state,.0002);trace=appendTrace(trace,r,.0002*HISTORY);show(.0002);far=Math.max(far,Math.abs(d.iv.traces[0].values.at(-1)));}
+  assert.ok(far>1,String(far));assert.ok(Math.abs(d.iv.traces[0].level-level)<.4,String(d.iv.traces[0].level));
+ }finally{d.finish();}
+});
+test('la marca de una señal se puede tomar aunque un cursor pase por encima',()=>{
+ const d=rc();try{d.get('cursor-mode').value='both';d.draw();const m=d.iv.frame.marks[0],g=d.iv.frame.panels[0].g;d.iv.positions.level[0]=(m.y-g.top)/g.height;d.draw();assert.equal(d.iv.gripAt({x:m.x+4,y:m.y}).kind,'channel');assert.equal(d.iv.gripAt({x:m.x+300,y:m.y}).kind,'level');}finally{d.finish();}
+});
