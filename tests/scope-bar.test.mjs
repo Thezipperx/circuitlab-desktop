@@ -136,3 +136,7 @@ test('the choices of a signal fit under the top bar in a small window',()=>{
  for(const top of [360,403,430,475,617]){const e=opened(top);assert.equal(e.up,true);assert.ok(top-gap-e.height>=82,`bar at ${top}`);}
  const low=opened(283,82,560);assert.equal(low.up,false);assert.ok(283+32+3+low.height<=560);
 });
+test('the scale of a signal stays inside its button',()=>{
+ const css=readFileSync(new URL('../dist/shell.css',import.meta.url),'utf8');
+ assert.match(css,/\.scope-chip\[data-chip\]\{flex-wrap:wrap;align-content:flex-start;overflow:hidden\}/);
+});

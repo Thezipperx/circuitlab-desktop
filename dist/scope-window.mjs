@@ -52,8 +52,9 @@ export class ScopeWindow{
    // Instrument keyboard interactions must never delete a selected component.
    if(['Delete','Backspace'].includes(event.key)&&!event.target.matches('input,select,textarea'))event.stopPropagation();
   });
+  // Upwards it opens 38 px over its button, clear of the panel's own heading (.hud-popover in shell.css).
   for(const menu of this.element.querySelectorAll('.scope-menu'))menu.addEventListener('toggle',()=>{
-   if(!menu.open)return;const r=menu.getBoundingClientRect(),board=this.board.getBoundingClientRect(),below=board.top+board.height-r.bottom-10,above=r.top-board.top-10,need=Math.max(240,(menu.querySelector?.('.hud-popover')?.scrollHeight||0)+4),down=below>=need||below>=above;
+   if(!menu.open)return;const r=menu.getBoundingClientRect(),board=this.board.getBoundingClientRect(),below=board.top+board.height-r.bottom-10,above=r.top-board.top-43,need=Math.max(240,(menu.querySelector?.('.hud-popover')?.scrollHeight||0)+4),down=below>=need||below>=above;
    menu.style.setProperty('--scope-menu-top',down?'calc(100% + 5px)':'auto');menu.style.setProperty('--scope-menu-bottom',down?'auto':'calc(100% + 5px)');menu.style.setProperty('--scope-menu-max-height',Math.max(40,Math.max(down?below:above,0))+'px');
   });
   this.resize=()=>{this.state.rect=scopeWindowRect(this.state.rect,this.bounds());this.apply();};
