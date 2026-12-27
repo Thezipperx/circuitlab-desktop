@@ -63,7 +63,7 @@ En las mediciones de la primera edición de escritorio, el motor fue **1,17–1,
 
 Versión 0.36.2, en Linux x64 con Node.js 24.24 y ngspice 42:
 
-- **Pruebas:** 1385 en total; 1364 aprobadas, 0 fallas y 21 omitidas, que necesitan KiCad instalado. Incluyen comparaciones con ngspice. Resultado: [qa/VALIDACION-0.36.2.txt](qa/VALIDACION-0.36.2.txt).
+- **Pruebas:** 1386 en total; 1365 aprobadas, 0 fallas y 21 omitidas, que necesitan KiCad instalado. Incluyen comparaciones con ngspice. Resultado: [qa/VALIDACION-0.36.2.txt](qa/VALIDACION-0.36.2.txt).
 - **Comparación del motor con la 0.36.1:** 1113 de 1113 comparaciones exactas en los 371 ejemplos, con DC, transitorio y continuación. Resultado: [qa/COMPARACION-0.36.2.txt](qa/COMPARACION-0.36.2.txt).
 
 Registros de la primera edición de escritorio (0.16), que no describen la versión actual: [495 pruebas](qa/VALIDACION-desktop-final.txt), [327 comparaciones exactas con la 0.15.5 en los 109 ejemplos de entonces](qa/RENDIMIENTO.md) y [rendimiento](qa/PERFORMANCE-desktop.json).

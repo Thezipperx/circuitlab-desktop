@@ -75,7 +75,8 @@ export class ScopeBar{
   if(!name)return;
   const search=this.editor.querySelector('.scope-search');this.filter=search.value='';this.editor.dataset.channel=name;this.list();
   // Over the schematic if there is room there, so that the plot stays in sight while choosing.
-  const chip=this.chip(name),bar=this.toolbar.getBoundingClientRect(),limit=this.document.querySelector('.workbench').getBoundingClientRect(),above=bar.top-limit.top-10,below=limit.bottom-bar.bottom-10,up=above>=230||above>below;
+  // It rests 38 px over the bar, clear of the panel's own heading (.scope-editor.up in shell.css).
+  const chip=this.chip(name),bar=this.toolbar.getBoundingClientRect(),limit=this.document.querySelector('.workbench').getBoundingClientRect(),above=bar.top-limit.top-42,below=limit.bottom-bar.bottom-10,up=above>=230||above>below;
   this.editor.classList.toggle('up',up);this.editor.style.maxHeight=Math.max(150,Math.min(380,up?above:below))+'px';
   this.editor.style.left=Math.max(4,Math.min(bar.width-this.editor.offsetWidth-6,chip?.offsetLeft||0))+'px';
   search.focus({preventScroll:true});this.editor.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'});

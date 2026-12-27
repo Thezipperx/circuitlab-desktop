@@ -125,3 +125,14 @@ test('entre A y B solo cuentan A y B (issue 119)',()=>{
  for(const operation of ['sum','subtract','reverse']){const d=run(gone,operation);assert.equal(d.traces.find(t=>t.name==='C').available,false);assert.equal(d.compatible,true);assert.deepEqual(d.traces.at(-1).values,run(id('R1'),operation).traces.at(-1).values);}
  assert.equal(run(id('R1'),'sum',gone).incompatibility,'unavailable');
 });
+test('the choices of a signal fit under the top bar in a small window',()=>{
+ const css=readFileSync(new URL('../dist/shell.css',import.meta.url),'utf8'),gap=+/\.scope-editor\.up\{[^}]*bottom:calc\(100% \+ (\d+)px\)/.exec(css)[1];
+ const opened=(top,workTop=82,workBottom=680)=>{
+  const up={},field={value:'',focus(){}},box=(a,b)=>({getBoundingClientRect:()=>({top:a,bottom:b,width:732})});
+  const editor={hidden:true,dataset:{},style:{},offsetWidth:290,classList:{toggle:(n,on)=>{up[n]=on;}},querySelector:s=>s==='.scope-search'?field:null};
+  const bar=Object.assign(Object.create(ScopeBar.prototype),{editor,toolbar:box(top,top+32),chips:{querySelectorAll:()=>[],querySelector:()=>({offsetLeft:108})},list(){},document:{body:{classList:{toggle(){}}},querySelector:()=>box(workTop,workBottom)}});
+  bar.edit('B');return {up:up.up,height:parseFloat(editor.style.maxHeight)};
+ };
+ for(const top of [360,403,430,475,617]){const e=opened(top);assert.equal(e.up,true);assert.ok(top-gap-e.height>=82,`bar at ${top}`);}
+ const low=opened(283,82,560);assert.equal(low.up,false);assert.ok(283+32+3+low.height<=560);
+});

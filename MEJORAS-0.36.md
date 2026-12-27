@@ -11,6 +11,7 @@
 - **Única** ya no queda esperando un flanco que no puede llegar.
 - **En Normal,** no hay medidas hasta el primer disparo, y el estado ya no pasa por EN VIVO mientras espera.
 - **En FFT y XY,** la lectura se ve entera aunque la ventana sea chica. Los dos ejes de XY tienen las mismas divisiones.
+- **La lista de señales** entra completa en una ventana chica: el botón **Quitar** ya no queda tapado por la barra de arriba.
 
 **Archivos y Ajustes**
 
