@@ -12,7 +12,7 @@ const running=()=>Number(ps(`@(Get-Process 'CircuitLab Studio' -ErrorAction Sile
 const links=()=>[path.join(ps(`[Environment]::GetFolderPath('Desktop')`),'CircuitLab Studio.lnk'),path.join(process.env.APPDATA,'Microsoft/Windows/Start Menu/Programs/CircuitLab Studio.lnk')];
 const target=link=>ps(`(New-Object -ComObject WScript.Shell).CreateShortcut('${link}').TargetPath`);
 const profile=path.join(process.env.APPDATA,'CircuitLab Desktop');
-const wizard=(exe,name,...more)=>{const r=spawnSync('powershell',['-NoProfile','-ExecutionPolicy','Bypass','-File','qa/windows/asistente.ps1','-Exe',exe,'-Salida',path.resolve(out),'-Nombre',name,...more],{encoding:'utf8',timeout:300000});console.log(r.stdout+r.stderr);return r;};
+const wizard=(exe,name,...more)=>{const r=spawnSync('powershell',['-NoProfile','-ExecutionPolicy','Bypass','-File','qa/windows/asistente.ps1','-Exe',exe,'-Salida',path.resolve(out),'-Nombre',name,...more],{encoding:'utf8',timeout:120000});console.log(r.stdout+r.stderr);return r;};
 // ---- el programa instalado, por el protocolo de depuración ----
 async function open(exe){
  const child=spawn(exe,['--remote-debugging-port=9333'],{detached:true,stdio:'ignore'});let page;
