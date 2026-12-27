@@ -90,6 +90,12 @@ export function artMarkup(c){
  const art=c.art,turn=c.rotation||0;
  return `<g class="art">${art.shapes.map(shapeMarkup).join('')}${art.texts.map(t=>textMarkup(t,fieldText(c,t),turn,!!c.mirror)).join('')}</g>`;
 }
+/** A plain box for a part whose terminals are its own, half of them on each side, with the look of one brought from elsewhere. */
+export function boxArt(names){
+ const half=Math.ceil(names.length/2),rows=Math.max(half,1),top=-Math.floor(rows/2)*20-14,bottom=top+(rows-1)*20+28,shapes=[{d:`M-40 ${top}L40 ${top}L40 ${bottom}L-40 ${bottom}Z`,w:1.8,f:2}],texts=[{x:0,y:top-8,s:8,k:'ref'},{x:0,y:bottom+9,s:7,k:'value'}],pins=[];
+ names.forEach((name,i)=>{const side=i<half?-1:1,y=(i%half-Math.floor(rows/2))*20;pins.push([side*60,y]);shapes.push({d:`M${side*60} ${y}L${side*40} ${y}`,w:1.8});if(name)texts.push({x:side*36,y,s:6,t:name.slice(0,8),h:side<0?'l':'r'});});
+ return {shapes,texts,pins,box:[-60,top-16,120,bottom-top+32],tap:1};
+}
 export const artBounds=art=>({x:art.box[0],y:art.box[1],w:art.box[2],h:art.box[3]});
 
 // ---- pages --------------------------------------------------------------------------

@@ -9,6 +9,8 @@ import {modelDefinitions} from './model-definitions.mjs';
 import {partsFor,findPart,valueChanged,realInputs,lawInputs} from './parts.mjs';
 import {realParts,realPart} from './part-data.mjs';
 import {useAdvice} from './part-advice.mjs';
+import {ownElements,validateElements} from './array-devices.mjs';
+import {boxArt} from './art.mjs';
 import {boardSpecs} from './mcu-board.mjs';
 import {validateFirmwareData} from './firmware-data.mjs';
 import {compileProgram,firstProgram,languageOf,languagesOf} from './firmware-languages.mjs';
@@ -101,12 +103,20 @@ export function setFields(c,fields){
  }
  return next;
 }
+/** Gives a part the elements that it has inside, [kind, from, to, value], and the names of the terminals that they go between:
+ * a shunt with four of them is not the network of eight resistors of the library. */
+function setElements(c,elements,terminals){
+ if(!ownElements.has(c.type))throw Error(`no lleva elements. Los llevan: ${[...ownElements].join(', ')}.`);if(elements===undefined)throw Error('terminals va junto con elements.');
+ validateElements(elements);const count=Math.max(c.type==='digiso'?6:0,...elements.flatMap(e=>[e[1]+1,e[2]+1])),names=terminals??Array.from({length:count},(_,i)=>String(i+1));
+ if(!Array.isArray(names)||names.length<count||names.length>1024||names.some(n=>typeof n!=='string'||n.length>40))throw Error(`terminals debe ser la lista de los nombres de sus terminales, al menos ${count}.`);
+ return {...c,elements:elements.map(e=>e.slice()),padList:names.slice(),art:boxArt(names)};
+}
 /** A part as it is asked for, {ref, type, value, pins, …}, with the net of each terminal. */
 export function makePart(spec,existing=[]){
  if(!spec||typeof spec!=='object')throw Error('cada parte es un objeto {ref, type, value, pins}.');
- const {ref,type,pins:asked=spec.nets,nets:_nets,at,x=at?.[0],y=at?.[1],rotation,mirror,sheet,marked,...fields}=spec,c=makeComponent(partType(type),0,0,existing);
+ const {ref,type,pins:asked=spec.nets,nets:_nets,at,x=at?.[0],y=at?.[1],rotation,mirror,sheet,marked,elements,terminals,...fields}=spec,c=makeComponent(partType(type),0,0,existing);
  if(ref!==undefined){validateProperty(c,'ref',ref);if(existing.some(o=>o.ref===ref))throw Error('esa referencia ya está en uso.');c.ref=ref;}
- const made=setFields(c,fields),names=terminalNames(made),nets=names.map(()=>'');
+ const set=setFields(c,fields),made=elements===undefined&&terminals===undefined?set:setElements(set,elements,terminals),names=terminalNames(made),nets=names.map(()=>'');
  if(marked!==undefined)made.part=String(marked).slice(0,40);
  if(mirror!==undefined&&typeof mirror!=='boolean')throw Error('mirror debe ser true o false.');
  if(asked!==undefined&&(asked===null||typeof asked!=='object'))throw Error('pins debe ser una lista de redes, como ["IN","GND"], o un objeto {terminal: red}.');
@@ -179,6 +189,7 @@ export function describeParts(project,refs,{programs=false}={}){
    for(const key of new Set([...editable(sample),...editable(c)]))if(key!=='value'){const now=c[key]??defaults(c)[key];if(now!==undefined&&now!==(sample[key]??defaults(c)[key]))out[key]=now;}
    const usual={...ratingDefaults(c.type),...sample.ratings},own=Object.entries({...ratingDefaults(c.type),...c.ratings}).filter(([k,v])=>k in usual&&v!==usual[k]);if(own.length)out.ratings=Object.fromEntries(own);
   }
+  if(c.elements&&ownElements.has(c.type)){out.elements=c.elements.map(e=>e.slice());if(c.padList?.length)out.terminals=c.padList.slice();}
   if(boardSpecs[c.type]&&(programs||long(c)<=SHORT)){if(c.language)out.language=c.language;if(c.firmware&&c.firmware!==sample.firmware)out.firmware=c.firmware;if(c.libraries?.length)out.libraries=c.libraries;if(c.serialInput)out.serialInput=c.serialInput;}
   const keyOf=(n,i)=>c.type==='kicadpart'?c.pinList?.[i]||String(i+1):terminalKey(c,i,top.cp[c.id]);
   if(own.length<=3&&new Set(own).size===own.length&&nets.every(Boolean))out.pins=nets;else{out.pins={};own.forEach((n,i)=>{if(nets[i])out.pins[keyOf(n,i)]??=nets[i];});}

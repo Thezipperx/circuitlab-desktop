@@ -165,6 +165,28 @@ function libraryName(id){
  const at=id.indexOf(':'),lib=at<0?'':id.slice(0,at),name=id.slice(at+1),m=/^(.+?)-((?:Device|device|Simulation_SPICE|pspice|LED|Diode|Switch|Timer|Relay|Comparator|74xx|4xxx|Transistor|Amplifier|Regulator|Reference|Connector|Triac|Isolator|Driver|Sensor|MCU|Jumper|Motor)\w*)(?:-rescue)?$/.exec(name);
  return m?[m[2],m[1]]:[lib,name];
 }
+// The libraries that come with KiCad whose name says something of what is in them.
+const STOCK=new Set(('4xxx 4xxx_IEEE 74xGxx 74xx 74xx_IEEE Amplifier_Audio Amplifier_Buffer Amplifier_Current Amplifier_Difference Amplifier_Instrumentation Amplifier_Operational Amplifier_Video Analog Analog_ADC Analog_DAC Analog_Switch Audio Auxiliary_Items '
+ +'Battery_Management Buffer Comparator Connector Connector_Audio Connector_Generic Connector_Generic_MountingPin Connector_Generic_Shielded Converter_ACDC Converter_DCDC Converter_DCDC_Isolated Device Diode Diode_Bridge Diode_Laser Display_Character Display_Graphic '
+ +'Driver Driver_Display Driver_FET Driver_LED Driver_Motor Filter Graphic Interface Interface_CAN_LIN Interface_CurrentLoop Interface_Expansion Interface_LineDriver Interface_UART Interface_USB Isolator Isolator_Analog Jumper LED Logic_LevelTranslator Logic_Programmable '
+ +'MCU_Espressif MCU_Microchip_ATmega MCU_Microchip_ATtiny MCU_Module MCU_RaspberryPi Mechanical Memory_EEPROM Memory_EPROM Memory_Flash Memory_NVRAM Memory_RAM Memory_ROM Motor Oscillator Potentiometer_Digital Power_Management Power_Protection Power_Supervisor '
+ +'Reference_Current Reference_Voltage Regulator_Controller Regulator_Current Regulator_Linear Regulator_SwitchedCapacitor Regulator_Switching Relay Relay_SolidState Sensor Sensor_Audio Sensor_Current Sensor_Distance Sensor_Energy Sensor_Gas Sensor_Humidity Sensor_Magnetic Sensor_Motion Sensor_Optical Sensor_Pressure Sensor_Proximity Sensor_Temperature Sensor_Touch Sensor_Voltage '
+ +'Simulation_SPICE Switch Timer Timer_PLL Timer_RTC Transformer Transistor_Array Transistor_BJT Transistor_FET Transistor_FET_Other Transistor_IGBT Transistor_Power_Module Triac_Thyristor Valve').split(' '));
+/** Whoever gathers the symbols of a project in a library of its own keeps where each one came from in its name:
+ * "Mine:Amplifier_Operational_OP07" is "Amplifier_Operational:OP07". Returns the library and the name, or null. */
+function gatheredName(lib,name){
+ if(STOCK.has(lib))return null;
+ for(let at=name.length-1;at>0;at--)if(/[_\-.]/.test(name[at])&&at<name.length-1&&STOCK.has(name.slice(0,at)))return [name.slice(0,at),name.slice(at+1)];
+ return null;
+}
+// KiCad itself has symbols called "Transformer_1P_1S", "Relay_SPDT" or "LED_RGB": there the first word is part of the name.
+const OWN_WORD=new Set(['Connector','Jumper','LED','Motor','Relay','Transformer']);
+/** What a symbol is, also when the name of its library is inside its own. */
+function recognizeNamed(d,unit,end){
+ const origin=gatheredName(d.lib,d.name);if(!origin)return recognize(d,unit,end);
+ const [lib,name]=origin,moved=()=>recognize({...d,lib,name},unit,end);
+ return OWN_WORD.has(lib)&&!name.startsWith(lib)?recognize(d,unit,end)||moved():moved();
+}
 const pointOf=q=>q.symbol.prefix+key(q.wx,q.wy);
 /** Symbols and the parts they are of. The units of a part share its reference; a symbol with no number yet, or with one that
  * is taken, is a part of its own: two of them must never pass for one. */
@@ -197,7 +219,7 @@ function recognizeParts(pages,nets,notes,end){
  for(const page of pages)for(const s of page.symbols){
   const d=s.device;
   if(!d)continue;
-  const model=recognize(d,{unit:s.unit,pins:s.pins.slice().sort(visibleFirst)},end);
+  const model=recognizeNamed(d,{unit:s.unit,pins:s.pins.slice().sort(visibleFirst)},end);
   if(!model)continue;
   models.set(s,model);
   if(!model.type)continue;

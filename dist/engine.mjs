@@ -319,6 +319,18 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  // there in short steps instead.
  const walk=()=>{for(const step of [2,.25]){restart();stride=step;try{if(newton())return true;}finally{stride=Infinity;}}return false;};
  const stepping=()=>{for(let g=1e-2;g>=1e-13;g/=10){gmin=g;const ok=newton();if(!ok)break;}gmin=0;if(newton())return true;if(walk())return true;if(!flat.dc)return false;restart();for(let k=1;k<=20;k++){flat.scale=k/20;const from=x.slice();if(newton())continue;x=from;stride=.25;const ok=newton();stride=Infinity;if(!ok){flat.scale=1;return false;}}flat.scale=1;return true;};
+ // The operating point of a circuit with several loops may need a finer way than one of a tenth at a time: each part of it
+ // that fails goes back to the last solution and is walked in shorter steps. Only for what nothing above has solved.
+ const descend=()=>{
+  const stuck=restless;restart();gmin=1e-2;let good=null,last=gmin,ratio=10;
+  for(let tries=0;tries<150;tries++){
+   let ok=false;try{ok=newton();}catch(error){if(!(error instanceof SingularMatrixError))throw error;}
+   if(ok){if(gmin===0)return true;good=x.slice();last=gmin;if(tries)ratio=Math.min(10,ratio**1.5);}
+   else{ratio=ratio**.25;if(!good||ratio<1.0005)break;}
+   x=flat.room();x.set(good);flat.forgetJunctions();gmin=last/ratio;if(gmin<1e-13)gmin=0;
+  }
+  restless=stuck;return false;
+ };
  // An island behind blocked junctions is held by leakages smaller than the rounding of its own
  // branches. One picofarad per node, only in the steps that need it, gives it a definite voltage.
  const held=()=>{if(flat.dc)return false;restart();flat.stray=1e-12/dt;try{return strayWorks=newton()||walk();}finally{flat.stray=0;}};
@@ -330,7 +342,8 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
   dt=physicalDt;if(!dc&&noises.length)expose(time);const restarted=restartIntegration;if(!dc&&sourceEdge(lastSourceTime,time))restartIntegration=true;
   flat.begin(time,dc,dt,restartIntegration);x=flat.room();x.set(previous);runaway=null;flat.sample=null;flat.hold=!dc&&hasSampled;
   for(let phase=flat.hold?0:1;phase<2;phase++){
-   let converged=guess();if(!converged){restart();try{converged=stepping();}finally{gmin=0;flat.scale=1;}}
+   let converged=guess();if(!converged){restart();let lost=null;try{converged=stepping();}catch(error){if(!dc||!(error instanceof SingularMatrixError))throw error;lost=error;}finally{gmin=0;flat.scale=1;}
+    if(!converged&&dc)try{converged=descend();}finally{gmin=0;}if(!converged&&lost)throw lost;}
    if(!converged)converged=held();
    if(!converged){if(runaway)throw runaway;const near=restless<0?[]:cs.filter(c=>top.cp[c.id].includes(restless)),out=Error('El circuito no converge. Revisá realimentaciones y modelos no lineales; reducí el paso temporal.'+(near.length?' Ocurrió '+(dc?'':'en t = '+format(time,'s')+', ')+'cerca de '+near.slice(0,4).map(c=>c.ref).join(', ')+'.':''));out.components=near.map(c=>c.id);throw out;}
    if(flat.hold)flat.freeze(x);
