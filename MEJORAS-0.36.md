@@ -5,7 +5,8 @@
 **Raspberry Pi Pico en C, con su SDK**
 
 - **En Código, Lenguaje: C.** Se escribe `main()` con las bibliotecas `pico/stdlib.h` y `hardware/…`: GPIO con interrupciones, PWM, conversor, I²C, SPI, puerto serie, temporizadores y relojes.
-- **PIO:** los programas van en una pestaña `.pio`, con las instrucciones y las directivas de pioasm, y corren ciclo por ciclo.
+- **PIO:** los programas van en un archivo `.pio`, con las instrucciones y las directivas de pioasm, y corren ciclo por ciclo. Se importa y se edita en **Bibliotecas**, al lado del programa.
+- **Las bibliotecas** `.h` y `.pio` se pueden ver y editar en la ventana de Código. Antes había que cambiarlas afuera e importarlas otra vez.
 - **DMA:** canales encadenados, al ritmo del PIO, del PWM o de los temporizadores, y entre memorias.
 - **Sin simular:** el segundo núcleo, la radio de la Pico W, y el DMA con el conversor, el I²C, el SPI o el puerto serie.
 
