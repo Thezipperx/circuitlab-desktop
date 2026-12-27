@@ -305,7 +305,7 @@ export function recognize(device,unit,end=.02){
   if(a)return match('limitswitch',[c,a,b],{value:/BRIDGED23/.test(name)?1:0});
  }
  if(!/LATCHING|BISTABLE/.test(said)&&(lib==='Relay'||/^RELAY/.test(name)||/^(G5|G2R|SRD|SANYOU|JQC|HF)/.test(name))){
-  const contacts=numbered('A1','A2','11','12','14')||(/^RELAY_SPST-?NO|SPST/.test(name)&&numbered('A1','A2','13','14')?['A1','A2','13',null,'14']:null)||(/SANYOU_SRD|SRD|^G5LE|^G5L-1$/.test(name)&&/FORM_C|G5LE/.test(name)?numbered('2','5','1','4','3'):null);
+  const contacts=!has('21',own)&&numbered('A1','A2','11','12','14')||(/^RELAY_SPST-?NO|SPST/.test(name)&&numbered('A1','A2','13','14')?['A1','A2','13',null,'14']:null)||(/SANYOU_SRD|SRD|^G5LE|^G5L-1$/.test(name)&&/FORM_C|G5LE/.test(name)?numbered('2','5','1','4','3'):null);
   if(contacts){
    const m=/(\d+)\s*V/.exec(value)||/DC\s?(\d+)/.exec(value)||/-0?(05|06|09|12|24|48)(?:-|$)/.exec(value)||/(\d+)V/.exec(name),coil=m?Number(m[1]):null;
    return match('relay',contacts,coil?{value:coil}:{},{generic:!coil});
