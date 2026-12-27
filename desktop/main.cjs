@@ -267,14 +267,20 @@ function installIPC() {
     await atomicWrite(target, content);
     return { path: target, name: path.basename(target) };
   }));
-  // With a boolean it changes what is wanted, from the next start on; `active` is how this window was opened.
-  handle('circuitlab:hardware-acceleration', async value => {
-    if (typeof value === 'boolean') {
-      const next = { ...preferences, hardwareAcceleration: value };
-      await atomicWrite(preferencesPath, JSON.stringify(next));
-      preferences = next;
-    }
-    return { wanted: accelerationWanted(), active: accelerationActive };
+  // With a boolean it changes what is wanted, from the next start on; `active` is how this window was opened. Each choice waits
+  // for the one before to be written, so that the last one is what stays.
+  let choices = Promise.resolve();
+  handle('circuitlab:hardware-acceleration', value => {
+    const answer = choices.then(async () => {
+      if (typeof value === 'boolean') {
+        const next = { ...preferences, hardwareAcceleration: value };
+        await atomicWrite(preferencesPath, JSON.stringify(next));
+        preferences = next;
+      }
+      return { wanted: accelerationWanted(), active: accelerationActive };
+    });
+    choices = answer.catch(() => {});
+    return answer;
   });
   handle('circuitlab:assistant-setup', assistantSetup);
   handle('circuitlab:assistant-allow', async allowed => {

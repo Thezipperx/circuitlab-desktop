@@ -62,10 +62,12 @@ export function levelOf(text){
  const m=/^\s*(?:dc\s*=?\s*)?([-+]?)\s*(\d[\d.,]*|[.,]\d+)(.*)$/is.exec(String(text??'')),digits=m&&amount(m[2]);
  return digits?spiceNumber(m[1]+digits+m[3].replace(/^\s+(?=(?:meg|[tgkmunpf])?[va]?(?:$|\s))/i,''),false):null;
 }
+// A unit may be apart from its number: "5 V", "10 kHz".
+const UNIT_APART=/^([+-]?[\d.]+(?:e[+-]?\d+)?)\s+(?=(?:(?:meg|[tgkmunpf])?(?:v|a|hz|s|Ω|\u2126|ohms?|h|w)|meg|mil|[tgkmunp]|%|°|deg|rad)$)/i;
 // SPICE reads M as milli; KiCad's own fields read it as mega. With `whole`, what follows the number has to be its unit: of anything else it
 // is not known how much it is.
 export function spiceNumber(text,spice=true,whole=false){
- const said=String(text??'').trim().replace(/[µμ]/g,'u'),m=/^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(meg|mil|[tgkmunpf])?(.*)$/is.exec(whole?said.replace(/\d[\d.,]*|[.,]\d+/,digits=>amount(digits)??digits):said);
+ const said=String(text??'').trim().replace(/[µμ]/g,'u'),m=/^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(meg|mil|[tgkmunpf])?(.*)$/is.exec(whole?said.replace(/\d[\d.,]*|[.,]\d+/,digits=>amount(digits)??digits).replace(UNIT_APART,'$1'):said);
  if(!m||whole&&!/^[a-zΩ°%]*$/i.test(m[3]))return null;
  const suffix=m[2]||'',lower=suffix.toLowerCase();
  if(!spice&&suffix==='M')return Number(m[1])*1e6;

@@ -55,10 +55,10 @@ export function fromTheLeft(text){
 export const plainFormula=text=>fromTheLeft(bare(text).toLowerCase().replace(LITERAL,(_,digits,prefix)=>String(scaled(digits,prefix))));
 const namesIn=formula=>[...new Set([...formula.matchAll(/[a-z_]\w*(?!\w|\s*\()/g)].map(m=>m[0]).filter(name=>!/^\d/.test(name)))];
 
-const block=(outer,nodes=[])=>({outer,nodes,lines:[],params:new Map(),models:new Map(),subckts:new Map()});
+const block=(outer,nodes=[])=>({outer,nodes,lines:[],starts:[],params:new Map(),models:new Map(),subckts:new Map()});
 const LIMIT=5000;
 
-/** {title, elements, skipped, notes, commands}. Each element knows its name, its words and how to read them where it is.
+/** {title, elements, skipped, notes, commands, starts}. `starts` are the voltages of .ic, each one with the net that it is about. Each element knows its name, its words and how to read them where it is.
  * The subcircuits named in `whole` are not opened: they come as elements X. */
 export function readDeck(text,{whole=[]}={}){
  const {title,lines}=logicalLines(text),main=block(null),globals=new Set(),commands=[],skipped=[],notes=[],note=said=>{if(!notes.includes(said))notes.push(said);};
@@ -78,6 +78,8 @@ export function readDeck(text,{whole=[]}={}){
   else if(word==='.global')for(const name of wordsOf(rest))globals.add(String(name).toLowerCase());
   else if(['.include','.inc','.lib'].includes(word))note(`No se leyó el archivo que pide «${line.slice(0,80)}». Pegá su contenido dentro de la netlist.`);
   else if(word==='.func')note(`No se importó la función «${rest.slice(0,60)}».`);
+  // What a net starts with, said inside of a subcircuit, is about the net of that name there, in each of its copies.
+  else if(word==='.ic')for(const [,node,value]of rest.matchAll(/v\s*\(\s*([^\s()]+)\s*\)\s*=\s*(\{[^{}]*\}|'[^']*'|"[^"]*"|[^\s,]+)/gi))here.starts.push([node,value]);
   else if(word[0]==='.')commands.push({name:word.slice(1),words:wordsOf(rest),text:rest});
   else here.lines.push(line);
  }
@@ -112,7 +114,7 @@ export function readDeck(text,{whole=[]}={}){
 
  // ---- the circuit, with its subcircuits opened ----
  // Inside, the key of a net or of an element is its path, x1.m, as SPICE calls it: no name of the outside is written like that.
- const elements=[],shown=new Map(),within=new Set(),seen=(key,name)=>{if(!shown.has(key))shown.set(key,name);return key;};
+ const elements=[],starts=[],shown=new Map(),within=new Set(),seen=(key,name)=>{if(!shown.has(key))shown.set(key,name);return key;};
  // Several copies of a subcircuit side by side are as many of each part that has a current of its own.
  const COPIED='RCLDQMJIGFB';
  function open(scope,prefix,path,ports,depth,copies=1,given=0){
@@ -129,7 +131,8 @@ export function readDeck(text,{whole=[]}={}){
    if(depth>=20)throw Error(`El subcircuito ${wanted} se incluye a sí mismo.`);
    try{open(scopeOf(at.found,at.scope,new Map([...pairs].map(([key,value])=>[key,number(value,scope)]))),ref+'_',path+name.toLowerCase()+'.',new Map(at.found.nodes.map((node,i)=>[node.toLowerCase(),net(list[i])])),depth+1,...(pairs.has('m')&&!at.found.params.has('m')?[copies*number(pairs.get('m'),scope),given+1]:[copies,given]));}catch(error){if(/demasiado|a sí mismo/.test(error.message))throw error;skipped.push(ref);note(`${ref}: ${error.message}`);}
   }
+  for(const [node,value]of scope.block.starts)try{starts.push({name:prefix+node,key:net(node),volts:number(value,scope)});}catch(error){note(`No se pudo leer con qué empieza V(${prefix+node}): ${error.message}`);}
  }
  const top=scopeOf(main,null);open(top,'','',new Map(),0);
- return {title,elements,skipped,notes,commands,library:[...main.subckts.keys()],netText:key=>shown.get(key)??key,inside:key=>within.has(key),number:word=>number(word,top)};
+ return {title,elements,skipped,notes,commands,starts,library:[...main.subckts.keys()],netText:key=>shown.get(key)??key,inside:key=>within.has(key),number:word=>number(word,top)};
 }

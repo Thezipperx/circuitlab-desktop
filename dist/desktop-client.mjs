@@ -46,7 +46,9 @@ export class DesktopSession {
    if(!result)return false;
    // Another circuit may have taken its place while it was being written: that one is still without its file, or with its own.
    Object.assign(record,{file:result,baseline:mark});if(record!==this.record){this.notify(`«${name}» se guardó en ${result.name}.`);return true;}
-   this.changed();this.notify('Proyecto guardado en '+result.name);return true;
+   // While it was being written the history may have gone to another circuit and come back, and with it the file that this one had: the
+   // window has to be told again which is its own.
+   this.dirty=!this.saved();this.update(result.path?{path:result.path}:{});this.notify('Proyecto guardado en '+result.name);return true;
   }catch(error){this.notify('No se pudo guardar: '+error.message);return false;}
   finally{this.busy=false;}
  }

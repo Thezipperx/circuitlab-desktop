@@ -136,7 +136,7 @@ export class FlatCircuit{
     case RESISTANCE:conduct(p,n,1/part.resistance,this.exposed.has(part)?CABLE:FIXED,index,part);break;
     case DIVIDER:conduct(p,z,1/(c.value*share(c)));conduct(z,n,1/(c.value*(1-share(c))));break;
     case SWITCH:conduct(p,n,c.value?1000:1e-12);break;
-    case CAPACITY:if(!dc)conduct(p,n,0,CAPACITOR,charge[index],part);else if(part.held!==null){conduct(p,n,HOLD);ops.at(-1).j=-HOLD*part.held;}break;
+    case CAPACITY:if(!dc)conduct(p,n,0,CAPACITOR,charge[index],part);else if(part.held!==null){conduct(p,n,HOLD);ops.at(-1).j=-HOLD*part.held;if(part.level!==null&&n!==ground){conduct(n,ground,HOLD);ops.at(-1).j=-HOLD*part.level;}}break;
     case WINDING:if(dc)conduct(p,n,part.winding?1/part.winding:1e6);else if(part.core)plain(CORE);else conduct(p,n,0,COIL,charge[index],part);break;
     case SOURCE:plain(CURRENT);break;
     case RECTIFIER:plain(DIODE);break;

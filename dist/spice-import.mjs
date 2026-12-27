@@ -176,7 +176,7 @@ export function importNetlist(text,name='Netlist importada'){
  const labels=new Map([['0','GND']]),busy=new Set(['gnd','tierra','masa']),keys=[...new Set(items.flatMap(i=>i.keys))].filter(key=>key!=='0'),said=key=>made.get(key)??deck.netText(key);
  for(const exact of [true,false])for(const key of exact?[...keys].sort((a,b)=>deck.inside(a)-deck.inside(b)):keys){const name_=said(key);if(labels.has(key)||exact!==(LABEL.test(name_)&&!busy.has(name_.toLowerCase())&&!made.has(key)))continue;const label=exact?name_:unique(name_.replace(/[^\p{L}\p{N}_+\-.]/gu,'_')||'N',24,s=>busy.has(s.toLowerCase()));labels.set(key,label);busy.add(label.toLowerCase());}
  for(const item of items)item.nets=item.keys.map(key=>labels.get(key));
- initial(commands.filter(c=>c.name==='ic'),deck,items,note,simulation.initialConditions==='zero');
+ initial(deck.starts,items,note,simulation.initialConditions==='zero');
 
  const drawn=drawParts(items,{terminalName:(c,i)=>terminalNames(c)[i]}),components=[...items.map(i=>i.c),...drawn.components];
  if(!components.some(c=>c.type==='ground')){const c=makeComponent('ground',-100,100,components);components.push(c);}
@@ -203,11 +203,13 @@ export function timesOf(commands,deck,note){
 }
 /** .ic V(node)=value: what the capacitors have between those nodes when it starts. With UIC the circuit starts from there, and a
  * capacitor with its own IC keeps it; without it the rest settles around them first, and only then they are let go. */
-function initial(commands,deck,items,note,uic){
- const given=new Map([['0',0]]),asked=[];for(const {text}of commands)for(const [,node,value]of text.matchAll(/v\s*\(\s*([^\s()]+)\s*\)\s*=\s*(\S+)/gi))try{const key=node.toLowerCase();given.set(key,deck.number(value));asked.push([node,key]);}catch{}
+function initial(starts,items,note,uic){
+ const asked=starts.filter(({key})=>key!=='0'),given=new Map([['0',0],...asked.map(({key,volts})=>[key,volts])]);
  const done=new Set();for(const {c,keys,charged}of asked.length?items:[]){
   if(c.type!=='capacitor')continue;const [p,n]=keys,known=keys.slice(0,2).filter(key=>key!=='0'&&given.has(key));if(!known.length||!uic&&!(given.has(p)&&given.has(n)))continue;
   for(const key of known)done.add(key);if(uic&&charged)continue;c.ic=(given.get(p)??0)-(given.get(n)??0);if(!uic)c.icHeld=1;
+  // Between two nets the difference does not say where each one is.
+  if(!uic&&p!=='0'&&n!=='0')c.icLevel=given.get(n);
  }
- for(const [node,key]of asked)if(!done.has(key))note(`No se pudo fijar V(${node}) al empezar: no hay un capacitor entre ese nodo y GND.`);
+ for(const {name,key}of asked)if(!done.has(key))note(`No se pudo fijar V(${name}) al empezar: no hay un capacitor entre ese nodo y GND.`);
 }

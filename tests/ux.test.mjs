@@ -88,7 +88,8 @@ test('Captura usa valores confirmados mientras se edita un ajuste inválido',()=
 test('CSV de canales usa las mismas identidades y muestras que las curvas, incluidas operaciones',()=>{
  const p=loadExample('component-diode'),result=simulate(p,{mode:'transient',duration:.02,steps:40,faults:false}),d=p.components.find(c=>c.type==='diode'),r=p.components.find(c=>c.type==='resistor'),choice=signalChoice(voltage(terminal(r,0)));
  const values={'channel-a':d.id,'channel-b':choice,'quantity-a':'voltage','quantity-b':'voltage','scope-math':'subtract'},downloads=[];
- const ctx=vm.createContext({project:p,result,scopeTraces,scopeChannels,$:id=>({value:values[id]}),download:(...args)=>downloads.push(args),toast:()=>assert.fail('Unexpected toast')});
+ const $=id=>({value:values[id]}),instrument={seen:({project,result})=>scopeTraces(result.series,scopeChannels($),values['scope-math'],{project,result}).traces};
+ const ctx=vm.createContext({project:p,result,instrument,$,download:(...args)=>downloads.push(args),toast:()=>assert.fail('Unexpected toast')});
  const source=readFileSync(new URL('../dist/app.mjs',import.meta.url),'utf8').split(/\r?\n/).find(l=>l.startsWith('function csvChannels()'));
  vm.runInContext(source+';csvChannels();',ctx);assert.equal(downloads.length,1);
  const [header,...rows]=downloads[0][0].split('\n');assert.match(header,/V\(D1\.1, D1\.2\)/);assert.match(header,/V\(R1\.1, GND\)/);assert.match(header,/A−B/);
