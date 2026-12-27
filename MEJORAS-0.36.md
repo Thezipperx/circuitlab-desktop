@@ -26,6 +26,10 @@
 - **Las acciones se marcan sobre la onda,** y al acercarte ese tramo se vuelve a calcular con más detalle. Se guardan con el proyecto.
 - **Un asistente** las pide con `simulation.run` y `actions`.
 
+**Más rápido**
+
+- **Un circuito con una fuente aislada** ya no repite cada cuenta decenas de veces. Lo que está detrás de la aislación cuelga del resto por corrientes de picoamperes, y el redondeo de sus amperes no lo dejaba quedarse quieto. Ahora su corriente total se suma aparte, sin ese redondeo. La fuente de 30 V y 5 A completa, con su Pico, calcula 34 ms en 8 s en vez de 55 s, y su resultado difiere en microvoltios del que da con la masa unida a tierra; antes difería en 3 mV.
+
 **KiCad**
 
 - **Los símbolos propios** de una toma de red, una fuente cerrada (LRS, HLK), un módulo reductor, una OLED, un encoder, un fusible o un interruptor se reconocen por sus terminales y por lo que dicen.

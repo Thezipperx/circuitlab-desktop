@@ -280,6 +280,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  };
  // Newton's method from the approximation `x`. `restless` is the node that moved the most in a run that failed.
  let x=flat.room(),stride=Infinity,runaway=null,gshunt=0,gmin=0,strayWorks=false,strayRun=0,restless=-1;
+ let spare=new Float64Array(parts.length).fill(NaN),other=spare.slice();
  const iterate=()=>{
   const attempts=stride<Infinity?Math.max(maxIterations,400):maxIterations;let older=null,trial=null,tries=0,quiet=false;flat.shunt=gshunt+gmin;
   for(let iter=0;iter<attempts;iter++){
@@ -287,9 +288,9 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
    // When a bridge commutates, a diode that has to give way drags the gate drives with it. After a
    // few plain iterations, settle first which diodes conduct, with everything else in its place.
    if(iter>=5&&tries<8&&plainDiodes.length){
-    const fresh=new Float64Array(parts.length).fill(NaN);let flips=false;
+    const fresh=spare;let flips=false;
     for(const {index,ix:[p,n]}of plainDiodes){const was=trial===null?x[p]-x[n]:trial[index],now=next[p]-next[n];fresh[index]=now;if(was>.3!==now>.3&&Math.abs(now-was)>1)flips=true;}
-    if(flips){trial=fresh;tries++;continue;}
+    if(flips){trial=fresh;[spare,other]=[other,spare];tries++;continue;}
    }
    // A solution found with trial voltages still has to repeat itself with its own.
    if(trial!==null)limited=true;trial=null;tries=0;
@@ -306,7 +307,8 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
    // row at that level mean that there is nothing left to correct.
    if(delta<1e-4){let largest=0;for(let i=0;i<size;i++){const v=Math.abs(x[i]);if(v>largest)largest=v;}if(delta<2e-8*largest){if(quiet)return true;quiet=true;}else quiet=false;}else quiet=false;
    // The gain inside a chip multiplies that noise. After thirty rounds it does not get any smaller.
-   if(iter>=30&&delta<2e-5)return true;
+   // A part that floats behind an isolated supply does not either, but there it has a cure.
+   if(iter>=30&&delta<2e-5){if(flat.islands===null&&flat.isolate())continue;return true;}
   }
   return false;
  };
@@ -336,7 +338,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  // branches. One picofarad per node, only in the steps that need it, gives it a definite voltage.
  const held=()=>{if(flat.dc)return false;restart();flat.stray=1e-12/dt;try{return strayWorks=newton()||walk();}finally{flat.stray=0;}};
  // The island stays afloat for a while: the next steps go straight to what worked.
- const guess=()=>{if(strayRun>0){strayRun--;if(held())return true;restart();}if(guarded())return true;if(!strayWorks||!held())return false;strayRun=30;return true;};
+ const guess=()=>{if(strayRun>0){strayRun--;if(held())return true;restart();}if(guarded())return true;if(flat.islands===null&&flat.isolate()){restart();if(guarded())return true;}if(!strayWorks||!held())return false;strayRun=30;return true;};
  // Solves the circuit at `time`, a step of `physicalDt` after the last accepted one, and accepts it. If the
  // step goes past a threshold it leaves everything as it was and returns the instant where it has to end.
  const run=(time,dc,physicalDt=outputDt)=>{
