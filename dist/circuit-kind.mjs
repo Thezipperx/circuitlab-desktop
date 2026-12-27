@@ -35,7 +35,7 @@ export function bootstrap(graph,d){
 }
 function rectifiers(project,graph,m,out,used){
  const diodes=project.components.filter(c=>['diode','schottky'].includes(c.type)&&!used.has(c.id)&&(m.has(c.id)||!m.size)),node=d=>graph.of(d),slow=d=>!fast(m.get(d.id)?.currentRhythm.frequency||0);
- const sources=project.components.filter(c=>['ac','funcgen','threephase'].includes(c.type)),fed=new Set(sources.flatMap(s=>graph.of(s).flatMap(n=>n===-1?[]:[...reach(graph,n,passing)].filter(x=>x!==-1))));
+ const sources=project.components.filter(c=>['ac','funcgen','threephase','mains'].includes(c.type)),fed=new Set(sources.flatMap(s=>graph.of(s).flatMap(n=>n===-1?[]:[...reach(graph,n,passing)].filter(x=>x!==-1))));
  const filter=(plus,minus)=>graph.between(plus,minus,c=>['capacitor','electrolytic'].includes(c.type)&&c.value>=1e-6);
  for(const c of project.components)if(c.type==='bridge'){const [,p,,n]=graph.of(c),caps=filter(p,n);out.push({kind:'bridge',name:'Rectificador de onda completa con puente'+(caps.length?' y filtro':''),parts:[c,...caps],low:true});used.add(c.id);}
  // Legs: the diodes that end in the same positive node, and those that start in the same negative one.
@@ -125,7 +125,7 @@ function converters(project,graph,m,out,used,s){
  }
 }
 function thyristors(project,graph,m,out,used){
- for(const c of project.components)if(['triac','scr'].includes(c.type)&&(m.has(c.id)||!m.size)){out.push({kind:'phase',name:graph.at(graph.of(c)[2]).some(q=>q.c.type==='diac')?'Atenuador (dimmer) con triac y diac':c.type==='triac'?'Control de potencia en alterna con triac':project.components.some(q=>q.type==='ac'||q.type==='threephase')?'Rectificador controlado con SCR':'Llave con SCR',parts:[c,...graph.at(graph.of(c)[2]).map(q=>q.c).filter(q=>q.type==='diac')],low:true});used.add(c.id);}
+ for(const c of project.components)if(['triac','scr'].includes(c.type)&&(m.has(c.id)||!m.size)){out.push({kind:'phase',name:graph.at(graph.of(c)[2]).some(q=>q.c.type==='diac')?'Atenuador (dimmer) con triac y diac':c.type==='triac'?'Control de potencia en alterna con triac':project.components.some(q=>['ac','threephase','mains'].includes(q.type))?'Rectificador controlado con SCR':'Llave con SCR',parts:[c,...graph.at(graph.of(c)[2]).map(q=>q.c).filter(q=>q.type==='diac')],low:true});used.add(c.id);}
 }
 // Pairs of transistors with a job of their own: mirrors, differential pairs and complementary outputs.
 function pairs(project,graph,m,out,used,modes){

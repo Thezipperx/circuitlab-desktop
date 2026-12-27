@@ -13,7 +13,8 @@ import {buildPower} from './power-devices.mjs';
 import {buildCoupled} from './coupled-devices.mjs';
 import {buildController} from './converter-control.mjs';
 import {buildBus} from './bus-devices.mjs';
-const families=[buildElectromechanical,buildAnalog,buildDigital,buildKnown,buildMicrocontroller,buildLedStrip,buildControlled,buildPro,buildSupply,buildLogic,buildArray,buildPower,buildCoupled,buildController,buildBus];
+import {buildPanel} from './panel-devices.mjs';
+const families=[buildElectromechanical,buildAnalog,buildDigital,buildKnown,buildMicrocontroller,buildLedStrip,buildControlled,buildPro,buildSupply,buildLogic,buildArray,buildPower,buildCoupled,buildController,buildBus,buildPanel];
 // Each type belongs to one family: look for it once.
 const familyOf=new Map();
 export function buildExtended(c,context){

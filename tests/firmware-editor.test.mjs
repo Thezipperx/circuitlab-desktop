@@ -32,7 +32,7 @@ function page(...types){
 test('cada placa ofrece sus lenguajes y dice cómo se alimenta y qué hace cada pin',()=>{
  const uno=page('arduino');assert.deepEqual(uno.languages(),['arduino','c','asm','hex']);assert.match(uno.html(),/8–13 son PB0–PB5/);assert.match(uno.html(),/Alimentá 5V y GND; RESET/);
  const esp=page('esp32');assert.deepEqual(esp.languages(),['arduino','c']);assert.match(esp.html(),/C con ESP-IDF/);assert.match(esp.html(),/3V3 y GND \(o 5V/);assert.match(esp.html(),/Solo entrada: 34–36, 39/);
- const pico=page('pico');assert.deepEqual(pico.languages(),[]);assert.match(pico.html(),/o VSYS/);assert.doesNotMatch(pico.html(),/ESP32/);
+ const pico=page('pico');assert.deepEqual(pico.languages(),['arduino','c']);assert.match(pico.html(),/C con el SDK de la Pico/);assert.match(pico.html(),/o VSYS/);assert.doesNotMatch(pico.html(),/ESP32/);
  assert.match(page('arduinomega').html(),/22–29 son PA0–PA7, 30–37 son PC7–PC0/);assert.match(page('attiny85').html(),/Alimentá VCC y GND/);
 });
 test('cambiar de lenguaje no toca la placa hasta programarla, y cada uno guarda su borrador',()=>{
@@ -49,7 +49,7 @@ test('verificar dice cuánto ocupa el programa, o qué está mal y dónde',()=>{
  f.board('m1');f.choose('c');f.editor.program();assert.equal(f.p.components[1].language,'c');assert.equal(f.p.components[0].language,undefined);
 });
 test('un archivo se abre en su lenguaje, y el ensamblador se exporta como .hex',async()=>{
- const f=page('arduino','pico'),{flash,size}=assemble(firstProgram('arduino','asm'),'arduino'),hex=writeHex(flash,size),give=async(name,text)=>{const p=f.click('firmware-open');await p;const input=f.created.at(-1);input.files=[{name,size:text.length,text:async()=>text}];await input.onchange();};
+ const f=page('arduino','esp8266'),{flash,size}=assemble(firstProgram('arduino','asm'),'arduino'),hex=writeHex(flash,size),give=async(name,text)=>{const p=f.click('firmware-open');await p;const input=f.created.at(-1);input.files=[{name,size:text.length,text:async()=>text}];await input.onchange();};
  await give('parpadeo.hex',hex);assert.equal(f.editor.shown,'hex');assert.match(f.says(),/parpadeo\.hex abierto/);f.editor.program();assert.equal(f.p.components[0].language,'hex');
  await give('luz.S','.global main\nmain:\n  rjmp main\n');assert.equal(f.editor.shown,'asm');await give('luz.c','int main(void){}');assert.equal(f.editor.shown,'c');await give('luz.ino','void setup(){}\r\nvoid loop(){}');assert.equal(f.editor.shown,'arduino');assert.doesNotMatch(f.get('firmware-source').value,/\r/);
  await give('roto.hex',hex.replace('0C','0D'));assert.equal(f.wrong(),true);assert.equal(f.editor.shown,'arduino');

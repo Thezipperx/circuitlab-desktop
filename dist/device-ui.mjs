@@ -3,6 +3,7 @@ import {stripLights} from './led-strip-layout.mjs';
 import {boardSpecs} from './mcu-board.mjs';
 import {busTypes} from './bus-devices.mjs';
 import {lcdPicture} from './character-lcd.mjs';
+import {oledPicture} from './oled-display.mjs';
 import {relayArms} from './symbol-shapes.mjs';
 export function deviceDetails(c,reading){const m=reading?.meta;if(!m||reading?.effect?.failed||!Object.keys(m).length)return [];const values=[];const add=(name,value,unit='')=>values.push([name,typeof value==='number'?format(value,unit):value]);if(Number.isFinite(m.meanPower)){add('Potencia instantánea',m.instantPower,'W');add('Potencia media',m.meanPower,'W');add('Energía',m.energy,'J');}if(Number.isFinite(m.charge))add('Carga',(m.charge*100).toFixed(1)+' %');if(Number.isFinite(m.photocurrent))add('Fotocorriente',m.photocurrent,'A');if(m.state===0||m.state===1)add('Estado Q',String(m.state));if(Number.isFinite(m.sum))add('Suma',String(m.sum));if(Number.isFinite(m.dissipatedPower))add('Pérdidas',m.dissipatedPower,'W');
  if(m.powered===false)add('Estado','Sin alimentación');if(m.referenceValid===false)add('Referencia','VREF inválida · conversión deshabilitada');if(c.type==='relay')add('Contacto',m.closed?'COM → NO':'COM → NC');
@@ -26,6 +27,10 @@ export function deviceDetails(c,reading){const m=reading?.meta;if(!m||reading?.e
  if(m.dutyCycle!==undefined&&m.dutyCycle!==null)add('Ciclo de trabajo',(m.dutyCycle*100).toFixed(1)+' %');
  if(['stepper','stepper6'].includes(c.type)){add('Ángulo',m.angle.toFixed(1)+'°');add('Pasos',m.steps.toFixed(1));add('Velocidad',m.rpm,'rpm');}
  if(Number.isFinite(m.switchingFrequency))add('Frecuencia',m.switchingFrequency,'Hz');
+ if(c.type==='encoder'){add('Posición',m.clicks.toFixed(m.clicks%1?2:0).replace('.',',')+' clics');add('Contactos',`A ${m.contactA?'cerrado':'abierto'} · B ${m.contactB?'cerrado':'abierto'}`);add('Pulsador',m.pressed?'Apretado':'Suelto');}
+ if(c.type==='mains')add('Corriente a tierra',m.earthCurrent,'A');
+ if(c.type==='buckmodule'){add('FB',m.feedback,'V');if(m.limiting)add('Estado','Limitando la corriente');}
+ if(m.oled)add('Pantalla',!m.oled.on?'Apagada: falta el comando 0xAF':!m.oled.pump?'Sin bomba de carga: falta 0x8D, 0x14':Math.round(m.lit*100)+' % de los puntos encendidos');
  if(m.clock)add('Hora del reloj',m.clock);
  if(m.lines){m.lines.forEach((text,i)=>add('Fila '+(i+1),text.trimEnd()||'—'));if(m.contrast<.3)add('Contraste','Muy bajo: llevá V0 hacia masa');}
  if(m.written!==undefined)add('Bytes grabados',String(m.written));
@@ -55,6 +60,7 @@ export function deviceDetails(c,reading){const m=reading?.meta;if(!m||reading?.e
 // Visual feedback follows accepted electrical readings, never changes the solver.
 export function deviceVisual(c,reading){const m=reading?.meta;if(!m||reading?.effect?.failed||c.art)return '';const group=s=>`<g class="device-state" fill="none" stroke="currentColor" stroke-width="2" pointer-events="none">${s}</g>`;
  if(m.screen)return lcdPicture(c,m,reading.time);
+ if(m.oled)return oledPicture(c,m);
  if(['rgbstrip','ws2812','ws2811'].includes(c.type))return stripLights(c,reading);
  if(c.type==='rgbled')return group(['#ff4b3e','#36c95f','#3b82ff'].map((color,i)=>`<circle cx="0" cy="${i*30-30}" r="9" fill="${color}" stroke="none" opacity="${Math.max(0,m.brightness?.[i]||0)*.9}"/>`).join(''));
  if(['display','segdisplay'].includes(c.type)&&m.segments){const paths=['M-6 -14H6','M8 -12V-2','M8 2V12','M-6 14H6','M-8 2V12','M-8 -12V-2','M-6 0H6'];return group(paths.map((p,i)=>`<path d="${p}" stroke="${m.segments?.[i]?'#ff6657':'currentColor'}" opacity="${m.segments?.[i]?Math.max(.35,m.brightness?.[i]||0):.12}" stroke-width="3"/>`).join('')+`<circle cx="13" cy="15" r="1.8" fill="${m.segments?.[7]?'#ff6657':'currentColor'}" opacity="${m.segments?.[7]?1:.12}"/>`);}

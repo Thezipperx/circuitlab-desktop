@@ -28,6 +28,58 @@ void loop() {
   lcd.print(texto);
   delay(100);
 }`)],run(.6,{channelB:'device'})),
+  oled:()=>E('OLED SSD1306 · voltímetro con barra','El sketch usa Adafruit_SSD1306: mide el potenciómetro en A0 y lo muestra en grande, con una barra. Cada cuadro son 1024 bytes por I2C: miralos en el osciloscopio.','0 VCC SCL SDA',[power,['pot',10000,['VCC','0','A0'],{position:.62}],uno({...WIRE,14:'A0'},`
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+
+Adafruit_SSD1306 display(128, 64, &Wire, -1);
+
+void setup() {
+  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+  display.setTextColor(SSD1306_WHITE);
+}
+
+void loop() {
+  int lectura = analogRead(A0);
+  display.clearDisplay();
+  display.setTextSize(1);
+  display.setCursor(0, 0);
+  display.println("Tension en A0");
+  display.setTextSize(3);
+  display.setCursor(0, 18);
+  display.print(lectura * 5.0 / 1023.0, 2);
+  display.print(" V");
+  display.drawRect(0, 50, 128, 12, SSD1306_WHITE);
+  display.fillRect(2, 52, map(lectura, 0, 1023, 0, 124), 8, SSD1306_WHITE);
+  display.display();
+  delay(200);
+}`)],run(.12,{channelB:'device'})),
+  encoder:()=>E('Encoder rotativo · contador','El sketch cuenta los clics con una interrupción y los manda por el puerto serie; el pulsador vuelve a cero. Gira solo a la derecha: poné 0 en Giro continuo y usá los botones de Propiedades.','A B 0 SW 0',[power,uno({2:'A',3:'B',4:'SW',13:'LED'},`
+volatile int cuenta = 0;
+int anterior = 0;
+
+void giro() {
+  // Al cerrarse A, B dice para qué lado va.
+  if (digitalRead(3)) cuenta++;
+  else cuenta--;
+}
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(2, INPUT_PULLUP);
+  pinMode(3, INPUT_PULLUP);
+  pinMode(4, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(2), giro, FALLING);
+}
+
+void loop() {
+  if (!digitalRead(4)) cuenta = 0;
+  if (cuenta != anterior) {
+    anterior = cuenta;
+    Serial.println(anterior);
+  }
+}`)],run(.5,{channelB:'last'}),{turning:12}),
   lcdi2c:()=>E('LCD por I2C · voltímetro','Con LiquidCrystal_I2C alcanzan dos cables. El sketch mide el potenciómetro en A0 y muestra la tensión: movelo mientras simula.','0 VCC SDA SCL',[power,['pot',10000,['VCC','0','A0'],{position:.4}],uno({...WIRE,14:'A0'},`
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>

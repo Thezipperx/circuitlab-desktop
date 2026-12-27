@@ -161,7 +161,7 @@ export function recognizeMore(h){
 
  // ---- Transformers with two secondaries
  if(lib==='Transformer'||/^TRANSFORMER/.test(name)){
-  const sec=/(\d+(?:\.\d+)?)\s*V\b(?!A)/.exec(value),ratio=/(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)/.exec(value)||(lib==='Transformer'?/\b(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)/.exec(about):null),r=ratio?num(ratio[1])/num(ratio[2]):/^TEZ/.test(name)&&sec?230/num(sec[1]):null,extra=r>0?{}:{unread:true};
+  const sec=/(\d+(?:\.\d+)?)\s*V\b(?!A)/.exec(value),ratio=/(\d+(?:\.\d+)?)\s*V?\s*:\s*(\d+(?:\.\d+)?)/.exec(value)||(lib==='Transformer'?/\b(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)/.exec(about):null),r=ratio?num(ratio[1])/num(ratio[2]):/^TEZ/.test(name)&&sec?230/num(sec[1]):null,extra=r>0?{}:{unread:true};
   const left=functional.filter(p=>p.x<0).sort((a,b)=>b.y-a.y).map(p=>p.number),right=functional.filter(p=>p.x>0).sort((a,b)=>b.y-a.y).map(p=>p.number),drawn=lib==='Transformer'&&left.length===2&&left.length+right.length===functional.length;
   const two=/^TEZ.*D-2$/.test(name)?numbered('1','5','6','7','9','10'):pick([['AA'],['AB'],['SA'],['SB'],['SC'],['SD']])||(/^TRANSFORMER_1P_2S/.test(name)?numbered('1','2','3','4','5','6'):null),tapped=/^TRANSFORMER_1P_SS/.test(name)?pick([['AA'],['AB'],['SA'],['SC'],['SC'],['SB']])||numbered('1','2','3','4','4','5'):null,one=drawn&&right.length===2?[...left,...right]:null,middle=drawn&&right.length===3?[...left,right[0],right[1],right[1],right[2]]:null;
   if(two||tapped)return match('transformer2',two||tapped,r>0?{value:r,ratio2:r}:{},extra);
@@ -244,7 +244,7 @@ export function recognizeMore(h){
  }
 
  // ---- Microcontrollers and their modules, by the names of their pins
- const boards=[[/^ARDUINO_?MEGA/,'arduinomega'],[/^ARDUINO_?(LEONARDO|MICRO)|^(SPARKFUN_)?PRO_?MICRO/,'arduinomicro'],[/^ATMEGA(48|88|168|328)(?!\d)/,'atmega328'],[/^ATTINY(25|45|85)/,'attiny85'],[/^(ESP-(07|12)|ESP-WROOM-02|WEMOS_D1|NODEMCU|ADAFRUIT_.*ESP8266|OLIMEX_MOD-WIFI-ESP8266)/,'esp8266'],[/^RASPBERRYPI_PICO|^RPI_PICO/,'pico'],[/^STM32F103C|BLUE_?PILL/,'bluepill'],[/^ESP32-C3-(WROOM|DEVKIT|MINI)|^WEMOS_C3/,'esp32c3'],[/^ESP32-S3-(WROOM|DEVKIT|MINI)/,'esp32s3']];
+ const boards=[[/^ARDUINO_?MEGA/,'arduinomega'],[/^ARDUINO_?(LEONARDO|MICRO)|^(SPARKFUN_)?PRO_?MICRO/,'arduinomicro'],[/^ATMEGA(48|88|168|328)(?!\d)/,'atmega328'],[/^ATTINY(25|45|85)/,'attiny85'],[/^(ESP-(07|12)|ESP-WROOM-02|WEMOS_D1|NODEMCU|ADAFRUIT_.*ESP8266|OLIMEX_MOD-WIFI-ESP8266)/,'esp8266'],[/(?:^|[_-])(?:RASPBERRYPI|RPI)_PICO/,'pico'],[/^STM32F103C|BLUE_?PILL/,'bluepill'],[/^ESP32-C3-(WROOM|DEVKIT|MINI)|^WEMOS_C3/,'esp32c3'],[/^ESP32-S3-(WROOM|DEVKIT|MINI)/,'esp32s3']];
  const board=boards.find(([p])=>p.test(name))?.[1];
  if(board){
   const tokens=p=>pinName(p.name).replace(/[()_]/g,'/').split('/').filter(Boolean),wanted=(q,index)=>{

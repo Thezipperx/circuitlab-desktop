@@ -26,7 +26,7 @@ function demands(project,span){
  for(const c of project.components){
   const f=c.frequency||100,wave=['funcgen','isource'].includes(c.type)?c.waveform??0:null;
   if(['pulse','clock'].includes(c.type)||wave===1){const on=c.duty??.5,least=Math.min(on,1-on);if(least>0)states(f,least/f);else cycle(f);}
-  else if(['ac','threephase'].includes(c.type))cycle(f);
+  else if(['ac','threephase','mains'].includes(c.type))cycle(f);
   else if(wave===4){const top=Math.max(f,c.sweepFrequency||10*f);list.push({frequency:top,rate:64*top,least:4*top,long:c.sweepTime||.01});}
   else if(c.type==='pwl'||wave===9){
    // Its flat stretches and its peaks are what has to be seen; an edge between them is not.

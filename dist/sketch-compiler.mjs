@@ -107,6 +107,7 @@ export function compileAst(ast,board,extraApis={},chip=null){
   const refs=kind?[variable(base,line),...Array.from({length:ast.classes?.[kind]?.extra||0},(_,i)=>variable(`${base}__${i+1}`,line))]:[];
   // A display prints the same text as Serial would.
   if(kind&&ast.classes?.[kind]?.print&&(method==='print'||method==='write'&&e.args.length===1&&e.args[0].type==='cstring')&&e.args.length)return named(`${kind}__text`,[...refs,{kind:'call',name:'__printed',args:e.args,line}]);
+  if(kind&&ast.classes?.[kind]?.print&&method==='println'){const whole=named(`${kind}__line`,[...refs,e.args.length?{kind:'call',name:'__printed',args:e.args,line}:{kind:'literal',v:'',type:'String',line}]);if(whole)return whole;}
   const found=kind?named(`${kind}__${method}`,[...refs,...e.args]):named(`${base}__${method}`,e.args);
   if(found)return found;
   if(Object.hasOwn(textReaders,method)||Object.hasOwn(textWriters,method))return {kind:'method',object:variable(base,line),name:method,args:e.args,label,line};
@@ -342,7 +343,7 @@ export function validateSketchLibraries(libraries=[]){
  if(!Array.isArray(libraries)||libraries.length>8)fail('Máximo 8 bibliotecas');
  let total=0;const names=new Set();
  for(const l of libraries){
-  if(!l||typeof l.name!=='string'||!/^[A-Za-z0-9_.-]+\.h$/.test(l.name)||l.name==='Arduino.h'||names.has(l.name))fail('Nombre de biblioteca inválido o duplicado');
+  if(!l||typeof l.name!=='string'||!/^[A-Za-z0-9_.-]+\.(?:h|pio)$/.test(l.name)||l.name==='Arduino.h'||names.has(l.name))fail('Nombre de biblioteca inválido o duplicado');
   if(typeof l.source!=='string'||l.source.length>32768)fail(`Biblioteca ${l.name}: máximo 32768 caracteres`);
   names.add(l.name);total+=l.source.length;
  }
