@@ -2,6 +2,7 @@ import {simulate} from './engine.mjs';
 import {runAnalysis,planAnalysis} from './analysis.mjs';
 import {adviseCircuit} from './part-advice.mjs';
 import {packSeries,buffersOf} from './packed-series.mjs';
+import {answerTimed} from './timed-run.mjs';
 import {sameData} from './values.mjs';
 // The window sends the whole project every time. While it says the same, the copy of before is used, and what
 // was worked out from it.
@@ -21,6 +22,7 @@ self.onmessage=({data})=>{try{
  if(data.kind==='analysis'){self.postMessage({id:data.id,result:runAnalysis(data.project,data.request)});return;}
  let next=performance.now()+FIRST_REPORT;
  const onProgress=(progress,time,duration)=>{const now=performance.now();if(now<next||progress>=1)return;next=now+EVERY;self.postMessage({id:data.id,progress,time,duration});};
+ if(data.kind==='timed'){answerTimed(data,(message,lists)=>self.postMessage(message,lists||[]),onProgress);return;}
  if(data.kind==='advice'){self.postMessage({id:data.id,advice:adviseCircuit(data.project,simulate(data.project,{...data.options,onProgress}))});return;}
  const started=performance.now(),project=steady(data.project),run=options=>simulate(project,{...options,kept:true,packed:!!data.packed,...(data.progress?{onProgress}:{})});
  let result;try{result=run(data.options);}catch(error){

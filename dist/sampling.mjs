@@ -2,6 +2,8 @@ import {parsePwl} from './sources.mjs';
 import {compileExpression} from './expression.mjs';
 const converters=['buckreg','boostreg','uc3842','tl494','sg3525','offline'];
 export const maximumCaptureSteps=64000;
+/** The longest time that can be asked for, in seconds, when it is not drawn while it is calculated. */
+export const LONGEST=3600;
 const DEFAULT_DURATION=.02;
 /** How fast a formula of time moves, from its changes of slope. It is asked for in every step of a live simulation. */
 const rates=new Map();
@@ -39,13 +41,16 @@ function demands(project,span){
  }
  return list;
 }
-/** `exact`: the duration was asked for as it is, even if it is the usual one. */
-export function samplingPlan(project,{duration=DEFAULT_DURATION,steps=400,timePerDiv=null,mode='transient',spectrum=false,exact=false}={}){
- if(!Number.isFinite(duration)||duration<=0||duration>10)throw Error('La duración debe estar entre 0 y 10 segundos.');
+// What the samples of a long capture may take in memory, and what each part takes in one of them, more or less.
+const LONG_BYTES=200e6,PART_BYTES=80,LONG_STEPS=2000;
+/** `exact`: the duration was asked for as it is, even if it is the usual one. `long`: it is calculated whole before it is seen. */
+export function samplingPlan(project,{duration=DEFAULT_DURATION,steps=400,timePerDiv=null,mode='transient',spectrum=false,exact=false,long=false}={}){
+ if(long){exact=true;steps=Math.max(steps,LONG_STEPS);spectrum=false;timePerDiv=null;}const longest=long?LONGEST:10;
+ if(!Number.isFinite(duration)||duration<=0||duration>longest)throw Error(`La duración debe estar entre 0 y ${long?'3600 segundos (una hora)':'10 segundos'}.`);
  if(!Number.isInteger(steps)||steps<2||steps>2000)throw Error('Usá entre 2 y 2000 muestras.');
  if(mode==='dc')return {duration,steps,frequency:0,adjusted:false};
  let span=timePerDiv===null?duration:timePerDiv*10;
- if(!Number.isFinite(span)||span<=0||span>10)throw Error('La base temporal debe mostrar una ventana de hasta 10 segundos.');
+ if(!Number.isFinite(span)||span<=0||span>longest)throw Error('La base temporal debe mostrar una ventana de hasta 10 segundos.');
  const asked=demands(project,span),most=(key,list=asked)=>list.reduce((best,d)=>Math.max(best,d[key]||0),0),frequency=most('frequency'),pattern=most('long'),fast=most('frequency',asked.filter(d=>!d.long)),requestedSpan=span;let adjusted=false;
  // A spectrum needs a longer record than the time view's four-cycle preview.
  if(spectrum&&timePerDiv===null&&frequency){span=Math.max(pattern,Math.min(10,32/frequency));return {duration:span,steps:2000,frequency,adjusted:span!==requestedSpan,requestedSpan,timePerDiv:span/10,spectral:true};}
@@ -57,11 +62,11 @@ export function samplingPlan(project,{duration=DEFAULT_DURATION,steps=400,timePe
  // Whoever asks for a time and reads numbers, not a drawing, needs to see every cycle of a converter.
  const pace=exact?Math.max(0,...project.components.filter(c=>converters.includes(c.type)).map(c=>c.frequency||0)):0;
  const count=Math.max(steps,Math.ceil(span*most('rate')),Math.min(maximumCaptureSteps,Math.ceil(span*pace*16)),Math.min(maximumCaptureSteps,Math.ceil(span*outside*10)),64);
- const captureLimit=Math.min(maximumCaptureSteps,Math.max(2000,Math.floor(300000/Math.max(1,project.components.length))));
+ const captureLimit=Math.min(maximumCaptureSteps,Math.max(2000,Math.floor((long?LONG_BYTES/PART_BYTES:300000)/Math.max(1,project.components.length))));
  // Sixteen samples per cycle still draw its shape, and two in a state show that it was there.
  const limited=count>captureLimit&&captureLimit<Math.max(span*most('least'),8*span*pace);
  return {duration:span,steps:Math.min(captureLimit,count),frequency,adjusted,limited,requestedSpan,timePerDiv:span/10,
-  ...(limited?{resolutionWarning:exact?'Hay señales más rápidas de lo que alcanzan las muestras de esta duración: lo que se mida de ellas no es confiable. Pedí una duración menor.':'Resolución temporal limitada: reducí s/div para distinguir los pulsos rápidos. La velocidad de dibujo se cambia en Simulación.'}:{})};
+  ...(limited?{resolutionWarning:long?'Hay señales más rápidas que las muestras de una duración tan larga: para verlas bien, acercate en la gráfica y ese tramo se calcula con más detalle.':exact?'Hay señales más rápidas de lo que alcanzan las muestras de esta duración: lo que se mida de ellas no es confiable. Pedí una duración menor.':'Resolución temporal limitada: reducí s/div para distinguir los pulsos rápidos. La velocidad de dibujo se cambia en Simulación.'}:{})};
 }
 export function niceDivision(v){
  if(!(v>0))return 1;

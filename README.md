@@ -52,6 +52,7 @@ El guardado escribe primero un archivo temporal y sustituye el destino al termin
 - Cálculo separado de la interfaz, matrices reutilizadas y menos trabajo redundante por muestra.
 - Historial del osciloscopio más eficiente, conservando muestras consecutivas y eventos.
 - Menos trabajo para la animación de corriente y las etiquetas de los canales.
+- Simulación de un tiempo elegido, sin correr en vivo, con acciones programadas: mover un potenciómetro o cerrar una llave en un momento exacto.
 - Simulación en vivo pausada al minimizar; retoma el tiempo simulado al volver.
 - Preferencias y tamaño de ventana persistentes; no abre ningún puerto de red local, salvo que conectes un asistente o enciendas la automatización.
 
