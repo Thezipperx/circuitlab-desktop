@@ -6,7 +6,7 @@ import {loadExample} from '../dist/examples.mjs';
 import {wireFlows,wireCurrents} from '../dist/wire-current.mjs';
 import {flowSegments,flowSpeed,flowMetrics,CurrentFlowView} from '../dist/current-flow.mjs';
 import {potWiperGeometry,symbol} from '../dist/symbols.mjs';
-import {animateSurface,installDialogMotion,installMenuMotion} from '../dist/ui-motion.mjs';
+import {animateSurface,animationLimit,installDialogMotion,installMenuMotion} from '../dist/ui-motion.mjs';
 const near=(a,b,t=1e-10)=>assert.ok(Math.abs(a-b)<t,`${a} != ${b}`);
 function branch(){
  const components=[];for(const [type,x,y,value]of [['dc',0,0,10],['resistor',150,0,1000],['resistor',150,100,2000],['ground',50,230,0]]){const c=makeComponent(type,x,y,components);c.value=value;components.push(c);}
@@ -101,6 +101,14 @@ test('Dialog retains modality until exit, reopening cancels stale close and Esca
  const dialog={...animatedElement(),open:false,events:{},showModal(){this.open=true;},close(value){this.open=false;this.returnValue=value;},addEventListener(event,fn){this.events[event]=fn;}};
  installDialogMotion(dialog);dialog.showModal();dialog.close('old');assert.ok(dialog.open);dialog.showModal();dialog.animations[1].finish();await settled();assert.ok(dialog.open);
  let prevented=false;dialog.events.cancel({preventDefault(){prevented=true;}});assert.ok(prevented);assert.ok(dialog.open);dialog.animations.at(-1).finish();await settled();assert.equal(dialog.open,false);
+});
+test('A dialog closes even if the window never paints, and a stale limit does not close it again',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const dialog={...animatedElement(),open:false,closes:0,showModal(){this.open=true;},close(){this.open=false;this.closes++;},addEventListener(){}};
+ installDialogMotion(dialog);dialog.showModal();dialog.close();t.mock.timers.tick(animationLimit-1);assert.ok(dialog.open);t.mock.timers.tick(1);assert.equal(dialog.open,false);
+ dialog.animations.at(-1).finish();await settled();assert.equal(dialog.closes,1);
+ dialog.showModal();dialog.close();dialog.showModal();t.mock.timers.tick(animationLimit*2);assert.ok(dialog.open);
+ dialog.close();dialog.animations.at(-1).finish();await settled();assert.equal(dialog.closes,2);dialog.showModal();t.mock.timers.tick(animationLimit*2);assert.ok(dialog.open);
 });
 test('Rapid menu close/reopen cancels stale native closure and completed close returns focus to summary',async()=>{
  const oldDetails=globalThis.HTMLDetailsElement,oldDoc=globalThis.document;

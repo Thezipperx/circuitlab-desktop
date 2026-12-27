@@ -1,10 +1,14 @@
 const timings={duration:120,easing:'cubic-bezier(.2,.7,.3,1)'};
+export const animationLimit=300;
 export function motionEnabled(){return !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;}
 export function animateSurface(el,opening,{enabled=motionEnabled(),finish=()=>{}}={}){
  if(!enabled||!el?.animate){finish();return {cancel(){}};}
  const animation=el.animate(opening?[{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}]:[{opacity:1,transform:'translateY(0)'},{opacity:0,transform:'translateY(3px)'}],{...timings,duration:opening?120:100,fill:'both'});
- let cancelled=false;animation.finished.then(()=>{if(!cancelled){finish();animation.cancel();}},()=>{});
- return {cancel(){cancelled=true;animation.cancel();}};
+ // An animation only advances while the window paints. With the computer overloaded or the window covered it can stay
+ // halfway, so a timer ends it as well: what was asked to close closes, with or without its movement.
+ let ended=false;const end=()=>{if(ended)return;ended=true;clearTimeout(late);finish();animation.cancel();},late=setTimeout(end,animationLimit);
+ animation.finished.then(end,()=>{});
+ return {cancel(){ended=true;clearTimeout(late);animation.cancel();}};
 }
 // All existing close paths (X, backdrop, Escape and actions) share one exit.
 export function installDialogMotion(dialog){
