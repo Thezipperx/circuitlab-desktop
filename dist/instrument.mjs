@@ -260,7 +260,7 @@ export class InstrumentView {
  // long as the record, which the capture doubles while a trigger is armed. A single shot takes the first crossing after it was asked for.
  triggerWindow(active,start,duration){
   const mode=$('trigger-mode')?.value,source=active.find(t=>t.name===($('trigger-source')?.value||'A')),times=this.times,first=this.series[0]?.synthetic?2:1;
-  if(!edges.includes(mode)||!source||times.length<4)return {start,duration,armed:false};
+  if(!edges.includes(mode)||!source||times.length<4||this.context.result?.whole)return {start,duration,armed:false};
   const span=duration/2,place=this.place(),end=Math.min(start+duration,times.at(-1)),level=Number(settingValue($('trigger-level')))||0,values=source.values,rising=mode==='rising',result=this.context.result,key=[mode,source.name,level].join('|');
   const at=time=>({start:Math.max(start,time-span*place),duration:span,armed:true,level,source,time});if(this.caught?.result===result&&this.caught.key===key)return at(this.caught.time);
   const single=this.context.replay?null:this.single;let found=null;
@@ -330,6 +330,8 @@ export class InstrumentView {
    if(chips&&index===0&&trigger.source&&result&&(!this.view||base.armed)){const part=!this.view&&!trigger.armed?this.place():(base.time-start)/duration,x=g.left+clamp(part)*g.width;this.frame.moment={x,time:base.time};out+=`<path class="scope-mark" data-moment d="M${x-6} ${g.top-7.5}h12v8l-6 5.5l-6 -5.5z" fill="${trigger.source.color}"${part<0||part>1?' opacity=".45"':''}/>`+text(x,g.top+1,'T','#14171b','middle',9);}
    if(trigger.source&&items.includes(trigger.source)){const y=Math.max(g.top,Math.min(g.top+g.height,dyOf(trigger.source)(trigger.level)));this.frame.trigger={key:trigger.source.key,trace:trigger.source,y};if(unmet)out+=text(g.left+g.width-6,y<g.top+16?y+13:y-5,unmet,trigger.source.color,'end');out+=`<path class="trigger-level" d="M${g.left} ${y}H${g.left+g.width}" stroke="${trigger.source.color}" stroke-dasharray="2 5" opacity=".7"/>`+(chips?`<path class="scope-mark" d="M${g.left+g.width+1} ${y}l5 -6h9v12h-9z" fill="${trigger.source.color}"/>`+text(g.left+g.width+10,y+3.5,'T','#14171b','middle',9):text(g.left+g.width-2,y-3,'T','#e2e4e7','end',10));}
    if(!blank)items.forEach((t,i)=>{const digital=t.key==='M'?this.traces.slice(0,2).every(trace=>digitalTrace(trace,project)):digitalTrace(t,project);let d=tracePath(this.times,t.values,time=>g.left+(time-start)/duration*g.width,dyOf(t),{linear:digital});if(this.series.length===1)d+=`H${g.left+g.width}`;out+=`<path class="scope-trace" style="color:${t.color}" data-trace="${t.name}" d="${d}" clip-path="url(#scope-clip-${index})" fill="none" stroke="${t.color}" stroke-width="1.7"/>`+(named?text(g.left+i*(chips?18:70),g.top-(compact?3:5),chips?(t.key==='M'?'ƒ':t.name):t.name+' · '+t.unit,t.color,'start',compact?9:chips?11:10):'');});
+   // What was moved during the capture, at its instant.
+   if(!blank)out+=this.moments(result?.marks,start,duration,g,index===0);
    // The zero of each channel, on the left: an arrow at the edge says that it is out of the screen.
    if(chips&&result)items.forEach(t=>{const zero=dyOf(t)(0),y=Math.max(g.top+5,Math.min(g.top+g.height-5,zero)),beside=this.frame.marks.filter(m=>at.keys.includes(m.key)&&Math.abs(m.y-y)<11).length,x=g.left+1+beside*14,out0=zero<g.top-1?'l6 -5l6 5v5h-12z':zero>g.top+g.height+1?'l6 5l6 -5v-5h-12z':'v-5h8l4 5l-4 5h-8z';this.frame.marks.push({key:t.key,x,y});
     out+=`<path class="scope-mark" data-zero="${t.key}" d="M${x} ${y}${out0}" fill="${t.color}"/>`+text(x+5,y+3.2,t.key==='M'?'ƒ':t.name,'#14171b','middle',8.5);});
@@ -353,6 +355,15 @@ export class InstrumentView {
   if(this.zone)reading=this.zone==='volts'?`Rueda: V/div de ${chosen?chosen.key==='M'?'ƒ':chosen.name:'la señal'}`:'Rueda: tiempo por división';
   if(this.view&&!reading){const count=this.series.reduce((n,s)=>n+(s.time>=start&&s.time<=start+duration),0);if(this.context.detail?.busy)reading='Calculando más detalle…';else if(!count&&(start>=this.times.at(-1)||start+duration<=this.times[0]))reading='En este tramo no hay nada capturado';else if(count<40)reading=`${count} ${count===1?'muestra':'muestras'} en pantalla: para más detalle, seguí la simulación con esta escala`;}
   $('time-scale').textContent=format(duration/10,'s')+' / div';return {out,reading};
+ }
+ /** The actions of a capture of a chosen time: a line at each one, and over the first panel what it was. */
+ moments(marks,start,duration,g,named){
+  let out='';const ends=[];for(const m of marks||[]){
+   const from=(m.time-start)/duration,to=(m.time+m.over-start)/duration;if(to<0||from>1)continue;const x=g.left+clamp(from)*g.width,until=g.left+clamp(to)*g.width;
+   if(m.over)out+=`<rect x="${x}" y="${g.top}" width="${until-x}" height="${g.height}" fill="#8fb8ff" opacity=".09"/>`;if(from>=0)out+=`<path class="scope-moment" d="M${x} ${g.top}V${g.top+g.height}" stroke="#8fb8ff" stroke-dasharray="3 3" opacity=".85"/>`;
+   // Each name goes on the first line where there is room for it, and none is written over another.
+   const wide=m.label.length*6.3+8,left=x+wide>g.left+g.width?x-wide:x,row=[0,1,2].find(k=>!(ends[k]>left));if(!named||row===undefined)continue;ends[row]=left+wide;out+=text(left+4,g.top+g.height-6-13*row,m.label,'#a9c8ff');
+  }return out;
  }
  /** What is kept of the capture where the screen is: going back to screens from before, all that there is. */
  captureSeen(){

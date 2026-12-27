@@ -1,4 +1,5 @@
 import {icon} from './icons.mjs';
+import {changeable} from './timed-run.mjs';
 import {materialPages} from './materials.mjs';
 // Editor layer on top of the schematic: group selection, context menu, command
 // palette, live probes, voltage colouring and rule checks. It talks to the app
@@ -264,6 +265,7 @@ export class Studio{
    const c=api.project().components.find(item=>item.id===id),sweepable=Number.isFinite(c?.value)&&!['ground','netlabel','probe','voltmeter','ammeter','ohmmeter'].includes(c.type);
    items.push({label:'Propiedades',run:()=>api.openProperties()},{label:'Rotar',key:'R',run:click('rotate-btn')},{label:'Espejar',key:'X',run:()=>this.mirrorSelection()},{label:'Duplicar',key:'Ctrl+D',run:click('duplicate-btn')},{label:'Copiar',key:'Ctrl+C',run:click('copy-btn')},{separator:true},{label:'Medir en canal A',run:()=>api.measure('A',id,'voltage')},{label:'Medir en canal B',run:()=>api.measure('B',id,'voltage')},{label:'Corriente en canal B',run:()=>api.measure('B',id,'current')});
    if(sweepable)items.push({label:'Barrer este valor…',run:()=>api.sweep(id)});
+   if(api.schedule&&changeable(c).length)items.push({label:'Programar un cambio…',run:()=>api.schedule(id)});
    items.push({separator:true},{label:'Eliminar',key:'Supr',danger:true,run:click('delete-btn')});
   }else if(wire){
    const choice=signalChoice({kind:'voltage',positive:{kind:'wire',wireId:id},negative:{kind:'reference'}});

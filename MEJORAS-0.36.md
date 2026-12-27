@@ -17,6 +17,15 @@
 - **Módulo reductor con su FB a la vista** (XL4016 y parecidos). Usa valores medios: no muestra el rizado de conmutación.
 - **Datos comerciales** de LM6171, OP07, TIP3055, TIP2955, BD139, BD140 y BCP56-16.
 
+**Simular un tiempo elegido, sin correr en vivo**
+
+- **La pestaña Por tiempo** calcula entera la duración que pidas, hasta una hora, y la muestra en el osciloscopio al terminar. Reemplaza a la Captura única, que admitía hasta 10 s, seguía la escala de tiempo del osciloscopio y podía acortar los 20 ms de fábrica.
+- **Acciones programadas:** en un momento exacto cambia un potenciómetro, una llave, un pulsador, un encoder, una fuente o el valor de otra pieza. Por ejemplo, a los 500 ms, RV1 de 100 % a 25 %. El cambio puede ser de golpe o tardar lo que digas. También con clic derecho sobre la pieza → **Programar un cambio…**
+- **Mientras calcula** se ve cuánto falta y se pueden cambiar valores en el esquema: el cálculo sigue con los de antes. Si cambian las conexiones o las piezas, se detiene.
+- **Detener y ver** muestra lo calculado hasta ahí.
+- **Las acciones se marcan sobre la onda,** y al acercarte ese tramo se vuelve a calcular con más detalle. Se guardan con el proyecto.
+- **Un asistente** las pide con `simulation.run` y `actions`.
+
 **KiCad**
 
 - **Los símbolos propios** de una toma de red, una fuente cerrada (LRS, HLK), un módulo reductor, una OLED, un encoder, un fusible o un interruptor se reconocen por sus terminales y por lo que dicen.

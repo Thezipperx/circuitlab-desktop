@@ -28,9 +28,11 @@ export class Recorder{
   ids.forEach((id,i)=>{const q=readings[id],values=[q?.voltage,q?.current,q?.power,q?.referenceCurrent,q?.energy??q?.effect?.energy];for(let k=0;k<SCALARS;k++)columns[k][i]=number(values[k]);for(let k=0;k<pins[i];k++)flows[at++]=number(q?.terminalCurrents?.[k]);});
   this.add(time,flags,nodes,...columns,flows);
  }
- /** Takes away the rows with a flag. */
- drop(flag){
-  let kept=0;for(let r=0;r<this.rows;r++)if(!(this.flags[r]&flag)){if(kept!==r){this.row(kept).set(this.row(r));this.times[kept]=this.times[r];this.flags[kept]=this.flags[r];}kept++;}
+ /** Starts again without rows, after handing over those that there were. */
+ clear(){this.chunks=[];this.rows=0;this.times=[];this.flags=[];}
+ /** Takes away the rows with a flag, but not those that also have the other one. */
+ drop(flag,except=0){
+  let kept=0;for(let r=0;r<this.rows;r++)if(!(this.flags[r]&flag)||this.flags[r]&except){if(kept!==r){this.row(kept).set(this.row(r));this.times[kept]=this.times[r];this.flags[kept]=this.flags[r];}kept++;}
   this.rows=this.times.length=this.flags.length=kept;this.chunks.length=Math.ceil(kept/CHUNK);
  }
  finish(){
