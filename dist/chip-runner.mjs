@@ -53,7 +53,8 @@ export function advanceChip(program,prior,env){
  let s,{span}=r;const arrived=ahead&&until+EPS>=r.event;
  if(arrived){s=machine.copy(ahead);if(s.need!==null)answer(program,s,env,supply);span=Math.min(program.long,span*2);}
  else{s=machine.copy(base);if(ahead)span=Math.max(program.short,span>>2);}
- s.told=null;if(s.watch!==watch){s.watch=watch;units.rewatch?.(s);}reach(program,s,units.cycleAt(s,until),env,supply);const cycle=units.cycleAt(s,until);
+ // A program that changes its own clock changes how many cycles there are until that time.
+ s.told=null;if(s.watch!==watch){s.watch=watch;units.rewatch?.(s);}for(let to;s.cycle<(to=units.cycleAt(s,until))&&!s.error;)reach(program,s,to,env,supply);const cycle=units.cycleAt(s,until);
  for(let p=0;p<watch.length;p++)units.input(s,p,levels[p],cycle);if(s.compares)units.compare(s,above(program,env),cycle);
  if(talks){const added=input.startsWith(r.typed)?input.slice(r.typed.length):input,rest=s.typed?s.typed.list.slice(s.typed.at):[];s.typed={list:[...rest,...added].map(c=>typeof c==='number'?c:c.charCodeAt(0)&255).slice(-INPUT),at:0};}
  units.schedule(s);
