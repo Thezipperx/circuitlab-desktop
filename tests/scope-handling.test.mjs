@@ -122,3 +122,16 @@ test('en vivo, acercarse a una onda con acople CA no la aplana',()=>{
 test('la marca de una señal se puede tomar aunque un cursor pase por encima',()=>{
  const d=rc();try{d.get('cursor-mode').value='both';d.draw();const m=d.iv.frame.marks[0],g=d.iv.frame.panels[0].g;d.iv.positions.level[0]=(m.y-g.top)/g.height;d.draw();assert.equal(d.iv.gripAt({x:m.x+4,y:m.y}).kind,'channel');assert.equal(d.iv.gripAt({x:m.x+300,y:m.y}).kind,'level');}finally{d.finish();}
 });
+test('los ejes horizontales de FFT y XY llevan todos sus números dentro del gráfico',()=>{
+ const d=rc();try{
+  const said=()=>[...d.get('scope').innerHTML.matchAll(/<text [^>]*>([^<]*)<\/text>/g)].map(m=>m[1]);
+  d.get('scope-view').value='fft';d.get('fft-max').value='1000';d.draw();for(const n of ['0 Hz','500 Hz','1 kHz'])assert.ok(said().includes(n),n+' '+said());assert.doesNotMatch(d.get('cursor-reading').textContent,/remuestreado/i);
+  d.get('scope-view').value='xy';d.draw();const g=d.iv.geom,labels=[...d.get('scope').innerHTML.matchAll(/<text x="[^"]*" y="([^"]*)"/g)].filter(m=>Number(m[1])>g.top+g.height+4);assert.ok(labels.length>=3);
+ }finally{d.finish();}
+});
+test('un disparo que la señal no alcanza lo dice',()=>{
+ const d=rc();try{d.get('trigger-mode').value='rising';d.get('trigger-level').value='99';d.draw();assert.match(d.get('scope').innerHTML,/Sin disparo: A no llega a 99 V/);d.get('trigger-level').value='1';d.draw();assert.doesNotMatch(d.get('scope').innerHTML,/Sin disparo/);}finally{d.finish();}
+});
+test('al cambiar el acople, la onda movida se corre lo justo para verse entera',()=>{
+ const d=supply();try{const B=()=>d.iv.traces[1];for(const shift of [-3,3]){d.iv.setVertical(B(),{scale:'auto',shift});d.draw();d.iv.setCoupling(B(),'ac');d.draw();const r=d.iv.frame.ranges.B,v=B().values.slice(1);assert.ok(Math.max(...v)<=r.max&&Math.min(...v)>=r.min,JSON.stringify(r));assert.ok(Math.sign(d.iv.positions.vertical.B.shift)===Math.sign(shift));d.iv.setCoupling(B(),'dc');d.draw();}}finally{d.finish();}
+});
