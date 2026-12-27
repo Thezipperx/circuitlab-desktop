@@ -1,5 +1,49 @@
 # CircuitLab Studio 0.36
 
+## 0.36.1 · El osciloscopio, más completo
+
+**Lo nuevo del osciloscopio**
+
+- **La rueda depende de dónde está el puntero:** sobre los números de la izquierda cambia los V/div, y sobre los de abajo, el tiempo. Sobre las ondas hace lo que diga el botón **Rueda ↔ / ↕**, y `Shift` usa el otro eje. Un cartel dice qué cambió. `Ctrl` ya no cambia a V/div.
+- **Disparo:** modos **Auto** y **Normal**, y el botón **Única**, que captura un disparo y se detiene. Si la señal no llegaba al nivel, lo mueve y avisa. La marca **T** de arriba mueve el flanco en la pantalla. Con disparo, el tiempo se cuenta desde el flanco, y el estado dice DISPARADO, ESPERANDO, AUTO o CAPTURADO.
+- **Perillas:** un panel a la derecha con V/div, s/div, posición vertical y horizontal, nivel, **Marcha**, **Única** y **Autoset**.
+- **Vista general al pausar:** una tira muestra toda la captura, y la ventana se arrastra.
+- **+ Ref** deja la onda elegida punteada en el fondo, y dice qué valor tenía lo que cambiaste. No se guarda con el proyecto.
+- **En Ajustes, Manejo** reúne «La rueda cambia», «Disparo en (%)», «Panel con perillas» y «Vista general al pausar».
+
+**Arreglos del osciloscopio**
+
+- **El esquema vuelve a su lugar** al minimizar o separar el osciloscopio que estaba a pantalla completa. Antes quedaba oculto.
+- **Con acople CC o CA, las ondas ya no se pierden** al acercarte, y se pueden mover. Mover una señal en automático cambia solo su lugar: la escala sigue a la onda.
+- **Al cambiar el acople,** una onda que quedaba cortada se corre lo justo para verse entera.
+- **En pausa,** lo capturado antes de cambiar s/div también se vuelve a calcular al acercarte.
+- **FFT y XY** muestran todos los números de sus ejes.
+- **Si la señal no llega al nivel de disparo,** se avisa: «Sin disparo: A no llega a 99 V».
+- **Una señal nula** se muestra a 1 V/div, y no a 1 µV/div.
+
+**En vivo**
+
+- **La ventana dibuja solo lo que cambia.** En una PC con Windows, su trabajo bajó del 85 al 50 % de un núcleo en el Bus de datos, y del 83 al 53 % en el Amplificador de audio.
+- **Los circuitos digitales grandes se calculan más rápido:** un chip que ve lo mismo que antes no se vuelve a calcular. Los resultados son los mismos, dígito por dígito.
+
+| Circuito | Tiempo de cálculo |
+|---|---|
+| Banco de contadores | 24 % menos |
+| Computadora de 8 bits | 23 % menos |
+| Multiplicador serie | 13 % menos |
+| Bus de datos | 10 % menos |
+
+En los circuitos que no son digitales, el cálculo puede tardar entre 1 y 2 % más.
+
+**Ajustes**
+
+- **Ver → Ajustes…** (`Ctrl+,`) permite desactivar la aceleración por hardware, por si la placa de video da problemas. El cambio en la ventana vale desde la próxima vez que abras el programa.
+
+**Diálogos y placas**
+
+- **Un diálogo se cierra aunque la ventana esté tapada o minimizada.** Antes podía quedar abierto, con el circuito nuevo ya cargado detrás.
+- **Una placa de KiCad donde casi toda la corriente va por un plano** se lee entera. Antes se descartaba con «La corriente que admite una pista no es válida».
+
 ## 0.36.0 · El osciloscopio se maneja como uno real
 
 **Escala y posición**
