@@ -30,6 +30,8 @@ export const line=(ax=80,bx=200)=>bus(ax,80,bx,80);
 
 const base=process.platform==='win32'?path.join(process.env.LOCALAPPDATA||'','Programs/KiCad/10.0/bin/kicad-cli.exe'):'/usr/bin/kicad-cli';
 export const cli=[process.env.KICAD_CLI,base,'C:/Program Files/KiCad/10.0/bin/kicad-cli.exe'].find(f=>f&&fs.existsSync(f))||null;
+/** The projects KiCad brings as examples, beside its kicad-cli. */
+export const demos=cli?path.join(path.dirname(cli),'../share/kicad/demos'):'';
 /** Which net KiCad gives to each pin, {"R1.1": "/A"}, for a schematic of several files: {name: text}, the main one first. */
 export async function kicadNets(files){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'clab-kicad-')),out=path.join(dir,'out.net');
