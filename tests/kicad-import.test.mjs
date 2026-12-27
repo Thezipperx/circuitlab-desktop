@@ -17,6 +17,7 @@ import {symbol} from '../dist/symbols.mjs';
 import {pageMarkup,validateArt} from '../dist/art.mjs';
 import {plainText,placement,drawLabel,effectsOf} from '../dist/kicad/draw.mjs';
 import {componentBounds,labelLayout} from '../dist/labels.mjs';
+import {cli,demos} from './kicad-fixture.mjs';
 
 const resistor=`(symbol "Device:R" (pin_numbers (hide yes)) (pin_names (offset 0)) (property "Reference" "R" (at 2.032 0 90)) (property "Value" "R" (at 0 0 90))
  (symbol "R_0_1" (rectangle (start -1.016 -2.54) (end 1.016 2.54) (stroke (width 0.254) (type default)) (fill (type none))))
@@ -164,9 +165,6 @@ test('guardar y abrir conserva hojas y dibujos',()=>{
  assert.deepEqual(back.pages,p.pages);
  assert.deepEqual(part(back,'R1').art,part(p,'R1').art);
 });
-const kicad='C:/Users/Jeremias Varas/AppData/Local/Programs/KiCad/10.0';
-const cli=path.join(kicad,'bin/kicad-cli.exe'),demos=path.join(kicad,'share/kicad/demos');
-const available=fs.existsSync(cli);
 const readSheets=file=>{const sheets=[],seen=new Set();const visit=p=>{const k=path.resolve(p);if(seen.has(k)||!fs.existsSync(k))return;seen.add(k);const text=fs.readFileSync(k,'utf8');sheets.push({name:path.basename(k),text});for(const m of text.matchAll(/\(property "Sheetfile" "([^"]+)"/g))visit(path.join(path.dirname(k),m[1]));};visit(file);return sheets;};
 const ourNets=(project,known)=>{
  const top=topology(project),byNode=new Map();
@@ -185,7 +183,7 @@ const kicadNets=(file,dir)=>{
 // netlist the parts that are not on the board: only pins both sides have are compared.
 const only=(nets,known)=>new Set([...nets].map(n=>n.split(' ').filter(pin=>known.has(pin))).filter(n=>n.length>1).map(n=>n.join(' ')));
 for(const demo of ['ecc83/ecc83-pp.kicad_sch','pic_programmer/pic_programmer.kicad_sch','complex_hierarchy/complex_hierarchy.kicad_sch','video/video.kicad_sch','kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_sch','openair-max/One-Air-Max.kicad_sch','tiny_tapeout/tinytapeout-demo.kicad_sch','stickhub/StickHub.kicad_sch','interf_u/interf_u.kicad_sch','cm5_minima/CM5_MINIMA_3.kicad_sch','royalblue54L_feather/RoyalBlue54L-Feather.kicad_sch','simulation/class-d/Class-D.kicad_sch','simulation/q17/Q17ng.kicad_sch'])
- test(`mismas redes que KiCad: ${path.basename(demo)}`,{skip:!available||!fs.existsSync(path.join(demos,demo))},()=>{
+ test(`mismas redes que KiCad: ${path.basename(demo)}`,{skip:!(cli&&fs.existsSync(path.join(demos,demo)))&&'KiCad no está en esta máquina'},()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'clab-sch-')),file=path.join(demos,demo);
   try{
    const {project,summary}=open(readSheets(file)),known=new Set(),all=ourNets(project,known),full=kicadNets(file,dir),theirs=only(full,known),ours=only(all,new Set([...full].flatMap(n=>n.split(' '))));
