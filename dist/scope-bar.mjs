@@ -23,7 +23,7 @@ export class ScopeBar{
   main.append(channels);
   this.editor.innerHTML='<header><b></b><button type="button" class="scope-remove">Quitar</button></header><input type="search" class="scope-search" placeholder="Buscar una señal…" aria-label="Buscar una señal" autocomplete="off" spellcheck="false"><div class="scope-list" role="listbox" aria-label="Señales"></div><div class="scope-quantities" role="group" aria-label="Qué medir"></div><p class="scope-hint">También podés tocarla en el esquema.</p>';
   // What is used while measuring goes next to the settings, not under them.
-  const menu=toolbar.querySelector('.scope-menu');for(const id of ['quick-cursors','quick-statistics','scope-auto'])toolbar.insertBefore(get(id),menu);
+  const menu=toolbar.querySelector('.scope-menu');for(const id of ['scope-single','quick-cursors','quick-statistics','quick-wheel','quick-knobs','scope-auto'])toolbar.insertBefore(get(id),menu);
   menu.querySelector('.scope-actions').addEventListener('click',e=>{if(e.target.closest('button'))menu.open=false;});
   // The vertical knobs are those of one channel: the one that is chosen here, on its button or on its wave.
   const knob=(id,label,text)=>{const l=make('label','scope-knob');l.innerHTML=`<span>${text}</span><select id="${id}" aria-label="${label}"></select>`;return l;},channel=get('measure-channel').closest('label');channel.classList.add('scope-of');
@@ -31,7 +31,7 @@ export class ScopeBar{
   get('scope-coupling').innerHTML='<option value="dc">CC</option><option value="ac">CA</option>';get('scope-coupling').title='CC muestra la señal completa. CA le quita su nivel continuo, para ver de cerca un rizado o un ruido.';
   get('scope-vdiv').addEventListener('change',e=>this.onScale?.(e.target.value==='auto'?'auto':Number(e.target.value)));get('scope-coupling').addEventListener('change',e=>this.onCoupling?.(e.target.value));
   this.foot.append(quick,get('cursor-reading'));main.insertBefore(get('scope-measures'),this.foot);
-  this.chips.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.chip==='M'){menu.open=true;get('scope-math').focus();return;}if(b.dataset.add!==undefined)this.add();else {this.onChannel?.(b.dataset.chip);this.edit(this.open===b.dataset.chip?null:b.dataset.chip);}});
+  this.chips.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.chip==='M'){menu.open=true;get('scope-math').focus();return;}if(b.dataset.ref){this.onReference?.(b.dataset.ref==='keep');return;}if(b.dataset.add!==undefined)this.add();else {this.onChannel?.(b.dataset.chip);this.edit(this.open===b.dataset.chip?null:b.dataset.chip);}});
   this.editor.addEventListener('click',e=>{
    const b=e.target.closest('button');if(!b)return;
    if(b.dataset.signal!==undefined)this.choose(b.dataset.signal);else if(b.dataset.quantity)this.set('quantity-',b.dataset.quantity);
@@ -93,8 +93,8 @@ export class ScopeBar{
   // The lists are drawn again after each choice: the keyboard stays where it was.
   if(again)(e.querySelector(again)||e.querySelector('.scope-search')).focus({preventScroll:true});
  }
- update({traces,project,scales={},vertical={},moved=false}){
-  const html=traces.map(t=>{const {name,detail}=channelTitle(t,project),key=t.key==='M'?'M':t.name,own=this.get('scope-view').value==='time'?vertical[key]:null;return `<button type="button" class="scope-chip ${key.toLowerCase()} ${t.available===false?'missing':''}${own?.active&&traces.length>1?' active':''}" data-chip="${key}" aria-haspopup="true" title="${esc(t.key==='M'?'Operación entre canales':(t.label||name)+' · clic para cambiarla')}"><b>${key==='M'?'ƒ':key}</b><span>${esc(t.key==='M'?t.label:name)}</span>${detail?`<small>${esc(detail)}</small>`:''}${own?`<em>${esc(format(own.div,own.unit))}/div${own.coupling==='ac'?' ~':''}</em>`:''}</button>`;}).join('')+(this.free()?`<button type="button" class="scope-add" data-add title="Agregar otra señal">+ Señal</button>`:'');
+ update({traces,project,scales={},vertical={},moved=false,reference=null,keeps=false}){
+  const html=traces.map(t=>{const {name,detail}=channelTitle(t,project),key=t.key==='M'?'M':t.name,own=this.get('scope-view').value==='time'?vertical[key]:null;return `<button type="button" class="scope-chip ${key.toLowerCase()} ${t.available===false?'missing':''}${own?.active&&traces.length>1?' active':''}" data-chip="${key}" aria-haspopup="true" title="${esc(t.key==='M'?'Operación entre canales':(t.label||name)+' · clic para cambiarla')}"><b>${key==='M'?'ƒ':key}</b><span>${esc(t.key==='M'?t.label:name)}</span>${detail?`<small>${esc(detail)}</small>`:''}${own?`<em>${esc(format(own.div,own.unit))}/div${own.coupling==='ac'?' ~':''}</em>`:''}</button>`;}).join('')+(this.free()?`<button type="button" class="scope-add" data-add title="Agregar otra señal">+ Señal</button>`:'')+this.reference(reference,keeps&&this.get('scope-view').value==='time');
   if(html!==this.drawn){
    const held=this.document.activeElement?.dataset?.chip;this.drawn=html;this.chips.innerHTML=html;
    for(const b of this.chips.querySelectorAll('[data-chip]'))b.setAttribute('aria-expanded',String(this.open===b.dataset.chip));if(held)this.chip(held)?.focus();
@@ -108,10 +108,15 @@ export class ScopeBar{
   // The trigger goes away with its signal: on another one, its level would mean something else.
   const source=get('trigger-source');if(!traces.some(t=>t.name===source.value)){source.value='A';get('trigger-mode').value='off';}
   // Each view shows only its own settings.
-  const armed=waves&&get('trigger-mode').value!=='off',show=(id,on)=>{get(id).closest('label').hidden=!on;};show('trigger-mode',waves);show('trigger-source',armed);show('trigger-level',armed);show('measure-channel',spectrum||waves);this.knobs(waves&&vertical);show('fft-scale',spectrum);get('quick-cursors').hidden=!waves;
+  const armed=waves&&get('trigger-mode').value!=='off',show=(id,on)=>{get(id).closest('label').hidden=!on;};show('trigger-mode',waves);show('trigger-source',armed);show('trigger-level',armed);if(get('trigger-run'))show('trigger-run',armed);for(const id of ['scope-single','quick-wheel','quick-knobs'])if(get(id))get(id).hidden=!waves;show('measure-channel',spectrum||waves);this.knobs(waves&&vertical);show('fft-scale',spectrum);get('quick-cursors').hidden=!waves;
   show('scope-expression',get('scope-math').value==='expression');show('cursor-active',cursors!=='off');for(const e of this.toolbar.querySelectorAll('.wave-option'))e.hidden=!waves;for(const e of this.toolbar.querySelectorAll('.fft-option'))e.hidden=!spectrum;
   for(const o of get('trigger-source').options)o.disabled=!traces.some(t=>t.name===o.value);
   get('scope-auto').hidden=['time-div','volts-a','amps-div'].every(id=>get(id).value==='auto')&&!Number(get('offset-a').value)&&!moved;
+ }
+ /** The wave that is kept in the background, with what had another value then, and the button that keeps one. */
+ reference(own,time){
+  if(!time)return '';if(!own)return '<button type="button" class="scope-add" data-ref="keep" title="Guarda la onda elegida, punteada en el fondo, para compararla con lo que cambies">+ Ref</button>';
+  const note=own.changes.slice(0,2).join(', ')+(own.changes.length>2?'…':'');return `<button type="button" class="scope-chip scope-ref" data-ref="drop" title="${esc(`Referencia de ${own.name}${own.changes.length?', con '+own.changes.join(', '):', igual que ahora'} · clic para quitarla`)}"><b>REF ${esc(own.name)}</b>${note?`<span>${esc(note)}</span>`:''}<em>✕</em></button>`;
  }
  /** The scale and the coupling of the chosen channel. */
  knobs(vertical){
