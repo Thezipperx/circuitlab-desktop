@@ -163,6 +163,8 @@ const NAMED=[
 const PNP=/^(BC(327|328|55[6-9]|560|636|638|640|80[78]|85[6-9]|869)|BCP5[123]|BCX(5[123]|69)|BD(13[68]|140|234|236|238|242|244|250)|2N(290[57]|3906|4403|5401|2955)|MJE?2955|MJ(15004|15025|11015)|TIP(2955|3[02468]|42)|MMBT(3906|2907|4403|5401)|S+8550|S8550|S9012|S9015|KSA|2SA|2SB|PMBT(3906|2907)|FZT(7|95)|MPSA(5|9))/;
 const PMOS=/^(IRF(9|49|5210|52N|L9|R9|U9)|IRLML(64|52|22|9)|BS250|BSS84|BSP(171|250)|AO340[17]|AO44(03|07|35)|SI(2301|2305|2333|4435|7)|FQP(27P|47P|17P|3P)|FDN(30[2468]P|340P|360P)|DMP|NDP60|ZVP|TP0610|VP0|DMG(2301|2305|3415)|CSD25)/;
 const SUFFIX={red:/\b(RED|ROJO)\b/,green:/\b(GREEN|GRN|VERDE)\b/,yellow:/\b(YELLOW|YEL|AMARILLO|AMBER|ORANGE)\b/,blue:/\b(BLUE|BLU|AZUL)\b/,white:/\b(WHITE|WHT|BLANCO)\b/},LEDS={red:'rojo',green:'verde',yellow:'amarillo',blue:'azul',white:'blanco'};
+// A contact that rests closed, as a thermostat's: "NC 80 °C" and "KSD9700 80 °C N.C.".
+const CLOSED_AT_REST=/(?:^|[\s_(,;/-])(?:N\.?C\.?|normal(?:mente|ly)?[\s-]+(?:cerrad[oa]|closed))(?=$|[\s_),;/-])/i;
 const EMPTY_SKETCH='void setup() {\n}\n\nvoid loop() {\n}\n';
 
 function logicNumber(text){
@@ -238,7 +240,7 @@ export function recognize(device,unit,end=.02){
  }
 
  // Vacuum tubes have terminals called A, K and G too.
- const more=tube=>recognizeMore({tube,d,unit,own,all,name,value,lib,about,said,functional,named,pick,supply,match,part,numbered,pair,letters,readValue,voltageIn,pinName,outputVoltage,number:logicNumber(d.name)??logicNumber(d.value)});
+ const more=tube=>recognizeMore({tube,d,unit,own,all,name,value,lib,about,said,functional,named,pick,supply,match,part,numbered,pair,letters,readValue,voltageIn,pinName,outputVoltage,closed:CLOSED_AT_REST.test(d.value),number:logicNumber(d.name)??logicNumber(d.value)});
  // Plate, cathode and grid under the name of a tube tell it from a thyristor in any library.
  if(lib==='Valve'||(TUBE.test(name)||TUBE.test(value))&&[/^(A|P)\d?$/,/^K(_G\d)?$/,/^G\d?$/].every(kind=>all.some(p=>kind.test(pinName(p.name)))))return more(true);
 
@@ -274,9 +276,9 @@ export function recognize(device,unit,end=.02){
   if(/^MOTOR_DC/.test(name)){const v=voltageIn(d.value);return match('motor',pick([['+'],['-']])||pair,v>0?{value:v}:{},{generic:true});}
   if(/^DIAC/.test(name))return match('diac',pair,{},{generic:true});
   if((/^D_TVS$/.test(name)||/\bTVS\b|SUPPRESSOR/.test(said))&&pick([['A1'],['A2']])){const m=/(?:SM[ABCDF]J?|P6KE|1\.5KE|5KP|SM[68]T)(\d+(?:\.\d+)?)(?:V(\d+))?/.exec(said),v=m?Number(m[1]+(m[2]?'.'+m[2]:'')):voltageIn(d.value);return match('tvs',pick([['A1'],['A2']]),v>0?{value:v}:{},{unread:!(v>0)});}
-  if(/^SW_(PUSH|MEC|TACT)|^SW_PUSH/.test(name)&&!/DUAL|DPDT|LED|SPDT|OPEN/.test(name))return match('button',pair,{value:/_NC$|^SW_PUSH_NC/.test(name)?1:0});
+  if(/^SW_(PUSH|MEC|TACT)|^SW_PUSH/.test(name)&&!/DUAL|DPDT|LED|SPDT|OPEN/.test(name))return match('button',pair,{value:/_NC$|^SW_PUSH_NC/.test(name)||CLOSED_AT_REST.test(d.value)?1:0});
   if(/^R_PACK\d+_SPLIT/.test(name))return basic('resistor','resistor');
-  if(/^SW_(SPST|DPST_X2|DIP_X01|REED|KEY|TOGGLE|SLIDE_SPST)/.test(name)&&!/TEMPERATURE/.test(name))return match('switch',pair,{value:/_NC\b|OPENER/.test(name)?1:0});
+  if(/^SW_(SPST|DPST_X2|DIP_X01|REED|KEY|TOGGLE|SLIDE_SPST)/.test(name)&&!/TEMPERATURE/.test(name))return match('switch',pair,{value:/_NC\b|OPENER/.test(name)||CLOSED_AT_REST.test(d.value)?1:0});
   if(/^(SOLDER)?JUMPER_2|^JUMPER(_NC|_NO)?(_SMALL)?$/.test(name)){const closed=/BRIDGED|CLOSED|_NC/.test(name);return closed?match('switch',pair,{value:1}):match('switch',pair,{value:0});}
  }
  if(/^CRYSTAL|^RESONATOR/.test(name)){
@@ -285,6 +287,8 @@ export function recognize(device,unit,end=.02){
   if(active)return match('crystal',active,f>=1e3?{value:f}:{},f>=1e3?{}:{unread:true});
  }
  if(/^(R_POTENTIOMETER|POT|RPOT|R_TRIM_POT|POTENTIOMETER)/.test(name)&&numbered('1','3','2')&&functional.length===3){const v=readValue(d.value,'resistor');return match('pot',['1','3','2'],v>0?{value:v}:{},v>0?{}:{unread:true});}
+ // A trimmer from a private library: KiCad's own letters for it, three legs with no other name than their number, and its ohms.
+ if(/^RV\d/.test(d.reference)&&numbered('1','3','2')&&functional.length===3&&functional.every(p=>['',p.number].includes(pinName(p.name)))){const v=readValue(d.value,'resistor');if(v>0)return match('pot',['1','3','2'],{value:v});}
  if(/^TRANSFORMER_1P_1S$/.test(name)){const pins=pick([['AA'],['AB'],['SA'],['SB']])||numbered('1','2','3','4'),m=/(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)/.exec(value),ratio=m&&Number(m[2])>0?Number(m[1])/Number(m[2]):null;if(pins)return match('transformer',pins,ratio>0?{value:ratio}:{value:1},ratio>0?{}:{unread:true});}
  if(/^L_COUPLED(?!.*_\d{4}$)/.test(name)&&numbered('1','2','3','4')&&functional.length===4){const v=readValue(d.value,'inductor');return match('transformer',['1','2','3','4'],{value:1,...(v>0?{primaryInductance:v}:{})},v>0?{}:{unread:true});}
  if(/^(D_BRIDGE|DF\d|KBU|KBL|KBP|GBU|GBJ|W0\d|MB\dS|RB15|B\d+[CSRF])/.test(name)||lib==='Diode_Bridge'){

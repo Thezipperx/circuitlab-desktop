@@ -82,6 +82,8 @@ const defaults=type=>{let values=known.get(type);if(!values)known.set(type,value
 // same in both directions, i channel of an isolator. Without a parameter the part's own
 // value applies. A symbol brought from KiCad lists its own elements, one per real element.
 export const elementTypes=['rgbled','dualdiode','resnet','segdisplay','dpdt'];
+/** The types that may list their own elements, whose terminals are then also their own. */
+export const ownElements=new Set([...elementTypes,'digiso']);
 const COLOURS=['red','green','blue'];
 const layouts={
  rgbled:c=>[c.redVoltage,c.greenVoltage,c.blueVoltage].map((v,i)=>c.commonAnode?['l',3,i,v,COLOURS[i]]:['l',i,3,v,COLOURS[i]]),

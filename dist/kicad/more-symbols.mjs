@@ -154,7 +154,7 @@ export function recognizeMore(h){
   }
   if(names.length===3&&['A','B','C'].every(n=>names.includes(n)))return match('limitswitch',pick([['B'],['A'],['C']]),{value:0});
   if(/^SW_MEC_5G$/.test(name)&&numbered('1','3'))return match('button',['1','3'],{value:0});
-  if(pair&&functional.length===2)return match(/PUSH|B3F/.test(name)?'button':'switch',pair,{value:/PUSH_OPEN|_NC$/.test(name)?1:0});
+  if(pair&&functional.length===2)return match(/PUSH|B3F/.test(name)?'button':'switch',pair,{value:h.closed||/PUSH_OPEN|_NC$/.test(name)?1:0});
  }
  if(/^FAN/.test(name)){const pins=pick([['+'],['-']]),v=voltageIn(d.value);if(pins)return match('motor',pins,v>0?{value:v}:{},{generic:true});}
  if(/^MOTOR_AC$/.test(name)&&pair)return match('motorac',pair,{},{generic:true});
