@@ -1,5 +1,40 @@
 # CircuitLab Studio 0.36
 
+## 0.36.1 · Menos trabajo en vivo, y arreglos del osciloscopio
+
+**Osciloscopio**
+
+- **El esquema vuelve a su lugar** al minimizar o separar el osciloscopio que estaba a pantalla completa. Antes quedaba oculto.
+- **Con acople CC o CA, las ondas ya no se pierden** al acercarte, y se pueden mover. Mover una señal en automático cambia solo su lugar: la escala sigue a la onda.
+- **Al cambiar el acople,** una onda que quedaba cortada se corre lo justo para verse entera.
+- **En pausa,** lo capturado antes de cambiar s/div también se vuelve a calcular al acercarte.
+- **FFT y XY** muestran todos los números de sus ejes.
+- **Si la señal no llega al nivel de disparo,** se avisa: «Sin disparo: A no llega a 99 V».
+- **Una señal nula** se muestra a 1 V/div, y no a 1 µV/div.
+
+**En vivo**
+
+- **La ventana dibuja solo lo que cambia.** En una PC con Windows, su trabajo bajó del 85 al 50 % de un núcleo en el Bus de datos, y del 83 al 53 % en el Amplificador de audio.
+- **Los circuitos digitales grandes se calculan más rápido:** un chip que ve lo mismo que antes no se vuelve a calcular. Los resultados son los mismos, dígito por dígito.
+
+| Circuito | Tiempo de cálculo |
+|---|---|
+| Banco de contadores | 24 % menos |
+| Computadora de 8 bits | 23 % menos |
+| Multiplicador serie | 13 % menos |
+| Bus de datos | 10 % menos |
+
+En los circuitos que no son digitales, el cálculo puede tardar entre 1 y 2 % más.
+
+**Ajustes**
+
+- **Ver → Ajustes…** (`Ctrl+,`) permite desactivar la aceleración por hardware, por si la placa de video da problemas. El cambio en la ventana vale desde la próxima vez que abras el programa.
+
+**Diálogos y placas**
+
+- **Un diálogo se cierra aunque la ventana esté tapada o minimizada.** Antes podía quedar abierto, con el circuito nuevo ya cargado detrás.
+- **Una placa de KiCad donde casi toda la corriente va por un plano** se lee entera. Antes se descartaba con «La corriente que admite una pista no es válida».
+
 ## 0.36.0 · El osciloscopio se maneja como uno real
 
 **Escala y posición**
