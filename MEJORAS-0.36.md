@@ -5,7 +5,7 @@
 **Lo nuevo del osciloscopio**
 
 - **La rueda depende de dónde está el puntero:** sobre los números de la izquierda cambia los V/div, y sobre los de abajo, el tiempo. Sobre las ondas hace lo que diga el botón **Rueda ↔ / ↕**, y `Shift` usa el otro eje. Un cartel dice qué cambió. `Ctrl` ya no cambia a V/div.
-- **Disparo:** modos **Auto** y **Normal**, y el botón **Única**, que captura un disparo y se detiene. La marca **T** de arriba mueve el flanco en la pantalla. Con disparo, el tiempo se cuenta desde el flanco, y el estado dice DISPARADO, ESPERANDO, AUTO o CAPTURADO.
+- **Disparo:** modos **Auto** y **Normal**, y el botón **Única**, que captura un disparo y se detiene. Si la señal no llegaba al nivel, lo mueve y avisa. La marca **T** de arriba mueve el flanco en la pantalla. Con disparo, el tiempo se cuenta desde el flanco, y el estado dice DISPARADO, ESPERANDO, AUTO o CAPTURADO.
 - **Perillas:** un panel a la derecha con V/div, s/div, posición vertical y horizontal, nivel, **Marcha**, **Única** y **Autoset**.
 - **Vista general al pausar:** una tira muestra toda la captura, y la ventana se arrastra.
 - **+ Ref** deja la onda elegida punteada en el fondo, y dice qué valor tenía lo que cambiaste. No se guarda con el proyecto.
