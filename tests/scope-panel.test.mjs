@@ -91,3 +91,9 @@ test('la lectura que no entra al pie se lee dentro de la pantalla, también en F
   added='';d.get('scope-view').value='fft';d.iv.hover=null;d.draw();assert.equal(added,'');
  }finally{d.finish();}
 });
+test('en XY los dos ejes tienen las mismas divisiones, con números que no se tocan',()=>{
+ const d=pulses();try{
+  d.get('scope').clientHeight=200;d.get('scope-view').value='xy';d.draw();const {left,top,width,height}=d.iv.geom,html=d.get('scope').innerHTML,below=[...html.matchAll(/<text x="([^"]*)" y="([^"]*)"[^>]*>([^<]*)</g)].filter(m=>Number(m[2])>top+height+4);
+  assert.deepEqual(below.map(m=>m[3]),['-1 V','1 V','3 V','5 V','7 V']);assert.equal(Number(below[0][1]),left);assert.equal([...html.matchAll(/scope-grid" d="M[^"]*V/g)].length,9);assert.ok(width<260);
+ }finally{d.finish();}
+});

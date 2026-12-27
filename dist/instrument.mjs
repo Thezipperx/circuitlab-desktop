@@ -8,7 +8,7 @@ const $=id=>document.getElementById(id), clamp=v=>Math.max(0,Math.min(1,v)),tidy
 const text=(x,y,s,color='#c0c3ca',anchor='start',size=10)=>`<text x="${x}" y="${y}" fill="${color}" font-size="${size}" text-anchor="${anchor}">${s}</text>`;
 /** The digits that tell a mark of an axis from the next one. */
 const digitsFor=(value,step)=>value&&step>0?Math.max(4,Math.min(9,Math.ceil(Math.log10(Math.abs(value)/step)+1e-9)+2)):4;
-const tickTime=(range,i,unit)=>{const step=(range.max-range.min)/10,v=tidy(Number((range.min+i*step).toPrecision(12)),step*10);return format(v,unit,digitsFor(v,step));};
+const tickTime=(range,i,unit,parts=10)=>{const step=(range.max-range.min)/parts,v=tidy(Number((range.min+i*step).toPrecision(12)),step*parts);return format(v,unit,digitsFor(v,step));};
 /** The place of each panel. With the names of the signals outside of the plot, a single one needs no heading. */
 export function panelGeometry(W,H,count,index,{heading=20,footing=10}={}){const slot=H/count,top=Math.min(heading,slot*.48),bottom=Math.min(footing,slot*(footing>10?.2:.12));return {left:58,top:index*slot+top,width:W-76,height:slot-top-bottom};}
 const decades=(from,to,steps=[1,2,5])=>Array.from({length:to-from+1},(_,i)=>steps.map(n=>Number(`${n}e${from+i}`))).flat();
@@ -211,8 +211,10 @@ export class InstrumentView {
  realIndices(){return this.series.flatMap((s,i)=>s.synthetic?[]:[i]);}
  /** The signals without the row that only says where the drawing starts: nothing was measured there. */
  measured(traces){const real=this.realIndices(),pick=list=>real.length===this.times.length?list:real.map(i=>list[i]);return {times:pick(this.times),traces:traces.map(t=>({...t,values:pick(t.values)}))};}
- axes(xrange,yrange,{xunit='s',yunit='V',ticks=false,rows=DIVISIONS,ycolor='#c0c3ca',screen=false}={}){const g=this.geom,right=g.left+g.width,bottom=g.top+g.height;let out='';
-  for(let i=0;i<=10;i++){out+=`<path class="scope-grid" d="M${g.left+i*g.width/10} ${g.top}V${bottom}"/>`;if(xunit==='Hz'&&(this.context?.chips||i>0&&i<10&&i!==5)&&(g.width>=650||i%2===0))out+=text(g.left+i*g.width/10,bottom+10,format(xrange.min+i*(xrange.max-xrange.min)/10,xunit),'#9fa3ac',i===10?'end':this.context?.chips&&i===0?'start':'middle',9);else if(ticks&&i%(g.width<260?5:2)===0)out+=text(g.left+i*g.width/10,Math.min(bottom+12,this.H-2),tickTime(xrange,i,xunit),'#9fa3ac',i===10?'end':'middle',9.5);}
+ axes(xrange,yrange,{xunit='s',yunit='V',ticks=false,rows=DIVISIONS,cols=10,ycolor='#c0c3ca',screen=false}={}){const g=this.geom,right=g.left+g.width,bottom=g.top+g.height,small=g.width<260;let out='';
+  // In a small screen, as many numbers as fit without touching.
+  const longest=ticks&&small?Math.max(...Array.from({length:cols/2+1},(_,i)=>tickTime(xrange,i*2,xunit,cols).length)):0,step=!small||g.width/cols*2>longest*5.6+6?2:cols/2;
+  for(let i=0;i<=cols;i++){out+=`<path class="scope-grid" d="M${g.left+i*g.width/cols} ${g.top}V${bottom}"/>`;if(xunit==='Hz'&&(this.context?.chips||i>0&&i<cols&&i!==cols/2)&&(g.width>=650||i%2===0))out+=text(g.left+i*g.width/cols,bottom+10,format(xrange.min+i*(xrange.max-xrange.min)/cols,xunit),'#9fa3ac',i===cols?'end':this.context?.chips&&i===0?'start':'middle',9);else if(ticks&&i%step===0)out+=text(g.left+i*g.width/cols,Math.min(bottom+12,this.H-2),tickTime(xrange,i,xunit,cols),'#9fa3ac',i===cols?'end':small&&i===0?'start':'middle',9.5);}
   const row=g.height/rows,value=i=>tidy(yrange.max-i*(yrange.max-yrange.min)/rows,yrange.max-yrange.min),each=row>=15?1:rows%2?1:row*2>=11?2:rows/2;
   for(let i=0;i<=rows;i++)out+=`<path class="scope-grid" d="M${g.left} ${g.top+i*row}H${right}"/>`+(i%each===0&&(g.height>=45||i===rows/2)?text(g.left-6,g.top+i*row+3,format(value(i),yunit,digitsFor(value(i),(yrange.max-yrange.min)/rows)),ycolor,'end',g.height<45?9:10):'');
   if(screen){
@@ -397,7 +399,7 @@ export class InstrumentView {
   // Equal scale per pixel for matching units keeps a quadrature sine circular.
   const size=Math.max(40,Math.min(this.W-95,this.H-35));this.geom={left:(this.W-size)/2,top:20,width:size,height:size};const g=this.geom;
   if(a.unit===b.unit){const span=Math.max(rx.max-rx.min,ry.max-ry.min),step=span/DIVISIONS;for(const r of [rx,ry])if(r.max-r.min<span){const min=Math.round(((r.min+r.max-span)/2)/step)*step;r.min=Math.min(r.min,Math.max(r.max-span,min));r.max=r.min+span;}}
-  let out=this.axes(rx,ry,{xunit:a.unit,yunit:b.unit,ticks:!!this.context.chips})+text(g.left,g.top-7,'X: A · '+a.unit,a.color)+text(g.left+g.width,g.top-7,'Y: B · '+b.unit,b.color,'end');
+  let out=this.axes(rx,ry,{xunit:a.unit,yunit:b.unit,ticks:!!this.context.chips,cols:this.context.chips?DIVISIONS:10})+text(g.left,g.top-7,'X: A · '+a.unit,a.color)+text(g.left+g.width,g.top-7,'Y: B · '+b.unit,b.color,'end');
   const dx=v=>g.left+(v-rx.min)/(rx.max-rx.min)*g.width,dy=v=>g.top+g.height-(v-ry.min)/(ry.max-ry.min)*g.height;
   const indices=this.realIndices();
   out+=`<defs><clipPath id="scope-xy-clip"><rect x="${g.left}" y="${g.top}" width="${g.width}" height="${g.height}"/></clipPath></defs><path class="scope-trace" data-trace="XY" d="${indices.map((i,k)=>{const v=a.values[i];return `${k?'L':'M'}${dx(v)} ${dy(b.values[i])}`;}).join(' ')}" clip-path="url(#scope-xy-clip)" fill="none" stroke="#4bd3b6" stroke-width="1.7"/>`;
