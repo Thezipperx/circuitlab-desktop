@@ -1,4 +1,4 @@
-# Recorre el asistente del instalador o del desinstalador como lo haría una persona: lee cada página, guarda su imagen y
+﻿# Recorre el asistente del instalador o del desinstalador como lo haría una persona: lee cada página, guarda su imagen y
 # aprieta el botón para seguir. Lo que ve lo escribe en la salida, una línea por página.
 param([string]$Exe,[string]$Salida,[string]$Nombre,[int]$Limite=90,[switch]$SinAbrir)
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
