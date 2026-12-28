@@ -20,7 +20,7 @@ import {crossingMargins,changedOutput,delayedTypes,hastyTypes,triggered} from '.
 import {busTypes,nextBusEvent} from './bus-devices.mjs';
 import {panelEventTypes,nextPanelEvent} from './panel-devices.mjs';
 import {withCables,cableEffects} from './cables.mjs';
-import {Recorder,rowsOf,EVENT,EDGE,SYNTHETIC} from './packed-series.mjs';
+import {Recorder,rowsOf,EVENT,EDGE,SYNTHETIC,PEAK} from './packed-series.mjs';
 import {withFidelity,ACCURACY} from './fidelity.mjs';
 import {disturbance,disturbanceEdge,disturbanceStep,followed,reachOf} from './interference.mjs';
 const referenceTypes=['dc','battery','ac','pulse','clock','logic','funcgen'];
@@ -176,6 +176,8 @@ function activeNodes(components,whole){
 // What only depends on the drawing. Whoever asks several times for a project that it never changes, as the
 // calculation of a live picture does, says so with `kept`, and then it is worked out once.
 const setups=new WeakMap();
+// Whoever asks for a time and waits for it gets the noise of outside followed for this many times more cycles.
+const LONG_PURSUIT=200;
 function setupOf(project,automaticReference,kept){
  const known=kept?setups.get(project):null;if(known?.automaticReference===automaticReference)return known;
  if(simulatedCount(project.components)>400)throw Error('El motor admite hasta 400 componentes por circuito.');if(project.components.some(c=>typeof c.type!=='string'||!Object.hasOwn(byType,c.type)))throw Error('Componente desconocido');
@@ -221,7 +223,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  const protocolParts=partsOf(c=>c.type==='wscontroller'||isStrip(c)),protocolSources=partsOf(c=>c.type==='wscontroller'),microcontrollers=partsOf(c=>boardSpecs[c.type]),busParts=partsOf(c=>busTypes.includes(c.type)),panelParts=partsOf(c=>panelEventTypes.has(c.type)),dampedParts=partsOf(c=>dampedTypes.has(c.type)),plainDiodes=partsOf(c=>['diode','schottky'].includes(c.type)),chips=parts.filter(part=>part.extended);
  const hasSampled=cs.some(c=>sampledTypes.has(c.type));let restartIntegration=!resume||jumped,lastSourceTime=startTime,dt=outputDt;
  // What comes from outside: a small capacitance from its source to the nodes and a voltage along the cables.
- const outside=mode==='transient'?cs.filter(c=>c.type==='emi'):[],noises=outside.filter(c=>followed(c,duration)),entry=noises.length?reachOf(noises,cs,top.cp,pins):{nodes:[],cables:new Map()},exposed=parts.filter(part=>entry.cables.has(part.c.id)).map(part=>({part,fields:entry.cables.get(part.c.id)}));
+ const outside=mode==='transient'?cs.filter(c=>c.type==='emi'):[],pursued=long?duration/LONG_PURSUIT:duration,noises=outside.filter(c=>followed(c,pursued)),entry=noises.length?reachOf(noises,cs,top.cp,pins):{nodes:[],cables:new Map()},exposed=parts.filter(part=>entry.cables.has(part.c.id)).map(part=>({part,fields:entry.cables.get(part.c.id)}));
  flat.expose(noises,entry.nodes,exposed);
  const expose=time=>{flat.jumps=noises.map(c=>c.value*(disturbance(c,time)-disturbance(c,time-dt)));for(const {part,fields}of exposed)part.emf=fields.reduce((sum,f)=>sum+f.volts*disturbance(noises[f.index],time),0);};
  const terminalNames=node=>cs.flatMap(c=>top.cp[c.id].map((n,i)=>n===node?c.ref+'.'+(i+1):null).filter(Boolean));
@@ -231,7 +233,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  const diagnoseSingular=error=>{const k=error.unknown-N,c=vs[k],same=c?vs.filter(o=>o!==c&&new Set([...top.cp[o.id].slice(0,2),...top.cp[c.id].slice(0,2)]).size<=2):[],names=[c?.ref,...same.map(o=>o.ref)].filter(Boolean),out=Error('Circuito singular: '+(names.length>1?names.join(' y ')+' son fuentes ideales en paralelo o forman un lazo sin resistencia.':(names[0]||'una fuente')+' queda en cortocircuito o forma un lazo de fuentes ideales.'));out.components=[c?.id,...same.map(o=>o.id)].filter(Boolean);return out;};
  // The sources that jump, and those that bend when the steps follow them.
  const jumping=cs.filter(c=>['pulse','clock'].includes(c.type)||['funcgen','isource'].includes(c.type)&&c.waveform===1),sawteeth=adaptive?cs.filter(c=>['funcgen','isource'].includes(c.type)&&c.waveform===3):[],lines=cs.filter(c=>c.type==='pwl'||c.type==='isource'&&c.waveform===9),jagged=lines.filter(jumpsBack);
- const sourceEdge=(a,b)=>{for(const c of jagged)if(cycleOf(c,a)!==cycleOf(c,b))return true;for(const c of jumping)if(sourceLevel(c,a,false)!==sourceLevel(c,b,false))return true;for(const c of sawteeth){const f=c.frequency||100,o=(c.phase||0)/360+.5,wait=c.delay>0?c.delay:0;if(Math.floor(Math.max(0,a-wait)*f+o)!==Math.floor(Math.max(0,b-wait)*f+o))return true;}for(const c of noises)if(disturbanceEdge(c,a,duration)<=b)return true;return false;};
+ const sourceEdge=(a,b)=>{for(const c of jagged)if(cycleOf(c,a)!==cycleOf(c,b))return true;for(const c of jumping)if(sourceLevel(c,a,false)!==sourceLevel(c,b,false))return true;for(const c of sawteeth){const f=c.frequency||100,o=(c.phase||0)/360+.5,wait=c.delay>0?c.delay:0;if(Math.floor(Math.max(0,a-wait)*f+o)!==Math.floor(Math.max(0,b-wait)*f+o))return true;}for(const c of noises)if(disturbanceEdge(c,a,pursued)<=b)return true;return false;};
  // Thresholds. A step that goes past a crossing is not accepted: another one ends right before it, and a
  // tiny one goes through. The result of the crossing then starts at its instant.
  const carriers=cs.filter(c=>c.type==='ac'||['funcgen','isource'].includes(c.type)&&[0,2,3].includes(c.waveform??0));
@@ -386,8 +388,36 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  let capturedEvents=0,captureLimited=false;
  const captureEvent=()=>{if(!captureEvents)return;if(captureLimited)return;if(capturedEvents>=eventCaptureLimit){captureLimited=true;if(long)recorder?.drop(EVENT,EDGE);return;}capturedEvents++;record(EVENT);};
  // A spark or an edge from outside lasts less than a sample: the steps that follow it are kept too.
- const struck=noises.filter(c=>disturbanceEdge(c,0,duration)<Infinity);
- const strike=(from,to,last)=>{const shortest=struck.reduce((best,c)=>Math.min(best,disturbanceEdge(c,from,duration)-from),Infinity);if(to-from<2e-6&&shortest<2e-6)keepEdge(last);};
+ const struck=noises.filter(c=>disturbanceEdge(c,0,pursued)<Infinity);
+ // In a long capture they do not all fit, and the samples may fall always between them, or always at the same
+ // point of a carrier. Like a scope that detects peaks, the highest and the lowest of each stretch are kept.
+ const swift=captureEvents&&noises.some(c=>!struck.includes(c)&&disturbanceStep(c,pursued)<outputDt/2),felt=[...new Set(entry.nodes.map(n=>n.node))],level=()=>{let sum=0;for(const n of felt)sum+=previous[n];return sum;};
+ const stretch=Math.max(1,Math.ceil(steps/2000));let peaks=null,struckAt=[],outdone=[],calm=null,before=0;
+ const newStretch=()=>{peaks={hit:[1,-1].map(side=>({side,best:0,at:[]})),wave:[1,-1].map(side=>({side,best:-Infinity,at:[]}))};struckAt=[];outdone=[];};
+ const peakTimes=()=>new Set([...peaks.hit,...peaks.wave].flatMap(p=>p.at));
+ const markPeaks=()=>{const at=peakTimes();if(!at.size)return;if(recorder)recorder.mark(stretchFrom,at,PEAK);else for(let r=series.length-1;r>=0&&series[r].time>stretchFrom;r--)if(series[r].event&&at.has(series[r].time))series[r].peak=true;};
+ let stretchFrom=startTime;if(noises.length)newStretch();
+ const endStretch=()=>{
+  markPeaks();const at=peakTimes(),gone=new Set([...outdone,...(edges>edgeLimit?struckAt:[])].filter(t=>!at.has(t)));
+  if(gone.size){if(recorder)recorder.take(stretchFrom,gone);else{let from=series.length;while(from>0&&series[from-1].time>stretchFrom)from--;series.splice(from,Infinity,...series.slice(from).filter(row=>!row.event||!gone.has(row.time)));}}
+  stretchFrom=lastSourceTime;newStretch();
+ };
+ const strike=(from,to,last)=>{
+  const now=level();let kept=false,jumping=false;
+  if(struck.length){
+   const edge=struck.reduce((best,c)=>Math.min(best,disturbanceEdge(c,from,pursued)),Infinity),within=to-from<2e-6&&edge-from<2e-6;jumping=within;
+   if(!within)calm=null;else calm??={level:before,at:from};
+   if(captureEvents&&!last&&(within||edge-to<Math.max(1e-9,outputDt*2e-6))){
+    // The row before a jump makes its front steep: it does not count among those that have to fit.
+    if(within&&edges<=edgeLimit)keepEdge(last);if(!within||edges>edgeLimit)record(EVENT|EDGE);struckAt.push(to);kept=true;
+    if(within)for(const p of peaks.hit)if((now-calm.level)*p.side>p.best)Object.assign(p,{best:(now-calm.level)*p.side,at:[calm.at,to],rest:calm.level});
+   }
+   // Where it has died out ends the pulse: without that row it would be drawn as wide as the samples are apart.
+   if(!within)for(const p of peaks.hit)if(p.rest!==undefined&&Math.abs(now-p.rest)<.1*p.best){if(!last&&captureEvents){if(!kept)record(EVENT|EDGE);kept=true;struckAt.push(to);p.at.push(to);}p.rest=undefined;}
+  }
+  if(swift)for(const p of peaks.wave)if(now*p.side>p.best){outdone.push(...p.at);p.best=now*p.side;p.at=last?[]:[to];if(!last&&!kept){kept=true;record(EVENT|EDGE);}}
+  before=now;return jumping;
+ };
  // The rows on both sides of a crossing, so that the scope draws each edge at its instant. With more
  // edges than fit, none is kept: a trace that is exact only at the beginning would mislead.
  const edgeLimit=compactCapture?Math.min(8000,Math.max(1000,Math.floor(300000/Math.max(1,cs.length,N)))):32000;
@@ -404,8 +434,8 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  const keepEdge=last=>{
   if(!captureEvents||edges>edgeLimit||last)return;
   if(++edges<=edgeLimit){record(EVENT|EDGE);return;}
-  if(recorder){recorder.drop(EDGE);return;}
-  let kept=0;for(const old of series)if(!old.edge)series[kept++]=old;series.length=kept;
+  if(noises.length)markPeaks();if(recorder){recorder.drop(EDGE,PEAK);return;}
+  let kept=0;for(const old of series)if(!old.edge||old.peak)series[kept++]=old;series.length=kept;
  };
  // A bus or a sketch sets the pace of its own edges, not that of a timer or a filter beside it:
  // the local error of the capacitors and inductors shortens the steps here too.
@@ -440,7 +470,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
     if(taken<span/4096||taken<1e-12||/singular/i.test(error.message))throw error;shorter=taken/4;continue;
    }
    flat.warm(taken);protocolTime=next;shorter=shorter*2<span?shorter*2:Infinity;
-   if(paced){if(charges.error>1)pace=Math.max(span/finest,Math.min(pace,taken)/2);else if(charges.error<.15&&taken>pace*.99)pace=Math.min(span,pace*2);}if(locating){if(crossed)pace=Math.min(pace,span/8);settleEdge(next,next>=target,reset);}if(struck.length)strike(next-taken,next,next>=target);
+   if(paced){if(charges.error>1)pace=Math.max(span/finest,Math.min(pace,taken)/2);else if(charges.error<.15&&taken>pace*.99)pace=Math.min(span,pace*2);}if(locating){if(crossed)pace=Math.min(pace,span/8);settleEdge(next,next>=target,reset);}if(noises.length&&strike(next-taken,next,next>=target)&&paced)pace=Math.min(pace,Math.max(2e-6,span/4096));
    if(next>=mcuSettlement-tolerance)mcuSettlement=Infinity;if(Math.abs(next-mcuEvent)<=tolerance||Math.abs(next-busEvent)<=tolerance||next===struckEdge)mcuSettlement=next+1e-9;if(next<target&&next>=event-1e-9-tolerance)captureEvent();
   }
  };
@@ -453,11 +483,11 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  let ramp=false; // the edge found is the reset of a sawtooth
  const nextEdge=(from,to,guard)=>{let best=Infinity;ramp=false;const consider=(edge,reset=false)=>{if(edge>from+guard*1.5&&edge<best){best=edge;ramp=reset;}};for(const c of periodic){const f=c.frequency||100,offset=['funcgen','isource'].includes(c.type)?(c.phase||0)/360:0,wait=c.delay>0?c.delay:0;if(from<wait){consider(wait);continue;}const first=Math.floor((from-wait)*f+offset);for(const cycle of [first,first+1,first+2])if(c.waveform===3&&c.type!=='pulse'&&c.type!=='clock')consider(wait+(cycle+.5-offset)/f,true);else for(const part of [0,c.duty??.5])consider(wait+(cycle+part-offset)/f);}for(const c of waiting)if(from<c.delay)consider(c.delay);
   // Between its peaks a carrier crosses a threshold at most once.
-  if(watched.length&&few)for(const c of carriers)if(c.waveform!==3){const f=c.frequency||100,offset=(c.phase||0)/360,wait=c.delay>0?c.delay:0;if(from<wait)continue;const first=Math.floor((from-wait)*f+offset);for(const cycle of [first,first+1])for(const part of [.25,.75])consider(wait+(cycle+part-offset)/f);}for(const c of lines)consider(nextCorner(c,from+guard*1.5));for(const c of noises)consider(disturbanceEdge(c,from+guard*1.5,duration));for(const part of switchers)for(const edge of switchingEdges(part.c,part.state,from))consider(edge);return best<=to+guard?best-guard:Infinity;};
+  if(watched.length&&few)for(const c of carriers)if(c.waveform!==3){const f=c.frequency||100,offset=(c.phase||0)/360,wait=c.delay>0?c.delay:0;if(from<wait)continue;const first=Math.floor((from-wait)*f+offset);for(const cycle of [first,first+1])for(const part of [.25,.75])consider(wait+(cycle+part-offset)/f);}for(const c of lines)consider(nextCorner(c,from+guard*1.5));for(const c of noises)consider(disturbanceEdge(c,from+guard*1.5,pursued));for(const part of switchers)for(const edge of switchingEdges(part.c,part.state,from))consider(edge);return best<=to+guard?best-guard:Infinity;};
  // A switching converter needs several steps in each cycle, however far apart the samples are.
  // An oscillator starts from almost nothing: the steps have to follow the crystal before its amplitude
  // says so. In a longer capture its cycles are not to be seen, and it stays at rest beside its chip.
- const RESONANT_CYCLES=5000,cycles=switchers.reduce((n,{c})=>n+duration*switchingFrequency(c),0),converters=switchers.map(({c})=>c).filter(c=>!edgeOscillators.includes(c.type)),resonantStep=adaptive?Math.min(Infinity,...cs.filter(c=>c.type==='crystal'&&c.value*duration<=RESONANT_CYCLES).map(c=>1/(40*c.value)),...noises.map(c=>disturbanceStep(c,duration))):Infinity,longestStep=Math.min(resonantStep,converters.length?1/(Math.max(5,long?16:Math.min(16,400000/Math.max(1,cycles)))*Math.max(...converters.map(switchingFrequency))):Infinity);
+ const RESONANT_CYCLES=5000,cycles=switchers.reduce((n,{c})=>n+duration*switchingFrequency(c),0),converters=switchers.map(({c})=>c).filter(c=>!edgeOscillators.includes(c.type)),resonantStep=adaptive?Math.min(Infinity,...cs.filter(c=>c.type==='crystal'&&c.value*duration<=RESONANT_CYCLES).map(c=>1/(40*c.value)),...noises.map(c=>disturbanceStep(c,pursued))):Infinity,longestStep=Math.min(resonantStep,converters.length?1/(Math.max(5,long?16:Math.min(16,400000/Math.max(1,cycles)))*Math.max(...converters.map(switchingFrequency))):Infinity);
  if(cycles>1e5&&!long)throw Error('La captura abarca '+Math.round(cycles)+' ciclos de conmutación: reducí la duración o la frecuencia del conversor.');
  const rollback=adaptive&&cs.every(c=>basicTypes.has(c.type)),undo=rollback?{charges:charges.copy(),wear:wear.copy(),previous:previous.slice(),restart:false,source:0}:null;
  let subdivisions=jumped&&adaptive?cautious:resume&&initialState.subdivisions?initialState.subdivisions:adaptive||mode==='transient'&&cs.some(c=>switchingTypes.has(c.type))?16:1,lastAdvance=startTime,substeps=0;const substepBudget=finer<1?1000000:250000;
@@ -479,7 +509,8 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
    if(refine)subdivisions*=2;else if(charges.error<.15&&subdivisions>1&&next-time>.99*span/subdivisions)subdivisions/=2;
    if(hit)subdivisions=Math.max(subdivisions,8);
    const last=target-next<=tiny;if(locating){if(crossed)subdivisions=Math.max(subdivisions,8);settleEdge(next,last,reset);}
-   if(struck.length)strike(time,next,last);
+   // What a jump leaves dies out in a time that is not known yet: it starts with short steps, that grow by themselves.
+   if(noises.length&&strike(time,next,last)&&span>2e-6)subdivisions=Math.max(subdivisions,2**Math.min(12,Math.ceil(Math.log2(span/2e-6))));
    flat.warm(next-time);time=next;
   }
   lastAdvance=target;
@@ -514,7 +545,8 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  else{
   if(!resume&&initialConditions==='op'){settleHeat(startTime);sampled(true);restartIntegration=true;}
   else{const readings=resume?initialState.readings:Object.fromEntries(cs.map(c=>[c.id,{voltage:0,current:0,power:0,node:0}]));if(recorder)recorder.addReadings(startTime,resume?0:SYNTHETIC,previous,readings);else series.push({time:startTime,...(!resume?{synthetic:true}:{}),nodes:expand(previous),readings});}
-  for(let i=1;i<=steps;i++){if(protocolMode)runProtocolTo(sampleTime(i));else advance(sampleTime(i));sampled(!compactCapture||i===steps);if(onPiece&&i<steps&&i%pieceSteps===0)handPiece(i);onProgress?.(i/steps,i*duration/steps,duration);}
+  before=level();
+  for(let i=1;i<=steps;i++){if(protocolMode)runProtocolTo(sampleTime(i));else advance(sampleTime(i));sampled(!compactCapture||i===steps);if(noises.length&&(i%stretch===0||i===steps||onPiece&&i%pieceSteps===0))endStretch();if(onPiece&&i<steps&&i%pieceSteps===0)handPiece(i);onProgress?.(i/steps,i*duration/steps,duration);}
  }
  const captured=recorder?recorder.finish():series,passed=cabled?recorder?[...handed.flatMap(rowsOf),...rowsOf(captured)]:series:[],readings=recorder?fullReadings():series.at(-1).readings,{wireEffects,overloads,warnings:hot}=cableReport(project,passed,readings,wires);
  // What another capture needs to go on from here.

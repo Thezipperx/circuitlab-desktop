@@ -7,6 +7,7 @@ import {simulate,topology,cableReport,overloadText} from './engine.mjs';
 import {withFidelity} from './fidelity.mjs';
 import {byType,format,parseValue} from './catalog.mjs';
 import {control} from './controls.mjs';
+import {interferencePresets} from './interference.mjs';
 import {modelDefinitions} from './model-definitions.mjs';
 import {validateProperty} from './project.mjs';
 import {normalizeActions,MOST_ACTIONS} from './settings.mjs';
@@ -60,23 +61,28 @@ export function actionProblem(project,action,duration){
  try{for(const v of [action.value,action.from])if(v!==undefined)validateProperty(c,action.property,v);}catch(error){return error.message;}
  return '';
 }
+/** Another kind of noise from outside comes with what is usual for it, as when it is chosen by hand. What another action sets stays. */
+const spelled=(project,actions)=>actions.flatMap(a=>{
+ if(a.property!=='kind'||project.components.find(c=>c.id===a.component)?.type!=='emi')return [a];
+ return [...Object.entries(interferencePresets[a.value]||{}).filter(([property])=>!actions.some(o=>o.component===a.component&&o.property===property&&o.at===a.at)).map(([property,value])=>({component:a.component,property,value,at:a.at})),a];
+});
 const inOrder=list=>list.map((a,i)=>[a,i]).sort(([a,i],[b,j])=>a.at-b.at||i-j).map(([a])=>a);
 /** Whether a property goes from one state to the next, with nothing in between. */
 const inJumps=(c,property)=>!!changeOf(c,property)?.options||!!modelDefinitions[c.type]?.fields?.[property]?.integer;
 /** Where a property is just before an action: one that takes its time may be cut short by the next. */
 export function valueBefore(project,actions,index){
- const {component,property}=actions[index],c=project.components.find(c=>c.id===component),order=inOrder(actions.map((a,i)=>({...a,i}))).filter(a=>a.component===component&&a.property===property),whole=inJumps(c,property);let now=order[0].from??c[property];
+ const {component,property}=actions[index],c=project.components.find(c=>c.id===component),order=inOrder(spelled(project,actions.map((a,i)=>({...a,i})))).filter(a=>a.component===component&&a.property===property),whole=inJumps(c,property);let now=order[0].from??c[property];
  for(let k=0;order[k].i!==index;k++){const a=order[k],share=a.over&&!whole?Math.min(1,(order[k+1].at-a.at)/a.over):1;now+=(a.value-now)*share;}
  return now;
 }
 /** The parts as each action leaves them, for whoever has to see all that happens. */
 export function movedParts(project,actions){
- const now=new Map(),out=[];for(const {component,property,value,from}of inOrder(actions)){const drawn=project.components.find(c=>c.id===component);if(!drawn)continue;if(from!==undefined&&!now.has(component))out.push({...drawn,[property]:from});const next={...(now.get(component)||drawn),[property]:value};now.set(component,next);out.push(next);}
+ const now=new Map(),out=[];for(const {component,property,value,from}of inOrder(spelled(project,actions))){const drawn=project.components.find(c=>c.id===component);if(!drawn)continue;if(from!==undefined&&!now.has(component))out.push({...drawn,[property]:from});const next={...(now.get(component)||drawn),[property]:value};now.set(component,next);out.push(next);}
  return out;
 }
 /** The changes of a capture one by one, in order: `{at, component, property, value}`. What moves little by little goes in steps. */
 function changesOf(project,actions,duration,samples){
- const out=[],byTarget=new Map();for(const a of inOrder(actions)){const key=a.component+'|'+a.property;if(!byTarget.has(key))byTarget.set(key,[]);byTarget.get(key).push(a);}
+ const out=[],byTarget=new Map();for(const a of inOrder(spelled(project,actions))){const key=a.component+'|'+a.property;if(!byTarget.has(key))byTarget.set(key,[]);byTarget.get(key).push(a);}
  for(const list of byTarget.values()){
   const [{component,property,from}]=list,c=project.components.find(c=>c.id===component),whole=inJumps(c,property),level=value=>c.type==='logic'&&value===1?c.value||byType.logic.value:value,put=(at,value)=>out.push({at,component,property,value:level(value)});let now=from??c[property];if(now!==c[property])put(0,now);
   list.forEach((a,k)=>{
@@ -146,7 +152,7 @@ export class TimedTrace{
  get steps(){return Math.max(1,this.pieces.reduce((n,rows)=>n+rows.reduce((k,r)=>k+(r.event||r.edge?0:1),0),0)-1);}
  /** All of them. With more edges than fit none is kept: a trace that has them only at the beginning would mislead. */
  series(readings){
-  const rows=this.pieces.flat().filter(r=>!(r.edge?this.unedged:r.event&&this.unevents)),last=rows.at(-1);rows[rows.length-1]={time:last.time,nodes:last.nodes,readings};return rows;
+  const rows=this.pieces.flat().filter(r=>r.peak||!(r.edge?this.unedged:r.event&&this.unevents)),last=rows.at(-1);rows[rows.length-1]={time:last.time,nodes:last.nodes,readings};return rows;
  }
 }
 /** A capture with what its cables stood in all of it, and not only in its last stretch. One that carried too much only for a while says when. */

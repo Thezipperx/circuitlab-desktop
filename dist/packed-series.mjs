@@ -5,7 +5,7 @@
 // The columns are the voltage of each node; the voltage, the current, the power, the current that returns by
 // the reference and the energy of each part; and the current of each terminal. The voltages of the terminals
 // are those of their nodes.
-export const EVENT=1,EDGE=2,SYNTHETIC=4;
+export const EVENT=1,EDGE=2,SYNTHETIC=4,PEAK=8;
 const VOLTAGE=0,CURRENT=1,POWER=2,RETURN=3,ENERGY=4,SCALARS=5,CHUNK=64;
 const number=v=>typeof v==='number'?v:NaN;
 
@@ -30,6 +30,14 @@ export class Recorder{
  }
  /** Starts again without rows, after handing over those that there were. */
  clear(){this.chunks=[];this.rows=0;this.times=[];this.flags=[];}
+ /** Of the rows after `since`, sets a flag on those at some times. */
+ mark(since,times,flag){for(let r=this.rows-1;r>=0&&this.times[r]>since;r--)if(times.has(this.times[r])&&this.flags[r])this.flags[r]|=flag;}
+ /** Of the rows after `since`, takes away the ones between samples at some times. */
+ take(since,times){
+  let from=this.rows;while(from>0&&this.times[from-1]>since)from--;let kept=from;
+  for(let r=from;r<this.rows;r++)if(!this.flags[r]||!times.has(this.times[r])){if(kept!==r){this.row(kept).set(this.row(r));this.times[kept]=this.times[r];this.flags[kept]=this.flags[r];}kept++;}
+  this.rows=this.times.length=this.flags.length=kept;this.chunks.length=Math.ceil(kept/CHUNK);
+ }
  /** Takes away the rows with a flag, but not those that also have the other one. */
  drop(flag,except=0){
   let kept=0;for(let r=0;r<this.rows;r++)if(!(this.flags[r]&flag)||this.flags[r]&except){if(kept!==r){this.row(kept).set(this.row(r));this.times[kept]=this.times[r];this.flags[kept]=this.flags[r];}kept++;}
@@ -88,7 +96,7 @@ class Piece{
  value(column,row){const from=this.offsets[column];return from<0?this.fixed[column]:this.data[from+row];}
 }
 class PackedRow{
- constructor(piece,row){this.time=piece.time[row];const f=piece.flags[row];if(f&EVENT)this.event=true;if(f&EDGE)this.edge=true;if(f&SYNTHETIC)this.synthetic=true;this[PIECE]=piece;this[ROW]=row;}
+ constructor(piece,row){this.time=piece.time[row];const f=piece.flags[row];if(f&EVENT)this.event=true;if(f&EDGE)this.edge=true;if(f&PEAK)this.peak=true;if(f&SYNTHETIC)this.synthetic=true;this[PIECE]=piece;this[ROW]=row;}
  get nodes(){const piece=this[PIECE],out=new Array(piece.nodes);for(let n=0;n<out.length;n++)out[n]=piece.value(n,this[ROW]);return out;}
  get readings(){const out=Object.create(this[PIECE].shape);out[PIECE]=this[PIECE];out[ROW]=this[ROW];return out;}
 }
