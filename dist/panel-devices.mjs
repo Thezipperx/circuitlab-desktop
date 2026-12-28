@@ -28,9 +28,11 @@ const defaults=type=>{let values=known.get(type);if(!values)known.set(type,value
 // ---- The encoder: four quarters for each click ---------------------------------------------------------
 /** Where the shaft is at a moment, in quarters of a click, and how fast it goes. */
 function shaftAt(c,prior,time){
- const goal=4*c.value;if(c.turning)return {turn:(prior.turn??goal)+4*c.turning*(time-(prior.since??time)),rate:4*c.turning};
+ // What it turned by itself stays when it stops, at the next resting place: the position asked for counts from there.
+ const asked=4*c.value;if(c.turning){const turn=(prior.turn??asked)+4*c.turning*(time-(prior.since??time)),rest=(turn-Math.sign(c.turning)*1e-6)/4;return {turn,rate:4*c.turning,extra:4*(c.turning>0?Math.ceil(rest):Math.floor(rest))-asked};}
+ const extra=prior.extra||0,goal=asked+extra;
  const from=prior.turn??goal,way=Math.sign(goal-from),rate=way*4/c.clickTime,turn=from+rate*(time-(prior.since??time));
- return way*(goal-turn)>0?{turn,rate}:{turn:goal,rate:0};
+ return way*(goal-turn)>0?{turn,rate,extra}:{turn:goal,rate:0,extra};
 }
 // A quarter begins when it is reached, whatever the last digit says.
 const quarterOf=(turn,rate)=>rate<0?Math.ceil(turn-1e-6):Math.floor(turn+1e-6);
@@ -48,9 +50,9 @@ export function buildPanel(component,context){
  const c=complete(component,defaults),d=answer(c,floored(context)),{prior,dc}=d;
  switch(c.type){
  case 'encoder':{
-  const {turn,rate}=dc?{turn:prior.turn??4*c.value,rate:0}:shaftAt(c,prior,d.time),{a,b}=encoderContacts(quarterOf(turn,rate)),g=1/c.contactResistance;
+  const {turn,rate,extra}=dc?{turn:prior.turn??4*c.value,rate:0,extra:prior.extra||0}:shaftAt(c,prior,d.time),{a,b}=encoderContacts(quarterOf(turn,rate)),g=1/c.contactResistance;
   const open=1e-9,through=d.branch(0,2,a?g:open);d.branch(1,2,b?g:open);d.branch(3,4,c.pressed?g:open);d.input(2,-1,1e12);d.input(4,-1,1e12);
-  d.voltage={p:0,n:2};d.currentPin=0;d.next=dc?{turn}:{turn,since:d.time};
+  d.voltage={p:0,n:2};d.currentPin=0;d.next={turn,...(dc?{}:{since:d.time}),...(extra?{extra}:{})};
   d.meta={contactA:a,contactB:b,pressed:!!c.pressed,clicks:turn/4,through};return d.describe(1);
  }
  case 'mains':{

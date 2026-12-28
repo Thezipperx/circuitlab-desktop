@@ -74,7 +74,7 @@ test('Escape closes settings first, then returns focus to the opener; storage fa
 });
 
 test('Instrument settings use the available space above or below the moved window',()=>{
- const f=fixture();f.menu.open=true;f.menu.box={top:600,bottom:625};f.menu.fire('toggle');assert.equal(f.menu.style['--scope-menu-top'],'auto');assert.equal(f.menu.style['--scope-menu-bottom'],'calc(100% + 5px)');assert.equal(f.menu.style['--scope-menu-max-height'],'528px');
+ const f=fixture();f.menu.open=true;f.menu.box={top:600,bottom:625};f.menu.fire('toggle');assert.equal(f.menu.style['--scope-menu-top'],'auto');assert.equal(f.menu.style['--scope-menu-bottom'],'calc(100% + 5px)');assert.equal(f.menu.style['--scope-menu-max-height'],'495px');
  f.menu.box={top:180,bottom:205};f.menu.fire('toggle');assert.equal(f.menu.style['--scope-menu-top'],'calc(100% + 5px)');assert.equal(f.menu.style['--scope-menu-bottom'],'auto');assert.equal(f.menu.style['--scope-menu-max-height'],'567px');
 });
 

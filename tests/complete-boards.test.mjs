@@ -4,7 +4,7 @@ import {statedRatings} from '../dist/kicad/stated-ratings.mjs';
 import assert from 'node:assert/strict';
 import {makeComponent} from '../dist/catalog.mjs';
 import {loadExample} from '../dist/examples.mjs';
-import {simulate} from '../dist/engine.mjs';
+import {simulate,topology} from '../dist/engine.mjs';
 import {buildProject} from '../dist/circuit-builder.mjs';
 import {importSchematic} from '../dist/kicad/schematic.mjs';
 import {validateProject} from '../dist/project.mjs';
@@ -80,4 +80,25 @@ test('los límites que dice el esquema llegan a cada parte',()=>{
  assert.deepEqual(said('electrolytic','470µ 50V'),{maxVoltage:50});assert.deepEqual(said('capacitor','100n/2kV'),{maxVoltage:2000});assert.equal(said('capacitor','4V7'),null);assert.equal(said('capacitor','100n'),null);
  assert.deepEqual(said('resnet','0R05 3W Kelvin'),{maxPower:3});assert.deepEqual(said('resistor','10k 1/4W'),{maxPower:.25});assert.equal(said('resistor','0R22'),null);
  assert.equal(said('nmos','IRF540','IRF540N').maxCurrent,33);assert.equal(said('diode','1N4001').maxReverse,50);assert.equal(said('npn','RARO'),null);assert.equal(knownPart('npn','TIP3055').ratings.maxPower,90);
+});
+test('a screen that came with the drawing of its KiCad symbol shows its picture there, level, and large in its readings',async()=>{
+ const {deviceVisual,devicePicture}=await import('../dist/device-ui.mjs'),{wakeOled,commandOled,drawOled}=await import('../dist/oled-display.mjs'),{makeComponent}=await import('../dist/catalog.mjs');
+ let oled=wakeOled();for(const byte of [0x8d,0x14,0xaf])oled=commandOled(oled,byte);oled=drawOled(oled,255);
+ const c=makeComponent('oled',0,0,[]),reading={meta:{oled,powered:true}};c.art={shapes:[{d:'M-60 -40 L60 -40 L60 40 L-60 40 Z',f:2},{d:'M-80 20 L-60 20'}],texts:[],pins:[[-80,20]],box:[-80,-40,160,80],tap:1};
+ for(const [rotation,mirror]of [[0,false],[90,false],[180,true]]){
+  Object.assign(c,{rotation,mirror});const svg=deviceVisual(c,reading),scale=+/scale\(([\d.]+)\) translate/.exec(svg)[1];assert.match(svg,/stroke="#f4f8ff"/);
+  // It fits the box as it is seen: 120 by 80, or 80 by 120 when it is turned.
+  assert.ok(166*scale<=(rotation%180?80:120)&&86*scale<=(rotation%180?120:80));assert.match(svg,new RegExp(`rotate\\(${rotation?-rotation:'-?0'}\\)`));assert.equal(svg.includes('scale(-1 1)'),mirror);
+ }
+ assert.match(devicePicture(c,reading),/^<svg class="reading-picture"[^]*stroke="#f4f8ff"/);assert.equal(devicePicture(makeComponent('resistor',0,0,[]),{meta:{}}),'');
+});
+test('sin tierra, la referencia es la red de retorno más usada de la placa',()=>{
+ const part=(ref,type,value,pins)=>({ref,type,value,pins}),{project}={project:buildProject({name:'aislada',parts:[part('V1','dc',5,['VCC','GND_G']),part('R1','resistor','1k',['VCC','GND_G']),part('V2','dc',9,['B','X']),part('R2','resistor','1k',['B','X']),part('R3','resistor','1M',['X','GND_G'])]}).project};
+ const top=topology(project);assert.equal(top.reference.net,'GND_G');const v1=project.components.find(c=>c.ref==='V1');assert.equal(top.cp[v1.id][1],-1);
+ assert.ok(simulate(project).warnings.some(w=>/Referencia automática: GND_G = 0 V/.test(w)));
+});
+test('al parar el giro continuo, el encoder queda donde estaba',()=>{
+ const e=makeComponent('encoder',0,0,[]);Object.assign(e,{turning:50});const p={components:[e],wires:[]};
+ const go=(initialState,duration)=>simulate(p,{mode:'transient',duration,steps:200,initialState,faults:false}),a=go(null,.1),clicks=r=>r.readings[e.id].meta.clicks;assert.ok(clicks(a)>4.9);
+ e.turning=0;const b=go(a.state,.1);assert.equal(clicks(b),5);e.value=1;assert.equal(clicks(go(b.state,.1)),6);
 });

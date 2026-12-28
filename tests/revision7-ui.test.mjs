@@ -65,3 +65,12 @@ test('Programming at the maximum valid revision preserves project importability 
  const line=fs.readFileSync(new URL('../dist/app.mjs',import.meta.url),'utf8').split(/\r?\n/).find(s=>s.startsWith('const firmwareEditor='));f.run(line);
  callbacks.apply(c.id,c.firmware);assert.notEqual(c.programRevision,1e9);assert.equal(c.serialInput,'');assert.doesNotThrow(()=>validateProject(JSON.parse(JSON.stringify(f.ctx.project))));
 });
+test('a library is edited next to the program, and one that does not compile is not kept',async()=>{
+ const f=firmware(),box={dataset:{librarySource:'QA7.h'},value:'int twice(int n){return n*2;}'};f.p.components[0].libraries=[{name:'QA7.h',source:'int twice(int n){return n;}',url:'https://example.invalid/QA7.h'}];
+ f.nodes.get('dialog-content').querySelectorAll=()=>[box];const save=()=>f.instance.click({target:{closest:()=>({id:'',dataset:{saveLibrary:'QA7.h'},isConnected:false})}});
+ await save();assert.deepEqual(f.p.components[0].libraries,[{name:'QA7.h',source:box.value,url:'https://example.invalid/QA7.h'}]);assert.match(f.nodes.get('firmware-diagnostic').textContent,/guardado/);
+ const good=box.value,before=f.applied.length;await save();assert.equal(f.applied.length,before);
+ box.value='int twice(int n){return n*;}';await save();assert.equal(f.p.components[0].libraries[0].source,good);assert.equal(f.applied.length,before);assert.doesNotMatch(f.nodes.get('firmware-diagnostic').textContent,/guardado/);
+ // Programming the board takes what is written in the library too.
+ box.value='int twice(int n){return n+n;}';await f.click('firmware-program');assert.equal(f.p.components[0].libraries[0].source,box.value);
+});

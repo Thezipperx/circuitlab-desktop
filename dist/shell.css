@@ -251,7 +251,11 @@ html:root body .scope-chip{display:inline-flex;align-items:center;gap:6px;min-wi
 html:root body .scope-chip.b{--trace:#e7ba66}html:root body .scope-chip.c{--trace:#6cb6ff}html:root body .scope-chip.d{--trace:#f08bb4}html:root body .scope-chip.m{--trace:#bb9bff}
 .scope-chip b{color:var(--trace);font:700 11px var(--mono)}.scope-chip span{min-width:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}.scope-chip small{color:var(--ui-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html:root body .scope-chip:is(:hover,[aria-expanded=true],.target-hover){box-shadow:inset 0 0 0 1px var(--trace)}
-.scope-chip em{font:400 11px var(--mono);color:var(--trace);white-space:nowrap}/* With several signals the name and the scale are what matters. */
+.scope-chip em{font:400 11px var(--mono);color:var(--trace);white-space:nowrap}.scope-chip em u{text-decoration:none}
+/* The name gives way first. A scale that still does not fit goes to a second line, out of sight, instead of over the next button. */
+html:root body .scope-chip[data-chip]{flex-wrap:wrap;align-content:flex-start;overflow:hidden}.scope-chip[data-chip]>*{line-height:24px}.scope-chip[data-chip]>span{flex:1 1 15px;max-width:min(150px,max-content);text-align:left}
+@container scope-window (max-width:900px){.scope-chips:has(.scope-chip:nth-child(3)) em u{display:none}}@container scope-window (max-width:760px){.scope-chips:has(.scope-chip:nth-child(2)) em u{display:none}}
+/* With several signals the name and the scale are what matters. */
 @container scope-window (max-width:1100px){.scope-chips:has(.scope-chip:nth-child(3)) small{display:none}}
 html:root body .scope-chip.active{background:var(--ui-surface);box-shadow:inset 0 0 0 1px var(--trace)}
 .scope-chip.missing span{color:#e7ba66}
@@ -417,11 +421,11 @@ html:root body .simulation-panel .restart{display:flex;align-items:center;justif
 .timed-actions{min-width:0;min-height:0;display:flex;flex-direction:column}
 .timed-actions header{flex:none;display:flex;align-items:center;gap:8px;padding:9px 12px 6px;font-size:12.5px}.timed-actions header span{flex:1;color:var(--ui-muted)}
 .timed-list{flex:1;min-height:0;overflow:auto;padding:0 12px 12px}
-.timed-row{display:grid;grid-template-columns:minmax(74px,.8fr) minmax(110px,1.7fr) minmax(90px,1.2fr) minmax(74px,.9fr) minmax(74px,.9fr) minmax(74px,.8fr) 28px;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--ui-field)}
+.timed-row{display:grid;grid-template-columns:minmax(74px,.8fr) minmax(110px,1.7fr) minmax(90px,1.2fr) minmax(74px,.9fr) minmax(98px,.9fr) minmax(74px,.8fr) 28px;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--ui-field)}
 .timed-row>div{min-width:0}.timed-head{position:sticky;top:0;z-index:1;background:var(--ui-surface);font-size:11px;color:var(--ui-muted)}
 .timed-row p{grid-column:1/-1;margin:0 0 3px;font-size:11.5px;color:#ef5350}
 .timed-row button{width:28px;height:28px;padding:0;border-color:transparent;background:transparent;font-size:17px;color:var(--ui-muted)}
 .timed-before{display:block;padding:0 8px;font-size:12px;color:var(--ui-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .timed-empty{max-width:440px;margin:0 auto;padding:26px 12px;text-align:center;font-size:12px;line-height:1.5;color:var(--ui-muted)}.timed-empty p{margin:0 0 4px;font-size:13.5px;font-weight:500;color:var(--ui-ink)}
-@container tiempo (max-width:800px){.timed-panel{grid-template-columns:180px minmax(0,1fr)}.timed-row{grid-template-columns:62px minmax(84px,1.6fr) minmax(78px,1.2fr) minmax(56px,.8fr) minmax(56px,.8fr) 62px 28px;gap:4px}.timed-row input,.timed-row select{padding:0 5px}}
+@container tiempo (max-width:900px){.timed-panel{grid-template-columns:180px minmax(0,1fr)}.timed-row{grid-template-columns:56px minmax(80px,1.4fr) minmax(86px,1fr) minmax(58px,.6fr) 94px 64px 28px;gap:4px}.timed-before{padding:0 5px}.timed-row input,.timed-row select{padding:0 5px}}
 @container tiempo (max-width:600px){.timed-panel{display:block;overflow:auto}.timed-form{border-right:0;border-bottom:1px solid var(--ui-border);overflow:visible}.timed-actions{display:block}.timed-list{overflow-x:auto}.timed-row{min-width:560px}}

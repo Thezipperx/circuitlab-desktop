@@ -88,3 +88,12 @@ export function oledPicture(c,m){
  out=`<g class="lcd-glass" pointer-events="none">${rect(glass,'rx="3" fill="#07090d" stroke="currentColor" stroke-width="1.8"')}${ink(upper,'#ffd84a')}${ink(lower,inks[c.screenColor]||inks[0])}</g>`;
  if(pictures.size>40)pictures.clear();pictures.set(key,out);return out;
 }
+/** The picture inside the box of a symbol that came with its own drawing, level whatever the turn of the part. */
+export function oledOnArt(c,m){
+ const boxes=c.art.shapes.filter(s=>/^[ML\d\s.,Z-]+$/.test(s.d||'')).map(({d})=>{const n=(d.match(/-?[\d.]+/g)||[]).map(Number),xs=n.filter((_,i)=>!(i%2)),ys=n.filter((_,i)=>i%2);return [Math.min(...xs),Math.min(...ys),Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)];}).sort((a,b)=>b[2]*b[3]-a[2]*a[3]);
+ const box=boxes[0];if(!box||!(box[2]*box[3]>0))return '';
+ const [gx,gy,gw,gh]=glassOf(c),turn=c.rotation||0,[w,h]=turn%180?[box[3],box[2]]:[box[2],box[3]],scale=Math.min((w-6)/gw,(h-6)/gh);if(scale<=0)return '';
+ return `<g transform="translate(${f(box[0]+box[2]/2)} ${f(box[1]+box[3]/2)})${c.mirror?' scale(-1 1)':''} rotate(${-turn}) scale(${scale.toFixed(4)}) translate(${f(-gx-gw/2)} ${f(-gy-gh/2)})">${oledPicture(c,m)}</g>`;
+}
+/** The glass alone, to be looked at from near. */
+export function oledClose(c,m){const [x,y,w,h]=glassOf(c);return `<svg class="reading-picture" viewBox="${f(x-1)} ${f(y-1)} ${f(w+2)} ${f(h+2)}" role="img" aria-label="Lo que muestra ${String(c.ref).replace(/[&<>"]/g,'')}">${oledPicture(c,m)}</svg>`;}
