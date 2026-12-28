@@ -10,7 +10,8 @@ if(!process.argv[2])throw Error('Pass the original CircuitLab project directory.
 const [part,parts]=(process.argv[3]||'1/1').split('/').map(Number);
 if(!(part>=1&&part<=parts))throw Error('The part goes from 1/n to n/n.');
 const original=await import(pathToFileURL(resolve(process.argv[2],'dist/engine.mjs')));
-const compute=(engine,project,options)=>{try{const result=engine(project,options);delete result.topology.index;return {result};}catch(error){return {error:error.message};}};
+// The most events that are allowed is a setting, not a result.
+const compute=(engine,project,options)=>{try{const result=engine(project,options);delete result.topology.index;delete result.protocol?.limit;return {result};}catch(error){return {error:error.message};}};
 const chosen=examples.filter((_,i)=>i%parts===part-1);
 let comparisons=0,different=0,errors=0;
 const compare=(name,current,old)=>{
