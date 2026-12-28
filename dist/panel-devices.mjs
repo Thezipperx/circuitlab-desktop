@@ -4,6 +4,8 @@ import {answer,complete,floored} from './device-core.mjs';
 
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false,options=null)=>({label,value,unit,min,max,integer,...(options?{options}:{})});
 const pin=(x,y,name)=>({x,y,name});
+/** How much the regulator of the buck module multiplies its error at rest. */
+export const BUCK_GAIN=1e4;
 export const panelDefinitions={
  encoder:{summary:'Encoder rotativo mecánico con pulsador (EC11, KY-040). A y B se unen a C en cuadratura: en cada punto de reposo los dos están abiertos, y un clic los recorre a los dos. Hacia la derecha cierra A primero. Giralo con los botones de Propiedades mientras simula. Valor: posición, en clics. Sin rebotes.',fields:{pressed:field('Pulsador',0,'',0,1,true,['Suelto','Apretado']),clickTime:field('Lo que tarda un clic',.02,'s',1e-6,10),turning:field('Giro continuo (negativo: a la izquierda)',0,'clics/s',-1e5,1e5),contactResistance:field('Resistencia de contacto',.1,'Ω')}},
  mains:{summary:'Entrada de la red eléctrica: fase, neutro y tierra. El neutro está unido a la tierra en la instalación, así que una fuga a tierra hace circular corriente. En el punto de operación vale 0 V: usá el análisis transitorio. Valor: tensión eficaz.',fields:{frequency:field('Frecuencia',50,'Hz',1,1000),phaseAngle:field('Fase',0,'°',-360,360),sourceResistance:field('Resistencia de la línea',.5,'Ω'),earthResistance:field('Resistencia entre neutro y tierra',1,'Ω')}},
@@ -68,8 +70,8 @@ export function buildPanel(component,context){
   let charge=0;if(!dc){const gc=1/(c.outputEsr+dt/c.outputCapacitance);charge=(prior.charge??0);const ic=d.branch(out,back,gc,charge);charge+=ic*dt/c.outputCapacitance;}else charge=d.diff(out,back);
   // The error drives an integrator; what it asks for reaches the output through a resistance, only outwards. While the
   // output cannot follow, the integrator waits just beyond it, as the compensation of the real one does.
-  const gain=dc?1e4:Math.min(3,2*Math.PI*c.bandwidth*dt),past=dc?0:Math.max(Math.min(prior.drive??0,top),was-1),g=1/c.outputResistance,high=dc?Math.max(0,supply-c.dropout):top;
-  let drive=0,current=0;
+  const gain=dc?BUCK_GAIN:Math.min(3,2*Math.PI*c.bandwidth*dt),past=dc?0:Math.max(Math.min(prior.drive??0,top),was-1),g=1/c.outputResistance,high=dc?Math.max(0,supply-c.dropout):top;
+  let drive=0,current=0,regulating=false;
   if(on){
    const wanted=()=>past+gain*(c.value-d.diff(fb,back));
    const settled=()=>Math.abs(c.value-d.diff(fb,back))<.03*c.value; // at rest there is no last step to start from: first it goes to where the feedback, if it is a divider, comes to the reference
@@ -78,13 +80,13 @@ export function buildPanel(component,context){
    if(side===3){d.current(back,out,c.maxCurrent);current=c.maxCurrent;drive=Math.min(drive,d.diff(out,back)+c.maxCurrent*c.outputResistance);}
    else if(side===4)d.branch(out,back,g,d.diff(fb,back)>0?Math.min(high,d.diff(out,back)*c.value/d.diff(fb,back)):0);
    else if(side===2)current=-d.branch(out,back,g,high);
-   else if(side===1){current=-(d.branch(out,back,g,past+gain*c.value)+d.coupled(out,back,fb,back,g*gain));}
+   else if(side===1){regulating=true;current=-(d.branch(out,back,g,past+gain*c.value)+d.coupled(out,back,fb,back,g*gain));}
   }
   const taken=dc?Math.max(0,current*d.diff(out,back))/c.efficiency:prior.power||0;
   if(on&&taken)d.current(input,ground,taken/Math.max(dc?supply:before,c.minimumInput*.5));
   const power=on?Math.max(0,current*d.diff(out,back))/c.efficiency:0,smooth=dc?power:(prior.power||0)+(power-(prior.power||0))*-Math.expm1(-dt/2e-5);
   d.voltage={p:out,n:back};d.currentPin=out;d.next={on,drive,charge,power:smooth};
-  d.meta={powered:on,active:current>0,limiting:current>=c.maxCurrent*(1-1e-9),outputVoltage:d.diff(out,back),outputCurrent:current,inputPower:taken,feedback:d.diff(fb,back),dissipatedPower:Math.max(0,taken*(1-c.efficiency))};return d.describe(0);
+  d.meta={powered:on,active:current>0,regulating,limiting:current>=c.maxCurrent*(1-1e-9),outputVoltage:d.diff(out,back),outputCurrent:current,inputPower:taken,feedback:d.diff(fb,back),dissipatedPower:Math.max(0,taken*(1-c.efficiency))};return d.describe(0);
  }
  }
 }
