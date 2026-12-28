@@ -209,7 +209,7 @@ nix profile install github:Thezipperx/circuitlab-desktop  # instalarlo
 nix develop                                               # entorno para desarrollar
 ```
 
-El repositorio es privado: hace falta una cuenta con acceso. Con una clave SSH, la dirección es `git+ssh://git@github.com/Thezipperx/circuitlab-desktop`.
+El repositorio es público: no hace falta una cuenta de GitHub.
 
 ## Asistentes
 
