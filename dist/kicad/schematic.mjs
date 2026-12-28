@@ -307,8 +307,8 @@ function reconcile(project,expected,addLabel){
 }
 /** What the notes of the drawing ask the simulator for: how long, and at which temperature. */
 function directives(pages){
- const said=pages.flatMap(p=>[...p.texts,...p.textBoxes]).map(t=>t.text).filter(t=>/^\s*\.[a-z]/i.test(t));if(!said.length)return {simulation:null,end:.02};
- const deck=readDeck('KiCad\n'+said.join('\n')),asked=deck.commands.some(c=>c.name==='tran'),{simulation,end}=timesOf(deck.commands,deck,()=>{});return {simulation:asked?simulation:null,end};
+ const said=pages.flatMap(p=>[...p.texts,...p.textBoxes]).map(t=>t.text).filter(t=>/^\s*\.[a-z]/im.test(t)).map(t=>t.slice(t.search(/^\s*\.[a-z]/im)));if(!said.length)return {simulation:null,end:.02};
+ const deck=readDeck('KiCad\n'+said.join('\n')),asked=deck.commands.some(c=>c.name==='tran'),{simulation,end}=timesOf(deck.commands,deck,()=>{});return {simulation:asked?simulation:Number.isFinite(simulation?.temperature)?{temperature:simulation.temperature}:null,end};
 }
 export function importSchematic(sheets,name='Proyecto KiCad'){
  const files=new Map(sheets.map(s=>[s.name,s.text])),nets=new Nets(),found={pages:[],labels:[],aliases:busAliases(sheets),instances:new Map(),missing:[],undefined:[]};

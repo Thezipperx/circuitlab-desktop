@@ -6,7 +6,7 @@ import {controllerSwitching,controllerFrequency,controllerEdges} from './convert
 const field=(label,value,unit='',min=Number.MIN_VALUE,max=1e12,integer=false,options=null)=>({label,value,unit,min,max,integer,...(options?{options}:{})});
 const pin=(x,y,name)=>({x,y,name});
 const chip=(left,right)=>[...left.map((name,i)=>pin(-60,(i-(left.length-1)/2)*20,name)),...right.map((name,i)=>pin(60,(i-(right.length-1)/2)*20,name))];
-const switching=(frequency,amps)=>({frequency:field('Frecuencia de conmutación',frequency,'Hz',10,1e7),maxCurrent:field('Límite de corriente de la llave',amps,'A'),switchResistance:field('Resistencia de la llave',.1,'Ω'),softStart:field('Arranque suave',.001,'s'),quiescentCurrent:field('Consumo en reposo',.003,'A',0)});
+const switching=(frequency,amps)=>({frequency:field('Frecuencia de conmutación',frequency,'Hz',10,1e7),maxCurrent:field('Límite de corriente de la llave',amps,'A'),switchResistance:field('Resistencia de la llave',.1,'Ω'),softStart:field('Arranque suave',.001,'s'),quiescentCurrent:field('Consumo en reposo',.003,'A',0),activeLow:field('Habilitación activa en bajo',0,'',0,1,true,['No','Sí'])});
 export const powerDefinitions={
  buckreg:{summary:'Regulador reductor conmutado (LM2596, MP1584): la llave entre VIN y SW se modula para mantener FB en la tensión del valor. Necesita inductor, capacitor de salida y, si no es sincrónico, un diodo de recuperación. Para una versión de salida fija, conectá FB a la salida y poné esa tensión. El punto de operación usa el promedio de cada ciclo.',fields:{...switching(150000,3),synchronous:field('Rectificación sincrónica',0,'',0,1,true,['No','Sí'])}},
  boostreg:{summary:'Regulador elevador conmutado (MT3608, XL6009): la llave entre SW y GND se modula para mantener FB en la tensión del valor. Necesita inductor, diodo y capacitor de salida. Usá el análisis transitorio: el punto de operación lo muestra sin conmutar.',fields:switching(400000,4)},
@@ -63,7 +63,7 @@ function railOutput(d,{plus,minus,out,terms,offset=0,high,low,resistance}){
 function regulator(c,d){
  const [vin,en,ground,sw,fb]=[0,1,2,3,4],{prior,dc}=d,boost=c.type==='boostreg',accepted=d.acceptedV||d.v,at=i=>(accepted[i]||0)-(accepted[ground]||0),supply=d.diff(vin,ground),f=c.frequency,period=1/f;
  d.input(vin,ground);d.input(fb,ground);d.input(en,ground,1e9);d.input(sw,ground,1e8);
- const live=dc?supply>1.5&&d.diff(en,ground)>.6:at(vin)>1.5&&at(en)>.6;
+ const wanted=v=>c.activeLow?v<1.3:v>.6,live=dc?supply>1.5&&wanted(d.diff(en,ground)):at(vin)>1.5&&wanted(at(en));
  d.consume(vin,ground,c.quiescentCurrent,live);
  d.voltage={p:sw,n:ground};d.currentPin=sw;
  if(dc){

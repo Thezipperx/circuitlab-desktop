@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {simulate} from '../dist/engine.mjs';
 import {buildProject} from '../dist/circuit-builder.mjs';
 import {validateProject} from '../dist/project.mjs';
-import {makeComponent,format} from '../dist/catalog.mjs';
+import {makeComponent,format,pins} from '../dist/catalog.mjs';
 import {samplingPlan} from '../dist/sampling.mjs';
 import {calculateTimed,answerTimed,stagesOf,TimedTrace,wholeCapture,movedParts,actionProblem,valueBefore,marksOf} from '../dist/timed-run.mjs';
 import {TimedPanel} from '../dist/timed-panel.mjs';
@@ -17,6 +17,14 @@ import {measureStress} from '../dist/stress.mjs';
 import {spectrum} from '../dist/measurements.mjs';
 import {netlist} from '../dist/spice-export.mjs';
 import {commandOled,drawOled,oledParts,oledView,wakeOled} from '../dist/oled-display.mjs';
+
+import {importSchematic} from '../dist/kicad/schematic.mjs';
+import {readValue} from '../dist/kicad/symbols.mjs';
+import {readCopper} from '../dist/kicad/board.mjs';
+import {wiresFromBoard} from '../dist/kicad/board-wires.mjs';
+import {validateCopper} from '../dist/kicad/board.mjs';
+import {twoPins,placed,sheet} from './kicad-fixture.mjs';
+import {boardText} from './board-fixture.mjs';
 
 const near=(a,b,t=1e-6)=>assert.ok(Math.abs(a-b)<=t*Math.max(1e-30,Math.abs(b)),`${a} != ${b}`);
 const mk=parts=>validateProject(JSON.parse(JSON.stringify(buildProject({name:'x',parts}).project))),of=(p,ref)=>p.components.find(c=>c.ref===ref).id;
@@ -183,4 +191,61 @@ test('280 · en continua un reductor sin llave a masa no absorbe, y respeta su c
 });
 test('282 · la netlist simula lo mismo que el proyecto aunque no diga cómo',()=>{
  const p=board();delete p.simulation;assert.match(netlist(p),/\n\.tran 0\.00005 0\.02 /);assert.match(netlist({...p,simulation:{duration:.005}}),/\n\.tran \S+ 0\.005 /);assert.match(netlist({...p,simulation:{mode:'dc'}}),/\n\.op\n/);
+});
+
+// ---- KiCad ----
+const leg=(name,number,x,y,type='passive')=>`(pin ${type} line (at ${x} ${y} 0) (length 2.54) (name "${name}") (number "${number}"))`,legs=names=>names.map((n,i)=>leg(n,i+1,i<names.length/2?-7.62:7.62,(i%Math.ceil(names.length/2))*5.08)).join('');
+const drawn=(id,ref,names,about='')=>names?`(symbol "${id}" (property "Reference" "${ref}" (at 0 0 0)) (property "Value" "${ref}" (at 0 0 0)) (property "Description" "${about}" (at 0 0 0)) (symbol "${id.split(':').pop()}_1_1" ${legs(names)}))`:twoPins(id,ref);
+const imported=(id,ref,value,names,about,more='')=>importSchematic([{name:'r.kicad_sch',text:sheet(placed(id,ref,100,100,{value})+more,drawn(id,ref.replace(/\d+$/,''),names,about))}],'demo');
+const open=(...args)=>{const {warnings,summary,...p}=imported(...args);return {...validateProject(JSON.parse(JSON.stringify(p))).components.find(c=>c.ref===args[1]),said:warnings.join('\n')};};
+
+test('188 · una fuente propia toma la tensión que entrega y no la de la red',()=>{
+ const pins=['L','N','+V','-V'],psu=value=>open('Mia:Fuente','PS1',value,pins);
+ for(const value of ['230V AC a 12V DC 30W','12V DC 30W','230V a 12V 30W','100-240VAC 12V 30W','12V 30W','100-240V 12V 30W','230V → 12V 30W']){const c=psu(value);assert.equal(c.type,'acdc');near(c.value,12);near(c.maxCurrent,2.5);assert.doesNotMatch(c.said,/No se pudo leer/);}
+ const unclear=psu('230V 12V 30W');assert.match(unclear.said,/No se pudo leer el valor[^\n]*PS1/);assert.equal(unclear.value,12);
+});
+test('189 y 190 · los transformadores, con dos secundarios iguales o con sus unidades',()=>{
+ for(const value of ['230V:2×12V 30VA','230V:2x12V 30VA','230V:12V 30VA']){const c=open('Device:Transformer_1P_2S','T1',value,['AA','AB','SA','SB','SC','SD']);near(c.value,230/12);near(c.ratio2,230/12);near(c.ratings.maxCurrent,3);near(c.windingResistance,1.44);}
+ for(const value of ['230V:12V 30VA','230:12 30VA']){const c=open('Device:Transformer_1P_1S','T1',value,['AA','AB','SA','SB']);assert.equal(c.type,'transformer');near(c.value,230/12);near(c.windingResistance,.72);assert.ok(c.ratings.maxPower>=10);assert.doesNotMatch(c.said,/No se pudo leer/);}
+ assert.match(open('Device:Transformer_1P_1S','T1','Salida',['AA','AB','SA','SB']).said,/No se pudo leer/);
+});
+test('191 y 192 · los contactos descansan como dice su valor',()=>{
+ for(const id of ['Switch:SW_SPST','Switch:SW_Push'])for(const [value,rest]of [['NC',1],['N.C.',1],['NC 80 °C',1],['NO',0]]){const c=open(id,'SW1',value);assert.match(c.type,/switch|button/,id+' '+value);assert.equal(c.value,rest,id+' '+value);}
+ assert.equal(open('Device:R','R1','NC').type,'kicadpart');assert.equal(open('Switch:SW_SPST','SW1','DNP').type,'kicadpart');
+ for(const [value,rest]of [['SPST normalmente abierto',0],['SPST NO',0],['SPST N.A.',0],['SPST NC',1],['SPST',1]]){const c=open('Mia:Micro','SW1',value);assert.equal(c.type,'switch');assert.equal(c.value,rest,value);}
+});
+test('193 y 194 · un fusible lento lo es en cualquier biblioteca, y con la T pegada',()=>{
+ for(const id of ['Device:Fuse','Mia:Fusible'])for(const [value,time]of [['250 mA T',5],['T250mA',5],['250mAT',5],['T 250mA',5],['T0,25A',5],['250 mA F',undefined],['250mA',undefined]]){const c=open(id,'F1',value);assert.equal(c.type,'fuse');near(c.ratings.maxCurrent,.25);assert.equal(c.ratings.thermalTime,time,id+' '+value);}
+ near(open('Device:Fuse','F1','1/4A').ratings.maxCurrent,.25);
+});
+test('195, 196 y 259 · los límites y los valores en sus otras grafías',()=>{
+ for(const [value,power]of [['1k 125mW',.125],['1k 0.125W',.125],['1k 1/8W',.125],['1k 2 W',2]]){const c=open('Device:R','R1',value);near(c.value,1000);near(c.ratings.maxPower,power);}
+ for(const [value,volts]of [['22uF 50VDC',50],['22uF/50V',50],['22u 6V3',6.3],['22u 6.3V',6.3],['22u 2kV',2000]]){const c=open('Device:C','C1',value);near(c.value,22e-6);near(c.ratings.maxVoltage,volts);}
+ for(const id of ['Device:R_Potentiometer','Mia:Trimmer']){const c=open(id,'RV1','1k 2W',['1','2','3']);assert.equal(c.type,'pot');near(c.value,1000);near(c.ratings.maxPower,2);}
+ for(const [text,kind,value]of [['1/10W 10k','resistor',1e4],['1/20W 4k7','resistor',4700],['2r2','resistor',2.2],['10r','resistor',10],['100nF-50V','capacitor',1e-7],['4k7-1%','resistor',4700]])near(readValue(text,kind),value);
+ for(const text of ['BC547-10','2N7002-7','LM358-N'])assert.equal(readValue(text,'resistor'),null,text);
+});
+test('255 y 256 · resonador de tres patas y polaridad del amperímetro',()=>{
+ assert.deepEqual(open('Device:Resonator','Y1','16MHz',['1','2','3']).padList,['1','3']);assert.deepEqual(open('Device:Ammeter_DC','M1','A',['-','+']).padList,['2','1']);
+});
+test('257 y 258 · reguladores de 12 y 15 V, y los que se habilitan en bajo',()=>{
+ const reg=(name,about,on='ON/~{OFF}')=>open('Regulator_Switching:'+name,'U1',name,['VIN','OUT','GND','FB',on],about);
+ for(const [name,volts]of [['LM2596S-12',12],['LM2576HVT-12',12],['LM2576HVT-15',15],['LM2596S-5',5],['LM2596S-3.3',3.3]]){const c=reg(name,`${volts}V 3A Step-Down Voltage Regulator, TO-263`);assert.equal(c.type,'buckreg');near(c.value,volts);assert.equal(c.activeLow,1);assert.equal(c.padList[1],'5');}
+ assert.ok(!reg('LM2596S-5','5V 3A Step-Down Voltage Regulator','EN').activeLow);
+ for(const [level,on]of [['GND',true],['IN',false]]){const p=mk([dcv('V1',12,'IN'),{type:'buckreg',ref:'U1',value:1.23,activeLow:1,pins:['IN',level,'GND','SW','FB']},{type:'inductor',ref:'L1',value:4.7e-5,pins:['SW','OUT']},R('R1',3065,'OUT','FB'),R('R2',1000,'FB','GND'),R('RL',50,'OUT','GND')]);const v=volts(dc(p),p,'RL');assert.ok(on?Math.abs(v-5)<.05:Math.abs(v)<.01,level+' '+v);}
+});
+test('260 · la temperatura del dibujo cuenta sola, y detrás de un comentario',()=>{
+ const said=text=>imported('Device:R','R1','1k',null,'',`(text "${text}" (at 10 10 0))`).simulation;
+ assert.equal(said('.temp 85').temperature,85);const both=said('* Simulación\\n.tran 10u 5m\\n.temp 60');assert.equal(both.temperature,60);near(both.duration,.005);assert.equal(said('Hola'),undefined);
+});
+test('304 · los arcos de un relleno y del borde de la placa',()=>{
+ const b=readCopper(`(kicad_pcb (version 20240108) (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (44 "Edge.Cuts" user)) (net 0 "") (net 1 "GND") (gr_poly (pts (xy 0 0) (xy 50 0) (arc (start 50 0) (mid 52 2) (end 50 4)) (xy 0 4)) (layer "Edge.Cuts")) (zone (net 1) (net_name "GND") (layer "B.Cu") (filled_polygon (layer "B.Cu") (pts (xy 1 1) (xy 49 1) (arc (start 49 1) (mid 50 2) (end 49 3)) (xy 1 3)))))`);
+ assert.ok(b.outline.flat().every(Number.isFinite)&&b.zones[0].points.flat().every(Number.isFinite));near(Math.max(...b.outline.map(s=>s[0])),52,1e-3);validateCopper(b);
+});
+test('308 · un plano y pistas finas en la misma red dan largos posibles',()=>{
+ const spots=[['R1',10,10],['R2',110,10],['R3',10,210],['R4',210,10]];
+ const build=thin=>boardText({parts:spots.map(([ref,x,y])=>[ref,x,y,0,[['1',0,0,1,1,'PWR']]]),tracks:[[10,10,110,10,25,'F.Cu','PWR'],[10,10,10,210,thin,'F.Cu','PWR'],[10,10,210,10,thin,'B.Cu','PWR']],vias:[[10,10,.8,.4,'PWR'],[210,10,.8,.4,'PWR']]});
+ const parts=spots.map(([ref],i)=>({...makeComponent('resistor',100+i*200,100,[]),id:ref,ref,value:100,padList:['1','2'],rotation:90})),at=ref=>{const q=pins(parts.find(c=>c.id===ref))[0];return {x:q.x,y:q.y};};
+ const chain=['R1','R3','R4','R2'],p=validateProject({version:1,id:'red',name:'Red',components:parts,wires:chain.slice(1).map((ref,i)=>{const a=at(chain[i]),b=at(ref),y=a.y-40-20*i;return {id:'w'+i,points:[a,{x:a.x,y},{x:b.x,y},b]};})});
+ for(const thin of [.5,.08,.07]){const {project,report}=wiresFromBoard(p,readCopper(build(thin)));validateProject(project);assert.ok(report.wires>0);for(const {cable}of project.wires)if(cable)assert.ok(cable.length<1,`${thin} mm: ${cable.length} m`);}
 });
