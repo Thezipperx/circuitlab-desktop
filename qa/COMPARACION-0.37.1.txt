@@ -1,0 +1,110 @@
+> CircuitLab Studio 0.37.1 contra la 0.37.0 (971db9c)
+> node qa/compare-engine.mjs <copia de la 0.37.0> k/3
+
+1031 de 1128 comparaciones exactas, en 376 ejemplos. Las otras 97 vienen de las correcciones de MEJORAS-0.37.md:
+- De los ejemplos con diferencias, 11 cambian alguna tensión en las muestras comparadas.
+- En nueve, una sola muestra de un flanco cae del otro lado: la salida de la placa cambia unos ciclos antes o después.
+- fw-pico-dds: la onda se corre unos nanosegundos, por el DMA de la Pico.
+- component-offline: 2,9 microvoltios como máximo.
+- El resto no cambia ninguna tensión de nodo ni corriente: cambian datos internos, como los pasos del cálculo, el estado de los programas o las muestras guardadas.
+
+different: component-cd4066 dc: solverStats
+different: component-boostreg transient: series, readings, state
+different: component-boostreg resumed: series, readings, state
+different: component-encoder transient: series, solverStats, protocol, state
+different: component-encoder resumed: state
+different: component-lcdi2c transient: state
+different: component-lcdi2c resumed: state
+different: component-ads1115 transient: state
+different: component-ads1115 resumed: state
+different: component-mcp4725 transient: state
+different: component-mcp4725 resumed: state
+different: component-i2ctemp transient: state
+different: component-i2ctemp resumed: state
+different: component-hcsr04 transient: series, readings, solverStats, protocol, state
+different: component-hcsr04 resumed: series, readings, solverStats, protocol, state
+different: component-mcp23017 transient: state
+different: component-mcp23017 resumed: state
+different: component-arduinomega transient: series, readings, solverStats, protocol, state
+different: component-arduinomega resumed: series, readings, state
+different: component-attiny85 transient: series, readings, solverStats, protocol, state
+different: component-attiny85 resumed: series, readings, state
+different: component-bluepill transient: series, readings, solverStats, protocol, state
+different: component-bluepill resumed: series, readings, state
+different: fw-avr-sleep transient: solverStats
+different: fw-uno-registers transient: solverStats
+different: mcu-uno-adc-pwm transient: series, readings, solverStats, protocol, state
+different: mcu-uno-adc-pwm resumed: series, readings, solverStats, protocol, state
+different: mcu-esp-dac transient: solverStats, state
+different: mcu-esp-dac resumed: state
+349 of 378 exact-output comparisons passed across 126 examples (DC, transient and resumed state). 1 compared an expected error.
+different: component-arduino transient: state
+different: component-arduino resumed: state
+different: component-stepper6 transient: state
+different: component-stepper6 resumed: state
+different: component-gatedriver transient: series, readings, state
+different: component-gatedriver resumed: series, readings, state
+different: component-oled transient: state
+different: component-oled resumed: state
+different: component-hx711 transient: series, readings, solverStats, protocol, state
+different: component-hx711 resumed: series, readings, solverStats, protocol, state
+different: component-i2ceeprom transient: state
+different: component-i2ceeprom resumed: state
+different: component-ds18b20 transient: solverStats, state
+different: component-ds18b20 resumed: state
+different: component-si7021 transient: state
+different: component-si7021 resumed: state
+different: component-rtc transient: state
+different: component-rtc resumed: state
+different: component-arduinomicro transient: series, readings, solverStats, protocol, state
+different: component-arduinomicro resumed: series, readings, state
+different: component-esp8266 transient: series, readings, solverStats, protocol, state
+different: component-esp8266 resumed: series, readings, state
+different: component-esp32c3 transient: series, readings, solverStats, protocol, state
+different: component-esp32c3 resumed: series, readings, state
+different: fw-avr-pwm transient: solverStats
+different: fw-esp-tasks transient: solverStats, state
+different: fw-esp-tasks resumed: state
+different: fw-pico-dds transient: series, readings, wireEffects, solverStats, protocol, state
+different: fw-pico-dds resumed: series, readings, wireEffects, solverStats, protocol, state
+different: mcu-esp-adc-ledc transient: solverStats
+345 of 375 exact-output comparisons passed across 125 examples (DC, transient and resumed state). 0 compared an expected error.
+different: component-esp32 transient: solverStats, state
+different: component-esp32 resumed: state
+different: component-buckreg dc: solverStats
+different: component-buckreg transient: series, readings, solverStats, state
+different: component-buckreg resumed: series, readings, state
+different: component-buckmodule dc: series, readings, state
+different: component-buckmodule transient: series, readings, solverStats, state
+different: component-buckmodule resumed: series, readings, state
+different: component-offline dc: solverStats
+different: component-offline transient: series, readings, wireEffects, solverStats, state
+different: component-offline resumed: series, readings, wireEffects, state
+different: component-lcd1602 transient: state
+different: component-lcd1602 resumed: state
+different: component-mcp3008 transient: state
+different: component-mcp3008 resumed: state
+different: component-mcp4922 transient: state
+different: component-mcp4922 resumed: state
+different: component-spimemory transient: state
+different: component-spimemory resumed: state
+different: component-dht transient: state
+different: component-dht resumed: state
+different: component-mpu6050 transient: state
+different: component-mpu6050 resumed: state
+different: component-pcf8574 transient: state
+different: component-pcf8574 resumed: state
+different: component-atmega328 transient: series, readings, solverStats, protocol, state
+different: component-atmega328 resumed: series, readings, state
+different: component-pico transient: series, readings, solverStats, protocol, state
+different: component-pico resumed: series, readings, state
+different: component-esp32s3 transient: series, readings, solverStats, protocol, state
+different: component-esp32s3 resumed: series, readings, state
+different: fw-avr-asm transient: solverStats
+different: fw-esp-i2c transient: series, readings, state
+different: fw-esp-i2c resumed: series, readings, state
+different: mcu-uno-serial transient: state
+different: mcu-uno-serial resumed: state
+different: led-rgb-uno-pwm transient: state
+different: led-rgb-uno-pwm resumed: state
+337 of 375 exact-output comparisons passed across 125 examples (DC, transient and resumed state). 0 compared an expected error.

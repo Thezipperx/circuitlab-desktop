@@ -1,6 +1,6 @@
 # CircuitLab Studio 0.37
 
-## Sin publicar · Correcciones
+## 0.37.1 · Los 123 issues de la 0.37.0, y más correcciones
 
 **Sketches de Arduino**
 
