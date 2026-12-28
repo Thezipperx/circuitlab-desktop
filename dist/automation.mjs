@@ -11,7 +11,7 @@ import {boardNotes} from './board-link.mjs';
 import {strength,lowest,LIMITS} from './emission.mjs';
 import {adviseCircuit} from './part-advice.mjs';
 import {samplingPlan,LONGEST} from './sampling.mjs';
-import {calculateTimed,TimedTrace,actionProblem,changeable,marksOf} from './timed-run.mjs';
+import {calculateTimed,TimedTrace,actionProblem,changeable,marksOf,movedParts,wholeCapture,MOST_ACTIONS} from './timed-run.mjs';
 import {sweepTargets,stimulusSources,runAnalysis,realTopology} from './analysis.mjs';
 import {validateProject} from './project.mjs';
 import {normalizeSimulation} from './settings.mjs';
@@ -231,35 +231,41 @@ function chosen(project,names,top=realTopology(project,engineOptions(project))){
 }
 const asked=args=>({refs:list(args.refs,'refs'),points:args.points===undefined?0:whole(args.points,'points',{min:2,max:4000}),from:args.from===undefined?undefined:num(args.from,'from',{min:0}),to:args.to===undefined?undefined:num(args.to,'to',{min:0})});
 let running=null,lastSignals;
+const waitOf=wait=>num(wait??45,'wait',{min:0,max:3600});
 /** Waits for the capture that is being calculated, as long as whoever asked can wait. */
 async function settle(wait){
- const limit=num(wait??45,'wait',{min:0,max:3600})*1000,run=running;if(!run)return null;let timer;
+ const limit=waitOf(wait)*1000,run=running;if(!run)return null;let timer;
  const late=await Promise.race([run.promise.then(()=>false,()=>false),new Promise(resolve=>{timer=setTimeout(()=>resolve(true),limit);})]);clearTimeout(timer);
  if(!late)return null;const s=page().status?.()||{};return {running:true,...s,note:'El cálculo sigue. Pedí simulation.result para esperar el resultado, o simulation.cancel para cortarlo.'};
 }
 const measuring={signals:'señales a medir: V(OUT), V(U1.OUT), V(A,B), V(R1), I(R1), P(R1) · por defecto, las del osciloscopio',refs:'partes a medir · opcional',points:'muestras de cada señal · por defecto ninguna, solo sus medidas',from:'inicio del tramo a medir, en segundos · opcional',to:'fin del tramo · opcional'};
-/** What has to happen during a capture, with the parts by their name. */
-function actionsOf(project,asked,duration){
- return (asked===undefined?[]:Array.isArray(asked)?asked:fail('actions es una lista de cambios.')).map((a,i)=>{
+/** What has to happen during a capture, with the parts by their name. Without a list, what is saved with the project and fits in the time. */
+function actionsOf(project,asked,duration,saved=[]){
+ if(asked==='none')return [];if(asked===undefined){const fit=saved.filter(a=>a.at<duration),wrong=fit.map(a=>actionProblem(project,a,duration)).find(Boolean);if(wrong)fail(`Las acciones guardadas con el proyecto no se pueden usar: ${wrong} Mandá otras en actions, o "none" para simular sin ellas.`);return fit;}
+ if(Array.isArray(asked)&&asked.length>MOST_ACTIONS)fail(`Se admiten hasta ${MOST_ACTIONS} acciones, y mandaste ${asked.length}.`);
+ return (Array.isArray(asked)?asked:fail('actions es una lista de cambios, o "none".')).map((a,i)=>{
   if(!a||typeof a!=='object')fail('Cada acción es un objeto con at, ref y value.');const where=`actions[${i}].`,c=byRef(project,a.ref),known=changeable(c);if(!known.length)fail(`${c.ref} no tiene nada que se pueda cambiar durante el cálculo.`);
   const property=a.property??known[0].property;if(!known.some(k=>k.property===property))fail(`${c.ref} puede cambiar ${known.map(k=>k.property).join(', ')}.`);
   const out={at:num(a.at,where+'at',{min:0,max:LONGEST}),component:c.id,property,value:num(a.value,where+'value'),...(a.over!==undefined?{over:num(a.over,where+'over',{min:0,max:LONGEST})}:{}),...(a.from!==undefined?{from:num(a.from,where+'from')}:{})},wrong=actionProblem(project,out,duration);if(wrong)fail(where+' '+wrong);return out;
  });
 }
 /** A long capture, or one in which something is moved: the tab Por tiempo. */
-async function runTimed(p,{span,steps,moves,signals,options,wait}){
+async function runTimed(p,{span,steps,moves,given,signals,options,wait}){
  lastSignals=signals.map(s=>s.name);const said=result=>({...report(current(),result,{signals:findSignals(current(),lastSignals,result.topology),...options}),...(moves.length?{actions:marksOf(p,moves).map(m=>({at:m.time,...(m.over?{over:m.over}:{}),to:m.label}))}:{})});
- if(!page().simulateTimed){const plan=samplingPlan(p,{duration:span,steps,long:true}),trace=new TimedTrace(),result=calculateTimed(p,{duration:span,steps:plan.steps,actions:moves,options:engineOptions(p)},{onPiece:piece=>trace.add(structuredClone(piece))});return said({...result,series:trace.series(result.readings)});}
- page().show?.({signals:signals.filter(s=>s.choice).slice(0,4)});running={};const run=running;run.promise=page().simulateTimed({duration:span,steps,actions:moves}).finally(()=>{if(running===run)running=null;});run.promise.catch(()=>{});
+ if(!page().simulateTimed){const plan=samplingPlan(p,{duration:span,steps,long:true,also:movedParts(p,moves)}),trace=new TimedTrace(),options=engineOptions(p),result=calculateTimed(p,{duration:span,steps:plan.steps,actions:moves,options},{onPiece:piece=>trace.add(structuredClone(piece))}),whole=wholeCapture(p,options,trace,result);return said({...whole,warnings:[...whole.warnings,...(plan.resolutionWarning?[plan.resolutionWarning]:[])]});}
+ page().show?.({signals:signals.filter(s=>s.choice).slice(0,4)});running={};const run=running;run.promise=page().simulateTimed({duration:span,steps,actions:moves,keep:!given}).finally(()=>{if(running===run)running=null;});run.promise.catch(()=>{});
  return await settle(wait)||said(await run.promise);
 }
 define('simulation.run',{summary:'Simula el circuito en la ventana y mide las señales: mínimo, máximo, media, eficaz, final y frecuencia. Las deja en el osciloscopio.',ui:'Simular (F5) y Osciloscopio',
- params:{mode:'transient | dc · por defecto transient',duration:'segundos, como 0.005 o "5m", hasta 3600 · por defecto, la del proyecto',steps:'muestras como mínimo, 2 a 2000 · opcional',actions:'cambios durante el cálculo: [{at, ref, value, property?, over?, from?}], por ejemplo {"at":"500m","ref":"RV1","from":1,"value":0.25}. at y over en segundos; over es cuánto tarda en llegar; una posición va de 0 a 1 y una llave vale 0 o 1. Sin property, lo que se mueve a mano · opcional',...measuring,wait:'segundos que se espera la respuesta · por defecto 45; si el cálculo sigue, se pide con simulation.result'},
+ params:{mode:'transient | dc · por defecto transient',duration:'segundos, como 0.005 o "5m", hasta 3600 · por defecto, la del proyecto',steps:'muestras como mínimo, 2 a 2000 · opcional',actions:'cambios durante el cálculo: [{at, ref, value, property?, over?, from?}], por ejemplo {"at":"500m","ref":"RV1","from":1,"value":0.25}. at y over en segundos; over es cuánto tarda en llegar; una posición va de 0 a 1 y una llave vale 0 o 1. Sin property, lo que se mueve a mano. La lista reemplaza a la guardada en Por tiempo; sin actions se usa la guardada, y con "none" se simula sin cambios y la guardada queda · opcional',...measuring,wait:'segundos que se espera la respuesta · por defecto 45; si el cálculo sigue, se pide con simulation.result'},
  run:async(args={})=>{
   const {mode='transient',duration,steps,signals:names,wait,actions}=args;if(!['transient','dc'].includes(mode))fail('mode debe ser transient o dc.');
   if(running)fail('Ya hay un cálculo en curso. Esperalo con simulation.result o cortalo con simulation.cancel.');
-  const p=current(),saved=normalizeSimulation(p.simulation||{}),options=asked(args),signals=chosen(p,names),span=num(duration??saved.duration,'duration',{min:1e-12,max:LONGEST}),least=whole(steps??saved.steps,'steps',{min:2,max:4000}),moves=mode==='dc'?[]:actionsOf(p,actions,span);
-  if(mode!=='dc'&&(moves.length||span>10))return runTimed(p,{span,steps:Math.min(2000,least),moves,signals,options,wait});
+  const p=current(),saved=normalizeSimulation(p.simulation||{}),options=asked(args),signals=chosen(p,names),span=num(duration??saved.duration,'duration',{min:1e-12,max:LONGEST}),least=whole(steps??saved.steps,'steps',{min:2,max:4000}),moves=mode==='dc'?[]:actionsOf(p,actions,span,saved.actions),given=Array.isArray(actions);
+  // What can be known to be wrong is said before anything is moved or calculated.
+  waitOf(wait);if(options.refs)for(const ref of options.refs)if(!p.components.some(c=>c.ref===ref))fail(`No hay ninguna parte ${ref} que medir.`);
+  if(mode!=='dc'&&!((options.from??0)<(options.to??Infinity)&&(options.from??0)<span))fail(`from y to deben marcar un tramo dentro de la captura, de 0 a ${span} s.`);
+  if(mode!=='dc'&&(moves.length||span>10||given&&saved.actions?.length))return runTimed(p,{span,steps:Math.min(2000,least),moves,given,signals,options,wait});
   const plan=samplingPlan(p,{mode,duration:Math.min(10,span),steps:Math.min(2000,least),exact:duration!==undefined});lastSignals=signals.map(s=>s.name);
   // Without a window, as in the tests, the same engine answers right here.
   if(!page().simulate)return report(p,simulate(p,{...engineOptions(p),mode,duration:plan.duration,steps:plan.steps,captureEvents:true,compactCapture:true,...(plan.resolutionWarning?{resolutionWarning:plan.resolutionWarning}:{})}),{signals,...options});

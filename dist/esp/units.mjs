@@ -22,9 +22,9 @@ export class EspUnits{
  each(s,name,key,run){const list=s[name],now=this.now;for(let n=0;n<list.length;n++)if(list[n]&&list[n][key]<=now){run(list[n],n);return;}}
  /** Changes one of a list without touching the others, which another state may be using. */
  set(s,name,n,value){const list=s[name].slice();list[n]=value;s[name]=list;return value;}
- start(s,{eeprom={},watch=null,cause=1}={}){
+ start(s,{eeprom={},watch=null,ext=null,cause=1}={}){
   const {chip}=this,g=new Uint8Array(chip.count);for(const n of chip.up)g[n]=UP|IN;for(const n of chip.down)g[n]=DOWN|IN;
-  Object.assign(s,{ee:eeprom,watch:watch||this.ports.map(()=>255),ext:new Uint8Array(this.ports.length),heard:new Uint8Array(this.ports.length),compares:false,above:0,need:null,edge:null,notes:null,text:'',typed:null,typedAt:0,g,from:new Int16Array(chip.count).fill(-1),wave:new Uint8Array(chip.count),sig:new Float64Array(chip.count+2),levels:new Uint8Array(chip.count),
+  Object.assign(s,{ee:eeprom,watch:watch||this.ports.map(()=>255),ext:ext||new Uint8Array(this.ports.length),heard:new Uint8Array(this.ports.length),compares:false,above:0,need:null,edge:null,notes:null,text:'',typed:null,typedAt:0,g,from:new Int16Array(chip.count).fill(-1),wave:new Uint8Array(chip.count),sig:new Float64Array(chip.count+2),levels:new Uint8Array(chip.count),
    ledc:{timers:[],channels:[]},ledcDue:Infinity,uarts:[],i2c:[],spi:[],waves:[],timers:[],listens:{},dac:[null,null],cause,events:[],time0:0,cycle0:0,tick:1/CLOCK});
   // The console is the first serial port, at 115200 since the chip starts.
   this.openUart(s,0,{baud:115200});for(let n=0;n<chip.count;n++)this.refresh(s,n);this.schedule(s);
@@ -76,11 +76,11 @@ export class EspUnits{
  }
 
  // ---- PWM ----
- /** What a channel gives at a cycle, and when it changes: each period starts high and goes down after its duty. */
+ /** What a channel gives at a cycle, and when it changes: high from its point of the period on, for as long as its duty says, even past the end of it. */
  pwmAt(s,c,cycle){
-  const t=s.ledc.timers[c.timer];if(!t||!c.on)return [c.idle??0,Infinity];if(t.paused!==undefined)cycle=t.paused;const period=CLOCK/t.frequency,most=2**t.bits,k=Math.floor((cycle-t.from)/period+1e-9),duty=this.dutyAt(s,c,t.from+k*period)/most,start=t.from+k*period+c.hpoint/most*period,fall=start+duty*period,after=cycle+1e-6;
-  const level=duty<=0?0:duty>=1?1:cycle+1e-6>=start&&cycle+1e-6<fall?1:0;if(t.paused!==undefined)return [level,Infinity];
-  let next=t.from+(k+1)*period;for(const e of duty>0&&duty<1?[start,fall]:[])if(e>after&&e<next)next=e;return [level,duty<=0||duty>=1?c.fade||c.wait?next:Infinity:next];
+  const t=s.ledc.timers[c.timer];if(!t||!c.on)return [c.idle??0,Infinity];if(t.paused!==undefined)cycle=t.paused;const period=CLOCK/t.frequency,most=2**t.bits,k=Math.floor((cycle-t.from)/period+1e-9),duty=this.dutyAt(s,c,t.from+k*period)/most,start=t.from+k*period+c.hpoint/most*period,fall=start+duty*period,after=cycle+1e-6,early=k>0?fall-period:-Infinity;
+  const level=duty<=0?0:duty>=1?1:cycle+1e-6>=start&&cycle+1e-6<fall||cycle+1e-6<early?1:0;if(t.paused!==undefined)return [level,Infinity];
+  let next=t.from+(k+1)*period;for(const e of duty>0&&duty<1?[start,fall,early]:[])if(e>after&&e<next)next=e;return [level,duty<=0||duty>=1?c.fade||c.wait?next:Infinity:next];
  }
  // A new duty counts from the next period on, and a fade changes it little by little.
  dutyAt(s,c,cycle){if(c.fade){const {from,to,start,time}=c.fade,f=Math.min(1,Math.max(0,(cycle-start)/time));return Math.round(from+(to-from)*f);}return c.wait&&cycle>=c.wait.at-1e-6?c.wait.duty:c.duty;}
@@ -125,11 +125,12 @@ export class EspUnits{
  // ---- I²C, as master: what is to be done comes as a list ----
  /** ops: 'start', 'stop', {write:byte, check}, {read:count, last}. The answer is how many bytes came, or that nobody was there. */
  restI2c(s,n,sda,scl){for(const pin of [sda,scl]){s.g[pin]|=IN|OUT|DRAIN;this.route(s,pin,200+n,1);}}
- startI2c(s,n,{sda,scl,speed,ops,stretch=13e-3}){for(const pin of [sda,scl]){s.g[pin]|=IN|OUT|DRAIN;if(s.from[pin]!==200+n)this.route(s,pin,200+n,1);}this.listen(s,'scl'+n,{kind:'scl',port:n,pin:scl});s.heard[sda>>3]|=1<<(sda&7);this.set(s,'i2c',n,{sda,scl,half:this.hertz(s)/speed/2,ops,i:0,step:0,count:0,byte:0,got:[],due:s.cycle+this.hertz(s)/speed/2,rising:false,most:Math.round(stretch*this.hertz(s)),down:!!s.i2c[n]?.held});this.schedule(s);}
+ startI2c(s,n,{sda,scl,speed,ops,stretch=13e-3,until=Infinity}){for(const pin of [sda,scl]){s.g[pin]|=IN|OUT|DRAIN;if(s.from[pin]!==200+n)this.route(s,pin,200+n,1);}this.listen(s,'scl'+n,{kind:'scl',port:n,pin:scl});s.heard[sda>>3]|=1<<(sda&7);this.set(s,'i2c',n,{sda,scl,half:this.hertz(s)/speed/2,ops,i:0,step:0,count:0,byte:0,got:[],due:s.cycle+this.hertz(s)/speed/2,rising:false,most:Math.round(stretch*this.hertz(s)),until,down:!!s.i2c[n]?.held});this.schedule(s);}
  i2c(s,b,n){
   const now=this.now,op=b.ops[b.i],put=q=>this.set(s,'i2c',n,{...b,...q}),wait=(step,q={})=>put({step,due:now+b.half,...q}),end=(error,q={})=>{put({due:Infinity,done:true,error,...q});s.events=[...s.events,{kind:'i2c',port:n}];};
   // The clock goes up when it is let go: whoever is on the other side may hold it down for a while.
-  if(b.rising){end('timeout',{held:false});this.drive(s,b.sda,1);return;}const rise=step=>{put({step,rising:true,due:now+b.most});this.drive(s,b.scl,1);const c=s.i2c[n];if(c.rising&&s.levels[b.scl])this.set(s,'i2c',n,{...c,rising:false,due:now+b.half});};
+  // Someone may also have put a limit to the whole transfer: both wires are let go.
+  if(b.rising||now>=b.until){end('timeout',{held:false,rising:false});this.drive(s,b.scl,1);this.drive(s,b.sda,1);return;}const rise=step=>{put({step,rising:true,due:Math.min(now+b.most,Math.max(now,b.until))});this.drive(s,b.scl,1);const c=s.i2c[n];if(c.rising&&s.levels[b.scl])this.set(s,'i2c',n,{...c,rising:false,due:now+b.half});};
   if(op===undefined){end(null,{held:b.down});return;}
   if(op==='start'){if(b.step===0){if(!b.down&&!s.levels[b.scl]){end('timeout');this.note(s,'La línea SCL de I²C no sube: faltan las resistencias a la alimentación.');return;}this.drive(s,b.sda,1);if(b.down){wait(1);return;}wait(2);return;}if(b.step===1){rise(2);return;}if(b.step===2){if(!s.levels[b.sda]){end('timeout');return;}this.drive(s,b.sda,0);wait(3);return;}this.drive(s,b.scl,0);wait(0,{i:b.i+1,down:true,count:0});return;}
   if(op==='stop'){if(b.step===0){this.drive(s,b.sda,0);wait(1);return;}if(b.step===1){rise(2);return;}this.drive(s,b.sda,1);wait(0,{i:b.i+1,down:false});return;}
@@ -143,7 +144,9 @@ export class EspUnits{
  // ---- SPI, as master ----
  startSpi(s,n,q){
   // Without anything on its wires, the whole transfer is only the time that it takes.
-  const quiet=![q.sclk,q.mosi,q.miso].some(p=>this.seen(s,p));this.set(s,'spi',n,{...q,step:quiet?2*q.bits:0,byte:0,out:new Uint8Array(Math.ceil(q.bits/8)),due:s.cycle+q.half*(quiet?2*q.bits+1:1)});if(q.cs>=0)this.configure(s,q.cs,q.csHigh?LEVEL:0,q.csHigh?0:LEVEL);if(!(q.mode&1))this.bitOut(s,q,0);this.schedule(s);}
+  const quiet=![q.sclk,q.mosi,q.miso].some(p=>this.seen(s,p));this.set(s,'spi',n,{...q,step:quiet?2*q.bits:0,byte:0,out:new Uint8Array(Math.ceil(q.bits/8)),due:s.cycle+q.half*(quiet?2*q.bits+1:1)});
+  // The clock rests where this device wants it before it is chosen.
+  if(q.sclk>=0)this.drive(s,q.sclk,q.mode>>1&1);if(q.cs>=0)this.configure(s,q.cs,q.csHigh?LEVEL:0,q.csHigh?0:LEVEL);if(!(q.mode&1))this.bitOut(s,q,0);this.schedule(s);}
  bitOut(s,q,k){if(q.mosi<0||k>=q.bits)return;const byte=q.data[k>>3]??0;this.drive(s,q.mosi,q.low?byte>>(k&7)&1:byte>>7-(k&7)&1);}
  spi(s,q,n){
   const now=this.now,k=q.step>>1,first=q.step%2===0,late=q.mode&1,idle=q.mode>>1&1;if(q.step>=2*q.bits){if(q.cs>=0&&!q.keep)this.configure(s,q.cs,q.csHigh?0:LEVEL,q.csHigh?LEVEL:0);this.set(s,'spi',n,{...q,due:Infinity,done:true});s.events=[...s.events,{kind:'spi',port:n}];return;}

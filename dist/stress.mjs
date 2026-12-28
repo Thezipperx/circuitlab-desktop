@@ -22,7 +22,7 @@ export function lasting(times,values,from){
  return late.swing>.6*whole.swing?{...late,frequency:whole.frequency}:late;
 }
 // The terminals between which a component works, where they are not the first and the last of three.
-const ends={vswitch:[2,3],ssr:[2,3],optotriac:[2,3],optocoupler:[0,1],relay:[0,1],regulator:[0,1],regulatorneg:[0,1],threephase:[0,1],opamp:[2,2]};
+const ends={vswitch:[2,3],ssr:[2,3],optotriac:[2,3],optocoupler:[0,1],relay:[0,1],regulator:[0,1],regulatorneg:[0,1],threephase:[0,1],opamp:[2,-1]};
 /** Measures every component of a transient result. Returns a map by id; empty without a capture. */
 export function measureStress(project,result){
  const rows=(result?.series||[]).filter(r=>!r.synthetic&&r.readings),out=new Map();if(rows.length<3)return out;

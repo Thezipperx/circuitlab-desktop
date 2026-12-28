@@ -101,7 +101,9 @@ const kinds={
   data:{hint:'Tensión y corriente, por ejemplo «230 V; 10 mA».',columns:['V','A'],least:2,wrong:volts,start:c=>[Math.log(c.value),c.exponent??30],limits:[[0,10],[2,100]],apply:(c,[v,a])=>({...c,value:Math.exp(v),exponent:a}),predict:(c,[v])=>1e-3*(v/c.value)**c.exponent,seen:row=>row[1]},
  },
 };
-kinds.pnp=kinds.npn;kinds.pmos=kinds.nmos;kinds.pjfet=kinds.jfet;kinds.electrolytic=kinds.capacitor;
+// A P channel is cut off with its gate above the source.
+kinds.pjfet={...kinds.jfet,draw(c){const off=Math.abs(c.value);return {x:axis(['VGS','V']),y:axis(A),traces:[line('ID',steps(0,off*1.1,80),v=>squeezed(c,-v))]};},data:{...kinds.jfet.data,hint:'Tensión de puerta y corriente de drenador, por ejemplo «1 V; 2,5 mA».'}};
+kinds.pnp=kinds.npn;kinds.pmos=kinds.nmos;kinds.electrolytic=kinds.capacitor;
 /** Whether a type has a curve to look at. */
 export const hasCurve=type=>Object.hasOwn(kinds,type);
 /** The curve of a part for the plot, with where it was working in the last simulation: a part that heats up works on the curve of its own

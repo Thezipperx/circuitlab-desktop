@@ -40,7 +40,7 @@ export function initial(compiled,env){
 }
 // They stay out of the state of the program, which is copied on every step.
 const constantTables=new Map();
-function constantTable(board,modules){const key=board+':'+modules.join();let table=constantTables.get(key);if(!table){table=Object.create(null);for(const [name,value]of Object.entries(looseConstants(boardSpecs[board],modules))){const type=numericType(Number.isInteger(value)&&Math.abs(value)<2**31?'int':'float',board);table[name]={value:cast(value,type),type,constant:true};}constantTables.set(key,table);}return table;}
+function constantTable(board,modules){const key=board+':'+modules.join();let table=constantTables.get(key);if(!table){table=Object.create(null);for(const [name,value]of Object.entries(looseConstants(boardSpecs[board],modules))){const type=!Number.isInteger(value)?numericType('float',board):value>=2**31?'uint32_t':boardSpecs[board].avr&&value>32767&&value<65536&&name[0]==='U'?'uint16_t':numericType('int',board,value);table[name]={value:cast(value,type),type,constant:true};}constantTables.set(key,table);}return table;}
 // ---- Variables -------------------------------------------------------------------------------------
 const libraryNames=new Map();
 function modulesOf(identity){let list=libraryNames.get(identity);if(!list){list=identity.split(':').slice(3).join(':').split(',').filter(Boolean);if(libraryNames.size>64)libraryNames.clear();libraryNames.set(identity,list);}return list;}
@@ -213,6 +213,10 @@ const analogReference=(s,b,env)=>{
  return s.reference===3?(b.label==='MICRO'?2.56:1.1):s.reference===4?2.56:s.reference===0?env.arefVoltage??supply:supply;
 };
 export function noticeIn(s,text){if(!(s.notices??=[]).includes(text)&&s.notices.length<8)s.notices.push(text);}
+const isTextType=type=>type==='string'||type==='cstring';
+// The bytes that a number takes in memory, and the number that some bytes are.
+const intoBytes=(view,type,each,v)=>{if(type==='float'||type==='double'&&each===4)view.setFloat32(0,v,true);else if(type==='double')view.setFloat64(0,v,true);else if(each===8)view.setBigInt64(0,BigInt(Math.trunc(v)),true);else view.setUint32(0,v>>>0,true);};
+const fromBytes=(view,type,each)=>type==='float'||type==='double'&&each===4?view.getFloat32(0,true):type==='double'?view.getFloat64(0,true):Number(each===8?view.getBigInt64(0,true):each===4?view.getUint32(0,true):each===2?view.getUint16(0,true):view.getUint8(0));
 // Mathematics, texts and settings. Returns null for the functions that are not here.
 function softApi(name,args,a,s,env,board,{voltage,output,pin}){
  const b=boardSpecs[board],give=(v,type='int')=>scalar(cast(v,numericType(type,board)),numericType(type,board)),text=i=>typeof a[i]==='string'?a[i]:a[i]===null||a[i]===0?fail(`${name} recibió un texto nulo`):textOf(args[i]);
@@ -244,17 +248,20 @@ function softApi(name,args,a,s,env,board,{voltage,output,pin}){
    s.pieces=rest.slice(j+1);return scalar(i===j?null:rest.slice(i,j),'cstring');
   }
   case 'atoi':return give(toInteger(text(0)),'long');case 'atof':return give(toDecimal(text(0)),'double');
-  case 'strtol':{const v=parseInt(text(0),a[2]||10);return give(Number.isFinite(v)?v:0,'long');}
+  case 'strtol':{const v=parseInt(text(0),a[2]||(/^\s*[-+]?0[0-7]/.test(text(0))?8:/^\s*[-+]?0x/i.test(text(0))?16:10));return give(Number.isFinite(v)?v:0,'long');}
   case '__format':return scalar(written(text(0),args.slice(1)),'string');
   case '__printed':return scalar(printed(args,a,board),'string');
   case 'sprintf':{const t=store(0,written(text(1),args.slice(2)));return give(t.length);}
   case 'snprintf':{const t=store(0,written(text(2),args.slice(3)),a[1]);return give(t.length);}
   case 'itoa':return scalar(store(1,inBase(a[0],a[2])),'cstring');case 'dtostrf':return scalar(store(3,fixedWidth(a[0],a[1],a[2],b.avr)),'cstring');
   case 'memset':case 'memcpy':{
-   const to=arrayOf(s,args[0],name),each=bytesOf(to.d.type,board),count=Math.ceil(a[2]/each);
-   if(!to.list){if(name==='memset')to.d.value=cast(a[1],to.d.type);return give(0);}
-   const from=name==='memcpy'?typeof a[1]==='string'?{list:[...a[1]+'\0'].map(c=>c.charCodeAt(0)),offset:0,d:{}}:arrayOf(s,args[1],name,true):null;
-   for(let i=0;i<count&&to.offset+i<to.list.length;i++)to.list[to.offset+i]=cast(from?(from.list?from.list[from.offset+i]??0:from.d.value):a[1],to.d.type);
+   const to=arrayOf(s,args[0],name),each=bytesOf(to.d.type,board),read=(q,i)=>q.list?q.list[q.offset+i]:i?undefined:q.d.value,write=(i,v)=>{if(to.list){if(to.offset+i<to.list.length)to.list[to.offset+i]=v;}else if(!i)to.d.value=v;};
+   const from=name==='memcpy'?typeof a[1]==='string'?{list:[...a[1]+'\0'].map(c=>c.charCodeAt(0)),offset:0,d:{type:'char'}}:arrayOf(s,args[1],name,true):null,size=from?bytesOf(from.d.type,board):1;
+   if(isTextType(to.d.type)||from&&isTextType(from.d.type)){for(let i=0;i<Math.ceil(a[2]/each);i++)write(i,cast(from?read(from,i)??0:a[1],to.d.type));return give(0);}
+   // Byte by byte, as they are in memory: a number may be put together from the bytes that came in a message.
+   const count=Math.max(0,Math.min(a[2],each*(to.list?to.list.length-to.offset:1))),bytes=new Uint8Array(count),view=new DataView(new ArrayBuffer(8));
+   if(!from)bytes.fill(a[1]);else for(let k=0;k<count;k+=size){intoBytes(view,from.d.type,size,read(from,k/size)??0);for(let j=0;j<size&&k+j<count;j++)bytes[k+j]=view.getUint8(j);}
+   for(let k=0;k<count;k+=each){if(k+each>count)intoBytes(view,to.d.type,each,read(to,k/each)??0);for(let j=0;j<each&&k+j<count;j++)view.setUint8(j,bytes[k+j]);write(k/each,cast(fromBytes(view,to.d.type,each),to.d.type));}
    return give(0);
   }
   case 'makeWord':return give((a[0]&255)*256+(a[1]&255),'uint16_t');
@@ -292,8 +299,8 @@ function eeprom(method,args,a,s,board){
  // get and put move the bytes of a variable of any type.
  const q=arrayOf(s,args[1],`EEPROM.${method}`,method==='put'),type=q.d.type,each=bytesOf(type,board),list=q.list&&args[1].type==='array'?q.list:null,count=list?list.length-q.offset:1,base=at(0,each*count),view=new DataView(new ArrayBuffer(8));
  if(!Number.isInteger(each)||type==='string'||type==='cstring')fail('EEPROM no guarda String: usá un array de char');
- const real=type==='float'||type==='double'&&each===4,get=i=>{for(let k=0;k<each;k++)view.setUint8(k,cells[base+i*each+k]??255);const v=real?view.getFloat32(0,true):type==='double'?view.getFloat64(0,true):Number(each===8?view.getBigInt64(0,true):each===4?view.getUint32(0,true):each===2?view.getUint16(0,true):view.getUint8(0));return cast(v,type);};
- const put=(i,v)=>{if(real)view.setFloat32(0,v,true);else if(type==='double')view.setFloat64(0,v,true);else if(each===8)view.setBigInt64(0,BigInt(Math.trunc(v)),true);else view.setUint32(0,v>>>0,true);for(let k=0;k<each;k++)cells[base+i*each+k]=view.getUint8(k);};
+ const get=i=>{for(let k=0;k<each;k++)view.setUint8(k,cells[base+i*each+k]??255);return cast(fromBytes(view,type,each),type);};
+ const put=(i,v)=>{intoBytes(view,type,each,v);for(let k=0;k<each;k++)cells[base+i*each+k]=view.getUint8(k);};
  for(let i=0;i<count;i++){
   if(method==='put')put(i,list?list[q.offset+i]:q.list?q.list[q.offset]:q.d.value);
   else{const v=get(i);if(list)list[q.offset+i]=v;else if(q.list)q.list[q.offset]=v;else q.d.value=v;}
@@ -303,6 +310,8 @@ function eeprom(method,args,a,s,board){
 
 // ---- Pins, time and ports --------------------------------------------------------------------------
 export function pinNumber(board,value,analog=false){let p=num(value);if(!Number.isInteger(p))fail('El número de pin debe ser entero');if(analog&&!boardSpecs[board].analogPins.includes(p)&&boardSpecs[board].analogNames['A'+p]!==undefined)p=boardSpecs[board].analogNames['A'+p];if(!boardSpecs[board].gpios.includes(p))fail(`Pin ${p} no disponible en ${boardSpecs[board].name}`);return p;}
+// What the LEDC functions name: a pin in the last versions of the core, and a channel in those before.
+const ledcOf=(s,n)=>{const own=s.ledc[n],c=s.channels[n];if((!own||own.channel!==undefined)&&c&&c.pin!==null)return [c.pin,c];return [n,own];};
 const rounded=x=>Math.sign(x)*Math.floor(Math.abs(x)+.5);
 // The functions that work with decimals. To any other an infinity gets as the integer that is left of it.
 const decimal=/^(constrain|min|max|abs|round|floor|ceil|sqrt|pow|sin|cos|tan|isnan)$/;
@@ -315,7 +324,7 @@ if(q.mode==='OUTPUT'&&q.digital!==d&&!q.pwm&&!q.tone){if(q.changed===s.time){s.s
  // In the boards with an AVR round() is a macro that gives a long: round(5.0)/2 is a division of integers.
  type=name==='round'&&b.avr?'long':'double';break;
  case 'tone':{const pin=p();output(pin);if(!Number.isFinite(a[1])||a[1]<=0||a[1]>1e7)fail('Frecuencia de tono inválida');if(a.length===3&&(!Number.isFinite(a[2])||a[2]<0||a[2]>86400000))fail('Duración de tono inválida');s.pins[pin].pwm=null;delete s.pins[pin].dac;s.pins[pin].digital=0;s.pins[pin].tone={frequency:a[1],started:s.time,until:a.length===3?s.time+a[2]/1000:null};break;}case 'noTone':{const q=s.pins[p()];q.tone=null;q.digital=0;break;}
- case 'ledcSetup':if(!Number.isInteger(a[0])||a[0]<0||a[0]>15||a[1]<=0||a[1]>1e7||!Number.isInteger(a[2])||a[2]<1||a[2]>16)fail('Configuración LEDC inválida');s.channels[a[0]]={frequency:a[1],bits:a[2],pin:null};v=a[1];type='double';break;case 'ledcAttach':{const pin=p();output(pin);if(a[1]<=0||a[1]>1e7||!Number.isInteger(a[2])||a[2]<1||a[2]>16)fail('Configuración LEDC inválida');s.ledc[pin]={frequency:a[1],bits:a[2]};v=1;break;}case 'ledcAttachPin':{const pin=p();output(pin);const c=s.channels[a[1]];if(!c)fail('Canal LEDC no configurado');c.pin=pin;s.ledc[pin]={frequency:c.frequency,bits:c.bits};break;}case 'ledcWrite':{let pin=a[0],config=s.ledc[pin];if(!config){const c=s.channels[a[0]];if(c?.pin!==null&&c?.pin!==undefined){pin=c.pin;config=c;}}if(!config)fail('LEDC requiere ledcAttach o ledcSetup/ledcAttachPin');output(pin);s.pins[pin].pwm={duty:Math.max(0,Math.min(2**config.bits-1,a[1]))/(2**config.bits-1),frequency:config.frequency};s.pins[pin].tone=null;delete s.pins[pin].dac;v=1;break;}case 'ledcWriteTone':{const pin=p();output(pin);if(!s.ledc[pin]||a[1]<0||a[1]>1e7)fail('LEDC tono no configurado o inválido');s.pins[pin].tone=null;delete s.pins[pin].dac;s.pins[pin].digital=0;s.pins[pin].pwm=a[1]?{frequency:a[1],duty:.5}:null;v=a[1];type='double';break;}case 'dacWrite':{const pin=p();if(!b.dacPins.includes(pin))fail(`GPIO${pin} no tiene DAC`);output(pin);s.pins[pin].pwm=null;s.pins[pin].tone=null;s.pins[pin].dac=Math.round(Math.max(0,Math.min(255,a[1])))/255;break;}
+ case 'ledcSetup':if(!Number.isInteger(a[0])||a[0]<0||a[0]>15||a[1]<=0||a[1]>1e7||!Number.isInteger(a[2])||a[2]<1||a[2]>16)fail('Configuración LEDC inválida');s.channels[a[0]]={frequency:a[1],bits:a[2],pin:s.channels[a[0]]?.pin??null};v=a[1];type='double';break;case 'ledcAttach':{const pin=p();output(pin);if(a[1]<=0||a[1]>1e7||!Number.isInteger(a[2])||a[2]<1||a[2]>16)fail('Configuración LEDC inválida');s.ledc[pin]={frequency:a[1],bits:a[2]};v=1;break;}case 'ledcAttachPin':{const pin=p();output(pin);const c=s.channels[a[1]];if(!c)fail('Canal LEDC no configurado');c.pin=pin;s.ledc[pin]={frequency:c.frequency,bits:c.bits,channel:a[1]};break;}case 'ledcWrite':{const [pin,config]=ledcOf(s,a[0]);if(!config)fail('LEDC requiere ledcAttach o ledcSetup/ledcAttachPin');output(pin);s.pins[pin].pwm={duty:Math.max(0,Math.min(2**config.bits-1,a[1]))/(2**config.bits-1),frequency:config.frequency};s.pins[pin].tone=null;delete s.pins[pin].dac;v=1;break;}case 'ledcWriteTone':{const [pin,config]=ledcOf(s,a[0]);if(!config||a[1]<0||a[1]>1e7)fail('LEDC tono no configurado o inválido');output(pin);s.pins[pin].tone=null;delete s.pins[pin].dac;s.pins[pin].digital=0;s.pins[pin].pwm=a[1]?{frequency:a[1],duty:.5}:null;v=a[1];type='double';break;}case 'dacWrite':{const pin=p();if(!b.dacPins.includes(pin))fail(`GPIO${pin} no tiene DAC`);output(pin);s.pins[pin].pwm=null;s.pins[pin].tone=null;s.pins[pin].dac=Math.round(Math.max(0,Math.min(255,a[1])))/255;break;}
  case 'isnan':v=Number.isNaN(a[0])?1:0;break;case 'bitRead':v=cast(a[0],'uint32_t')>>>a[1]&1;break;case 'bit':v=2**a[0];type='uint32_t';break;case 'highByte':v=a[0]>>8&255;type='uint8_t';break;case 'lowByte':v=a[0]&255;type='uint8_t';break;
  case 'randomSeed':s.random=Math.abs(Math.trunc(a[0]))%2147483647||1;break;case 'random':{s.random=(s.random||1)*48271%2147483647;const low=a.length>1?a[0]:0,high=a.at(-1);v=high>low?low+s.random%(high-low):low;type='int32_t';break;}
  case 'digitalPinToInterrupt':{const pin=p();v=b.interrupts?b.interrupts.indexOf(pin):pin;break;}
@@ -341,7 +350,7 @@ if(q.mode==='OUTPUT'&&q.digital!==d&&!q.pwm&&!q.tone){if(q.changed===s.time){s.s
   else t.on=['start','AlarmEnable'].includes(action);
   t.next=t.on&&t.fn&&t.period?s.time+t.period:null;break;}
  default:fail(`API no compatible: ${name}`);}return scalar(cast(v,numericType(type,board)),numericType(type,board));}
-function finishFrame(s,compiled,value){const f=s.frames.pop();s.stack.length=f.base;if(f.interrupt){s.sleepUntil=f.interrupt.sleepUntil;s.waiting=f.interrupt.waiting;return;}if(s.frames.length){s.stack.push(scalar(cast(value,compiled.functions[f.fn].type==='void'?'int':compiled.functions[f.fn].type),compiled.functions[f.fn].type==='void'?'int':compiled.functions[f.fn].type));return;}if(s.phase==='init'){s.phase='setup';s.frames.push({fn:'setup',pc:0,scopes:[{}],base:0});}else{s.phase='loop';s.frames.push({fn:'loop',pc:0,scopes:[{}],base:0});}}
+function finishFrame(s,compiled,value){const f=s.frames.pop();s.stack.length=f.base;if(f.interrupt){s.sleepUntil=f.interrupt.sleepUntil??null;s.waiting=f.interrupt.waiting??null;return;}if(s.frames.length){s.stack.push(scalar(cast(value,compiled.functions[f.fn].type==='void'?'int':compiled.functions[f.fn].type),compiled.functions[f.fn].type==='void'?'int':compiled.functions[f.fn].type));return;}if(s.phase==='init'){s.phase='setup';s.frames.push({fn:'setup',pc:0,scopes:[{}],base:0});}else{s.phase='loop';s.frames.push({fn:'loop',pc:0,scopes:[{}],base:0});}}
 // The text that print() makes of its arguments.
 export function printed(args,a,board){let text='';const shown=(x,n)=>!Number.isFinite(x)?Number.isNaN(x)?'nan':x<0&&board==='esp8266'?'-inf':'inf':Math.abs(x)>4294967040&&board!=='esp8266'?'ovf':x.toFixed(n);if(a.length){if(a[0]===null)text='';else if(typeof a[0]==='string')text=a[0];else if(args[0]?.type==='char'&&a.length===1)text=String.fromCharCode(a[0]&255);else if(a.length===2){if(isFloat(args[0])){if(!Number.isInteger(a[1])||a[1]<0||a[1]>12)fail('Cantidad de decimales fuera de rango');text=shown(a[0],a[1]);}else{if(![2,8,10,16].includes(a[1]))fail('Base de impresión inválida');text=(a[1]===10?Math.trunc(a[0]):cast(a[0],'uint32_t')).toString(a[1]).toUpperCase();}}else text=isFloat(args[0])?shown(a[0],2):String(a[0]);}return text;}
 // Serial is also the monitor of the program: what it prints shows there, and what is typed there is
@@ -487,9 +496,9 @@ export function interpreter(compiled,s,env,call=api){
    case 'unwind':f.scopes.splice(f.scopes.length-ins.count,ins.count);break;
    case 'declare':{const v=pop(),type=ins.type==='auto'?v.type:ins.type;declare(f,ins,{value:cast(v,type),type,constant:ins.constant});if(ins.global&&Object.keys(s.globals).length>MAX_CELLS)fail(`El sketch supera ${MAX_CELLS} variables/elementos activos`);break;}
    case 'declareArray':{
-    const values=popMany(ins.count),columns=ins.two?num(pop()):0,size=num(pop()),list=arrayFrom(ins,values,size,columns);
+    const values=popMany(ins.count),columns=ins.two?num(pop()):0,size=num(pop()),type=ins.type==='auto'?values[0]?.type??'int':ins.type,list=arrayFrom({...ins,type},values,size,columns);
     if(cellsOf(s)+list.length>MAX_CELLS)fail(`El sketch supera ${MAX_CELLS} variables/elementos activos`);
-    declare(f,ins,{value:list,type:ins.type,constant:ins.constant,...(ins.two?{columns}:{})});break;
+    declare(f,ins,{value:list,type,constant:ins.constant,...(ins.two?{columns}:{})});break;
    }
    case 'declareRef':{const v=pop();declare(f,{...ins,fixed:null},v.type==='array'||v.type==='reference'?{alias:v.value,value:0,...(v.type==='reference'?{element:true}:{}),...(ins.constant?{constant:true}:{})}:{value:v.value,type:v.type,constant:ins.constant});break;}
    case 'call':{
@@ -551,8 +560,8 @@ export function advanceSketch(compiled,prior=null,env={}){
  const wake=()=>{s.time=Math.max(s.time,Math.min(until,s.sleepUntil));s.sleepUntil=null;s.waiting=null;};
  if(s.ports){receive(s,until,level);if(s.waiting?.port!==undefined&&(s.waiting.port===0?s.serialQueue:s.ports[s.waiting.port]?.queue||[]).length)wake();}
  if(s.waiting&&s.waiting.port===undefined&&level(s.waiting.pin)===!!s.waiting.level)wake();
- // Like the hardware, each pin keeps one request while interrupts are off.
- if(s.watch)for(const [pin,w]of Object.entries(s.watch)){const now=level(pin);if(w.mode===0?!now:now!==w.last&&(w.mode===1||w.mode===3===now)&&!s.pending?.some(q=>q.pin===pin))(s.pending??=[]).push({pin,fn:w.fn});w.last=now;}
+ // Like the hardware, each pin keeps one request while interrupts are off, and that of a low level lasts as long as the level.
+ if(s.watch)for(const [pin,w]of Object.entries(s.watch)){const now=level(pin);if((w.mode===0?!now:now!==w.last&&(w.mode===1||w.mode===3===now))&&!s.pending?.some(q=>q.pin===pin))(s.pending??=[]).push({pin,fn:w.fn});else if(w.mode===0&&now&&s.pending?.length)s.pending=s.pending.filter(q=>q.pin!==pin);w.last=now;}
  // An interrupt takes the place of the program between two instructions, or during a wait.
  const interrupt=(fn,at)=>{s.time=Math.max(s.time,Math.min(until,at));s.frames.push({fn,pc:0,scopes:[{}],base:s.stack.length,interrupt:{sleepUntil:s.sleepUntil,waiting:s.waiting??null}});s.sleepUntil=null;s.waiting=null;};
  const attend=()=>{

@@ -68,7 +68,7 @@ export function designReview(project,{automaticReference=true,readings=null}={})
   const r=readings[c.id];
   if(!r)continue;
   if(c.type==='electrolytic'&&r.voltage<-.5)add('warning',c.ref+' está polarizado al revés ('+r.voltage.toFixed(2)+' V).',c);
-  if(c.type==='led'&&r.current<-1e-6)add('info',c.ref+' está en inversa y no enciende.',c);
+  if(c.type==='led'&&r.voltage<-.5)add('info',c.ref+' está en inversa y no enciende.',c);
  }
  return issues.sort((a,b)=>rank(a)-rank(b));
 }

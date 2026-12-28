@@ -13,15 +13,15 @@ const signOf=['+','-','*','/','%','&','|','^','<<','>>'];
 // are done in one go, and take the time of all their instructions. Each instruction stays where it was, for whoever jumps there.
 const HERE=64,THERE=70,WITH=76,WITHOUT=82,STEP=88,AT=89,EACH=90,SUM=91,LESS=92,MORE=93,FILL=94,FROM=95,EVERY=96;
 function fused({op,a,b,cost}){
- const o=op.slice(),c=cost.slice(),n=op.length,L=6,P=1,is=(i,...list)=>i+list.length<=n&&list.every((v,k)=>op[i+k]===v),word=i=>b[i]===5,take=(i,k,code)=>{o[i]=code;let sum=0;for(let j=0;j<k;j++)sum+=cost[i+j];c[i]=sum;};
+ const o=op.slice(),c=cost.slice(),n=op.length,L=6,P=1,is=(i,...list)=>i+list.length<=n&&list.every((v,k)=>op[i+k]===v),word=i=>b[i]===5&&!(a[i]&3),take=(i,k,code)=>{o[i]=code;let sum=0;for(let j=0;j<k;j++)sum+=cost[i+j];c[i]=sum;};
  for(let i=0;i<n;i++){
   const local=op[i]===L&&word(i),cmp=i+3<n&&op[i+2]>=27&&op[i+2]<=32&&a[i+2]===3&&(op[i+3]===35||op[i+3]===36),way=cmp?op[i+2]-27+(op[i+3]===36?6:0):0;
   if(local&&op[i+1]===P&&cmp)take(i,4,HERE+way);else if(local&&op[i+1]===L&&word(i+1)&&cmp)take(i,4,WITH+way);
-  else if(is(i,3,44)&&(b[i+1]&31)===5)take(i,2,STEP);
+  else if(is(i,3,44)&&!(a[i]&3)&&(b[i+1]&31)===5)take(i,2,STEP);
   else if(is(i,P,L,33,14)&&word(i+1)&&a[i+2]===3&&b[i+2]===4&&a[i+3]===4)take(i,4,AT);else if(is(i,P,L,P,16,33,14)&&word(i+1)&&a[i+3]===3&&a[i+4]===3&&b[i+4]===4&&a[i+5]===4)take(i,6,EACH);
-  else if(is(i,L,L,33,14)&&b[i]===4&&word(i+1)&&a[i+2]===3&&b[i+2]===4&&a[i+3]===4)take(i,4,FROM);else if(is(i,L,L,P,16,33,14)&&b[i]===4&&word(i+1)&&a[i+3]===3&&a[i+4]===3&&b[i+4]===4&&a[i+5]===4)take(i,6,EVERY);
-  else if(local&&is(i+1,L)&&word(i+1)&&(op[i+2]===14||op[i+2]===15)&&a[i+2]===3&&op[i+3]===9&&b[i+3]===5)take(i,4,op[i+2]===14?SUM:LESS);
-  else if(local&&is(i+1,P,14,9)&&a[i+2]===3&&b[i+3]===5)take(i,4,MORE);else if(is(i,P,8)&&(b[i+1]===0||b[i+1]===5))take(i,2,FILL);
+  else if(is(i,L,L,33,14)&&b[i]===4&&!(a[i]&3)&&word(i+1)&&a[i+2]===3&&b[i+2]===4&&a[i+3]===4)take(i,4,FROM);else if(is(i,L,L,P,16,33,14)&&b[i]===4&&!(a[i]&3)&&word(i+1)&&a[i+3]===3&&a[i+4]===3&&b[i+4]===4&&a[i+5]===4)take(i,6,EVERY);
+  else if(local&&is(i+1,L)&&word(i+1)&&(op[i+2]===14||op[i+2]===15)&&a[i+2]===3&&op[i+3]===9&&word(i+3))take(i,4,op[i+2]===14?SUM:LESS);
+  else if(local&&is(i+1,P,14,9)&&a[i+2]===3&&word(i+3))take(i,4,MORE);else if(is(i,P,8)&&(b[i+1]===0||b[i+1]===5))take(i,2,FILL);
  }
  return {op:o,cost:c};
 }
@@ -112,16 +112,18 @@ export class CMachine{
       const f=v.R.pop();if(!f){out();v.done=true;s.again=true;return;}
       pc=f.pc;fp=f.fp;v.sp=f.sp;if(f.kind){out();const w=f.returns?S.pop():0;v.wait=f.left?s.cycle+f.left:0;this.returned(s,v,f.kind,w);s.again=true;return;}break;}
      case 41/*NATIVE*/:{
-      const n=y&63,run=this.natives[x],before=s.v;out();let w;
+      // When a pointer led here, the arguments that the function does not name are with the call.
+      let n=y&63;if(y&128){const f=v.R[v.R.length-1];if(f.extra){S.push(...f.extra);v.R[v.R.length-1]={...f,extra:null,count:f.extra.length};}n+=v.R[v.R.length-1].count||0;}
+      const run=this.natives[x],before=s.v;out();let w;
       if(n<3){const q=n>1?S.pop():0,p=n?S.pop():0;w=n>1?run(this,s,p,q):n?run(this,s,p):run(this,s);if(w===RETRY){if(n)S.push(p);if(n>1)S.push(q);v.pc=pc-1;s.again=true;return;}}
       else{const args=S.splice(S.length-n);w=run(this,s,...args);if(w===RETRY){S.push(...args);v.pc=pc-1;s.again=true;return;}}
       if(s.m!==m){({m}=s);words=this.wordsOf(s);}cycle=s.cycle;if(y&64)S.push(w??0);
       if(s.v!==before||s.again||v.wait>cycle||s.stop){s.again=true;return;}most=limit();break;}
      case 42/*COPY*/:{const from=S.pop(),to=S.pop();cycle+=x*this.perByte;const part=this.bytes(s,from,x);if(to-this.base>=this.low&&to-this.base+x<=s.m.length)s.m.set(part,to-this.base);else this.put(s,to,part);if(y)S.push(to);break;}
      case 43/*ZERO*/:{const to=S.pop()-this.base;cycle+=x*this.perByte;s.m.fill(0,to,to+x);break;}
-     case 44/*INC*/:{const at=S.pop(),k=y&15,c=KIND_CLASS[k],outside=at-this.base<this.low||at-this.base>=s.m.length;if(outside)out();const old=this.read(s,k,at),now=wrap(typeof old==='bigint'?old+BigInt(x):old+x,c);this.write(s,k,at,now);if(outside){cycle=s.cycle;most=limit();}if(y&16)S.push(y&32?old:now);break;}
+     case 44/*INC*/:{const at=S.pop(),k=y&15,c=y&64?CLASS.bool:KIND_CLASS[k],outside=at-this.base<this.low||at-this.base>=s.m.length;if(outside)out();const old=this.read(s,k,at),now=wrap(typeof old==='bigint'?old+BigInt(x):old+x,c);this.write(s,k,at,now);if(outside){cycle=s.cycle;most=limit();}if(y&16)S.push(y&32?old:now);break;}
      case 45/*LDBF*/:{const f=pool[x],at=S.pop();if(at-this.base<this.low||at-this.base>=s.m.length)s.cycle=cycle;S.push(this.field(this.read(s,f.kind&14,at),f));break;}
-     case 46/*STBF*/:{const f=pool[x],w=S.pop(),at=S.pop(),big=f.kind>=6,mask=(1n<<BigInt(f.width))-1n,old=BigInt(this.read(s,f.kind&14,at)),now=old&~(mask<<BigInt(f.bit))|(BigInt(w)&mask)<<BigInt(f.bit);out();this.write(s,f.kind&14,at,big?now:Number(now));cycle=s.cycle;most=limit();if(y)S.push(this.field(big?now:Number(now),f));break;}
+     case 46/*STBF*/:{const f=pool[x],w=S.pop(),at=S.pop(),big=f.kind>=6,mask=(1n<<BigInt(f.width))-1n,old=BigInt(this.read(s,f.kind&14,at)),now=old&~(mask<<BigInt(f.bit))|(BigInt(w)&mask)<<BigInt(f.bit);out();this.write(s,f.kind&14,at,big?now:Number(now));cycle=s.cycle;most=limit();if(y){const w=y&32?old:now;S.push(this.field(big?w:Number(w),f));}break;}
      case 47/*SBI*/:case 48/*CBI*/:out();this.oneBit(s,x,y,o===47);cycle=s.cycle;most=limit();break;
      case 49/*NOP*/:break;
      case 50/*VA*/:S.push(v.R.length*64);break;

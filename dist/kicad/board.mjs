@@ -55,10 +55,11 @@ export function readCopper(text,name=''){
  const copper=node=>layerOf.get(textOf(node,'layer'));
  const track=(points,width,layer,net)=>{if(layer===undefined||!(width>0))return;for(let i=1;i<points.length;i++)tracks.push([fine(points[i-1][0]),fine(points[i-1][1]),fine(points[i][0]),fine(points[i][1]),fine(width),layer,net]);};
  const edge=(node,points)=>{if(textOf(node,'layer')==='Edge.Cuts')for(let i=1;i<points.length;i++)outline.push([fine(points[i-1][0]),fine(points[i-1][1]),fine(points[i][0]),fine(points[i][1])]);};
+ const outlineOf=node=>(find(node,'pts')||[]).slice(1).filter(Array.isArray).flatMap(q=>q[0]==='xy'?[[Number(q[1]),Number(q[2])]]:q[0]==='arc'?arcPoints(at(q,'start'),at(q,'mid'),at(q,'end')):[]);
  /** A drawing that is part of a pad, as polygons in the coordinates of the pad. */
  const drawn=node=>{
   const kind=node[0],width=numberOf(node,'width')||numberOf(find(node,'stroke')||[],'width'),thick=points=>points.slice(1).map(([bx,by],i)=>{const [ax,ay]=points[i],l=Math.hypot(bx-ax,by-ay)||1,nx=-(by-ay)/l*width/2,ny=(bx-ax)/l*width/2;return [[ax+nx,ay+ny],[bx+nx,by+ny],[bx-nx,by-ny],[ax-nx,ay-ny]];});
-  if(kind==='gr_poly'){const p=(find(node,'pts')||[]).slice(1).filter(Array.isArray).flatMap(q=>q[0]==='xy'?[[Number(q[1]),Number(q[2])]]:q[0]==='arc'?arcPoints(at(q,'start'),at(q,'mid'),at(q,'end')):[]);return p.length>2?[p]:[];}
+  if(kind==='gr_poly'){const p=outlineOf(node);return p.length>2?[p]:[];}
   if(kind==='gr_rect'){const [a,b]=at(node,'start'),[c,d]=at(node,'end');return [[[a,b],[c,b],[c,d],[a,d]]];}
   if(kind==='gr_circle'){const [cx,cy]=at(node,'center'),[ex,ey]=at(node,'end'),r=Math.hypot(ex-cx,ey-cy)+width/2;return [Array.from({length:24},(_,i)=>[cx+r*Math.cos(i*Math.PI/12),cy+r*Math.sin(i*Math.PI/12)])];}
   if(!(width>0))return [];if(kind==='gr_line')return thick([at(node,'start'),at(node,'end')]);if(kind==='gr_arc'&&at(node,'mid'))return thick(arcPoints(at(node,'start'),at(node,'mid'),at(node,'end')));return [];
@@ -73,7 +74,7 @@ export function readCopper(text,name=''){
   else if(kind==='via'){const [x,y]=at(node,'at'),between=(find(node,'layers')||[]).slice(1).map(l=>layerOf.get(unquote(l))).filter(l=>l!==undefined);vias.push([fine(x),fine(y),fine(numberOf(node,'size')),fine(numberOf(node,'drill')),Math.min(...between),Math.max(...between),netOf(node)]);}
   else if(kind==='zone'){
    const net=netOf(node);if(!net||find(node,'keepout'))continue;
-   for(const fill of findAll(node,'filled_polygon')){const layer=copper(fill)??copper(node),points=(find(fill,'pts')||[]).slice(1).filter(Array.isArray).map(p=>[Number(p[1]),Number(p[2])]);if(layer!==undefined&&points.length>2)zones.push({net,layer,points});}
+   for(const fill of findAll(node,'filled_polygon')){const layer=copper(fill)??copper(node),points=outlineOf(fill);if(layer!==undefined&&points.length>2)zones.push({net,layer,points});}
   }else if(kind==='footprint'||kind==='module'){
    const [x,y]=at(node,'at')||[0,0],turn=numberOf(node,'at',3),a=turn*Math.PI/180,cos=Math.cos(a),sin=Math.sin(a),ref=unquote(findAll(node,'property').find(p=>unquote(p[1])==='Reference')?.[2]??findAll(node,'fp_text').find(p=>p[1]==='reference')?.[2]??''),part=parts.length;
    const place=([px,py])=>[x+px*cos+py*sin,y-px*sin+py*cos];
@@ -87,7 +88,7 @@ export function readCopper(text,name=''){
   else if(kind==='gr_rect'){const [a,b]=at(node,'start'),[c,d]=at(node,'end');edge(node,[[a,b],[c,b],[c,d],[a,d],[a,b]]);}
   else if(kind==='gr_arc'){const mid=at(node,'mid');if(mid)edge(node,arcPoints(at(node,'start'),mid,at(node,'end')));}
   else if(kind==='gr_circle'){const [cx,cy]=at(node,'center'),[ex,ey]=at(node,'end'),r=Math.hypot(ex-cx,ey-cy);edge(node,Array.from({length:49},(_,i)=>[cx+r*Math.cos(i*Math.PI/24),cy+r*Math.sin(i*Math.PI/24)]));}
-  else if(kind==='gr_poly'){const p=(find(node,'pts')||[]).slice(1).filter(Array.isArray).map(q=>[Number(q[1]),Number(q[2])]);if(p.length>2)edge(node,[...p,p[0]]);}
+  else if(kind==='gr_poly'){const p=outlineOf(node);if(p.length>2)edge(node,[...p,p[0]]);}
  }
  if(!layers.length)throw Error('La placa no tiene capas de cobre.');
  // How deep each layer is and how thick its copper: from the stackup, or evenly spread.

@@ -139,7 +139,7 @@ function condition(tokens,macros,line){
  // Whole numbers of 64 bits, as in every compiler. What is not looked at, as what comes after a false &&, may be wrong.
  const value=(e,dead=false)=>{
   switch(e.kind){
-   case 'literal':if(typeof e.v==='number'&&!Number.isInteger(e.v))fail('Un #if solo compara números enteros',line);return wide(typeof e.v==='number'?BigInt(e.v):0n,/^(?:unsigned|uint64)/.test(e.type)||e.type==='uint32_t'&&!!e.plain);case 'var':case 'call':return wide(0n);
+   case 'literal':if(typeof e.v==='number'&&!Number.isInteger(e.v))fail('Un #if solo compara números enteros',line);return wide(typeof e.v==='number'?BigInt(e.v):0n,/^(?:unsigned|uint64)/.test(e.type)||e.type==='uint32_t'&&!!e.plain);case 'var':case 'call':return wide(e.kind==='var'&&e.name==='true'?1n:0n);
    case 'conditional':{const yes=value(e.condition)[0],a=value(e.yes,!yes||dead),b=value(e.no,!!yes||dead);return wide((yes?a:b)[0],a[1]||b[1]);}
    case 'unary':{const [v,u]=value(e.arg,dead);return e.op==='!'?truth(!v):wide(e.op==='-'?-v:e.op==='~'?~v:v,u);}
    case 'binary':{const a=value(e.left,dead);if(e.op==='&&'||e.op==='||'){const known=!!a[0]===(e.op==='||'),b=value(e.right,known||dead);return truth(known?a[0]:b[0]);}
@@ -212,6 +212,8 @@ export function parse(tokens,{classes={},library=false,reserved={},only=null}={}
  const is=(v,n=0)=>at(n).kind!=='literal'&&at(n).v===v;
  const expect=v=>{if(!is(v))fail(`Se esperaba «${v}»; se encontró «${at().v}»`,at().line);return take();};
  const nested=(message,read)=>{if(++depth>100)fail(message,at().line);const e=read();depth--;return e;};
+ // The words of SOFT_TYPES that this program uses as names of its own: `int word`, `char *word`.
+ const variables=new Set();tokens.forEach((t,i)=>{const old=tokens[i-1];if(t.kind==='id'&&Object.hasOwn(SOFT_TYPES,t.v)&&old&&(old.v==='*'||old.kind==='id'&&!QUALIFIERS.has(old.v)&&!['return','else','case','do'].includes(old.v))&&tokens[i+1]?.kind!=='id')variables.add(t.v);});
  const isKind=t=>t.kind==='id'&&kinds.has(t.v);
  const identifier=()=>{const t=take();if(t.kind!=='id'||BASE_TYPES.has(t.v)||LENGTHS.has(t.v)||KEYWORDS.has(t.v))fail('Identificador no válido',t.line);return t;};
 
@@ -266,7 +268,7 @@ export function parse(tokens,{classes={},library=false,reserved={},only=null}={}
   const t=take();
   if(t.kind==='literal'){let v=t.v;if(t.type==='cstring')while(at().kind==='literal'&&at().type==='cstring')v+=take().v;return {kind:'literal',v,type:t.type,line:t.line,...(t.plain?{plain:true}:{})};}
   if(t.kind==='op'&&t.v==='('){
-   const soft=at().kind==='id'&&Object.hasOwn(SOFT_TYPES,at().v)&&is(')',1)&&(['id','literal'].includes(at(2).kind)||is('(',2));
+   const soft=at().kind==='id'&&Object.hasOwn(SOFT_TYPES,at().v)&&is(')',1)&&(['id','literal'].includes(at(2).kind)||is('(',2)||is('!',2)||is('~',2)||(is('-',2)||is('+',2))&&!variables.has(at().v));
    if(typeHere()||soft){const d=type();while(is('[')){take();expect(']');}expect(')');const arg=expression(UNARY);return d.struct||d.pointer&&!isText(d.type)?arg:{kind:'cast',type:d.type,arg,line:t.line};}
    const e=expression();expect(')');return e;
   }
@@ -282,7 +284,7 @@ export function parse(tokens,{classes={},library=false,reserved={},only=null}={}
   if(t.kind==='id'){
    if(t.v==='sizeof'){
     const wrapped=is('(');if(wrapped)take();
-    const e=wrapped&&(typeHere()||isKind(at()))?(d=>({kind:'sizeof',type:d.type,struct:d.struct,pointer:d.pointer,line:t.line}))(type()):{kind:'sizeof',of:expression(wrapped?1:UNARY),line:t.line};
+    const e=wrapped&&(typeHere()||isKind(at())||at().kind==='id'&&Object.hasOwn(SOFT_TYPES,at().v)&&!variables.has(at().v)&&(is(')',1)||is('*',1)&&is(')',2)))?(d=>({kind:'sizeof',type:d.type,struct:d.struct,pointer:d.pointer,line:t.line}))(type()):{kind:'sizeof',of:expression(wrapped?1:UNARY),line:t.line};
     if(wrapped)expect(')');return e;
    }
    if(is('(')&&t.v!=='String'&&(BASE_TYPES.has(t.v)||LENGTHS.has(t.v)||Object.hasOwn(SOFT_TYPES,t.v)&&!functions[t.v])){
@@ -340,7 +342,7 @@ export function parse(tokens,{classes={},library=false,reserved={},only=null}={}
  function declarations(d,{header=false,member=false}={}){
   const decls=[];
   for(;;){
-   const q=decls.length?declarator({...d,type:d.pointer&&d.type==='cstring'?'char':d.type,pointer:false}):d,n=identifier(),dims=[];let init=null;
+   const q=decls.length?declarator({...d,type:d.pointer&&d.type==='cstring'?'char':d.type,pointer:false,reference:false}):d,n=identifier(),dims=[];let init=null;
    while(is('[')){take();dims.push(is(']')?null:expression());expect(']');}
    while(at().kind==='id'&&QUALIFIERS.has(at().v))take();
    if(member&&is('('))fail('Las estructuras con funciones no están disponibles',n.line);

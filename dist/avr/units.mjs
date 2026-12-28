@@ -153,7 +153,7 @@ export class Units{
   const {m,adc}=s,{R}=this;if(adc.phase||!(m[R.ADCSRA]&128))return;const period=ADC_DIVIDE[m[R.ADCSRA]&7];if(automatic)adc.from=s.cycle;
   const start=adc.from+(Math.floor((s.cycle-adc.from)/period)+1)*period;this.begin(s,start,period);m[R.ADCSRA]|=64;this.schedule(s);
  }
- begin(s,start,period){const {adc,m}=s,{R}=this;adc.phase=1;adc.due=start+(adc.first?13.5:1.5)*period;adc.end=start+(adc.first?25:13)*period;adc.first=false;adc.mux=m[R.ADMUX]|(m[R.ADCSRB]&8)<<5;}
+ begin(s,start,period){const {adc,m}=s,{R}=this;adc.phase=1;adc.due=start+(adc.first?13.5:1.5)*period;adc.end=start+(adc.first?25:13)*period;adc.first=false;adc.mux=m[R.ADMUX]|+!!(m[R.ADCSRB]&1<<this.chip.bits.MUX5&&this.chip.bits.MUX5)*256;}
  converted(s){
   const {adc,m}=s,{R}=this;
   // The voltage of this instant has to come from outside.
@@ -167,7 +167,7 @@ export class Units{
  raiseOwn(s,at,flag,enable){const before=s.m[at]&flag;s.m[at]|=flag;if(s.m[at]&enable)this.look(s);if(!before&&at===this.R.ACSR&&s.m[this.R.ADCSRA]&32&&this.starting(s)?.flags===at)this.convert(s,true);}
  /** What a channel of the converter looks at: a pin, two pins with a gain, or something inside. */
  channel(mux){
-  const {chip}=this,{id}=chip,k=mux&31|mux>>3&32,reference=mux>>6&3,ref=chip.small?mux&16?reference===2?2.56:1.1:[0,'AREF',1.1,1.1][reference]:id==='atmega2560'?['AREF',0,1.1,2.56][reference]:id==='atmega32u4'?['AREF',0,0,2.56][reference]:['AREF',0,0,1.1][reference],pin=n=>chip.adc[n]||null;
+  const {chip}=this,{id}=chip,k=mux&31|mux>>3&32,reference=mux>>6&3,ref=chip.small?[0,'AREF',mux&16?2.56:1.1,mux&16?2.56:1.1][reference]:id==='atmega2560'?['AREF',0,1.1,2.56][reference]:id==='atmega32u4'?['AREF',0,0,2.56][reference]:['AREF',0,0,1.1][reference],pin=n=>chip.adc[n]||null;
   // 0 stands for the supply.
   if(chip.small){const n=mux&15;return {ref,...(n<4?{pin:pin(n)}:n===12?{volts:1.1}:n===13?{volts:0}:n===15?{heat:true}:{pair:n<6?[pin(2),pin(2)]:n<8?[pin(2),pin(3)]:n<10?[pin(0),pin(0)]:[pin(0),pin(1)],gain:n&1?20:1})};}
   if(id==='atmega328p'){const n=mux&15;return {ref,...(n<8?{pin:pin(n)}:n===8?{heat:true}:{volts:n===14?1.1:0})};}
@@ -243,7 +243,7 @@ export class Units{
   if(R.CLKPR){writes[R.CLKPR]=(s,v)=>{if(v===128){s.unlockClock=s.cycle+4;return;}if(s.cycle>s.unlockClock||v&128)return;s.unlockClock=-1;s.m[R.CLKPR]=v&15;s.time0=this.timeOf(s);s.cycle0=s.cycle;s.tick=2**Math.min(8,v&15)/chip.clock;this.arm(s);this.schedule(s);s.stop=true;};}
   // The prescaler starts again when it is told to, and with TSM it waits.
   if(R.GTCCR){const old=writes[R.GTCCR];writes[R.GTCCR]=(s,v,at)=>{
-   this.serveTo(s,s.cycle);const now=s.cycle-s.lag;for(const t of this.timers)t.sync(s,s.t[t.index]);if(v&1)s.fastFrom=now;if(v&2)s.slowFrom=now;s.held=!!(v&128&&v&3);s.m[at]=v&128?v:v&~3;if(old)old(s,v&~3,at);
+   this.serveTo(s,s.cycle);const now=s.cycle-s.lag;for(const t of this.timers)t.sync(s,s.t[t.index]);if(v&1)s.fastFrom=now;if(v&2)s.slowFrom=now;s.held=!!(v&128&&v&3);if(old)old(s,v&~3,at);s.m[at]=v&128?v:v&~3;
    for(const t of this.timers)t.plan(s,s.t[t.index]);this.schedule(s);
   };}
   // Without its clock a timer keeps its count, and goes on from there when it has it again.

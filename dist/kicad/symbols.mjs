@@ -1,6 +1,7 @@
 // Decides which CircuitLab model a KiCad symbol stands for and which of its pins feeds each
 // terminal. Pin names come first, since they say what a pin does; pin numbers are used only
 // where the pinout is standard. A symbol that cannot be read with confidence has no model.
+import {fuseRatings} from './stated-ratings.mjs';
 import {partsFor} from '../parts.mjs';
 import {recognizeMore} from './more-symbols.mjs';
 import {readSource,sourceParts,drawnFormula} from '../spice-waves.mjs';
@@ -18,13 +19,13 @@ function amount(said){
  if(dots+commas>1)return /^\d{1,3}(?:[.,]\d{3})+$/.test(text)?text.replace(/[.,]/g,''):null;
  return /^[1-9]\d{0,2},\d{3}$/.test(text)?text.replace(',',''):text.replace(',','.');
 }
-const UNITS={resistor:'ohms?|Ω|Ω|R',capacitor:'F',inductor:'H'},EDGE='(?=$|[\\s/_;|,()±@])',READERS=new Map();
+const UNITS={resistor:'ohms?|Ω|Ω|R',capacitor:'F',inductor:'H'},EDGE='(?=$|[\\s/_;|,()±@]|-\\d+(?:[.,]\\d+)?\\s*(?:[kK]?V|m?W|%))',READERS=new Map();
 function reader(kind){
  if(!READERS.has(kind)){
-  const unit=UNITS[kind]||'(?!)',units=[...unit].some(c=>c==='Ω')?'(?:[oO][hH][mM][sS]?|Ω|Ω|R)':`[${unit}${unit.toLowerCase()}]`,prefix=kind==='resistor'?'[mM][eE][gG]|[mkKMGgT]':'[mM][eE][gG]|[pnuµμmPNUkM]',digits='(\\d[\\d.,]*|[.,]\\d+)';
+  const unit=UNITS[kind]||'(?!)',units=[...unit].some(c=>c==='Ω')?'(?:[oO][hH][mM][sS]?|Ω|Ω|[Rr])':`[${unit}${unit.toLowerCase()}]`,prefix=kind==='resistor'?'[mM][eE][gG]|[mkKMGgT]':'[mM][eE][gG]|[pnuµμmPNUkM]',digits='(\\d[\\d.,]*|[.,]\\d+)';
   READERS.set(kind,{
    // "4k7", "2R2", "R22" and "2mH2": the letter stands where the decimals begin.
-   within:new RegExp(`(\\d*)(${prefix}${kind==='resistor'?'|R':''})(?:${units})?(\\d+)(?:${units})?${EDGE}`,'y'),
+   within:new RegExp(`(\\d*)(${prefix}${kind==='resistor'?'|[Rr]':''})(?:${units})?(\\d+)(?:${units})?${EDGE}`,'y'),
    written:new RegExp(`${digits}(?:[eE]([-+]?\\d+))?(?:\\s*(${prefix})(?:${units})?|\\s*(${units}))?${EDGE}`,'y'),
   });
  }
@@ -47,13 +48,13 @@ function readNumber(text,kind){
   if(at&&!/[\s/_;|,()±@]/.test(whole[at-1])||at&&/[\d][,.]$/.test(whole.slice(0,at))&&/\d/.test(whole[at]))continue;
   within.lastIndex=written.lastIndex=at;
   let m=within.exec(whole);
-  if(m&&(m[1]||m[2]==='R'))return Number(`${m[1]||0}.${m[3]}e${m[2]==='R'?0:POWER[m[2].length>1?'meg':m[2]]}`);
+  if(m&&(m[1]||m[2]==='R'||m[2]==='r'))return Number(`${m[1]||0}.${m[3]}e${m[2].toUpperCase()==='R'?0:POWER[m[2].length>1?'meg':m[2]]}`);
   m=written.exec(whole);if(!m)continue;
   const digits=amount(m[1]);if(digits===null)continue;
   const shown=m[3]?POWER[m[3].length>1?'meg':m[3]]:0,value=Number(digits+'e'+(shown+Number(m[2]||0)));
   if(m[3]||m[4]&&m[4]!=='f')return value;
   // With no unit it is only known for resistors, and never when it says something else: "5 %" or "1/4W".
-  if((kind==='resistor'||m[2])&&!/^\s*(?:[WVA%°]|mm|ppm)/i.test(whole.slice(at+m[0].length))&&!/^[1357]\/(?:2|4|8|16)\s*W/i.test(whole.slice(at)))return value;
+  if((kind==='resistor'||m[2])&&!/^\s*(?:[WVA%°]|mm|ppm)/i.test(whole.slice(at+m[0].length))&&!/^(?:1\/\d+|[357]\/(?:2|4|8|16))\s*W/i.test(whole.slice(at)))return value;
  }
  return null;
 }
@@ -126,7 +127,7 @@ function sourceOf(sim,params,value,kind,letter,end){
   while(type!=='PWL'&&words.length>2&&words.at(-1)==='0')words.pop();
  }
  try{
-  const {type,random,cut,formula,...props}=sourceParts(readSource(words,text=>{const v=number(text);if(v===null)throw Error(`no se entiende «${text}».`);return v;},end),current);
+  const {type,random,cut,once,formula,...props}=sourceParts(readSource(words,text=>{const v=number(text);if(v===null)throw Error(`no se entiende «${text}».`);return v;},end),current);
   if(!formula)return {type,props,cut};
   if(!current&&formula.length<=300)return {type:'bsource',props:{expression:formula,...props},formula:true};
   // A current has no source by formula: its signal is drawn, as far as the simulation goes.
@@ -164,7 +165,8 @@ const PNP=/^(BC(327|328|55[6-9]|560|636|638|640|80[78]|85[6-9]|869)|BCP5[123]|BC
 const PMOS=/^(IRF(9|49|5210|52N|L9|R9|U9)|IRLML(64|52|22|9)|BS250|BSS84|BSP(171|250)|AO340[17]|AO44(03|07|35)|SI(2301|2305|2333|4435|7)|FQP(27P|47P|17P|3P)|FDN(30[2468]P|340P|360P)|DMP|NDP60|ZVP|TP0610|VP0|DMG(2301|2305|3415)|CSD25)/;
 const SUFFIX={red:/\b(RED|ROJO)\b/,green:/\b(GREEN|GRN|VERDE)\b/,yellow:/\b(YELLOW|YEL|AMARILLO|AMBER|ORANGE)\b/,blue:/\b(BLUE|BLU|AZUL)\b/,white:/\b(WHITE|WHT|BLANCO)\b/},LEDS={red:'rojo',green:'verde',yellow:'amarillo',blue:'azul',white:'blanco'};
 // A contact that rests closed, as a thermostat's: "NC 80 °C" and "KSD9700 80 °C N.C.".
-const CLOSED_AT_REST=/(?:^|[\s_(,;/-])(?:N\.?C\.?|normal(?:mente|ly)?[\s-]+(?:cerrad[oa]|closed))(?=$|[\s_),;/-])/i;
+export const CLOSED_AT_REST=/(?:^|[\s_(,;/-])(?:N\.?C\.?|normal(?:mente|ly)?[\s-]+(?:cerrad[oa]|closed))(?=$|[\s_),;/-])/i;
+export const OPEN_AT_REST=/(?:^|[\s_(,;/-])(?:N\.?[OA]\.?(?=$|[\s_),;/-])|normal(?:mente|ly)?[\s-]+(?:abiert[oa]|open))/;
 const EMPTY_SKETCH='void setup() {\n}\n\nvoid loop() {\n}\n';
 
 function logicNumber(text){
@@ -184,7 +186,8 @@ function outputVoltage(d){
  const mentioned=new Set([...about.matchAll(/(\d+(?:\.\d+)?)\s?V\b/g)].map(m=>Number(m[1])));
  if(mentioned.size===1&&!/input/i.test(about))return sane([...mentioned][0]);
  for(const s of text){
-  let m=/[-_](\d{2})(?:0[0-9A-Z]*|2[A-Z]*|[A-Z]*)$/.exec(s);if(m){const v=Number(m[1]);return sane(v>=10?v/10:v);}
+  // "-33" is 3.3 V, but "-12" in the families that go so high, or in one that starts by saying it, is 12 V.
+  let m=/[-_](\d{2})(?:0[0-9A-Z]*|2[A-Z]*|[A-Z]*)$/.exec(s);if(m){const v=Number(m[1]);return sane(v>=10&&!(/^(?:12|15|18|24)$/.test(m[1])&&(/^(?:LM2[59]\d\d|LM26\d\d|LM39\d\d|LP295\d|LT10[78]\d|MIC29|MIC457|L49\d\d|TL780)/i.test(s)||new RegExp(`^\\W*${v}(?:\\.0)?\\s?V\\b`).test(d.stated??about)))?v/10:v);}
   m=/[-_](\d)(?:V|\.0)?$/.exec(s);if(m)return sane(Number(m[1]));
  }
  return null;
@@ -247,7 +250,8 @@ export function recognize(device,unit,end=.02){
  // Nothing electrical to simulate: connectors, mechanics and marks.
  if(/^(Connector|Mechanical|MountingHole|TestPoint|Graphic|Fiducial|Symbol|Logo)/i.test(lib)||/^(CONN|TESTPOINT|MOUNTINGHOLE|FIDUCIAL|HEATSINK|HOUSING|LOGO|ANTENNA|SCREW_TERMINAL|NETTIE|NET-TIE)/.test(name)||/^(J|TP|MH|H|FID)\d/.test(d.reference)&&/^CONN|HEADER|TEST/.test(name))
   return /^NET-?TIE_2/.test(name)&&pair?match('switch',pair,{value:1}):inert;
- if(/^(DNP|DNF|NC|NM|NP|DNI)$/.test(value))return inert;
+ // On a switch «NC» says how it rests.
+ if(/^(DNP|DNF|NC|NM|NP|DNI)$/.test(value)&&!(value==='NC'&&/^SW_/.test(name)))return inert;
 
  // A unit that only brings the supply of a package in.
  const isSupply=p=>[...POSITIVE,...NEGATIVE].includes(pinName(p.name))||/^power/.test(p.type);
@@ -264,11 +268,11 @@ export function recognize(device,unit,end=.02){
   if(/^R_PHOTO|^LDR/.test(name))return basic('ldr','resistor');
   if(/^THERMISTOR(_NTC.*)?$/.test(name))return basic('thermistor','resistor');
   if(/^(R_)?VARISTOR|^R_VDR/.test(name)){const v=voltageIn(d.value);return match('varistor',pair,v>0?{value:v}:{},v>0?{}:{unread:true});}
-  if(/^(FUSE|POLYFUSE)/.test(name)){const amps=figure(value,'A');return match('fuse',pair,amps?{ratings:{maxCurrent:amps}}:{},amps?{}:{unread:true});}
+  if(/^(FUSE|POLYFUSE)/.test(name)){const amps=figure(value,'A'),ratings=fuseRatings(d.value)??(amps?{maxCurrent:amps}:null);return match('fuse',pair,ratings?{ratings}:{},ratings?{}:{unread:true});}
   if(/^LAMP$|^LAMP_FLASH/.test(name)){const v=voltageIn(d.value),w=figure(value,'W');return match('bulb',pair,{...(v>0?{value:v}:{}),...(w>0?{nominalPower:w}:{})},v>0?{}:{unread:true});}
   if(/^BATTERY/.test(name)||/^BATTERY/.test(lib.toUpperCase())&&/CELL/.test(name)){const v=voltageIn(d.value);return match('battery',named(['+'],own)&&named(['-'],own)?pick([['+'],['-']]):pair,v>0?{value:v}:{},v>0?{}:{unread:true});}
   if(/^SOLAR_CELL/.test(name))return match('solarcell',pair,{},{generic:true});
-  if(/^AMMETER/.test(name))return match('ammeter',pick([['-'],['+']])||pair);
+  if(/^AMMETER/.test(name))return match('ammeter',pick([['+'],['-']])||pair);
   if(/^VOLTMETER/.test(name))return match('voltmeter',pick([['+'],['-']])||[pair[1],pair[0]]);
   if(/^OHMMETER/.test(name))return match('ohmmeter',pair);
   if(/^SPEAKER|^LOUDSPEAKER/.test(name)){const v=readValue(d.value,'resistor');return match('speaker',pair,v>0&&v<=1000?{value:v}:{});}
@@ -282,14 +286,13 @@ export function recognize(device,unit,end=.02){
   if(/^(SOLDER)?JUMPER_2|^JUMPER(_NC|_NO)?(_SMALL)?$/.test(name)){const closed=/BRIDGED|CLOSED|_NC/.test(name);return closed?match('switch',pair,{value:1}):match('switch',pair,{value:0});}
  }
  if(/^CRYSTAL|^RESONATOR/.test(name)){
-  const active=/GND23/.test(name)?numbered('1','4'):/GND24|GND2/.test(name)&&has('3',own)?numbered('1','3'):/GND3/.test(name)?numbered('1','2'):/^RESONATOR/.test(name)?numbered('1','3')&&/SMALL/.test(name)?numbered('1','2'):numbered('1','2'):pair;
+  const active=/GND23/.test(name)?numbered('1','4'):/GND24|GND2/.test(name)&&has('3',own)?numbered('1','3'):/GND3/.test(name)?numbered('1','2'):/^RESONATOR/.test(name)?numbered('1','3')||numbered('1','2'):pair;
   const m=/(?:^|\s)(\d+(?:\.\d+)?)\s*(K|M)?(?:HZ)?/.exec(value),f=m?Number(m[1])*(m[2]==='M'?1e6:m[2]==='K'?1e3:m[1].includes('.')||/M/.test(value)?1e6:1):null;
   if(active)return match('crystal',active,f>=1e3?{value:f}:{},f>=1e3?{}:{unread:true});
  }
  if(/^(R_POTENTIOMETER|POT|RPOT|R_TRIM_POT|POTENTIOMETER)/.test(name)&&numbered('1','3','2')&&functional.length===3){const v=readValue(d.value,'resistor');return match('pot',['1','3','2'],v>0?{value:v}:{},v>0?{}:{unread:true});}
  // A trimmer from a private library: KiCad's own letters for it, three legs with no other name than their number, and its ohms.
  if(/^RV\d/.test(d.reference)&&numbered('1','3','2')&&functional.length===3&&functional.every(p=>['',p.number].includes(pinName(p.name)))){const v=readValue(d.value,'resistor');if(v>0)return match('pot',['1','3','2'],{value:v});}
- if(/^TRANSFORMER_1P_1S$/.test(name)){const pins=pick([['AA'],['AB'],['SA'],['SB']])||numbered('1','2','3','4'),m=/(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)/.exec(value),ratio=m&&Number(m[2])>0?Number(m[1])/Number(m[2]):null;if(pins)return match('transformer',pins,ratio>0?{value:ratio}:{value:1},ratio>0?{}:{unread:true});}
  if(/^L_COUPLED(?!.*_\d{4}$)/.test(name)&&numbered('1','2','3','4')&&functional.length===4){const v=readValue(d.value,'inductor');return match('transformer',['1','2','3','4'],{value:1,...(v>0?{primaryInductance:v}:{})},v>0?{}:{unread:true});}
  if(/^(D_BRIDGE|DF\d|KBU|KBL|KBP|GBU|GBJ|W0\d|MB\dS|RB15|B\d+[CSRF])/.test(name)||lib==='Diode_Bridge'){
   const plus=named(['+'],own),minus=named(['-'],own),ac=own.filter(p=>![plus,minus].includes(p.number)&&p.type!=='no_connect');

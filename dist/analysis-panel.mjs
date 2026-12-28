@@ -18,6 +18,8 @@ const number=(text,label)=>{try{return parseValue(text);}catch{throw Error(label
 const defaults={start:'10',stop:'1M',points:'200',dcStart:'0',dcStop:'10',dcPoints:'101',values:'1k, 2,2k, 4,7k, 10k',duration:'5m',steps:'400',runs:'50',tolR:'5',tolC:'10',tolL:'10',harmonics:'9',measure:'dc',frequency:'1k',fundamental:'1k'};
 
 const THREADS='circuitlab-threads',stored=()=>{try{return localStorage.getItem(THREADS)||'';}catch{return '';}};
+/** The sources that an analysis can move: neither a square one nor a clock has a small signal of its own. */
+const stimuli=p=>stimulusSources(p).filter(c=>['ac','funcgen','dc','battery','pwl','current','isource'].includes(c.type));
 export class AnalysisPanel{
  constructor({host,project,simulation,notify,download,focusComponents,show=()=>{},createWorker=()=>new Worker('./simulation-worker.mjs',{type:'module'})}){
   Object.assign(this,{host,project,simulation,notify,download,focusComponents,showPane:show});
@@ -90,14 +92,18 @@ export class AnalysisPanel{
   return all.filter(o=>this.selected.includes(key(o)));
  }
  subAnalysis(){
-  const kind=this.form.subType||'transient',sources=stimulusSources(this.project());
+  const kind=this.form.subType||'transient',sources=stimuli(this.project());
   return `${this.selectField('subType','Analizar con',[['transient','Transitorio'],['ac','Respuesta en frecuencia'],['dc','Punto de operación']],{rerender:true})}${kind==='transient'?`<div class="analysis-pair">${this.field('duration','Duración')}${this.field('steps','Muestras')}</div>`:kind==='ac'?`${this.selectField('source','Estímulo',sources.map(c=>[c.id,c.ref+' · '+c.name]))}<div class="analysis-pair">${this.field('start','Desde (Hz)')}${this.field('stop','Hasta (Hz)')}</div>`:''}`;
  }
  renderForm(){
-  const p=this.project(),targets=sweepTargets(p).map(t=>[t.component+'|'+t.property,t.label]),sources=stimulusSources(p).filter(c=>['ac','funcgen','dc','battery','pwl','current','isource'].includes(c.type)),net=availableOutputs(p,this.simulation()).filter(o=>o.kind==='node').map(o=>[o.component+'|'+o.terminal,o.label]),stimulus=sources.map(c=>[c.id,c.ref+' · '+c.name]);
+  const p=this.project(),targets=sweepTargets(p).map(t=>[t.component+'|'+t.property,t.label]),sources=stimuli(p),net=availableOutputs(p,this.simulation()).filter(o=>o.kind==='node').map(o=>[o.component+'|'+o.terminal,o.label]),stimulus=sources.map(c=>[c.id,c.ref+' · '+c.name]);
   if(!this.form.source||!sources.some(c=>c.id===this.form.source))this.form.source=(sources.find(c=>['ac','funcgen'].includes(c.type))||sources[0])?.id||'';
   if(!this.form.target||!targets.some(t=>t[0]===this.form.target))this.form.target=(targets[1]||targets[0])?.[0]||'';
   if(!this.form.nodePositive||!net.some(n=>n[0]===this.form.nodePositive)){this.form.nodePositive=net[0]?.[0]||'';this.form.nodeNegative='';this.form.exclude='';this.theveninDefaults(p);}
+  // What was taken out of the circuit cannot stay chosen: the list would show another thing.
+  if(this.form.secondTarget&&!targets.some(t=>t[0]===this.form.secondTarget))this.form.secondTarget='';
+  if(this.form.nodeNegative&&!net.some(n=>n[0]===this.form.nodeNegative))this.form.nodeNegative='';
+  if(this.form.exclude&&!p.components.some(c=>c.id===this.form.exclude))this.form.exclude='';
   const tone=sources.find(c=>c.id===this.form.source)?.frequency;
   if(tone&&this.form.fundamental===defaults.fundamental)this.form.fundamental=String(tone);
   let body='';

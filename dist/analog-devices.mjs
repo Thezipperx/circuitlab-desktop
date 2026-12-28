@@ -38,7 +38,7 @@ export function buildAnalog(component,context){
   d.consume(0,2,c.quiescentCurrent);d.voltage={p:1,n:2};d.currentPin=1;d.show=()=>({regulated:d.diff(0,2)>=c.value+c.dropout,outputVoltage:d.diff(1,2),inputVoltage:d.diff(0,2)});return d.describe(2);
  }
  case '555':{
-  const supply=d.diff(4,0),control=d.diff(7,0),resetVoltage=d.diff(3,0),acceptedSupply=!dc&&Number.isFinite(prior.supply)?prior.supply:supply,acceptedReset=!dc&&Number.isFinite(prior.resetVoltage)?prior.resetVoltage:resetVoltage,powered=acceptedSupply>.5,reset=acceptedReset<.7;
+  const supply=d.diff(4,0),control=d.diff(7,0),resetVoltage=d.diff(3,0),acceptedReset=!dc&&Number.isFinite(prior.resetVoltage)?prior.resetVoltage:resetVoltage,powered=!dc&&Number.isFinite(prior.supply)?prior.supply>.5:d.over(4,0,.5),reset=acceptedReset<.7;
   d.resistor(4,7,10000);d.resistor(7,0,20000);for(const p of [1,3,6])d.input(p,0);
   // Compare accepted capacitor/input voltages in transient mode. This prevents
   // one implicit step from repeatedly switching its own discharge transistor.

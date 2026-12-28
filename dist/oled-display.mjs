@@ -52,8 +52,13 @@ export function oledView(o,c){
  const rows=Math.min(oledRows(c),o.rows);if(!o.on||!o.pump)return ()=>false;
  return (x,y)=>{if(y>=rows)return false;if(o.all)return true;const row=((o.flipY?y:rows-1-y)+o.start+o.shift)&63;return !!(o.ram.charCodeAt((row>>3)*WIDE+WIDE-1-x)>>(row&7)&1)!==!!o.invert;};
 }
-let counted=null; // the last memory whose dots were counted
-const litShare=(o,c)=>{if(!o.on||!o.pump)return 0;if(o.all)return 1;if(counted?.ram!==o.ram){let n=0;for(let i=0;i<o.ram.length;i++)for(let b=o.ram.charCodeAt(i);b;b&=b-1)n++;counted={ram:o.ram,n};}const share=Math.min(1,counted.n/(WIDE*oledRows(c)));return o.invert?1-share:share;};
+let counted=null; // the last memory whose dots were counted, by rows
+/** How much of the glass is lit: only the rows that it shows count. */
+const litShare=(o,c)=>{
+ if(!o.on||!o.pump)return 0;const rows=Math.min(oledRows(c),o.rows),share=rows/oledRows(c);if(o.all)return share;
+ if(counted?.ram!==o.ram){const each=new Uint16Array(64);for(let i=0;i<o.ram.length;i++)for(let b=o.ram.charCodeAt(i),k=0;b;b>>=1,k++)each[(i/WIDE|0)*8+k]+=b&1;counted={ram:o.ram,each};}
+ let n=0;for(let y=0;y<rows;y++)n+=counted.each[(y+o.start+o.shift)&63];return (o.invert?rows*WIDE-n:n)/(WIDE*oledRows(c));
+};
 
 // ---- The part, for the family of the buses -------------------------------------------------------------
 export const oledParts=(i2cSlave,pull)=>({

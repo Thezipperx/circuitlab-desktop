@@ -12,6 +12,7 @@ import {resistanceAt} from './controls.mjs';
 import {ratingsOf} from './ratings.mjs';
 import {format,byType,pins} from './catalog.mjs';
 import {modelDefaults} from './model-definitions.mjs';
+import {share} from './flat-circuit.mjs';
 import {BUCK_GAIN} from './panel-devices.mjs';
 import {saturatedCurrent,fluxOf,forwardLaw,bipolarLaw,channelLaw,bjtEvaluate,GMIN} from './semiconductors.mjs';
 
@@ -195,7 +196,7 @@ function opampPoles(project,top,lin,readings){
    const [plus,minus]=r.pinVoltages;
    if(voltageSources.has(c.id)&&Math.abs(c.value*(plus-minus))<=(c.rail||12))poles.push({...pole,rows:[[voltageSources.get(c.id),-1]]});
   }else if(r.meta.powered&&!r.meta.saturated){
-   const g=1/c.outputResistance;
+   const g=1/(c.outputResistance??modelDefaults(c.type).outputResistance);
    poles.push({...pole,rows:[[ns[4],-g],[r.current<0?ns[2]:ns[3],g]]});
   }
  }
@@ -208,6 +209,23 @@ function stampPoles(poles,re,im,size,w){
   for(const [row,factor]of pole.rows)if(row>=0)for(const [column,sign]of [[pole.plus,factor],[pole.minus,-factor]])if(column>=0){re[row*size+column]+=sign*dr;im[row*size+column]+=sign*di;}
  }
 }
+
+// What is behind an isolated supply hangs from the rest by almost nothing, and the rounding of its own branches is larger than that. As in
+// the time domain, the equation of one of its nodes gives way to the sum of all of them, made only of what crosses the border.
+function sumIslands(lin,top,patches,poles,re,im,w,scratch){
+ if(!lin.islands)return;const {size,islands:{head,rows}}=lin,put=(nodes,stamp)=>{
+  const inside=[...new Set(nodes)].filter(n=>n>=0);if(!inside.some(n=>head[n]>=0))return;stamp(scratch.re,scratch.im);
+  const sums=new Map();for(const n of inside){const h=head[n]??-1;if(h>=0){if(!sums.has(h))sums.set(h,[new Float64Array(size),new Float64Array(size)]);const [a,b]=sums.get(h);for(let k=0;k<size;k++){a[k]+=scratch.re[n*size+k];b[k]+=scratch.im[n*size+k];}}scratch.re.fill(0,n*size,(n+1)*size);scratch.im.fill(0,n*size,(n+1)*size);}
+  for(const [h,[a,b]]of sums)for(let k=0;k<size;k++){re[h*size+k]+=a[k];im[h*size+k]+=b[k];}
+ };
+ for(const [h,row]of Object.entries(rows)){re.set(row,h*size);im.fill(0,h*size,(+h+1)*size);}
+ for(const patch of patches)put(top.cp[patch.part],(a,b)=>patch(a,b,w));for(const pole of poles)put(pole.rows.map(([row])=>row),(a,b)=>stampPoles([pole],a,b,size,w));
+}
+/** What enters the nodes, for those equations. */
+const sumInto=(lin,b)=>{if(lin.islands)for(const h of Object.keys(lin.islands.rows)){let sum=0;lin.islands.head.forEach((at,i)=>{if(at===+h)sum+=b[i];});b[h]=sum;}return b;};
+/** The other way: what each node hears from the answers of those equations. */
+const spreadFrom=(lin,x)=>{if(lin.islands){const heads=x.slice();lin.islands.head.forEach((h,i)=>{if(h>=0)x[i]=(i===h?0:heads[i])+heads[h];});}return x;};
+const blank=size=>({re:new Float64Array(size*size),im:new Float64Array(size*size)});
 
 /** The current of a part, from what it puts in the equations by itself: its conductances at rest and what depends on the frequency. */
 function branchCurrent(id,ns,lin,patches,{re,im},w,scratch){
@@ -222,7 +240,7 @@ function complexOutput(output,project,top,lin,solution,w,{patches,stimulus,scrat
  if(!c)return [0,0];
  const ns=top.cp[c.id];
  if(output.kind==='node')return [at(re,ns[output.terminal]),at(im,ns[output.terminal])];
- const vr=at(re,ns[0])-at(re,ns[1]),vi=at(im,ns[0])-at(im,ns[1]);
+ const [p,n]=c.type==='logic'?[ns[1],ns[0]]:ns,vr=at(re,p)-at(re,n),vi=at(im,p)-at(im,n);
  if(output.kind==='drop')return [vr,vi];
  const branch=lin.sources.indexOf(c.id);
  if(branch>=0)return [re[lin.nodes+branch],im[lin.nodes+branch]];
@@ -277,7 +295,7 @@ export function acAnalysis(drawn,{source,start=10,stop=1e6,points=200,outputs=[]
  if(!outputs.length)throw Error('Elegí al menos una señal de salida.');
  const stimulus=project.components.find(c=>c.id===source);
  if(!stimulus)throw Error('Elegí la fuente que excita el circuito.');
- const op=simulate(project,{...simulation,mode:'dc',linearize:true,own:outputs.filter(o=>o.kind==='current').map(o=>o.component)}),lin=op.linearization,top={...op.topology,cp:lin.cp},{size,nodes}=lin,scratch=outputs.some(o=>o.kind==='current')?{re:new Float64Array(size*size),im:new Float64Array(size*size)}:null;
+ const op=simulate(project,{...simulation,mode:'dc',linearize:true,own:outputs.filter(o=>o.kind==='current').map(o=>o.component)}),lin=op.linearization,top={...op.topology,cp:lin.cp},{size,nodes}=lin,scratch=lin.islands||outputs.some(o=>o.kind==='current')?blank(size):null;
  const {patches,approximated,still}=reactivePatches(project,top,size,op.readings,simulation.temperature,lin.physical),poles=opampPoles(project,top,lin,op.readings);
  const base=new Float64Array(size*size);
  for(let i=0;i<size;i++)base.set(lin.matrix[i],i*size);
@@ -287,8 +305,10 @@ export function acAnalysis(drawn,{source,start=10,stop=1e6,points=200,outputs=[]
   const w=TWO_PI*f,re=base.slice(),im=new Float64Array(size*size),bRe=new Float64Array(size),bIm=new Float64Array(size);
   for(const patch of patches)patch(re,im,w);
   stampPoles(poles,re,im,size,w);
+  sumIslands(lin,top,patches,poles,re,im,w,scratch);
   if(branch>=0)bRe[nodes+branch]=1;
   else{if(ns[0]>=0)bRe[ns[0]]-=1;if(ns[1]>=0)bRe[ns[1]]+=1;}
+  sumInto(lin,bRe);
   const solution=solveComplex(re,im,bRe,bIm,size);
   outputs.forEach((output,i)=>{const [a,b]=complexOutput(output,project,top,lin,solution,w,{patches,stimulus,scratch});values[i].re.push(a);values[i].im.push(b);});
  }
@@ -469,7 +489,7 @@ export function thevenin(project,{positive,negative=null,exclude=null,simulation
  const solver=new LinearSolver(lin.size),b=new Array(lin.size).fill(0);
  if(p>=0)b[p]=1;
  if(n>=0)b[n]=-1;
- const z=solver.solve(lin.matrix,b),impedance=at(z,p)-at(z,n);
+ const z=solver.solve(lin.islands?lin.matrix.map((row,i)=>lin.islands.rows[i]||row):lin.matrix,sumInto(lin,b)),impedance=at(z,p)-at(z,n);
  const open=Math.abs(impedance)>=1e11;
  return {
   type:'thevenin',
@@ -503,7 +523,7 @@ function noiseSources(project,top,readings,temperature,physical=true){
   // The resistance inside of a capacitor or of a coil makes noise as any other one, and the rest of the part decides how much gets out.
   else if(['capacitor','electrolytic'].includes(c.type)){if(c.esr>0)sources.push({name:c.ref+' ESR',p:ns[0],n:ns[1],density:w=>4*BOLTZMANN*kelvin*c.esr/size(c.esr,1/(w*c.value))});}
   else if(c.type==='inductor'){if(c.windingResistance>0){const slope=c.coreSaturation>0?saturatedCurrent(fluxOf(r?.current||0,c.coreSaturation),c.coreSaturation).slope:1;sources.push({name:c.ref+' bobinado',p:ns[0],n:ns[1],density:w=>4*BOLTZMANN*kelvin*c.windingResistance/size(c.windingResistance,w*c.value/slope)});}}
-  else if(c.type==='pot'){const a=c.value*(c.position??.5),b=c.value-a;sources.push({name:c.ref+' A–W',p:ns[0],n:ns[2],density:4*BOLTZMANN*kelvin/Math.max(a,1e-3)},{name:c.ref+' W–B',p:ns[2],n:ns[1],density:4*BOLTZMANN*kelvin/Math.max(b,1e-3)});}
+  else if(c.type==='pot'){const a=c.value*share(c),b=c.value-a;sources.push({name:c.ref+' A–W',p:ns[0],n:ns[2],density:4*BOLTZMANN*kelvin/a},{name:c.ref+' W–B',p:ns[2],n:ns[1],density:4*BOLTZMANN*kelvin/b});}
   else if(DIODES.includes(c.type)&&physical&&r?.current>0){
    // Its noise starts in the junction, behind the resistance, and that one has its own.
    const junction=junctionAround(c,r,kelvin-273.15),{rs,g,transit}=junction,shot=2*CHARGE*r.current;sources.push({name:c.ref+' disparo',p:ns[0],n:ns[1],density:w=>shot/size(1+rs*g,rs*g*w*transit)},{name:c.ref+' térmico',p:ns[0],n:ns[1],density:w=>4*BOLTZMANN*kelvin*rs*size(...throughJunction(junction,w))});
@@ -530,7 +550,7 @@ export function noiseAnalysis(drawn,{source,start=10,stop=1e6,points=120,output,
  const temperature=simulation.temperature??27,op=simulate(project,{...simulation,mode:'dc',faults:false,linearize:true}),lin=op.linearization,top={...op.topology,cp:lin.cp},{size,nodes}=lin;
  const {patches}=reactivePatches(project,top,size,op.readings,temperature,lin.physical),poles=opampPoles(project,top,lin,op.readings),generators=noiseSources(withCables(project),top,op.readings,temperature,lin.physical);
  if(!generators.length)throw Error('El circuito no tiene fuentes de ruido.');
- const base=new Float64Array(size*size);for(let i=0;i<size;i++)base.set(lin.matrix[i],i*size);
+ const base=new Float64Array(size*size),scratch=lin.islands?blank(size):null;for(let i=0;i<size;i++)base.set(lin.matrix[i],i*size);
  const branch=drivenBy(stimulus,lin),target=project.components.find(c=>c.id===output.component),ns=top.cp[target.id],outP=output.kind==='node'?ns[output.terminal]:ns[0],outN=output.kind==='node'?-1:ns[1];
  const frequency=sweepValues(start,stop,points,'log'),outputDensity=[],inputDensity=[],totals=new Map(generators.map(g=>[g.name,0])),before=new Array(generators.length).fill(0);
  const at=(v,i)=>i<0?0:v[i];
@@ -538,14 +558,15 @@ export function noiseAnalysis(drawn,{source,start=10,stop=1e6,points=120,output,
   const f=frequency[index],w=TWO_PI*f,re=base.slice(),im=new Float64Array(size*size);
   for(const patch of patches)patch(re,im,w);
   stampPoles(poles,re,im,size,w);
+  sumIslands(lin,top,patches,poles,re,im,w,scratch);
   // Forward solve for the gain; adjoint solve for every source's transfer at once.
   const tr=new Float64Array(size*size),ti=new Float64Array(size*size);
   for(let i=0;i<size;i++)for(let j=0;j<size;j++){tr[j*size+i]=re[i*size+j];ti[j*size+i]=im[i*size+j];}
   const bRe=new Float64Array(size),bIm=new Float64Array(size);
   if(branch>=0)bRe[nodes+branch]=1;else{const sn=top.cp[stimulus.id];if(sn[0]>=0)bRe[sn[0]]-=1;if(sn[1]>=0)bRe[sn[1]]+=1;}
-  const forward=solveComplex(re,im,bRe,bIm,size),gain=Math.hypot(at(forward.re,outP)-at(forward.re,outN),at(forward.im,outP)-at(forward.im,outN));
+  sumInto(lin,bRe);const forward=solveComplex(re,im,bRe,bIm,size),gain=Math.hypot(at(forward.re,outP)-at(forward.re,outN),at(forward.im,outP)-at(forward.im,outN));
   const aRe=new Float64Array(size),aIm=new Float64Array(size);if(outP>=0)aRe[outP]+=1;if(outN>=0)aRe[outN]-=1; // both may be the same net
-  const adjoint=solveComplex(tr,ti,aRe,aIm,size);
+  const adjoint=solveComplex(tr,ti,aRe,aIm,size);spreadFrom(lin,adjoint.re);spreadFrom(lin,adjoint.im);
   let sum=0;
   for(const [k,g]of generators.entries()){const hr=at(adjoint.re,g.p)-at(adjoint.re,g.n),hi=at(adjoint.im,g.p)-at(adjoint.im,g.n),power=(typeof g.density==='function'?g.density(w):g.density)*(hr*hr+hi*hi);sum+=power;if(index)totals.set(g.name,totals.get(g.name)+.5*(power+before[k])*(f-frequency[index-1]));before[k]=power;}
   outputDensity.push(Math.sqrt(sum));inputDensity.push(gain>1e-15?Math.sqrt(sum)/gain:NaN);

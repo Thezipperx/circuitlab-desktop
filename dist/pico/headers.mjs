@@ -103,12 +103,10 @@ alarm_id_t __alarm_in(int64_t us,alarm_callback_t f,void*arg,bool past); bool __
 typedef struct{io_wo_32 timehw;io_wo_32 timelw;io_ro_32 timehr;io_ro_32 timelr;io_rw_32 alarm[4];io_rw_32 armed;io_ro_32 timerawh;io_ro_32 timerawl;}timer_hw_t;
 #define timer_hw ((timer_hw_t*)0x40054000)
 uint32_t time_us_32(void); uint64_t time_us_64(void); void busy_wait_us(uint64_t us); void busy_wait_us_32(uint32_t us); void busy_wait_ms(uint32_t ms);
-#define busy_wait_until(t) busy_wait_us((t)-time_us_64())
+void busy_wait_until(uint64_t t);
 `,
 'hardware/sync.h':`#include <hardware/address_mapped.h>
-uint32_t save_and_disable_interrupts(void); void restore_interrupts(uint32_t s); void restore_interrupts_from_disabled(uint32_t s); void __wfi(void);
-#define __wfe() __wfi()
-#define __sev() ((void)0)
+uint32_t save_and_disable_interrupts(void); void restore_interrupts(uint32_t s); void restore_interrupts_from_disabled(uint32_t s); void __wfi(void); void __wfe(void); void __sev(void);
 #define __dmb() ((void)0)
 #define __dsb() ((void)0)
 #define __isb() ((void)0)
@@ -139,7 +137,7 @@ enum clock_index{clk_gpout0,clk_gpout1,clk_gpout2,clk_gpout3,clk_ref,clk_sys,clk
 uint32_t clock_get_hz(int c); bool set_sys_clock_hz(uint32_t hz,bool must);
 #define set_sys_clock_khz(khz,must) set_sys_clock_hz((khz)*1000u,must)
 #define set_sys_clock_48mhz() set_sys_clock_hz(48000000,true)
-#define check_sys_clock_khz(khz,a,b,c) true
+bool check_sys_clock_hz(uint32_t hz,uint*vco,uint*post1,uint*post2); bool check_sys_clock_khz(uint32_t khz,uint*vco,uint*post1,uint*post2);
 `,
 'hardware/vreg.h':`enum vreg_voltage{VREG_VOLTAGE_0_85=6,VREG_VOLTAGE_0_90,VREG_VOLTAGE_0_95,VREG_VOLTAGE_1_00,VREG_VOLTAGE_1_05,VREG_VOLTAGE_1_10,VREG_VOLTAGE_1_15,VREG_VOLTAGE_1_20,VREG_VOLTAGE_1_25,VREG_VOLTAGE_1_30,VREG_VOLTAGE_DEFAULT=11};
 #define vreg_set_voltage(v) ((void)0)
@@ -346,17 +344,16 @@ pwm_config pwm_get_default_config(void); void pwm_config_set_phase_correct(pwm_c
 #define ADC_BASE_PIN 26
 #define NUM_ADC_CHANNELS 5
 #define ADC_TEMPERATURE_CHANNEL_NUM 4
-#define adc_init() ((void)0)
 #define adc_set_temp_sensor_enabled(on) ((void)0)
 #define adc_set_clkdiv(d) ((void)0)
-void adc_gpio_init(uint n); void adc_select_input(uint n); uint adc_get_selected_input(void); uint16_t adc_read(void);
+void adc_init(void); void adc_gpio_init(uint n); void adc_select_input(uint n); uint adc_get_selected_input(void); uint16_t adc_read(void);
 `,
 'hardware/uart.h':`#include <hardware/address_mapped.h>
 #include <pico/error.h>
 typedef struct uart_inst{uint32_t __n;}uart_inst_t; typedef enum{UART_PARITY_NONE,UART_PARITY_EVEN,UART_PARITY_ODD}uart_parity_t;
 #define uart0 ((uart_inst_t*)0x40034000)
 #define uart1 ((uart_inst_t*)0x40038000)
-uint __uart_init(int n,uint baud); void __uart_format(int n,uint bits,uint stops,int parity); void __uart_write(int n,const uint8_t*p,size_t k); int __uart_state(int n,int what); int __uart_getc(int n); void __uart_drain(int n); void __uart_irq(int n,bool on); void uart_putc(uart_inst_t*u,char c); void uart_puts(uart_inst_t*u,const char*s); void uart_read_blocking(uart_inst_t*u,uint8_t*p,size_t k);
+uint __uart_init(int n,uint baud); void __uart_format(int n,uint bits,uint stops,int parity); void __uart_write(int n,const uint8_t*p,size_t k); int __uart_state(int n,int what); int __uart_getc(int n); void __uart_drain(int n); void __uart_irq(int n,bool rx,bool tx); void uart_putc(uart_inst_t*u,char c); void uart_puts(uart_inst_t*u,const char*s); void uart_read_blocking(uart_inst_t*u,uint8_t*p,size_t k);
 #define __uart_n(u) (((uint32_t)(u)-0x40034000)>>14)
 #define uart_get_index(u) __uart_n(u)
 #define uart_init(u,b) __uart_init(__uart_n(u),b)
@@ -372,7 +369,7 @@ uint __uart_init(int n,uint baud); void __uart_format(int n,uint bits,uint stops
 #define uart_is_writable(u) __uart_state(__uart_n(u),1)
 #define uart_getc(u) ((char)__uart_getc(__uart_n(u)))
 #define uart_tx_wait_blocking(u) __uart_drain(__uart_n(u))
-#define uart_set_irq_enables(u,rx,tx) __uart_irq(__uart_n(u),rx)
+#define uart_set_irq_enables(u,rx,tx) __uart_irq(__uart_n(u),rx,tx)
 `,
 'hardware/i2c.h':`#include <hardware/address_mapped.h>
 #include <pico/time.h>
@@ -389,13 +386,14 @@ typedef struct i2c_inst{uint32_t __n;}i2c_inst_t;
 uint __i2c_init(int n,uint hz); int __i2c_move(int n,uint8_t a,void*p,size_t k,bool stay,int64_t us,bool reads);
 #define i2c_init(i,hz) __i2c_init(__i2c_n(i),hz)
 #define i2c_set_baudrate(i,hz) __i2c_init(__i2c_n(i),hz)
+#define __i2c_left(t) ((t)>time_us_64()?(int64_t)((t)-time_us_64()):0LL)
 #define i2c_deinit(i) ((void)0)
-#define i2c_write_blocking(i,a,p,k,s) __i2c_move(__i2c_n(i),a,(void*)(p),k,s,0,false)
-#define i2c_read_blocking(i,a,p,k,s) __i2c_move(__i2c_n(i),a,(void*)(p),k,s,0,true)
+#define i2c_write_blocking(i,a,p,k,s) __i2c_move(__i2c_n(i),a,(void*)(p),k,s,-1,false)
+#define i2c_read_blocking(i,a,p,k,s) __i2c_move(__i2c_n(i),a,(void*)(p),k,s,-1,true)
 #define i2c_write_timeout_us(i,a,p,k,s,us) __i2c_move(__i2c_n(i),a,(void*)(p),k,s,us,false)
 #define i2c_read_timeout_us(i,a,p,k,s,us) __i2c_move(__i2c_n(i),a,(void*)(p),k,s,us,true)
-#define i2c_write_blocking_until(i,a,p,k,s,t) __i2c_move(__i2c_n(i),a,(void*)(p),k,s,(int64_t)((t)-time_us_64()),false)
-#define i2c_read_blocking_until(i,a,p,k,s,t) __i2c_move(__i2c_n(i),a,(void*)(p),k,s,(int64_t)((t)-time_us_64()),true)
+#define i2c_write_blocking_until(i,a,p,k,s,t) __i2c_move(__i2c_n(i),a,(void*)(p),k,s,__i2c_left(t),false)
+#define i2c_read_blocking_until(i,a,p,k,s,t) __i2c_move(__i2c_n(i),a,(void*)(p),k,s,__i2c_left(t),true)
 `,
 'hardware/spi.h':`#include <hardware/address_mapped.h>
 typedef struct spi_inst{uint32_t __n;}spi_inst_t; typedef enum{SPI_CPHA_0,SPI_CPHA_1}spi_cpha_t; typedef enum{SPI_CPOL_0,SPI_CPOL_1}spi_cpol_t; typedef enum{SPI_LSB_FIRST,SPI_MSB_FIRST}spi_order_t;
@@ -408,9 +406,9 @@ typedef struct spi_inst{uint32_t __n;}spi_inst_t; typedef enum{SPI_CPHA_0,SPI_CP
 #define PICO_DEFAULT_SPI_TX_PIN 19
 #define __spi_n(i) (((uint32_t)(i)-0x4003c000)>>14)
 #define spi_get_index(i) __spi_n(i)
-uint __spi_init(int n,uint hz); void __spi_format(int n,uint bits,int mode); int __spi_move(int n,const void*from,void*to,size_t k,int size,uint fill);
-#define spi_init(i,hz) __spi_init(__spi_n(i),hz)
-#define spi_set_baudrate(i,hz) __spi_init(__spi_n(i),hz)
+uint __spi_init(int n,uint hz,bool keep); void __spi_format(int n,uint bits,int mode); int __spi_move(int n,const void*from,void*to,size_t k,int size,uint fill);
+#define spi_init(i,hz) __spi_init(__spi_n(i),hz,false)
+#define spi_set_baudrate(i,hz) __spi_init(__spi_n(i),hz,true)
 #define spi_deinit(i) ((void)0)
 #define spi_set_format(i,bits,cpol,cpha,order) __spi_format(__spi_n(i),bits,(cpol)*2+(cpha))
 #define spi_is_busy(i) false
@@ -461,10 +459,10 @@ sm_config_set_mov_status:'void sm_config_set_mov_status(pio_sm_config*c,int sel,
 pio_sm_set_config:'void pio_sm_set_config(PIO p,uint sm,const pio_sm_config*c){p->sm[sm].clkdiv=c->clkdiv;p->sm[sm].execctrl=c->execctrl;p->sm[sm].shiftctrl=c->shiftctrl;p->sm[sm].pinctrl=c->pinctrl;}',
 __pio_find:'int __pio_find(PIO p,const pio_program_t*g){uint32_t used=__pio_used[pio_get_index(p)],mask=g->length>=32?0xffffffffu:(1u<<g->length)-1u;if(g->origin>=0)return g->origin+g->length<=32&&!(used&(mask<<g->origin))?g->origin:-1;for(int o=32-g->length;o>=0;o--)if(!(used&(mask<<o)))return o;return -1;}',
 pio_can_add_program:'int __pio_find(PIO p,const pio_program_t*g);bool pio_can_add_program(PIO p,const pio_program_t*g){return __pio_find(p,g)>=0;}',
-pio_can_add_program_at_offset:'bool pio_can_add_program_at_offset(PIO p,const pio_program_t*g,uint o){uint32_t mask=g->length>=32?0xffffffffu:(1u<<g->length)-1u;return o+g->length<=32&&!(__pio_used[pio_get_index(p)]&(mask<<o));}',
+pio_can_add_program_at_offset:'bool pio_can_add_program_at_offset(PIO p,const pio_program_t*g,uint o){uint32_t mask=g->length>=32?0xffffffffu:(1u<<g->length)-1u;return (g->origin<0||g->origin==(int)o)&&o+g->length<=32&&!(__pio_used[pio_get_index(p)]&(mask<<o));}',
 pio_add_program:'int __pio_find(PIO p,const pio_program_t*g);uint pio_add_program(PIO p,const pio_program_t*g){int o=__pio_find(p,g);if(o<0)panic("No program space");pio_add_program_at_offset(p,g,o);return o;}',
 // A jump goes where the program has been put.
-pio_add_program_at_offset:'void pio_add_program_at_offset(PIO p,const pio_program_t*g,uint o){uint32_t mask=g->length>=32?0xffffffffu:(1u<<g->length)-1u;if(o+g->length>32||(__pio_used[pio_get_index(p)]&(mask<<o)))panic("No program space");for(uint i=0;i<g->length;i++){uint16_t w=g->instructions[i];p->instr_mem[o+i]=(w>>13)==0?w+o:w;}__pio_used[pio_get_index(p)]|=mask<<o;}',
+pio_add_program_at_offset:'void pio_add_program_at_offset(PIO p,const pio_program_t*g,uint o){uint32_t mask=g->length>=32?0xffffffffu:(1u<<g->length)-1u;if((g->origin>=0&&g->origin!=(int)o)||o+g->length>32||(__pio_used[pio_get_index(p)]&(mask<<o)))panic("No program space");for(uint i=0;i<g->length;i++){uint16_t w=g->instructions[i];p->instr_mem[o+i]=(w>>13)==0?w+o:w;}__pio_used[pio_get_index(p)]|=mask<<o;}',
 pio_remove_program:'void pio_remove_program(PIO p,const pio_program_t*g,uint o){uint32_t mask=g->length>=32?0xffffffffu:(1u<<g->length)-1u;__pio_used[pio_get_index(p)]&=~(mask<<o);}',
 pio_clear_instruction_memory:'void pio_clear_instruction_memory(PIO p){__pio_used[pio_get_index(p)]=0;for(uint i=0;i<32;i++)p->instr_mem[i]=i;}',
 pio_sm_init:'void pio_sm_init(PIO p,uint sm,uint pc,const pio_sm_config*c){pio_sm_config d=pio_get_default_sm_config();pio_sm_set_enabled(p,sm,false);pio_sm_set_config(p,sm,c?c:&d);pio_sm_clear_fifos(p,sm);p->fdebug=0x01010101u<<sm;pio_sm_restart(p,sm);pio_sm_clkdiv_restart(p,sm);pio_sm_exec(p,sm,pio_encode_jmp(pc));}',

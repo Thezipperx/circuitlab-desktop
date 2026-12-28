@@ -334,6 +334,11 @@ export class FlatCircuit{
   let u=(v-L*beta)/(L*alpha+winding);for(let i=0;core&&i<30;i++){const e=saturatedCurrent(u,core),step=(L*(alpha*u+beta)+winding*e.current-v)/(L*alpha+winding*e.slope);u-=step;if(Math.abs(step)<=1e-14*Math.max(Math.abs(u),1e-12))break;}
   return u;
  }
+ /** The equations of every node one by one, as they are before the sums of the floating parts take the place of some. */
+ nodal(x){
+  const {comparable,islands}=this;if(!islands?.heads.length)return null;this.comparable=false;this.islands=null;
+  try{this.stamp(x);return this.linear.matrix();}finally{this.comparable=comparable;this.islands=islands;this.standing=false;}
+ }
  /** What a single part puts in the equations at the voltages `x`: a matrix with nothing else. */
  alone(part,x){
   const names=['kind','opP','opN','opZ','who','g','j'],kept=names.map(n=>this[n]),{slots,supplies,stray,shunt}=this,mine=[];this.owner.forEach((i,o)=>{if(i===part.index)mine.push(o);});
@@ -601,7 +606,7 @@ export class FlatCircuit{
  readParasitics(x){
   const {charges,flows,amps,dc}=this,{alpha,beta}=charges;
   for(const j of this.parasitics){
-   const {part,charge:k,a,b}=j,v=x[part.ix[a]]-x[part.ix[b]];if(dc){charges.rest(k,v);continue;}
+   const {part,charge:k,a,b}=j,v=x[part.ix[a]]-x[part.ix[b]];if(this.broken(part.index))continue;if(dc){charges.rest(k,v);continue;}
    const I=j.value*(alpha[k]*v+beta[k]),at=this.flowAt[part.index];charges.accept(k,v);flows[at+a]+=I;flows[at+b]-=I;if(a===0)amps[part.index]+=I;else if(b===0)amps[part.index]-=I;
   }
  }

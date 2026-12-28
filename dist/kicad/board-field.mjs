@@ -47,7 +47,7 @@ export class BoardField{
   return [...most,{name:'conectores',part:null,current:outside}].filter(p=>p.current>1e-12).sort((a,b)=>b.current-a.current);
  }
  /** The current of each terminal at a frequency, with its phase. */
- phasors(frequency,window=this.window){const key=frequency+' '+window[0];if(!this.known.has(key)){if(this.known.size>400)this.known.clear();this.known.set(key,this.capture.flows.map(v=>component(this.capture.times,v,frequency,...window)));}return this.known.get(key);}
+ phasors(frequency,window=this.window){const key=frequency+' '+window.join(' ');if(!this.known.has(key)){if(this.known.size>400)this.known.clear();this.known.set(key,this.capture.flows.map(v=>component(this.capture.times,v,frequency,...window)));}return this.known.get(key);}
  /** What enters each node of the copper of a net, with nothing left over in any of its pieces. */
  inputs(net,values){
   const {pins,network}=this.tracks.net(net),into=new Float64Array(network.count),left=new Float64Array(network.clusters),first=new Int32Array(network.clusters).fill(-1);
@@ -129,8 +129,8 @@ export class BoardField{
  map({frequency=0,view='top',h=5,box=this.frame(),nx=96,ny=72,edge=0,window=this.window}){const wires=this.wires(frequency,{view,edge,window});return fieldMap(wires,{x0:box.x0*1e-3,y0:box.y0*1e-3,x1:box.x1*1e-3,y1:box.y1*1e-3,z:this.height(view,h),nx,ny},frequency);}
  /** The field at a point over the board and who makes it: parts and nets, from the one that adds the most. With `near`, the
  * millimetres between the points of a picture, it is the highest place around that point: a picture only has some of them. */
- share({x,y,h=5,frequency=0,view='top',edge=0,wires=null,count=8,near=null}){
-  const w=wires||this.wires(frequency,{view,edge});if(near)[x,y]=this.highest({x,y,z:this.height(view,h),frequency,wires:w,step:near});const at=wires?[x,y,h]:[x*1e-3,y*1e-3,this.height(view,h)],whole=fieldAt(...at,w,frequency),size=whole.reduce((s,v)=>s+v*v,0),owners=[...new Set(w.owner)];
+ share({x,y,h=5,frequency=0,view='top',edge=0,wires=null,count=8,near=null,window=this.window}){
+  const w=wires||this.wires(frequency,{view,edge,window});if(near)[x,y]=this.highest({x,y,z:this.height(view,h),frequency,wires:w,step:near});const at=wires?[x,y,h]:[x*1e-3,y*1e-3,this.height(view,h)],whole=fieldAt(...at,w,frequency),size=whole.reduce((s,v)=>s+v*v,0),owners=[...new Set(w.owner)];
   const list=owners.map(o=>{const f=fieldAt(...at,w,frequency,new Float64Array(6),o);let dot=0;for(let i=0;i<6;i++)dot+=f[i]*whole[i];return {name:this.owners[o],part:this.links.parts[o]?.id||null,share:size?dot/size:0,field:strength(f)*VACUUM};}).filter(s=>s.share).sort((a,b)=>Math.abs(b.share)-Math.abs(a.share));
   return {field:strength(whole)*VACUUM,x,y,from:list.slice(0,count)};
  }

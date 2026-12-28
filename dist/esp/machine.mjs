@@ -27,17 +27,17 @@ export class EspCMachine extends CMachine{
  start(more={}){const s={cycle:0,next:Infinity,stop:false,error:null,check:0,asleep:false,deep:0,restarts:0,wokenBy:0,wokenPins:0,held:null,rtc:this.slow.slice()};this.units.start(s,more);this.boot(s);return s;}
  /** What is new each time that the chip starts. */
  boot(s){
-  Object.assign(s,{m:this.image.slice(),heap:[],token:0,tasks:[],now:-1,v:null,objects:[],calls:[],locked:0,inIsr:false,yields:false,woken:false,resched:true,rotate:false,wakeAt:Infinity,later:Infinity,turns:0,isr:{},isrAll:null,isrService:false,status:[0,0],service:{},random:0,series:null,rested:s.cycle,again:false,bootAt:s.cycle,sleep:null,least:Infinity,line:[],lineAt:0,loose:false,blocking:false,logs:{'*':3},legacy:null,fades:false,i2cs:null,buses:null,claims:{},wakes:null,wakePins:null,nvs:false,idleStack:0});
+  Object.assign(s,{m:this.image.slice(),heap:[],texts:{},token:0,tasks:[],now:-1,v:null,objects:[],calls:[],locked:0,inIsr:false,yields:false,woken:false,resched:true,rotate:false,wakeAt:Infinity,later:Infinity,turns:0,isr:{},isrAll:null,isrService:false,status:[0,0],service:{},random:0,series:null,rested:s.cycle,again:false,bootAt:s.cycle,sleep:null,least:Infinity,line:[],lineAt:0,loose:false,blocking:false,logs:{'*':3},legacy:null,fades:false,i2cs:null,buses:null,claims:{},wakes:null,wakePins:null,nvs:false,idleStack:0});
   this.task(s,this.main,'main',3584,1,[]);
  }
- restart(s,cause){const {text,ee,notes,watch,ext,heard,cycle,rtc,typed}=s;this.units.start(s,{eeprom:ee,watch,cause});Object.assign(s,{text,ext,heard,notes,rtc,typed,typedAt:cycle,asleep:false,deep:0});if(cause!==8){s.rtc=this.slow.slice();s.rtc.set(rtc.subarray(LASTING),LASTING);s.wokenBy=0;s.wokenPins=0;}this.boot(s);s.restarts+=cause===8?0:1;s.edge=cycle;s.stop=true;s.again=true;}
+ restart(s,cause){const {text,ee,notes,watch,ext,heard,cycle,rtc,typed}=s;this.units.start(s,{eeprom:ee,watch,ext,cause});Object.assign(s,{text,ext,heard,notes,rtc,typed,typedAt:cycle,asleep:false,deep:0});if(cause!==8){s.rtc=this.slow.slice();s.rtc.set(rtc.subarray(LASTING),LASTING);s.wokenBy=0;s.wokenPins=0;}this.boot(s);s.restarts+=cause===8?0:1;s.edge=cycle;s.stop=true;s.again=true;}
  copy(s){const c={...s,m:s.m.slice(),rtc:s.rtc.slice(),v:s.v?this.copyThread(s.v):null,tasks:s.tasks.slice()};this.units.copy(c);return c;}
 
  // ---- The memory, which grows as it is asked for ----
  heapFrom(){return Math.ceil(this.dataEnd/8)*8+8;}
  heapEnd(){return BASE+ROOM;}
  grow(s,to){s.least=Math.min(s.least,this.free(s));const need=to-BASE;if(need<=s.m.length)return;const m=new Uint8Array(Math.min(ROOM,Math.ceil(need/32768)*32768));m.set(s.m);s.m=m;}
- free(s){return ROOM-(this.dataEnd-BASE)-s.heap.reduce((n,b)=>n+b[1]+8,0);}
+ free(s){return ROOM-(this.dataEnd-BASE)-s.heap.reduce((n,b)=>n+(b[2]?0:b[1]+8),0);}
  room(s,n){const at=allocate(this,s,n);if(!at)throw new Halt('No queda memoria: el programa pidió más de la que tiene el chip');return at;}
  outside(s,kind,at,v,writes=false){
   if(at>=KEPT&&at<KEPT+8184){const view=new DataView(s.rtc.buffer),i=at-KEPT,f=['Uint8','Int8','Uint16','Int16','Uint32','Int32','BigUint64','BigInt64','Float32','Float64'][kind];return writes?view['set'+f](i,v,true):view['get'+f](i,true);}
@@ -61,6 +61,8 @@ export class EspCMachine extends CMachine{
  overflow(s){const t=s.tasks[s.now];return `La tarea «${t?.name||'?'}» se quedó sin pila (stack overflow): pedile más al crearla`;}
 
  // ---- Tasks ----
+ /** The place of a text of the system. The chip has it in its flash, so it does not count as used memory. */
+ still(s,text){if(!s.texts[text]){const at=this.room(s,text.length+1);this.putText(s,at,text);s.heap=s.heap.map(b=>b[0]===at?[...b,true]:b);s.texts={...s.texts,[text]:at};}return s.texts[text];}
  task(s,index,name,stack,prio,args,more={}){const at=this.room(s,stack),v=this.thread(index,at+stack,args);v.floor=at;const t={id:s.tasks.length,name,prio,base:prio,state:'ready',until:Infinity,on:null,v,stack:at,size:stack,value:0,pending:false,turn:++s.turns,...more};s.tasks=[...s.tasks,t];if(s.now<0||prio>s.tasks[s.now].prio)s.resched=true;this.plan(s);return t.id;}
  change(s,i,q){const list=s.tasks.slice();list[i]={...list[i],...q};s.tasks=list;return list[i];}
  current(s){const t=s.now>=0&&!s.inIsr?s.tasks[s.now]:null;if(!t)throw new Halt('Eso no se puede llamar desde una interrupción');return t;}

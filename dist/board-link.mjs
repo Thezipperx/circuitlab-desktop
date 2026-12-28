@@ -25,10 +25,15 @@ export class BoardSession{
  /** What there is to know: `terminals` and `parts` on the board, and `capture` if the last simulation was in time. */
  async load(){
   const board=this.board();if(!board){this.known={};return this.known;}const project=this.project(),text=JSON.stringify(project.components.map(c=>[c.id,c.ref,c.partOf,c.type,c.value,c.shield,c.padList]));
-  if(this.known.board!==board||this.known.text!==text){const known=this.known={board,text},{terminals,parts}=await this.link.ask('links',{project},{board});Object.assign(known,{terminals,parts});}
-  const {known}=this,result=this.result(),rows=result?.mode==='transient'?result.series.filter(r=>!r.synthetic):null;if(!known.terminals)return known;
-  if(!rows||rows.length<3||!known.terminals.length){known.capture=known.series=known.emission=null;return known;}if(known.series===result.series)return known;
-  known.series=result.series;known.emission=null;try{known.capture=await this.link.ask('capture',{times:Float64Array.from(rows,r=>r.time),flows:known.terminals.map(t=>flowOf(rows,t.id,t.terminal))},{board});}catch(error){known.series=null;throw error;}return known;
+  if(this.known.board!==board||this.known.text!==text){const known=this.known={board,text};known.linked=this.link.ask('links',{project},{board}).then(({terminals,parts})=>{Object.assign(known,{terminals,parts});});}
+  // Whoever asks in the meantime waits for the same answer, and one that failed is asked for again.
+  const {known}=this;try{await known.linked;}catch(error){if(this.known===known)this.known={};throw error;}
+  if(this.known!==known)return this.load();
+  const result=this.result(),rows=result?.mode==='transient'?result.series.filter(r=>!r.synthetic):null;if(!known.terminals)return known;
+  if(!rows||rows.length<3||!known.terminals.length){known.capture=known.series=known.emission=null;return known;}if(known.series!==result.series){
+   known.series=result.series;known.emission=null;known.captured=this.link.ask('capture',{times:Float64Array.from(rows,r=>r.time),flows:known.terminals.map(t=>flowOf(rows,t.id,t.terminal))},{board}).then(capture=>{if(known.series===result.series)known.capture=capture;});
+  }
+  try{await known.captured;}catch(error){if(known.series===result.series)known.series=null;throw error;}return known;
  }
  ask(kind,data){return this.link.ask(kind,data,{board:this.board()});}
  /** Reads another board for this circuit or, without a file, measures its wires again on the one that it has. That takes a while and

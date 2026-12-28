@@ -21,11 +21,11 @@ function measuredRate(expression,span){
 }
 /** What each source asks of the samples: its cycles per second, how many are needed for each second and how many are the least
  * that still show it. `long` is a pattern that has to be seen whole. */
-function demands(project,span){
+function demands(parts,span){
  const list=[],cycle=(frequency,more={})=>list.push({frequency,rate:64*frequency,least:16*frequency,...more});
  // A state that lasts little needs its own samples, whatever the period is.
  const states=(frequency,shortest)=>cycle(frequency,{rate:Math.max(64*frequency,4/shortest),least:Math.max(16*frequency,2/shortest)});
- for(const c of project.components){
+ for(const c of parts){
   const f=c.frequency||100,wave=['funcgen','isource'].includes(c.type)?c.waveform??0:null;
   if(['pulse','clock'].includes(c.type)||wave===1){const on=c.duty??.5,least=Math.min(on,1-on);if(least>0)states(f,least/f);else cycle(f);}
   else if(['ac','threephase','mains'].includes(c.type))cycle(f);
@@ -43,24 +43,25 @@ function demands(project,span){
 }
 // What the samples of a long capture may take in memory, and what each part takes in one of them, more or less.
 const LONG_BYTES=200e6,PART_BYTES=80,LONG_STEPS=2000;
-/** `exact`: the duration was asked for as it is, even if it is the usual one. `long`: it is calculated whole before it is seen. */
-export function samplingPlan(project,{duration=DEFAULT_DURATION,steps=400,timePerDiv=null,mode='transient',spectrum=false,exact=false,long=false}={}){
+/** `exact`: the duration was asked for as it is, even if it is the usual one. `long`: it is calculated whole before it is seen.
+ * `also`: the parts as they are left by what is moved during the capture. */
+export function samplingPlan(project,{duration=DEFAULT_DURATION,steps=400,timePerDiv=null,mode='transient',spectrum=false,exact=false,long=false,also=[]}={}){
  if(long){exact=true;steps=Math.max(steps,LONG_STEPS);spectrum=false;timePerDiv=null;}const longest=long?LONGEST:10;
  if(!Number.isFinite(duration)||duration<=0||duration>longest)throw Error(`La duración debe estar entre 0 y ${long?'3600 segundos (una hora)':'10 segundos'}.`);
  if(!Number.isInteger(steps)||steps<2||steps>2000)throw Error('Usá entre 2 y 2000 muestras.');
  if(mode==='dc')return {duration,steps,frequency:0,adjusted:false};
  let span=timePerDiv===null?duration:timePerDiv*10;
  if(!Number.isFinite(span)||span<=0||span>longest)throw Error('La base temporal debe mostrar una ventana de hasta 10 segundos.');
- const asked=demands(project,span),most=(key,list=asked)=>list.reduce((best,d)=>Math.max(best,d[key]||0),0),frequency=most('frequency'),pattern=most('long'),fast=most('frequency',asked.filter(d=>!d.long)),requestedSpan=span;let adjusted=false;
+ const parts=also.length?[...project.components,...also]:project.components,asked=demands(parts,span),most=(key,list=asked)=>list.reduce((best,d)=>Math.max(best,d[key]||0),0),frequency=most('frequency'),pattern=most('long'),fast=most('frequency',asked.filter(d=>!d.long)),requestedSpan=span;let adjusted=false;
  // A spectrum needs a longer record than the time view's four-cycle preview.
  if(spectrum&&timePerDiv===null&&frequency){span=Math.max(pattern,Math.min(10,32/frequency));return {duration:span,steps:2000,frequency,adjusted:span!==requestedSpan,requestedSpan,timePerDiv:span/10,spectral:true};}
  // Four cycles make a good first view of a fast source, but a duration that was chosen stays:
  // the start of a drive lasts much longer than its carrier.
  if(fast&&span*fast*64>2000&&timePerDiv===null&&duration===DEFAULT_DURATION&&!exact&&!pattern){span=4/fast;adjusted=true;}
  // The noise from outside sets the detail, not the time that is looked at.
- const outside=Math.max(0,...project.components.filter(c=>c.type==='emi'&&![1,2].includes(c.kind)).map(c=>c.frequency||0));
+ const outside=Math.max(0,...parts.filter(c=>c.type==='emi'&&![1,2].includes(c.kind)).map(c=>c.frequency||0));
  // Whoever asks for a time and reads numbers, not a drawing, needs to see every cycle of a converter.
- const pace=exact?Math.max(0,...project.components.filter(c=>converters.includes(c.type)).map(c=>c.frequency||0)):0;
+ const pace=exact?Math.max(0,...parts.filter(c=>converters.includes(c.type)).map(c=>c.frequency||0)):0;
  const count=Math.max(steps,Math.ceil(span*most('rate')),Math.min(maximumCaptureSteps,Math.ceil(span*pace*16)),Math.min(maximumCaptureSteps,Math.ceil(span*outside*10)),64);
  const captureLimit=Math.min(maximumCaptureSteps,Math.max(2000,Math.floor((long?LONG_BYTES/PART_BYTES:300000)/Math.max(1,project.components.length))));
  // Sixteen samples per cycle still draw its shape, and two in a state show that it was there.

@@ -159,16 +159,16 @@ export function recognizeMore(h){
  if(/^FAN/.test(name)){const pins=pick([['+'],['-']]),v=voltageIn(d.value);if(pins)return match('motor',pins,v>0?{value:v}:{},{generic:true});}
  if(/^MOTOR_AC$/.test(name)&&pair)return match('motorac',pair,{},{generic:true});
 
- // ---- Transformers with two secondaries
+ // ---- Transformers
  if(lib==='Transformer'||/^TRANSFORMER/.test(name)){
-  const sec=/(\d+(?:\.\d+)?)\s*V\b(?!A)/.exec(value),ratio=/(\d+(?:\.\d+)?)\s*V?\s*:\s*(\d+(?:\.\d+)?)/.exec(value)||(lib==='Transformer'?/\b(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)/.exec(about):null),r=ratio?num(ratio[1])/num(ratio[2]):/^TEZ/.test(name)&&sec?230/num(sec[1]):null,extra=r>0?{}:{unread:true};
+  const sec=/(\d+(?:\.\d+)?)\s*V\b(?!A)/.exec(value),ratio=/(\d+(?:\.\d+)?)\s*V?(?:AC|CA)?\s*:\s*(?:\d\s*[X×*]\s*)?(\d+(?:\.\d+)?)/.exec(value)||(lib==='Transformer'?/\b(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)/.exec(about):null),r=ratio?num(ratio[1])/num(ratio[2]):/^TEZ/.test(name)&&sec?230/num(sec[1]):null,extra=r>0?{}:{unread:true};
   const left=functional.filter(p=>p.x<0).sort((a,b)=>b.y-a.y).map(p=>p.number),right=functional.filter(p=>p.x>0).sort((a,b)=>b.y-a.y).map(p=>p.number),drawn=lib==='Transformer'&&left.length===2&&left.length+right.length===functional.length;
-  const two=/^TEZ.*D-2$/.test(name)?numbered('1','5','6','7','9','10'):pick([['AA'],['AB'],['SA'],['SB'],['SC'],['SD']])||(/^TRANSFORMER_1P_2S/.test(name)?numbered('1','2','3','4','5','6'):null),tapped=/^TRANSFORMER_1P_SS/.test(name)?pick([['AA'],['AB'],['SA'],['SC'],['SC'],['SB']])||numbered('1','2','3','4','4','5'):null,one=drawn&&right.length===2?[...left,...right]:null,middle=drawn&&right.length===3?[...left,right[0],right[1],right[1],right[2]]:null;
+  const two=/^TEZ.*D-2$/.test(name)?numbered('1','5','6','7','9','10'):pick([['AA'],['AB'],['SA'],['SB'],['SC'],['SD']])||(/^TRANSFORMER_1P_2S/.test(name)?numbered('1','2','3','4','5','6'):null),tapped=/^TRANSFORMER_1P_SS/.test(name)?pick([['AA'],['AB'],['SA'],['SC'],['SC'],['SB']])||numbered('1','2','3','4','4','5'):null,one=/^TRANSFORMER_1P_1S/.test(name)?pick([['AA'],['AB'],['SA'],['SB']])||numbered('1','2','3','4'):drawn&&right.length===2?[...left,...right]:null,middle=drawn&&right.length===3?[...left,right[0],right[1],right[1],right[2]]:null;
   // A small mains transformer loses some 15 % at full load in its windings, a large one 5 %: with its power written, that gives their resistance.
-  const va=num(/(\d+(?:[.,]\d+)?)\s*VA\b/i.exec(value)?.[1]?.replace(',','.')),volts=num(ratio?.[2])/(tapped||two?1:2),loss=va<50?.15:va<200?.1:.05,wound=va>0&&volts>0&&num(ratio[1])>=100?{windingResistance:+(loss*2*volts*volts/va).toPrecision(3),ratings:{maxPower:Math.max(10,2*loss*va),maxCurrent:Math.max(3,va/volts),thermalTime:60}}:{};
+  const va=num(/(\d+(?:[.,]\d+)?)\s*VA\b/i.exec(value)?.[1]?.replace(',','.')),volts=num(ratio?.[2])/(middle?2:1),halves=one?1:2,loss=va<50?.15:va<200?.1:.05,wound=va>0&&volts>0&&num(ratio[1])>=100?{windingResistance:+(loss*halves*volts*volts/va).toPrecision(3),ratings:{maxPower:Math.max(10,2*loss*va),maxCurrent:Math.max(3,va/volts),thermalTime:60}}:{};
   if(two||tapped)return match('transformer2',two||tapped,{...(r>0?{value:r,ratio2:r}:{}),...wound},extra);
   if(middle)return match('transformer2',middle,{...(r>0?{value:2*r,ratio2:2*r}:{}),...wound},extra);
-  if(one)return match('transformer',one,r>0?{value:r}:{},extra);
+  if(one)return match('transformer',one,{value:r>0?r:1,...wound},extra);
  }
 
  // ---- Power conversion
@@ -188,10 +188,12 @@ export function recognizeMore(h){
   }
   if(/^Regulator_Switching/.test(lib)){
    const up=/BOOST|STEP-?\s?UP/.test(text),down=/BUCK|STEP-?\s?DOWN|SIMPLE SWITCHER/.test(text),odd=/DUAL|TRIPLE|INVERT|BUCK-?BOOST|FLYBACK|OFFLINE|STEP-?UP.{0,6}(DOWN|\/)|MODULE|CONTROLLER/.test(text);
-   const vin=named(['VIN','VI','IN','VCC','PVIN','VDD','VIN1'],functional),ground=named(['GND','VSS','PGND','AGND','SGND'],functional),sw=named(['SW','LX','VSW','PH','SWITCH','SW1','OUT'],functional),fb=named(['FB','VFB','ADJ','FB/VOUT','SENSE','VOS','VOUT','OUT'],functional.filter(p=>p.number!==sw)),en=named(['EN','RUN','/SHDN','CE','EN/UV','ENABLE','ON//OFF','S/S','EN/UVLO','SHDN'],functional);
+   const vin=named(['VIN','VI','IN','VCC','PVIN','VDD','VIN1'],functional),ground=named(['GND','VSS','PGND','AGND','SGND'],functional),sw=named(['SW','LX','VSW','PH','SWITCH','SW1','OUT'],functional),fb=named(['FB','VFB','ADJ','FB/VOUT','SENSE','VOS','VOUT','OUT'],functional.filter(p=>p.number!==sw)),en=named(['EN','RUN','/SHDN','CE','EN/UV','ENABLE','ON//OFF','/ON/OFF','S/S','EN/UVLO','SHDN'],functional);
+   // The LM2596 and its family work with that pin low, whichever of its halves carries the bar.
+   const said=en&&pinName(functional.find(p=>p.number===en).name),low=said==='/ON/OFF'||said==='SHDN'||said==='ON//OFF'&&/^LM2[56]/.test(name);
    if((up!==down)&&!odd&&vin&&ground&&sw&&fb){
-    const hz=/(\d+(?:\.\d+)?)\s*([KM])HZ/.exec(text),fixed=/ADJ/.test(`${value} ${name}`)||/ADJUST/.test(text)&&!/FIXED/.test(text)?null:/FIXED|V OUTPUT/.test(text)?outputVoltage(d):/^(LM2[256]|XL|GL25|AP15|APE17|ADP|MAX5035|AAT|TPS62)/.test(name)?outputVoltage({...d,description:''}):null,reference=/^(LM25|LM26|LM22|GL25|XL|AP15|APE17|AP3211|LT1|LT3|LM273|LM311)/.test(name)?1.235:/^(TPS62|PAM23|LTC3|MP2|RT8|AP6|TPS563|SY|ADP2108|AOZ)/.test(name)?.6:.8,limit=current>0?{maxCurrent:Math.max(.2,current*(up?1:1.5))}:{};
-    return part(up?'boostreg':'buckreg',[vin,en??vin,ground,sw,fb],{...(fixed>0?{value:fixed}:knownReference(name)?{}:{value:reference}),...(hz?{frequency:Number(hz[1])*(hz[2]==='M'?1e6:1e3)}:{}),...limit,...(!up?{synchronous:/SYNCHRONOUS/.test(text)&&!/NON-?SYNCHRONOUS|ASYNCHRONOUS/.test(text)?1:0}:{})},{generic:!(fixed>0),...(en?{}:{note:'habilitado siempre'})});
+    const hz=/(\d+(?:\.\d+)?)\s*([KM])HZ/.exec(text),fixed=/ADJ/.test(`${value} ${name}`)||/ADJUST/.test(text)&&!/FIXED/.test(text)?null:/FIXED|V OUTPUT/.test(text)?outputVoltage(d):/^(LM2[256]|XL|GL25|AP15|APE17|ADP|MAX5035|AAT|TPS62)/.test(name)?outputVoltage({...d,description:'',stated:d.description}):null,reference=/^(LM25|LM26|LM22|GL25|XL|AP15|APE17|AP3211|LT1|LT3|LM273|LM311)/.test(name)?1.235:/^(TPS62|PAM23|LTC3|MP2|RT8|AP6|TPS563|SY|ADP2108|AOZ)/.test(name)?.6:.8,limit=current>0?{maxCurrent:Math.max(.2,current*(up?1:1.5))}:{};
+    return part(up?'boostreg':'buckreg',[vin,en??vin,ground,sw,fb],{...(low?{activeLow:1}:{}),...(fixed>0?{value:fixed}:knownReference(name)?{}:{value:reference}),...(hz?{frequency:Number(hz[1])*(hz[2]==='M'?1e6:1e3)}:{}),...limit,...(!up?{synchronous:/SYNCHRONOUS/.test(text)&&!/NON-?SYNCHRONOUS|ASYNCHRONOUS/.test(text)?1:0}:{})},{generic:!(fixed>0),...(en?{}:{note:'habilitado siempre'})});
    }
   }
  }

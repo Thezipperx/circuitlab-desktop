@@ -59,7 +59,7 @@ const calculated=(project,{typical,cables}=normalizeSimulation(project.simulatio
 /** The name that the netlist gives to each node of a circuit, by its number. */
 export const spiceNodes=project=>{const whole=calculated(project),top=topology(whole),{node}=nodeNames(whole,top);return top.nodes.map((_,i)=>node(i));};
 export function netlist(drawn){
- const settings=normalizeSimulation(drawn.simulation),celsius=settings.temperature,project=calculated(drawn,settings),top=topology(project),{ids,names,order:sorted}=identifiers(project.components),{node,names:nodes}=nodeNames(project,top),sim=drawn.simulation||{},time=sim.duration>0?sim.duration:.02;
+ const settings=normalizeSimulation(drawn.simulation),celsius=settings.temperature,project=calculated(drawn,settings),top=topology(project),{ids,names,order:sorted}=identifiers(project.components),{node,names:nodes}=nodeNames(project,top),sim=settings,time=sim.duration;
  const lines=['* '+project.name.replace(/[\r\n]/g,' '),'* CircuitLab Studio'],models=new Names(),written=new Map(),missing=[],has=types=>project.components.some(c=>types.includes(c.type));
  if(settings.semiconductors==='ideal'&&has(CURVED))lines.push('* El simulador los calcula como ideales, y acá los semiconductores van con sus curvas');
  if(settings.heating&&has(CURVED))lines.push(`* Lo que se calientan los semiconductores no se exporta: van todos a ${celsius} °C`);

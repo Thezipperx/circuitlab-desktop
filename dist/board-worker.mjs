@@ -28,7 +28,7 @@ const tasks={
  currents:({frequency})=>ready().currents(frequency),
  sources(options){const [from,more]=heard(options);return {wires:from.wires(options.frequency||0,{view:'top',...options,...more}),frame:from.frame()};},
  map(options){const [from,more]=heard(options);return {map:from.map({...options,...more}),frame:from.frame()};},
- share:options=>ready().share(options),
+ share(options){const [from,more]=heard(options);return from.share({...options,...more});},
  /** What it radiates. The circuit goes on from where the capture ended, with steps as short as the band asks for. */
  emission({project,options,limit,edge,most=1e9},progress){
   if(!measured){

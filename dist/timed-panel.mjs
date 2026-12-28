@@ -5,7 +5,7 @@ import {control} from './controls.mjs';
 import {samplingPlan,LONGEST} from './sampling.mjs';
 import {topology} from './engine.mjs';
 import {ProgressEstimate,remainingText} from './run-progress.mjs';
-import {TimedJob,actionProblem,changeable,changeOf,marksOf,normalizeActions,readValue,valueText,MOST_ACTIONS} from './timed-run.mjs';
+import {TimedJob,actionProblem,changeable,changeOf,marksOf,movedParts,normalizeActions,readValue,valueBefore,valueText,MOST_ACTIONS} from './timed-run.mjs';
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const time=v=>format(v,'s');
 // A setting that changes calculates again by itself only what takes as little as this.
@@ -35,13 +35,15 @@ export class TimedPanel{
  get actions(){return normalizeActions(this.api.project().simulation?.actions);}
  rowOf(el){return Number(el.closest('[data-row]').dataset.row);}
  // ---- the list ----
- edit(change){this.drafts.clear();this.api.save(normalizeActions(change(this.actions)));this.render();}
+ edit(change){this.drafts.clear();if(!this.running&&this.said?.seen)this.said={text:'Cambiaste las acciones: lo que se ve en el osciloscopio es de antes. Volvé a calcular.'};this.api.save(normalizeActions(change(this.actions)));this.render();}
  /** The parts that may change. A new action starts with the one chosen, if it is moved by hand, or with the first that is. */
  candidates(){return this.api.project().components.filter(c=>changeable(c).length);}
  add(id){
   const all=this.candidates(),chosen=all.find(c=>c.id===this.api.selected()),c=all.find(c=>c.id===id)||(chosen&&byHand(chosen)?chosen:all.find(byHand)||chosen||all[0]);if(!c)return this.api.notify('No hay piezas que se puedan cambiar en este circuito.');if(this.actions.length>=MOST_ACTIONS)return this.api.notify(`Se admiten hasta ${MOST_ACTIONS} acciones.`);
-  const change=changeable(c)[0],before=this.actions.filter(a=>a.component===c.id&&a.property===change.property).at(-1),duration=this.api.duration(),at=before?(before.at+duration)/2:duration/2;
-  this.edit(l=>[...l,{at:Number(at.toPrecision(3)),component:c.id,property:change.property,value:this.other(change,before?before.value:change.value)}]);
+  const change=changeable(c)[0],before=this.actions.filter(a=>a.component===c.id&&a.property===change.property).sort((a,b)=>a.at-b.at).at(-1),duration=this.api.duration(),from=before?.at??0,middle=(from+duration)/2;
+  // With as few figures as tell it from the one before and from the end.
+  let at=NaN;for(let figures=3;figures<=9&&!(at>from&&at<duration);figures++)at=Number(middle.toPrecision(figures));if(!(at>from&&at<duration))return this.api.notify(`La última acción de ${c.ref} ya está casi al final: cambiá su momento o alargá la duración.`);
+  this.edit(l=>[...l,{at,component:c.id,property:change.property,value:this.other(change,before?before.value:change.value)}]);
   this.list.querySelector(`[data-row="${this.actions.length-1}"] [name=at]`)?.focus();
  }
  /** A first value that is not the one it already has. */
@@ -60,11 +62,11 @@ export class TimedPanel{
  }
  // ---- how it looks ----
  row(action,i,project,duration,options){
-  const c=project.components.find(c=>c.id===action.component),changes=changeable(c),change=c&&changeOf(c,action.property),earlier=this.actions.filter((a,k)=>a.component===action.component&&a.property===action.property&&(a.at<action.at||a.at===action.at&&k<i)).sort((a,b)=>a.at-b.at).at(-1),wrong=actionProblem(project,action,duration),errors=[...this.drafts].filter(([key])=>key.startsWith(i+'|')).map(([,d])=>d.error);
+  const c=project.components.find(c=>c.id===action.component),changes=changeable(c),change=c&&changeOf(c,action.property),all=this.actions,earlier=all.some((a,k)=>a.component===action.component&&a.property===action.property&&(a.at<action.at||a.at===action.at&&k<i)),wrong=actionProblem(project,action,duration),errors=[...this.drafts].filter(([key])=>key.startsWith(i+'|')).map(([,d])=>d.error);
   const box=(name,value,label,more='')=>{const d=this.drafts.get(i+'|'+name);return `<input name="${name}" value="${esc(d?d.text:value)}" ${d?'aria-invalid="true"':''} autocomplete="off" spellcheck="false" aria-label="${label}" ${more}>`;};
   const pick=(name,value,label,{blank=''}={})=>`<select name="${name}" aria-label="${label}">${blank}${change.options.map((o,k)=>`<option value="${k}" ${k===value?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
-  const now=change&&(earlier?valueText(change,earlier.value):valueText(change,change.value));
-  const start=!change?'':earlier?`<span class="timed-before" title="Donde la deja la acción anterior">${esc(now)}</span>`:change.options?`<span class="timed-before" title="Como está en el esquema">${esc(now)}</span>`:box('from',action.from===undefined?'':valueText(change,action.from),'Valor al empezar',`placeholder="${esc(now)}" title="Vacío: como está en el esquema"`);
+  const now=change&&(earlier?valueText(change,valueBefore(project,all,i)):valueText(change,change.value));
+  const start=!change?'':earlier?`<span class="timed-before" title="Donde está cuando empieza esta acción">${esc(now)}</span>`:change.options?`<span class="timed-before" title="Como está en el esquema">${esc(now)}</span>`:box('from',action.from===undefined?'':valueText(change,action.from),'Valor al empezar',`placeholder="${esc(now)}" title="Vacío: como está en el esquema"`);
   return `<div class="timed-row${wrong||errors.length?' wrong':''}" data-row="${i}"><div>${box('at',time(action.at),'Momento')}</div><div><select name="component" aria-label="Pieza">${c?'':'<option value="" selected>—</option>'}${options(action.component)}</select></div><div>${changes.length>1?`<select name="property" aria-label="Qué cambia">${changes.map(o=>`<option value="${o.property}" ${o.property===action.property?'selected':''}>${esc(o.label)}</option>`).join('')}</select>`:`<span class="timed-before">${esc(change?.label||'')}</span>`}</div><div>${start}</div><div>${!change?'':change.options?pick('value',action.value,'Valor nuevo'):box('value',valueText(change,action.value),'Valor nuevo')}</div><div>${change?.options?'<span class="timed-before">de golpe</span>':box('over',action.over?time(action.over):'','Cuánto tarda en llegar','placeholder="de golpe"')}</div><button type="button" data-act="remove" aria-label="Quitar la acción" title="Quitar la acción">×</button>${wrong||errors.length?`<p>${esc(errors[0]||wrong)}</p>`:''}</div>`;
  }
  render(){
@@ -89,7 +91,7 @@ export class TimedPanel{
  }
  /** The circuit was edited, or another one was opened. */
  refresh(){
-  const project=this.api.project();if(this.owner!==project.id){this.owner=project.id;this.said=null;this.drafts.clear();delete this.form.duration.dataset.wrong;}
+  const project=this.api.project();if(this.owner!==project.id){if(this.running)this.job.drop('Se abrió otro proyecto: el cálculo del anterior se detuvo.');this.owner=project.id;this.said=null;this.drafts.clear();delete this.form.duration.dataset.wrong;}
   if(this.running&&shapeOf(project,this.asked.reference)!==this.asked.shape)this.job.drop('El circuito cambió: el cálculo se detuvo.');
   else if(!this.running&&this.said?.seen)this.said=null;
   clearTimeout(this.pending);this.pending=setTimeout(()=>{if(this.element.checkVisibility?.()!==false&&!this.drafts.size)this.render();},120);this.sync();
@@ -101,27 +103,28 @@ export class TimedPanel{
   if(asked||this.spent<QUICK)this.start();else this.api.state('Cambió un ajuste: presioná Simular para calcular de nuevo');return true;
  }
  start(){this.run().catch(()=>{});}
- run(){
+ /** `chosen` are the actions to calculate with, when they are not those of the list. */
+ run(chosen=null){
   if(this.running)return this.job.finished;let plan,run,project,actions;
   try{
    if(this.drafts.size)throw Error('Corregí la acción marcada antes de calcular.');if(!this.takeDuration())throw Error('Corregí la duración antes de calcular.');if(this.api.begin()===false)throw Error('Corregí el campo inválido antes de calcular.');
-   project=structuredClone(this.api.project());actions=this.actions;const duration=this.api.duration(),wrong=actions.map(a=>actionProblem(project,a,duration)).find(Boolean);if(wrong)throw Error(wrong);
-   plan=samplingPlan(project,{duration,steps:this.api.steps(),long:true});run={duration:plan.duration,steps:plan.steps,samples:plan.steps,actions,options:this.api.options()};
+   project=structuredClone(this.api.project());actions=chosen||this.actions;const duration=this.api.duration(),wrong=actions.map(a=>actionProblem(project,a,duration)).find(Boolean);if(wrong)throw Error(wrong);
+   plan=samplingPlan(project,{duration,steps:this.api.steps(),long:true,also:movedParts(project,actions)});run={duration:plan.duration,steps:plan.steps,samples:plan.steps,actions,options:this.api.options()};
   }catch(error){this.said={text:error.message,error:true};this.render();this.api.notify(error.message);const failed=Promise.reject(error);failed.catch(()=>{});return failed;}
-  delete project.pcb;const started=this.now(),estimate=new ProgressEstimate(),reference=run.options.automaticReference??true;this.asked={reference,shape:shapeOf(project,reference),values:valuesOf(project)};this.said=null;
+  delete project.pcb;const started=this.now(),estimate=new ProgressEstimate(),reference=run.options.automaticReference??true;this.asked={reference,shape:shapeOf(project,reference),values:valuesOf(project),actions:JSON.stringify(this.actions)};this.said=null;
   const job=this.job=new TimedJob(this.createWorker(),project,run,{onProgress:data=>{if(this.job!==job)return;estimate.add(data.progress,this.now());this.heard={...data,left:estimate.remaining()};this.q('.timed-state progress').value=data.progress;this.q('.timed-state span').textContent=[Math.floor(data.progress*100)+' %',`${time(data.time)} de ${time(data.duration)}`,remainingText(this.heard.left)].filter(Boolean).join(' · ');this.api.progress(data);}});
   this.q('.timed-state progress').removeAttribute('value');this.q('.timed-state span').textContent='Calculando…';this.sync();this.api.state('Calculando…');
-  const over=()=>{this.job=null;this.heard=null;this.spent=this.now()-started;this.api.progress(null);};
+  // One that was cancelled may already have another in its place.
+  const over=()=>{if(this.job!==job)return;this.job=null;this.heard=null;this.spent=this.now()-started;this.api.progress(null);};
   return job.finished=job.finished.then(result=>{
    over();const reach=result.duration*(1+1e-9);result.marks=marksOf(project,actions).filter(m=>m.time<reach);result.whole=true;if(plan.resolutionWarning)result.warnings=[...result.warnings,plan.resolutionWarning];
-   const changed=valuesOf(this.api.project())!==this.asked.values,note=(result.stopped?`Detenido en ${time(result.duration)} de ${time(run.duration)}`:`${time(result.duration)} calculados`)+` en ${lasted(this.spent)}`+(changed?' · con los valores de antes de tus cambios':'');
+   const changed=[valuesOf(this.api.project())!==this.asked.values&&'los valores',JSON.stringify(this.actions)!==this.asked.actions&&'las acciones'].filter(Boolean).join(' y '),note=(result.stopped?`Detenido en ${time(result.duration)} de ${time(run.duration)}`:`${time(result.duration)} calculados`)+` en ${lasted(this.spent)}`+(changed?` · con ${changed} de antes de tus cambios`:'');
    this.said={text:note,seen:true};this.api.show(result,{note,run,project});this.sync();return result;
-  },error=>{over();this.said={text:error.message,error:!error.dropped};this.sync();this.api.failed(error);throw error;});
+  },error=>{over();if(this.job)throw error;this.said={text:error.message,error:!error.dropped};this.sync();this.api.failed(error);throw error;});
  }
  /** Leaves it where it is, with what there is up to there. */
- stop(){if(!this.running)return;const {topology:rest}=this.partial();this.job.stop({topology:rest});}
- partial(){const {index,...top}=topology(this.job.project,{automaticReference:this.asked.reference});return {topology:top};}
- cancel(){this.job?.drop();}
+ stop(){this.job?.stop();}
+ cancel(){if(!this.running)return;const {job}=this;this.job=null;this.heard=null;this.api.progress(null);job.drop();}
  status(){return this.running?{progress:Number((this.heard?.progress||0).toFixed(3)),...(this.heard?{time:Number(this.heard.time.toPrecision(4)),of:this.heard.duration,...(this.heard.left!==null?{remaining:remainingText(this.heard.left)}:{})}:{})}:null;}
 }
 const lasted=ms=>{const s=Math.max(1,Math.round(ms/1000));return s<60?`${s} s`:`${Math.floor(s/60)} min${s%60?` ${s%60} s`:''}`;};
