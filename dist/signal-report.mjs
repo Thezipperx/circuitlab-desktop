@@ -88,9 +88,9 @@ export function report(project,result,{signals,refs,points,from,to}={}){
  // Two rows may share their instant at an edge: for the measures, only the last one counts.
  const times=[],pick=[];window.forEach((r,i)=>{if(i&&!(r.time>times.at(-1))){pick[pick.length-1]=r;return;}times.push(r.time);pick.push(r);});
  // Between two samples there is only the straight line that joins them.
- const whole=few?rows.map(r=>r.time):null,cut=read=>{const all=rows.map(read);return [start,Math.min(stop,end)].map(t=>between(whole,all,t));},of=read=>few?cut(read):pick.map(read);if(few)times.splice(0,times.length,start,Math.min(stop,end));
+ const whole=few?rows.map(r=>r.time):null,limit=Math.min(stop,end),inner=few?pick.filter(r=>r.time>start&&r.time<limit):[],cut=read=>{const all=rows.map(read),[a,b]=[start,limit].map(t=>between(whole,all,t));return [a,...inner.map(read),b];},of=read=>few?cut(read):pick.map(read);if(few)times.splice(0,times.length,start,...inner.map(r=>r.time),limit);
  const out={mode:result.mode,...(dc?{}:{duration:tidy(end),samples:rows.length,...(from!==undefined||to!==undefined?{from:tidy(times[0]),to:tidy(times.at(-1))}:{})})};
- if(few)out.note=`Entre from y to ${window.length?'hay una sola muestra':'no hay ninguna muestra'}: los valores salen de unir las vecinas con una recta. Con más steps, o con una duration más corta, ese tramo se ve mejor.`;
+ if(few)out.note=`Entre from y to ${window.length?'hay una sola muestra':'no hay ninguna muestra'}: los valores salen de ${window.length?'unirla con':'unir'} las vecinas${window.length?' por rectas':' con una recta'}. Con más steps, o con una duration más corta, ese tramo se ve mejor.`;
  out.signals=signals.map(s=>{const values=of(r=>valueAt(s,r));if(dc)return {name:s.name,unit:s.unit,value:tidy(values[0])};return {name:s.name,unit:s.unit,...measures(times,values),...(points?sample(times,values,points):{})};});
  if(points&&!dc){
   out.time=Array.from({length:points},(_,k)=>tidy(times[0]+(times.at(-1)-times[0])*k/(points-1)));
@@ -100,8 +100,8 @@ export function report(project,result,{signals,refs,points,from,to}={}){
  if(refs)for(const ref of refs)if(!all.some(c=>c.ref===ref))throw Error(`No hay ninguna parte ${ref} que medir.`);
  if(chosen.length)out.parts=chosen.map(c=>{
   // Its values are those of the end of the stretch, as the ones of the signals.
-  const read=key=>of(r=>readingAt(r,c.id)?.[key]??0),q=few?Object.fromEntries(['voltage','current','power'].map(k=>[k,read(k)[1]])):(dc?last.readings[c.id]:readingAt(pick.at(-1),c.id))||{},base={ref:c.ref,voltage:tidy(q.voltage??0),current:tidy(q.current??0),power:tidy(q.power??0)};if(dc)return base;
-  if(few){const [a,b]=['voltage','current'].map(k=>Math.max(...read(k).map(Math.abs))),p=read('power');return {...base,peakVoltage:tidy(a),peakCurrent:tidy(b),meanPower:tidy((p[0]+p[1])/2)};}
+  const read=key=>of(r=>readingAt(r,c.id)?.[key]??0),q=few?Object.fromEntries(['voltage','current','power'].map(k=>[k,read(k).at(-1)])):(dc?last.readings[c.id]:readingAt(pick.at(-1),c.id))||{},base={ref:c.ref,voltage:tidy(q.voltage??0),current:tidy(q.current??0),power:tidy(q.power??0)};if(dc)return base;
+  if(few){const [a,b]=['voltage','current'].map(k=>Math.max(...read(k).map(Math.abs))),p=read('power');return {...base,peakVoltage:tidy(a),peakCurrent:tidy(b),meanPower:tidy(p.reduce((sum,v,i)=>i?sum+(v+p[i-1])/2*(times[i]-times[i-1]):0,0)/(times.at(-1)-times[0]))};}
   // The last instant says little of what alternates: how far it went, and what it spends on average.
   let volts=0,amps=0,area=0,before=null,when=0;const spent=[pick[0],pick.at(-1)].map(r=>readingAt(r,c.id)?.energy);for(const r of pick){const e=readingAt(r,c.id);if(!e)continue;volts=Math.max(volts,Math.abs(e.voltage||0));amps=Math.max(amps,Math.abs(e.current||0));const p=e.power||0;if(before!==null)area+=(before+p)/2*(r.time-when);before=p;when=r.time;}
   // What is left of a sine at its zero is not a reading.

@@ -184,6 +184,14 @@ function setupOf(project,automaticReference,kept){
  const setup={automaticReference,whole,top,expand,active,cs,vs,size,limits:cs.map(ratingsOf),stateKey:JSON.stringify({cp:top.cp,types:cs.map(c=>c.type),size}),wires:kept?wireGraph(project):undefined,moments:kept?new Map():null};
  if(kept)setups.set(project,setup);return setup;
 }
+/** What the wires of a circuit stood in the samples of a capture, and what there is to say of those that carried too much. */
+export function cableReport(project,rows,readings,graph){
+ const cables=rows.length&&project.wires.some(w=>w.cable)?cableEffects(project,rows,rows.filter(r=>!r.synthetic)):new Map(),overloads=[...cables].filter(([,e])=>e.rms>e.limit).map(([id,{rms,limit}])=>({id,rms,limit}));
+ // Ampacity is checked only for wires with a declared limit.
+ const flows=wireCurrents(project,readings,graph),wireEffects=Object.fromEntries(project.wires.map(w=>cables.has(w.id)?[w.id,{...cables.get(w.id),cable:true,overloaded:cables.get(w.id).rms>cables.get(w.id).limit}]:[w.id,{current:flows[w.id],limit:w.maxCurrent||null,overloaded:!!w.maxCurrent&&flows[w.id]!==null&&flows[w.id]>w.maxCurrent}]));
+ return {wireEffects,overloads,warnings:overloads.map(o=>overloadText(project,o))};
+}
+export const overloadText=(project,{id,rms,limit},when='')=>`Cable ${project.wires.findIndex(w=>w.id===id)+1}${when}: ${format(Number(rms.toPrecision(3)),'A')} eficaces superan los ${format(Number(limit.toPrecision(2)),'A')} que admite su sección.`;
 export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=null,faults=true,automaticReference=true,captureEvents=false,compactCapture=false,resolutionWarning=null,integration='gear2',semiconductors='ideal',initialConditions='zero',temperature=27,initialGuess=null,linearize=false,own=[],timestep='fixed',accuracy='normal',heating=false,typical=false,cables:wiring='drawn',packed=false,kept=false,onProgress=null,long=false,jumped=false,pieceSteps=0,onPiece=null}={}){
  project=withFidelity(project,{typical,cables:wiring},kept);if(!Object.hasOwn(ACCURACY,accuracy))throw Error('Precisión desconocida');const finer=ACCURACY[accuracy];
  if(!['fixed','adaptive'].includes(timestep))throw Error('Paso temporal desconocido');if(!Number.isFinite(temperature)||temperature<-55||temperature>175)throw Error('Usá una temperatura entre −55 y 175 °C.');if(!['gear2','trapezoidal','euler'].includes(integration))throw Error('Método de integración desconocido');if(!['ideal','physical'].includes(semiconductors))throw Error('Nivel de semiconductores desconocido');if(!['zero','op'].includes(initialConditions))throw Error('Condición inicial desconocida');if(!['dc','transient'].includes(mode))throw Error('Análisis desconocido');if(!Number.isFinite(duration)||duration<=0||duration>(long?LONGEST:10))throw Error(`La duración debe estar entre 0 y ${long?LONGEST:10} segundos.`);if(!Number.isInteger(steps)||steps<2||steps>maximumCaptureSteps)throw Error('Usá entre 2 y 64 000 muestras de captura.');
@@ -487,33 +495,36 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  // A long capture is handed over in pieces while it is calculated, each one with what is needed to go on from its end.
  // The calculation does not notice. The pieces and the state are to be copied before returning.
  const cabled=project.wires.some(w=>w.cable),handed=[];
- const handPiece=done=>{const piece=recorder.finish();for(const name of ['pins','pinNodes','lone'])piece[name]=piece[name].slice();if(cabled)handed.push(structuredClone(piece));onPiece({series:piece,state:stateAt(done,fullReadings()),unevents:captureLimited,unedged:edges>edgeLimit});recorder.clear();};
+ // What there is to say of the capture up to here, besides its cables.
+ const notices=()=>{
+  const said=[...warnings];
+  if(captureLimited&&!long)said.push('Captura de eventos limitada a '+eventCaptureLimit+' flancos: reducí la base de tiempo para inspeccionar todos los pulsos.');
+  const loose=[...floatingNodes].filter(n=>!unusedSide(n));if(loose.length)said.push('Nodo flotante (sin camino de continua a la referencia): '+loose.map(n=>terminalNames(n).join(', ')).join(' · ')+'. Se fijó con una conductancia de 1 pS.');
+  const foreign=cs.filter(c=>c.type==='kicadpart'&&!c.inert).map(c=>c.ref);if(foreign.length)said.push('Sin modelo de simulación, quedan abiertas: '+foreign.slice(0,12).join(', ')+(foreign.length>12?' y '+(foreign.length-12)+' más':'')+'.');
+  if(top.reference.automatic)said.push('Referencia automática: '+(top.reference.net||top.reference.component+' · terminal '+top.reference.terminal)+' = 0 V (sin conexión a tierra física).');
+  if(!physical&&cs.some(c=>['npn','pnp','nmos','pmos'].includes(c.type)))said.push('Transistores en nivel ideal: las protecciones usan límites genéricos editables.');
+  for(const c of outside)if(!noises.includes(c))said.push(`${c.ref}: ${format(c.frequency,'Hz')} es demasiado rápido para una captura de ${format(duration,'s')}, así que ese ruido no se calculó. Reducí la duración.`);
+  if(noises.length&&!entry.nodes.length&&!entry.cables.size)said.push(noises.map(c=>c.ref).join(', ')+': el ruido no llega a ningún nodo.');
+  // Heat that brings more current, and with it more heat, has no end that silicon stands.
+  const lost=flat.hot.filter(h=>temperature+h.rise>=250).map(h=>h.part.c.ref);if(lost.length)said.push(`${lost.join(', ')}: el calor aumenta la corriente y la corriente, el calor, hasta pasar los 250 °C. Una pieza real se quema.`);
+  return said;
+ };
+ const handPiece=done=>{const piece=recorder.finish();for(const name of ['pins','pinNodes','lone'])piece[name]=piece[name].slice();if(cabled)handed.push(structuredClone(piece));onPiece({series:piece,state:stateAt(done,fullReadings()),warnings:notices(),unevents:captureLimited,unedged:edges>edgeLimit});recorder.clear();};
  if(mode==='dc'){settleHeat(0);sampled(true);}
  else{
   if(!resume&&initialConditions==='op'){settleHeat(startTime);sampled(true);restartIntegration=true;}
   else{const readings=resume?initialState.readings:Object.fromEntries(cs.map(c=>[c.id,{voltage:0,current:0,power:0,node:0}]));if(recorder)recorder.addReadings(startTime,resume?0:SYNTHETIC,previous,readings);else series.push({time:startTime,...(!resume?{synthetic:true}:{}),nodes:expand(previous),readings});}
   for(let i=1;i<=steps;i++){if(protocolMode)runProtocolTo(sampleTime(i));else advance(sampleTime(i));sampled(!compactCapture||i===steps);if(onPiece&&i<steps&&i%pieceSteps===0)handPiece(i);onProgress?.(i/steps,i*duration/steps,duration);}
  }
- if(captureLimited&&!long)warnings.push('Captura de eventos limitada a '+eventCaptureLimit+' flancos: reducí la base de tiempo para inspeccionar todos los pulsos.');
- const loose=[...floatingNodes].filter(n=>!unusedSide(n));if(loose.length)warnings.push('Nodo flotante (sin camino de continua a la referencia): '+loose.map(n=>terminalNames(n).join(', ')).join(' · ')+'. Se fijó con una conductancia de 1 pS.');
- const foreign=cs.filter(c=>c.type==='kicadpart'&&!c.inert).map(c=>c.ref);if(foreign.length)warnings.push('Sin modelo de simulación, quedan abiertas: '+foreign.slice(0,12).join(', ')+(foreign.length>12?' y '+(foreign.length-12)+' más':'')+'.');
- if(top.reference.automatic)warnings.push('Referencia automática: '+(top.reference.net||top.reference.component+' · terminal '+top.reference.terminal)+' = 0 V (sin conexión a tierra física).');
- if(!physical&&cs.some(c=>['npn','pnp','nmos','pmos'].includes(c.type)))warnings.push('Transistores en nivel ideal: las protecciones usan límites genéricos editables.');
- for(const c of outside)if(!noises.includes(c))warnings.push(`${c.ref}: ${format(c.frequency,'Hz')} es demasiado rápido para una captura de ${format(duration,'s')}, así que ese ruido no se calculó. Reducí la duración.`);
- if(noises.length&&!entry.nodes.length&&!entry.cables.size)warnings.push(noises.map(c=>c.ref).join(', ')+': el ruido no llega a ningún nodo.');
- // Heat that brings more current, and with it more heat, has no end that silicon stands.
- const lost=flat.hot.filter(h=>temperature+h.rise>=250).map(h=>h.part.c.ref);if(lost.length)warnings.push(`${lost.join(', ')}: el calor aumenta la corriente y la corriente, el calor, hasta pasar los 250 °C. Una pieza real se quema.`);
- const captured=recorder?recorder.finish():series,passed=cabled?recorder?[...handed.flatMap(rowsOf),...rowsOf(captured)]:series:[],readings=recorder?fullReadings():series.at(-1).readings,cables=passed.length?cableEffects(project,passed,passed.filter(r=>!r.synthetic)):new Map();for(const [id,e]of cables)if(e.rms>e.limit)warnings.push(`Cable ${project.wires.findIndex(w=>w.id===id)+1}: ${format(Number(e.rms.toPrecision(3)),'A')} eficaces superan los ${format(Number(e.limit.toPrecision(2)),'A')} que admite su sección.`);
- // Ampacity is checked only for wires with a declared limit.
- const wireReadings=wireCurrents(project,readings,wires),wireEffects=Object.fromEntries(project.wires.map(w=>cables.has(w.id)?[w.id,{...cables.get(w.id),cable:true,overloaded:cables.get(w.id).rms>cables.get(w.id).limit}]:[w.id,{current:wireReadings[w.id],limit:w.maxCurrent||null,overloaded:!!w.maxCurrent&&wireReadings[w.id]!==null&&wireReadings[w.id]>w.maxCurrent}]));
+ const captured=recorder?recorder.finish():series,passed=cabled?recorder?[...handed.flatMap(rowsOf),...rowsOf(captured)]:series:[],readings=recorder?fullReadings():series.at(-1).readings,{wireEffects,overloads,warnings:hot}=cableReport(project,passed,readings,wires);
  // What another capture needs to go on from here.
  const ending=stateAt(steps,readings);
  if(cycled)for(const c of boards){const cpu=processorAt(c,devices[c.id],sampleTime(steps)),{meta}=readings[c.id];if(cpu&&meta)meta.cpu=cpu;}
  const solution=Array.from(previous.subarray(0,size)),matrix=linearize?linear.matrix().map(row=>Array.from(row)):null;
  // The small-signal current of a part: the row of its first node, or of the second when that one is the reference.
  const rows=linearize?Object.fromEntries(own.map(id=>{const part=partById.get(id),[a=-1,b=-1]=part?.ns||[],node=a>=0?a:b;return [id,part&&node>=0?{node,sign:a>=0?1:-1,row:flat.alone(part,previous)[node]}:null];})):null;
- return {series:captured,readings,wireEffects,topology:whole,warnings,mode,duration,steps,startTime,integration,semiconductors,solverStats:{factorizations:linear.factorizations,reuses:linear.reuses,substeps},...(floatingNodes.size?{floatingNodes:[...floatingNodes]}:{}),...(linearize?{linearization:{matrix,...(own.length?{own:rows}:{}),size,nodes:N,cp:top.cp,solution:solution.slice(),sources:vs.map(c=>c.id),physical,temperature,shunt:gshunt}}:{}),...(compactCapture?{historyPointLimit:Math.max(2000,Math.min(96000,Math.floor(450000/Math.max(1,cs.length,N))))}:{}),...(resolutionWarning?{resolutionWarning}:{}),...(protocolMode?{protocol:{internalSteps:protocolSteps,capturedEvents,captureLimited,limit:protocolLimit,reactiveStep:protocolReactive?50e-9:null}}:{}),
-  state:ending,...(long?{unevents:captureLimited,unedged:edges>edgeLimit}:{})};
+ return {series:captured,readings,wireEffects,topology:whole,warnings:[...notices(),...hot],mode,duration,steps,startTime,integration,semiconductors,solverStats:{factorizations:linear.factorizations,reuses:linear.reuses,substeps},...(floatingNodes.size?{floatingNodes:[...floatingNodes]}:{}),...(linearize?{linearization:{matrix,...(own.length?{own:rows}:{}),size,nodes:N,cp:top.cp,solution:solution.slice(),sources:vs.map(c=>c.id),physical,temperature,shunt:gshunt}}:{}),...(compactCapture?{historyPointLimit:Math.max(2000,Math.min(96000,Math.floor(450000/Math.max(1,cs.length,N))))}:{}),...(resolutionWarning?{resolutionWarning}:{}),...(protocolMode?{protocol:{internalSteps:protocolSteps,capturedEvents,captureLimited,limit:protocolLimit,reactiveStep:protocolReactive?50e-9:null}}:{}),
+  state:ending,...(long?{notices:notices(),overloads,unevents:captureLimited,unedged:edges>edgeLimit}:{})};
 }
 export function checkCircuit(p){
  const issues=[];if(!p.components.length)return [{level:'error',message:'El esquema está vacío.'}];if(!p.components.some(c=>c.type==='ground'))issues.push({level:'warning',message:'Sin GND: se usará una referencia matemática automática de 0 V.'});
