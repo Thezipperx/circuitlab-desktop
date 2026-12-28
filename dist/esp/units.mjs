@@ -22,9 +22,9 @@ export class EspUnits{
  each(s,name,key,run){const list=s[name],now=this.now;for(let n=0;n<list.length;n++)if(list[n]&&list[n][key]<=now){run(list[n],n);return;}}
  /** Changes one of a list without touching the others, which another state may be using. */
  set(s,name,n,value){const list=s[name].slice();list[n]=value;s[name]=list;return value;}
- start(s,{eeprom={},watch=null,cause=1}={}){
+ start(s,{eeprom={},watch=null,ext=null,cause=1}={}){
   const {chip}=this,g=new Uint8Array(chip.count);for(const n of chip.up)g[n]=UP|IN;for(const n of chip.down)g[n]=DOWN|IN;
-  Object.assign(s,{ee:eeprom,watch:watch||this.ports.map(()=>255),ext:new Uint8Array(this.ports.length),heard:new Uint8Array(this.ports.length),compares:false,above:0,need:null,edge:null,notes:null,text:'',typed:null,typedAt:0,g,from:new Int16Array(chip.count).fill(-1),wave:new Uint8Array(chip.count),sig:new Float64Array(chip.count+2),levels:new Uint8Array(chip.count),
+  Object.assign(s,{ee:eeprom,watch:watch||this.ports.map(()=>255),ext:ext||new Uint8Array(this.ports.length),heard:new Uint8Array(this.ports.length),compares:false,above:0,need:null,edge:null,notes:null,text:'',typed:null,typedAt:0,g,from:new Int16Array(chip.count).fill(-1),wave:new Uint8Array(chip.count),sig:new Float64Array(chip.count+2),levels:new Uint8Array(chip.count),
    ledc:{timers:[],channels:[]},ledcDue:Infinity,uarts:[],i2c:[],spi:[],waves:[],timers:[],listens:{},dac:[null,null],cause,events:[],time0:0,cycle0:0,tick:1/CLOCK});
   // The console is the first serial port, at 115200 since the chip starts.
   this.openUart(s,0,{baud:115200});for(let n=0;n<chip.count;n++)this.refresh(s,n);this.schedule(s);
@@ -76,11 +76,11 @@ export class EspUnits{
  }
 
  // ---- PWM ----
- /** What a channel gives at a cycle, and when it changes: each period starts high and goes down after its duty. */
+ /** What a channel gives at a cycle, and when it changes: high from its point of the period on, for as long as its duty says, even past the end of it. */
  pwmAt(s,c,cycle){
-  const t=s.ledc.timers[c.timer];if(!t||!c.on)return [c.idle??0,Infinity];if(t.paused!==undefined)cycle=t.paused;const period=CLOCK/t.frequency,most=2**t.bits,k=Math.floor((cycle-t.from)/period+1e-9),duty=this.dutyAt(s,c,t.from+k*period)/most,start=t.from+k*period+c.hpoint/most*period,fall=start+duty*period,after=cycle+1e-6;
-  const level=duty<=0?0:duty>=1?1:cycle+1e-6>=start&&cycle+1e-6<fall?1:0;if(t.paused!==undefined)return [level,Infinity];
-  let next=t.from+(k+1)*period;for(const e of duty>0&&duty<1?[start,fall]:[])if(e>after&&e<next)next=e;return [level,duty<=0||duty>=1?c.fade||c.wait?next:Infinity:next];
+  const t=s.ledc.timers[c.timer];if(!t||!c.on)return [c.idle??0,Infinity];if(t.paused!==undefined)cycle=t.paused;const period=CLOCK/t.frequency,most=2**t.bits,k=Math.floor((cycle-t.from)/period+1e-9),duty=this.dutyAt(s,c,t.from+k*period)/most,start=t.from+k*period+c.hpoint/most*period,fall=start+duty*period,after=cycle+1e-6,early=k>0?fall-period:-Infinity;
+  const level=duty<=0?0:duty>=1?1:cycle+1e-6>=start&&cycle+1e-6<fall||cycle+1e-6<early?1:0;if(t.paused!==undefined)return [level,Infinity];
+  let next=t.from+(k+1)*period;for(const e of duty>0&&duty<1?[start,fall,early]:[])if(e>after&&e<next)next=e;return [level,duty<=0||duty>=1?c.fade||c.wait?next:Infinity:next];
  }
  // A new duty counts from the next period on, and a fade changes it little by little.
  dutyAt(s,c,cycle){if(c.fade){const {from,to,start,time}=c.fade,f=Math.min(1,Math.max(0,(cycle-start)/time));return Math.round(from+(to-from)*f);}return c.wait&&cycle>=c.wait.at-1e-6?c.wait.duty:c.duty;}
@@ -144,7 +144,9 @@ export class EspUnits{
  // ---- SPI, as master ----
  startSpi(s,n,q){
   // Without anything on its wires, the whole transfer is only the time that it takes.
-  const quiet=![q.sclk,q.mosi,q.miso].some(p=>this.seen(s,p));this.set(s,'spi',n,{...q,step:quiet?2*q.bits:0,byte:0,out:new Uint8Array(Math.ceil(q.bits/8)),due:s.cycle+q.half*(quiet?2*q.bits+1:1)});if(q.cs>=0)this.configure(s,q.cs,q.csHigh?LEVEL:0,q.csHigh?0:LEVEL);if(!(q.mode&1))this.bitOut(s,q,0);this.schedule(s);}
+  const quiet=![q.sclk,q.mosi,q.miso].some(p=>this.seen(s,p));this.set(s,'spi',n,{...q,step:quiet?2*q.bits:0,byte:0,out:new Uint8Array(Math.ceil(q.bits/8)),due:s.cycle+q.half*(quiet?2*q.bits+1:1)});
+  // The clock rests where this device wants it before it is chosen.
+  if(q.sclk>=0)this.drive(s,q.sclk,q.mode>>1&1);if(q.cs>=0)this.configure(s,q.cs,q.csHigh?LEVEL:0,q.csHigh?0:LEVEL);if(!(q.mode&1))this.bitOut(s,q,0);this.schedule(s);}
  bitOut(s,q,k){if(q.mosi<0||k>=q.bits)return;const byte=q.data[k>>3]??0;this.drive(s,q.mosi,q.low?byte>>(k&7)&1:byte>>7-(k&7)&1);}
  spi(s,q,n){
   const now=this.now,k=q.step>>1,first=q.step%2===0,late=q.mode&1,idle=q.mode>>1&1;if(q.step>=2*q.bits){if(q.cs>=0&&!q.keep)this.configure(s,q.cs,q.csHigh?0:LEVEL,q.csHigh?LEVEL:0);this.set(s,'spi',n,{...q,due:Infinity,done:true});s.events=[...s.events,{kind:'spi',port:n}];return;}

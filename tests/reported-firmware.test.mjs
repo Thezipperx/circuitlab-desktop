@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {compileProgram} from '../dist/firmware-languages.mjs';
 import {advanceChip,serialAt} from '../dist/chip-runner.mjs';
+import {simulate} from '../dist/engine.mjs';
+import {buildProject} from '../dist/circuit-builder.mjs';
 import {assemblePio} from '../dist/pico/pioasm.mjs';
 
 // Each one is the program of an issue, with what a real board prints. They run without a circuit: every pin that is read is at 3.3 V.
@@ -228,3 +230,248 @@ test('Issue 270: en el PIO se puede saltar a una etiqueta que empieza con pin',(
  assert.deepEqual(code('a:\n jmp pin a\n jmp pin, a\n jmp x-- a\n jmp !osre a\n'),[0xc0,0xc0,0x40,0xe0]);
 });
 test('Issue 271: las constantes públicas de antes del programa de PIO llegan a C',()=>pico('#include "test.pio.h"\nint main(void){printf("T1=%d\\n",T1);return 0;}','T1=2',{libraries:[{name:'test.pio',source:'.define public T1 2\n.program blink\n    set pins, 1 [T1]\n'}]}));
+
+// The compiler of C is the same one for every chip.
+test('Issue 261: los campos de 32 bits sin alinear se cambian en su lugar',()=>assert.equal(print('pico',`
+#include <stdio.h>
+#include <stdint.h>
+struct __attribute__((packed)) P { uint8_t tag; int32_t val; };
+int main(void) {
+  struct P p = { 0xAA, 100 };
+  p.val++;
+  int ok = (p.val == 101);
+  printf("tag=0x%02x val=%d ok=%d\\n", p.tag, (int)p.val, ok);
+  return 0;
+}`),'tag=0xaa val=101 ok=1'));
+
+test('Issue 262: x++ y x-- en un campo de bits devuelven el valor anterior',()=>assert.equal(print('pico',`
+#include <stdio.h>
+int main(void) {
+  struct { unsigned int x : 3; } s = { 7 };
+  unsigned int a = s.x++;
+  unsigned int b = s.x--;
+  printf("a=%u b=%u\\n", a, b);
+  return 0;
+}`),'a=7 b=0'));
+
+test('Issue 263: ++ y -- en un bool dan 0 o 1',()=>assert.equal(print('pico',`
+#include <stdio.h>
+#include <stdbool.h>
+int main(void) {
+  bool b = true;
+  b++;
+  bool c = false;
+  c--;
+  printf("b=%d eq=%d c=%d\\n", (int)b, (int)(b == true), (int)c);
+  return 0;
+}`),'b=1 eq=1 c=1'));
+
+test('Issue 264: lo que no se inicializa después de una estructura queda en cero',()=>assert.equal(print('pico',`
+#include <stdio.h>
+struct Inner { int a; };
+struct Outer { struct Inner in; int b; };
+int main(void) {
+  struct Inner x = { 42 };
+  int sentinel = 0x12345678;
+  struct Outer o = { x };
+  struct Inner arr[3] = { x };
+  printf("o.b=0x%x arr1=0x%x s=0x%x\\n", o.b, arr[1].a, sentinel);
+  return 0;
+}`),'o.b=0x0 arr1=0x0 s=0x12345678'));
+
+test('Issue 265: vale el último valor que se le da a un lugar',()=>assert.equal(print('pico',`
+#include <stdio.h>
+void test(int x) {
+  int a[2] = { [0] = 5, [0] = 0 };
+  int b[2] = { [0] = x, [0] = 5 };
+  printf("a0=%d b0=%d\\n", a[0], b[0]);
+}
+int main(void) { test(99); return 0; }`),'a0=0 b0=5'));
+
+test('Issue 266: un arreglo extern se puede usar antes de definirlo',()=>assert.equal(print('pico',`
+#include <stdio.h>
+extern const int table[];
+int first(void) { return table[0]; }
+const int table[] = { 123, 456 };
+int main(void) { printf("%d\\n", first()); return 0; }`),'123'));
+
+test('Issue 267: un puntero puede llamar a una función de la biblioteca',()=>assert.equal(print('pico',`
+#include <stdio.h>
+#include <math.h>
+int main(void) {
+  double (*fn)(double) = sin;
+  double y = fn(0.0);
+  printf("%.2f\\n", y);
+  return 0;
+}`),'0.00'));
+
+test('Issues 262, 265, 266 y 267: también en sus casos vecinos',()=>{
+ assert.equal(print('pico',`#include <stdio.h>
+#include <stdbool.h>
+struct S{int i:3;bool b:1;unsigned long long w:40;};struct P{int a,b;};struct T{struct P p;int c;};
+int main(void){struct S s={-4,true,0};int a=s.i--;int b=s.i;bool c=s.b++;bool d=s.b--;bool e=s.b;unsigned long long w=s.w--;printf("%d %d %d %d %d %llu %llx\\n",a,b,c,d,e,w,(unsigned long long)s.w);
+ struct P x={1,2};struct T t={.p=x,.p.b=5,.c=7};char h[6]={"abc"};int z=9;int q[3]={[0 ... 2]=z,[1]=0};printf("%d %d %d %s %d %d %d\\n",t.p.a,t.p.b,t.c,h,q[0],q[1],q[2]);return 0;}`),'-4 3 1 1 0 0 ffffffffff\n1 5 7 abc 9 0 9');
+ assert.equal(print('pico',`#include <stdio.h>
+extern const char font[];typedef struct{const char*data;int n;}Font;static const Font f={font+1,2};extern int more[];int get(int i){return more[i];}int*at(void){return &more[1];}
+const char font[]="xyz";int more[]={4,5,6};int main(void){printf("%s %d %d %d\\n",f.data,get(2),*at(),(int)(at()-more));return 0;}`),'yz 6 5 1');
+ assert.equal(print('pico',`#include <stdio.h>
+#include <math.h>
+#include <string.h>
+static double(*const t[])(double)={sqrt,fabs};int main(void){int(*say)(const char*,...)=printf;size_t(*len)(const char*)=strlen;say("%.1f %.1f %d %s\\n",t[0](9),t[1](-2),(int)len("hola"),"fin");say("solo\\n");return 0;}`),'3.0 2.0 4 fin\nsolo');
+});
+test('Issue 268: una precisión negativa en printf es como no ponerla',()=>assert.equal(print('pico','#include <stdio.h>\nint main(void){printf("%.*s|%.*f|%.*d\\n",-1,"hello",-1,3.14,-1,0);return 0;}'),'hello|3.140000|0'));
+
+// These need a circuit around the chip: `parts` goes with the board, and what comes back is the voltage of each named node in time.
+const board=(type,firmware,pins,parts,nodes,{duration,steps=500,supply=/^esp32/.test(type)?['3V3',3.3]:[type==='attiny85'?'VCC':'5V',5]})=>{
+ const {project}=buildProject({name:'x',parts:[{type:'dc',ref:'V1',value:supply[1],pins:['V','GND']},{type,ref:'U1',pins:{[supply[0]]:'V',GND:'GND',...pins}},...parts,...nodes.map((n,i)=>({type:'resistor',ref:'RL'+i,value:10000,pins:[n,'GND']}))]}),u=project.components.find(c=>c.ref==='U1');Object.assign(u,{language:'c',firmware});
+ const r=simulate(project,{mode:'transient',duration,steps,semiconductors:'physical',integration:'gear2',timestep:'adaptive',initialConditions:'zero',captureEvents:true}),id=n=>project.components.find(c=>c.ref==='RL'+n).id;
+ return {r,text:(r.readings[u.id].meta.serialOutput||'').replace(/\r/g,'').trim(),of:n=>r.series.map(f=>[f.time,f.readings[id(n)].voltage])};
+};
+/** The part of the time that a node is high, from an instant on. */
+const share=(points,from)=>{let on=0,all=0;for(let i=1;i<points.length;i++){const [t,v]=points[i],dt=t-points[i-1][0];if(points[i-1][0]<from)continue;all+=dt;if((v+points[i-1][1])/2>1.2)on+=dt;}return on/all;};
+const last=points=>points.at(-1)[1],near=(a,b,by)=>assert.ok(Math.abs(a-b)<=by,`${a} en vez de ${b}`);
+
+test('Issue 234: un pulso del LEDC que pasa el fin del período sigue en el siguiente',()=>{const c=`
+#include "driver/ledc.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+void app_main(void) {
+  ledc_timer_config_t tc = {
+    .speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_TIMER_8_BIT,
+    .timer_num = LEDC_TIMER_0, .freq_hz = 1000
+  };
+  ledc_timer_config(&tc);
+  ledc_channel_config_t cc = {
+    .gpio_num = 4, .speed_mode = LEDC_LOW_SPEED_MODE,
+    .channel = LEDC_CHANNEL_0, .timer_sel = LEDC_TIMER_0,
+    .duty = 128, .hpoint = 192
+  };
+  ledc_channel_config(&cc);
+  vTaskDelay(pdMS_TO_TICKS(10));
+}`;
+ near(share(board('esp32',c,{IO4:'P'},[],['P'],{duration:.005}).of(0),.002),.5,.01);
+});
+
+test('Issue 235: después de reiniciar, un pin que sigue en alto se lee en alto',()=>{const c=`
+#include <stdio.h>
+#include "driver/gpio.h"
+#include "esp_system.h"
+void app_main(void) {
+  int lvl = gpio_get_level(GPIO_NUM_4);
+  printf("lvl=%d\\n", lvl);
+  if (esp_reset_reason() != ESP_RST_SW) esp_restart();
+}`;
+ assert.equal(board('esp32',c,{IO4:'V'},[],['V'],{duration:.002,steps:100}).text.replace(/[^]*?lvl/,'lvl'),'lvl=1\nlvl=1');
+});
+
+test('Issue 236: los textos de los errores no ocupan memoria en cada llamada',()=>{const c=`
+#include <stdio.h>
+#include "esp_err.h"
+#include "esp_system.h"
+void app_main(void) {
+  uint32_t before = esp_get_free_heap_size();
+  for (int i = 0; i < 100; i++) (void)esp_err_to_name(ESP_OK);
+  uint32_t after = esp_get_free_heap_size();
+  printf("leaked=%lu\\n", (unsigned long)(before - after));
+}`;
+ assert.equal(print('esp32',c),'leaked=0');
+});
+
+test('Issue 237: I2C_NUM_AUTO toma el bus que está libre',()=>{const c=`
+#include <stdio.h>
+#include "driver/i2c_master.h"
+void app_main(void) {
+  i2c_master_bus_handle_t b0 = NULL, b1 = NULL;
+  i2c_master_bus_config_t c0 = { .i2c_port = I2C_NUM_AUTO, .sda_io_num = 21, .scl_io_num = 22 };
+  i2c_master_bus_config_t c1 = { .i2c_port = I2C_NUM_AUTO, .sda_io_num = 18, .scl_io_num = 19 };
+  esp_err_t e0 = i2c_new_master_bus(&c0, &b0);
+  esp_err_t e1 = i2c_new_master_bus(&c1, &b1);
+  printf("e0=%d e1=%d\\n", (int)e0, (int)e1);
+}`;
+ assert.equal(print('esp32',c),'e0=0 e1=0');
+ const busy=print('esp32',c.replace(/I2C_NUM_AUTO/g,'I2C_NUM_0'));assert.match(busy,/e0=0 e1=259/);assert.match(print('esp32',c.replace('printf(','i2c_master_bus_handle_t b2;printf("%d ",i2c_new_master_bus(&c0,&b2));printf(')),/^261 e0=0 e1=0/);
+});
+
+test('Issue 238: habilitar una alarma que ya pasó no la dispara',()=>{const c=`
+#include <stdio.h>
+#include "driver/timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+volatile int hits = 0;
+bool isr(void *arg) { hits++; return false; }
+void app_main(void) {
+  timer_config_t cfg = {
+    .divider = 80, .counter_dir = TIMER_COUNT_UP,
+    .counter_en = TIMER_START, .alarm_en = TIMER_ALARM_DIS,
+    .auto_reload = TIMER_AUTORELOAD_DIS
+  };
+  timer_init(TIMER_GROUP_0, TIMER_0, &cfg);
+  timer_set_counter_value(TIMER_GROUP_0, TIMER_0, 0);
+  timer_set_alarm_value(TIMER_GROUP_0, TIMER_0, 5000);
+  timer_isr_callback_add(TIMER_GROUP_0, TIMER_0, isr, NULL, 0);
+  vTaskDelay(pdMS_TO_TICKS(15));
+  int before = hits;
+  timer_set_alarm(TIMER_GROUP_0, TIMER_0, TIMER_ALARM_EN);
+  vTaskDelay(pdMS_TO_TICKS(5));
+  printf("before=%d after=%d\\n", before, hits);
+}`;
+ assert.equal(print('esp32',c,{time:.03}),'before=0 after=0');
+});
+
+test('Issue 239: cada dispositivo SPI empieza con el reloj en su reposo',()=>{const c=`
+#include "driver/spi_master.h"
+void app_main(void) {
+  spi_bus_config_t bus = { .mosi_io_num=23, .miso_io_num=19, .sclk_io_num=18, .quadwp_io_num=-1, .quadhd_io_num=-1 };
+  spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO);
+  spi_device_handle_t d0, d2;
+  spi_device_interface_config_t c0 = { .clock_speed_hz=100000, .mode=0, .spics_io_num=5, .queue_size=1 };
+  spi_device_interface_config_t c2 = { .clock_speed_hz=100000, .mode=2, .spics_io_num=17, .queue_size=1 };
+  spi_bus_add_device(SPI2_HOST, &c0, &d0);
+  spi_bus_add_device(SPI2_HOST, &c2, &d2);
+  uint8_t tx = 0xAA;
+  spi_transaction_t t = { .length=8, .tx_buffer=&tx };
+  spi_device_transmit(d0, &t);
+  spi_device_transmit(d2, &t);
+}`;
+ const {of}=board('esp32',c,{IO18:'K',IO17:'S'},[],['K','S'],{duration:5e-4}),k=of(0),s=of(1);let falls=0;for(let i=1;i<k.length;i++)if(s[i][1]<1.2&&k[i-1][1]>1.6&&k[i][1]<=1.6)falls++;assert.equal(falls,8);
+});
+
+test('Issue 240: el PWM de PB4 en el ATtiny85 arranca al escribir GTCCR al final',()=>{const c=`
+#include <avr/io.h>
+int main(void) {
+  DDRB |= (1 << PB4);
+  OCR1C = 255;
+  OCR1B = 128;
+  TCCR1 = (1 << CS10);
+  GTCCR = (1 << PWM1B) | (1 << COM1B1);
+  while (1);
+}`;
+ near(share(board('attiny85',c,{PB4:'P'},[],['P'],{duration:.002,steps:400}).of(0),.0005),.5,.02);
+});
+
+test('Issue 241: el ATtiny85 usa 2,56 V con y sin su capacitor',()=>{const c=`
+#include <avr/io.h>
+int main(void) {
+  DDRB |= (1 << PB1);
+  ADMUX = (1 << REFS2) | (1 << REFS1) | (1 << REFS0) | 1;
+  ADCSRA = (1 << ADEN) | (1 << ADSC) | 6;
+  while (ADCSRA & (1 << ADSC));
+  if (ADC > 900) PORTB |= (1 << PB1);
+  while (1);
+}`;
+ const go=code=>last(board('attiny85',code,{PB1:'P',PB2:'A'},[{type:'dc',ref:'V2',value:1.28,pins:['A','GND']}],['P'],{duration:.002,steps:100}).of(0));near(go(c),0,.05);near(go(c.replace('> 900','> 480 && ADC < 545')),5,.1);
+});
+
+test('Issue 273: el ATmega32U4 llega a sus canales ADC8 a ADC13',()=>{const c=`
+#include <avr/io.h>
+int main(void) {
+  DDRB |= (1 << PB5);
+  ADMUX = (1 << REFS0) | 0;
+  ADCSRB = (1 << MUX5); // bit 5 en ATmega32U4 → selecciona ADC8 (D4)
+  ADCSRA = (1 << ADEN) | (1 << ADSC) | 7;
+  while (ADCSRA & (1 << ADSC));
+  if (ADC > 400) PORTB |= (1 << PB5);
+  while (1);
+}`;
+ near(last(board('arduinomicro',c,{D4:'A',A5:'GND',D9:'P'},[{type:'dc',ref:'V2',value:2.5,pins:['A','GND']}],['P'],{duration:.002,steps:100}).of(0)),5,.1);
+});

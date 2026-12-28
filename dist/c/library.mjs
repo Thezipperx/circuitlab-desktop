@@ -160,7 +160,7 @@ export function formatted(vm,s,text,next){
   // The library of the AVR stops at what it does not know, and nothing else comes out.
   if(avr&&(w==='*'||p==='*'||length&&!/^[hl]/.test(length)||length==='ll'||!kind||!'diouxXcspfFeEgGS'.includes(kind))){vm.note(s,`printf: la biblioteca del AVR no admite «${all}», y ahí corta el texto.`);return out;}if(!kind)continue;
   if(!'diouxXcspfFeEgGnS'.includes(kind)){out+=kind.padStart(w==='*'?Number(next()):+w||0);continue;}
-  let left=flags.includes('-'),width=w==='*'?Number(next()):w?+w:0;if(width<0){left=true;width=-width;}const dot=/\./.test(all.slice(0,-1)),precision=dot?p==='*'?Number(next()):p?+p:0:null,v=next();
+  let left=flags.includes('-'),width=w==='*'?Number(next()):w?+w:0;if(width<0){left=true;width=-width;}const dot=/\./.test(all.slice(0,-1)),asked=dot?p==='*'?Number(next()):p?+p:0:null,precision=asked<0?null:asked,v=next();
   if(v===undefined){out+='?';vm.note(s,`printf: «${all}» no tiene su valor.`);continue;}
   const n=length==='ll'||length==='q'||length==='j'?64:length==='l'?32:wordBits,short=avr?n:length==='hh'?8:length==='h'?16:n,none=!avr&&precision===0,plus=flags.includes('+')?'+':flags.includes(' ')?' ':'';let sign='',body='';
   if('di'.includes(kind)){if(typeof v==='number'&&!Number.isInteger(v)){vm.note(s,`printf: «${all}» espera un entero y recibe un decimal.`);}if(typeof v==='number'&&n===16&&(v>65535||v<-32768))vm.note(s,`printf: «${all}» solo ve 16 bits: para un número de 32 usá %ld.`);const x=bits(v,short,true);sign=x<0n?'-':plus;body=x||!none?String(x<0n?-x:x):'';if(precision!==null)body=body.padStart(precision,'0');}

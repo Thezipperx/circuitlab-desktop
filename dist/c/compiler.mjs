@@ -14,7 +14,7 @@ const LOCAL=1,FIXED=2,STACK=0;
 export class Compiler{
  constructor(tokens,target){
   this.t=tokens;this.end={k:'end',v:'el final del programa',line:tokens.at(-1)?.line??1};this.p=0;this.target=target;this.types=new Types(target.types);
-  this.scopes=[new Map()];this.tags=[new Map()];this.functions=[];this.op=[];this.a=[];this.b=[];this.cost=[];this.lines=[];this.pool=[];this.natives=[];this.strings=new Map();this.writes=[];this.memory={};
+  this.scopes=[new Map()];this.tags=[new Map()];this.functions=[];this.op=[];this.a=[];this.b=[];this.cost=[];this.lines=[];this.pool=[];this.natives=[];this.strings=new Map();this.writes=[];this.late=[];this.memory={};
   for(const [name,at]of Object.entries(target.memory))this.memory[name]={from:at,at};
   this.fn=null;this.ready=null;this.narrow=false;this.breaks=[];this.continues=[];this.switches=[];this.warnings=[];this.spare=0;
  }
@@ -137,18 +137,18 @@ export class Compiler{
   if(e.type.k==='a'){const type=this.types.pointer(e.type.of);return e.op==='str'?this.num(this.text(e.v),type,e.at):{...this.address(e),type};}
   if(e.type.k==='fn')return e.op==='fn'?{op:'num',v:this.functionAt(e.fn),type:this.types.pointer(e.type),at:e.at,fn:e.fn}:{...this.address(e),type:this.types.pointer(e.type)};return e;
  }
- functionAt(f){f.used??=f.at;return this.target.functions.at+f.index*this.target.functions.step;}
+ functionAt(f){f.used??=f.at;f.pointed=true;return this.target.functions.at+f.index*this.target.functions.step;}
  /** The place of something, as a value. */
  address(e){
   switch(e.op){
-   case 'var':return e.sym.off!==undefined?{op:'lea',off:e.sym.off,type:this.types.pointer(e.type),at:e.at}:this.num(e.sym.at,this.types.pointer(e.type),e.at);
+   case 'var':return e.sym.off!==undefined?{op:'lea',off:e.sym.off,type:this.types.pointer(e.type),at:e.at}:e.sym.at===undefined?{op:'late',sym:e.sym,by:0,type:this.types.pointer(e.type),at:e.at}:this.num(e.sym.at,this.types.pointer(e.type),e.at);
    case '*':return {...e.of,type:this.types.pointer(e.type)};case 'str':return this.num(this.text(e.v),this.types.pointer(e.type),e.at);case 'lit':return {op:'made',of:e,type:this.types.pointer(e.type),at:e.at};
    case '.':{if(e.field.width!==undefined)fail('Un campo de bits no tiene dirección',e.at);return this.shift(this.address(e.of),e.field.off,this.types.pointer(e.type));}
    case 'fn':return this.decay(e);case 'call':case '?':case ',':case '=':if(e.type.k==='s')return {op:'as',of:e,type:this.types.pointer(e.type),at:e.at};
   }
   fail('Esto no tiene una dirección: hace falta una variable',e.at);
  }
- shift(e,by,type){if(!by)return {...e,type};if(e.op==='num')return {...e,v:e.v+by,type,fn:undefined};if(e.op==='lea')return {...e,off:e.off+by,type};if(e.op==='plus')return {...e,by:e.by+by,type};return {op:'plus',of:e,by,type,at:e.at};}
+ shift(e,by,type){if(!by)return {...e,type};if(e.op==='num')return {...e,v:e.v+by,type,fn:undefined};if(e.op==='lea')return {...e,off:e.off+by,type};if(e.op==='plus'||e.op==='late')return {...e,by:e.by+by,type};return {op:'plus',of:e,by,type,at:e.at};}
  stands(e){return ['var','*','.','str','lit'].includes(e.op);}
  cast(e,type,explicit=true){
   if(type.k==='v')return {op:'cast',of:e,type,at:e.at};e=this.decay(e);if(type.k==='s'||e.type.k==='s'){if(same(type,e.type))return e;fail(`No se puede convertir ${nameOf(e.type)} en ${nameOf(type)}`,e.at);}
@@ -234,7 +234,8 @@ export class Compiler{
  }
  call(e){
   const at=this.take(),args=[];if(!this.is(')'))do args.push(this.assignment());while(this.eat(','));this.expect(')',' al final de los argumentos');
-  e=this.decay(e);if(!isPointer(e.type)||e.type.to.k!=='fn')fail(`${this.said(e)} no es una función`,at);const f=e.type.to,name=e.fn?.name;
+  // A function that is only called does not need a place to point to.
+  const {fn}=e,pointed=fn?.pointed;e=this.decay(e);if(fn)fn.pointed=pointed;if(!isPointer(e.type)||e.type.to.k!=='fn')fail(`${this.said(e)} no es una función`,at);const f=e.type.to,name=e.fn?.name;
   if(args.length<f.params.length||args.length>f.params.length&&!f.more&&!f.old)fail(`${name||'La función'} lleva ${f.params.length} argumento${f.params.length===1?'':'s'}; hay ${args.length}`,at);
   const list=args.map((a,i)=>{a=this.decay(a);if(i<f.params.length)return this.cast(a,f.params[i],false);if(a.type.k==='f')return this.cast(a,this.types.double);return isInt(a.type)?this.cast(a,this.types.promote(a.type)):a;});
   if(e.fn){e.fn.used??=at;const special=this.target.inline?.(this,name,list,at);if(special)return special;}
@@ -307,7 +308,7 @@ export class Compiler{
  staticObject(type,where,at,given=null){
   const list=[],q=this.initial(type,list),place=given??this.allocate(q.size,this.types.align(q),where),kept=new Map();
   for(const i of list){
-   if(i.bytes){this.writes.push({where,at:place+i.off,bytes:i.bytes});continue;}const e=this.decay(i.e);if(e.op!=='num'){if(e.op==='*'&&e.of.op==='num'&&e.type.k==='s'){this.writes.push({where,at:place+i.off,from:e.of.v,size:e.type.size});continue;}fail('El valor inicial de una variable global tiene que ser constante',i.at);}
+   if(i.bytes){this.writes.push({where,at:place+i.off,bytes:i.bytes});continue;}const e=this.decay(i.e);if(e.op==='late'&&i.width===undefined&&i.type.size===this.types.sizes.pointer){const w={where,at:place+i.off,bytes:[]};this.writes.push(w);this.late.push(()=>{w.bytes=this.bytes(e.sym.at+e.by,i.type);});continue;}if(e.op!=='num'){if(e.op==='*'&&e.of.op==='num'&&e.type.k==='s'){this.writes.push({where,at:place+i.off,from:e.of.v,size:e.type.size});continue;}fail('El valor inicial de una variable global tiene que ser constante',i.at);}
    if(i.width!==undefined){for(let k=0,v=BigInt(e.v);k<i.width;k++,v>>=1n){const n=i.off*8+i.bit+k,at=n>>3;kept.set(at,(kept.get(at)??0)&~(1<<(n&7))|Number(v&1n)<<(n&7));this.writes.push({where,at:place+at,bytes:[kept.get(at)]});}continue;}
    this.writes.push({where,at:place+i.off,bytes:this.bytes(e.v,i.type)});
   }
@@ -357,11 +358,14 @@ export class Compiler{
  /** Fills a local variable with its first values. */
  start(off,type,list,at){
   this.line=at?.line;const whole=type.k==='a'||type.k==='s';if(!whole){const [i]=list;this.value(i.e);this.store({mode:LOCAL,at:off},type,false,type.volatile);return;}
-  if(list.length===1&&!list[0].bytes&&list[0].type.k==='s'&&list[0].off===0){this.emit(OP.LEA,off);this.value(list[0].e);this.emit(OP.COPY,type.size);return;}
+  if(list.length===1&&!list[0].bytes&&list[0].type.k==='s'&&list[0].type.size===type.size){this.emit(OP.LEA,off);this.value(list[0].e);this.emit(OP.COPY,type.size);return;}
+  // Only the last value that is given to a place counts.
+  const long=i=>i.bytes?.length??i.type.size,covers=(j,i)=>j.width!==undefined?i.width!==undefined&&i.off===j.off&&i.bit===j.bit&&i.width===j.width:j.off<=i.off&&j.off+long(j)>=i.off+long(i),meet=(i,j)=>i.off<j.off+long(j)&&j.off<i.off+long(i);
+  list=list.filter((i,k)=>!list.some((j,n)=>n>k&&covers(j,i)));
   // What is constant comes from one copy; the rest is written on top.
-  const fixed=list.filter(i=>i.bytes||this.decay(i.e).op==='num'&&i.width===undefined),image=new Uint8Array(type.size);let some=false;for(const i of fixed){const b=i.bytes||this.bytes(this.decay(i.e).v,i.type);b.forEach((v,k)=>{image[i.off+k]=v;if(v)some=true;});}
-  if(some&&type.size>this.types.sizes.pointer*2){const place=this.image(image);this.emit(OP.LEA,off);this.push(place);this.emit(OP.COPY,type.size);}else{this.emit(OP.LEA,off);this.emit(OP.ZERO,type.size);if(some)for(const i of fixed)for(let k=0;k<(i.bytes?.length??0)||k===0&&!i.bytes;k++){if(i.bytes){if(i.bytes[k]){this.push(i.bytes[k]);this.store({mode:LOCAL,at:off+i.off+k},this.types.uchar,false);}}else if(Number(this.decay(i.e).v)){this.value(i.e);this.store({mode:LOCAL,at:off+i.off},i.type,false);}}}
-  for(const i of list)if(!fixed.includes(i)){if(i.type.k==='s'){this.emit(OP.LEA,off+i.off);this.value(i.e);this.emit(OP.COPY,i.type.size);}else if(i.width!==undefined){this.emit(OP.LEA,off+i.off);this.value(i.e);this.bits(OP.STBF,i,false);}else{this.value(i.e);this.store({mode:LOCAL,at:off+i.off},i.type,false);}}
+  const fixed=list.filter((i,k)=>(i.bytes||this.decay(i.e).op==='num'&&i.width===undefined)&&!list.some((j,n)=>n<k&&!j.bytes&&(j.width!==undefined||this.decay(j.e).op!=='num')&&meet(i,j))),image=new Uint8Array(type.size);let some=false;for(const i of fixed){const b=i.bytes||this.bytes(this.decay(i.e).v,i.type);b.forEach((v,k)=>{image[i.off+k]=v;if(v)some=true;});}
+  if(some&&type.size>this.types.sizes.pointer*2){const place=this.image(image);this.emit(OP.LEA,off);this.push(place);this.emit(OP.COPY,type.size);}else{this.emit(OP.LEA,off);this.emit(OP.ZERO,type.size);if(some)for(const i of fixed)for(let k=0;k<(i.bytes?.length??0)||k===0&&!i.bytes;k++){if(i.bytes){if(i.bytes[k]||fixed.some(j=>j!==i&&meet(i,j))){this.push(i.bytes[k]);this.store({mode:LOCAL,at:off+i.off+k},this.types.uchar,false);}}else if(Number(this.decay(i.e).v)||fixed.some(j=>j!==i&&meet(i,j))){this.value(i.e);this.store({mode:LOCAL,at:off+i.off},i.type,false);}}}
+  for(const i of list)if(!fixed.includes(i)){if(i.bytes){for(let k=0;k<i.bytes.length;k++){this.push(i.bytes[k]);this.store({mode:LOCAL,at:off+i.off+k},this.types.uchar,false);}}else if(i.type.k==='s'){this.emit(OP.LEA,off+i.off);this.value(i.e);this.emit(OP.COPY,i.type.size);}else if(i.width!==undefined){this.emit(OP.LEA,off+i.off);this.value(i.e);this.bits(OP.STBF,i,false);}else{this.value(i.e);this.store({mode:LOCAL,at:off+i.off},i.type,false);}}
  }
  image(bytes){const at=this.allocate(bytes.length,this.types.aligned?8:1,'data');this.writes.push({where:'data',at,bytes:[...bytes]});return at;}
  body(f,type,names){
@@ -383,12 +387,12 @@ export class Compiler{
  place(e){const p=this.address(e);if(p.op==='num')return {mode:FIXED,at:p.v};if(p.op==='lea')return {mode:LOCAL,at:p.off};this.value(p);return {mode:STACK,at:0};}
  load(q,type,volatile=type.volatile){this.emit(q.mode===LOCAL?OP.LDL:q.mode===FIXED?OP.LDA:OP.LD,q.at,kindOf(type),{volatile});}
  store(q,type,keep,volatile=type.volatile){this.emit(q.mode===LOCAL?OP.STL:q.mode===FIXED?OP.STA:OP.ST,q.at,kindOf(type)|(keep?16:0),{volatile});}
- bits(op,f,keep){this.emit(op,this.keep({kind:f.kind,bit:f.bit,width:f.width,signed:!f.type.u,wide:isWide(f.type)}),keep?16:0);}
+ bits(op,f,keep){this.emit(op,this.keep({kind:f.kind,bit:f.bit,width:f.width,signed:!f.type.u,wide:isWide(f.type)}),keep==='old'?48:keep?16:0);}
  /** Leaves the value of an expression on the stack; that of a structure is where it is. */
  value(e){
   if(e.at?.line&&!e.at.header)this.line=e.at.line;
   switch(e.op){
-   case 'num':this.push(e.v);return;case 'lea':this.emit(OP.LEA,e.off);return;case 'plus':this.value(e.of);this.emit(OP.PLUS,e.by,classOf(e.type));return;case 'as':this.value(e.of);return;
+   case 'num':this.push(e.v);return;case 'lea':this.emit(OP.LEA,e.off);return;case 'late':{const i=this.emit(OP.PUSH,0);this.late.push(()=>{this.a[i]=e.sym.at+e.by;});return;}case 'plus':this.value(e.of);this.emit(OP.PLUS,e.by,classOf(e.type));return;case 'as':this.value(e.of);return;
    case 'made':this.start(e.of.off,e.of.type,e.of.list,e.at);this.emit(OP.LEA,e.of.off);return;
    case 'var':case '*':case 'str':case 'lit':
     if(e.type.k==='s'){this.value(this.address(e));return;}if(e.type.k==='a'||e.type.k==='fn'){this.value(this.decay(e));return;}this.load(this.place(e),e.type);return;
@@ -441,16 +445,19 @@ export class Compiler{
   if(q.mode===STACK)this.emit(OP.DUP);this.load(q,a.type);if(own!==c)this.emit(OP.CAST,own,c);this.value(b);this.arithmetic(o,c,b);this.narrow=old;if(own!==c)this.emit(OP.CAST,c,own);this.store(q,a.type,keep);
  }
  stepped(e,keep){
-  const {of,by,post}=e;if(of.op==='.'&&of.field.width!==undefined){const work=this.types.common(of.type,this.types.int);this.compound({a:of,b:this.cast(this.int(by,e.at),work),o:'+',work},keep);if(keep&&post){this.push(isWide(of.type)?BigInt(by):by);this.arithmetic('-',classOf(of.type));}return;}
-  this.value(this.address(of));this.emit(OP.INC,by,kindOf(of.type)|(keep?16:0)|(post?32:0),{volatile:of.type.volatile,local:this.address(of).op==='lea'});
+  const {of,by,post}=e;if(of.op==='.'&&of.field.width!==undefined){const work=this.types.common(of.type,this.types.int);this.compound({a:of,b:this.cast(this.int(by,e.at),work),o:'+',work},keep&&post?'old':keep);return;}
+  this.value(this.address(of));this.emit(OP.INC,by,kindOf(of.type)|(keep?16:0)|(post?32:0)|(of.type.bool?64:0),{volatile:of.type.volatile,local:this.address(of).op==='lea'});
  }
  called(e){
   const {f,args}=e;if(e.type.k==='s')this.emit(OP.LEA,e.off);const n=args.length+(e.type.k==='s'?1:0);
   // Some compilers work the arguments out from the last one: it shows when more than one of them does something.
   if(this.target.lastFirst&&args.filter(a=>this.acts(a)).length>1){for(const a of [...args].reverse())this.value(a);this.emit(OP.TURN,args.length);}else for(const a of args)this.value(a);
-  if(f.op==='num'&&f.fn){if(f.fn.native||f.fn.entry<0&&this.target.natives.has(f.fn.name)){let i=this.natives.indexOf(f.fn.name);if(i<0)i=this.natives.push(f.fn.name)-1;this.emit(OP.NATIVE,i,n|(e.type.k==='v'?0:64));if(isScalar(e.type)&&!isPointer(e.type)){const c=classOf(e.type);if(c!==CLASS.f64){this.emit(OP.CAST,CLASS.f64,c);this.cost[this.cost.length-1]=0;}}}else this.emit(OP.CALL,f.fn.index,n);}
+  if(f.op==='num'&&f.fn){if(f.fn.native||f.fn.entry<0&&this.target.natives.has(f.fn.name))this.native(f.fn.name,e.type,n);else this.emit(OP.CALL,f.fn.index,n);}
   else{this.value(f);this.emit(OP.CALLI,0,n);}
   if(e.type.k==='s')this.emit(OP.LEA,e.off);
+ }
+ native(name,type,n){
+  let i=this.natives.indexOf(name);if(i<0)i=this.natives.push(name)-1;this.emit(OP.NATIVE,i,n|(type.k==='v'?0:64));if(isScalar(type)&&!isPointer(type)){const c=classOf(type);if(c!==CLASS.f64){this.emit(OP.CAST,CLASS.f64,c);this.cost[this.cost.length-1]=0;}}
  }
  /** Whether working out an expression changes something, or depends on when it is done. */
  acts(e){return !!e&&typeof e==='object'&&(['=','op=','step','call','code','arg'].includes(e.op)||!!e.type?.volatile||[e.a,e.b,e.of,e.test].some(q=>q&&this.acts(q)));}
@@ -506,6 +513,9 @@ export class Compiler{
  finish(){
   for(const f of this.missing())fail(`Falta la función «${f.name}»: está declarada y se usa, pero nadie la escribió`,f.used);
   for(const [name,s]of this.scopes[0])if(s.kind==='var'&&s.pending&&s.used)fail(`«${name}» está declarada con extern y nadie la define`,s.line);
+  for(const settle of this.late)settle();
+  // Whoever points to a function of the machine finds a small one that calls it.
+  for(const f of this.functions)if(f.pointed&&f.entry<0&&f.type.ret.k!=='s'){this.line=f.used?.line;f.entry=this.op.length;this.native(f.name,f.type.ret,f.type.params.length|(f.type.more?128:0));this.emit(OP.RET);}
   return {op:Uint8Array.from(this.op),a:Int32Array.from(this.a),b:Int32Array.from(this.b),cost:Float64Array.from(this.cost),lines:Uint32Array.from(this.lines),pool:this.pool,types32:this.types.aligned&&this.types.sizes.int===4,functions:this.functions.map(f=>({name:f.name,entry:f.entry,frame:this.types.aligned?Math.ceil(f.frame/8)*8:f.frame,params:f.type.params.length+(f.type.ret.k==='s'?1:0),more:f.type.more,returns:f.type.ret.k!=='v'&&f.type.ret.k!=='s'})),natives:this.natives,writes:this.writes,memory:this.memory,warnings:this.warnings,symbols:new Map([...this.scopes[0]].filter(([,s])=>s.kind==='var'&&s.at!==undefined).map(([name,s])=>[name,{at:s.at,type:s.type,where:s.where||'data'}]))};
  }
 }
