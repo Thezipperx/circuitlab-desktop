@@ -127,7 +127,7 @@ function sourceOf(sim,params,value,kind,letter,end){
   while(type!=='PWL'&&words.length>2&&words.at(-1)==='0')words.pop();
  }
  try{
-  const {type,random,cut,formula,...props}=sourceParts(readSource(words,text=>{const v=number(text);if(v===null)throw Error(`no se entiende «${text}».`);return v;},end),current);
+  const {type,random,cut,once,formula,...props}=sourceParts(readSource(words,text=>{const v=number(text);if(v===null)throw Error(`no se entiende «${text}».`);return v;},end),current);
   if(!formula)return {type,props,cut};
   if(!current&&formula.length<=300)return {type:'bsource',props:{expression:formula,...props},formula:true};
   // A current has no source by formula: its signal is drawn, as far as the simulation goes.

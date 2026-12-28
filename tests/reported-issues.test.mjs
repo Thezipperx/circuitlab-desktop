@@ -10,6 +10,7 @@ import {calculateTimed,answerTimed,stagesOf,TimedTrace,wholeCapture,movedParts,a
 import {TimedPanel} from '../dist/timed-panel.mjs';
 import {cableReadings} from '../dist/cable-ui.mjs';
 import {editor} from './assistant-fixture.mjs';
+import {topology as topologyOf} from '../dist/engine.mjs';
 import {validateProperty} from '../dist/project.mjs';
 import {acAnalysis,noiseAnalysis,thevenin} from '../dist/analysis.mjs';
 import {designReview} from '../dist/design-rules.mjs';
@@ -18,6 +19,7 @@ import {spectrum} from '../dist/measurements.mjs';
 import {netlist} from '../dist/spice-export.mjs';
 import {commandOled,drawOled,oledParts,oledView,wakeOled} from '../dist/oled-display.mjs';
 
+import {importNetlist} from '../dist/spice-import.mjs';
 import {importSchematic} from '../dist/kicad/schematic.mjs';
 import {readValue} from '../dist/kicad/symbols.mjs';
 import {readCopper} from '../dist/kicad/board.mjs';
@@ -248,4 +250,25 @@ test('308 · un plano y pistas finas en la misma red dan largos posibles',()=>{
  const parts=spots.map(([ref],i)=>({...makeComponent('resistor',100+i*200,100,[]),id:ref,ref,value:100,padList:['1','2'],rotation:90})),at=ref=>{const q=pins(parts.find(c=>c.id===ref))[0];return {x:q.x,y:q.y};};
  const chain=['R1','R3','R4','R2'],p=validateProject({version:1,id:'red',name:'Red',components:parts,wires:chain.slice(1).map((ref,i)=>{const a=at(chain[i]),b=at(ref),y=a.y-40-20*i;return {id:'w'+i,points:[a,{x:a.x,y},{x:b.x,y},b]};})});
  for(const thin of [.5,.08,.07]){const {project,report}=wiresFromBoard(p,readCopper(build(thin)));validateProject(project);assert.ok(report.wires>0);for(const {cable}of project.wires)if(cable)assert.ok(cable.length<1,`${thin} mm: ${cable.length} m`);}
+});
+
+// ---- SPICE ----
+const deck=text=>{const r=importNetlist(text+'\n.end');return {...r,part:ref=>r.project.components.find(c=>c.ref===ref),at:(ref,pin=0)=>topologyOf(r.project).cp[r.project.components.find(c=>c.ref===ref).id][pin]};};
+test('247 y 248 · parámetros que se llaman E y T',()=>{
+ const a=deck('Param E\n.param E = 100n\nC1 in 0 {E}\nV1 in 0 DC 5');assert.deepEqual([a.skipped,a.notes],[[],[]]);near(a.part('C1').value,1e-7);
+ const b=deck('Period\n.param T=1m\nB1 out 0 V=sin(2*pi*time/T)\nR1 out 0 1k\n.tran 10u 5m');assert.equal(b.part('B1').expression,'sin(2*pi*t/(0.001))');
+});
+test('249 · un elemento que no entra deja a la fuente que medía donde estaba',()=>{
+ for(const [bad,out]of [['B1 out 0 V=I(V1)+V(a)+V(b)','B1'],['W1 x 0 V1 MW\n.model MW R(R=1)','W1']])for(const volts of [5,0]){
+  const r=deck(`Rollback\nV1 in 0 DC ${volts}\nR1 in 0 1k\nV2 a 0 DC 1\nV3 b 0 DC 2\n${bad}`);assert.deepEqual(r.skipped,[out]);assert.equal(r.at('V1'),r.at('R1'));assert.equal(r.at('V1',1),-1);assert.equal(r.project.components.filter(c=>c.type!=='ground'&&c.type!=='netlabel').length,4);
+ }
+});
+test('250, 251 y 252 · triángulos, repeticiones imposibles y tiempos relativos',()=>{
+ const points=line=>deck(`Onda\n${line}\nR1 in 0 1k\n.tran 100u 20m`),v=points('V1 in 0 PULSE(-5 5 0 5m 5m 0 10m)').part('V1');assert.equal(v.points,'0 -5, 5m 5, 10m -5');assert.equal(v.repeat,1);
+ for(const from of ['1m','2m']){const r=points(`V1 in 0 PWL(0 0 1m 5) r=${from}`);assert.deepEqual(r.skipped,[]);assert.match(r.notes.join(),/V1: pide repetirse/);assert.equal(r.part('V1').points,'0 0, 1m 5');}
+ assert.equal(points('V1 in 0 PWL(1m 0 +1u 5 +10m 5 +1u 0)').part('V1').points,'1m 0, 1001u 5, 11001u 5, 11002u 0');
+});
+test('253 y 254 · un .tran largo guarda cómo empieza, y una resistencia de 0 Ω entra',()=>{
+ const long=uic=>deck(`Largo\nV1 in 0 DC 5\nR1 in out 1k\nC1 out 0 100u IC=2\n.ic V(out)=4\n.tran 10m 20${uic}`),a=long(' uic');assert.equal(a.project.simulation.initialConditions,'zero');assert.equal(a.part('C1').ic,2);assert.ok(!a.part('C1').icHeld);assert.equal(long('').project.simulation.initialConditions,'op');
+ const b=deck('Cero\nV1 a 0 DC 5\nR0 a b 0\nR1 b 0 1k');assert.deepEqual([b.skipped,b.notes],[[],[]]);near(b.part('R0').value,1e-6);near(dc(b.project).readings[b.part('R1').id].voltage,5);
 });

@@ -26,7 +26,7 @@ export function readSource(words,number,end){
 const numbers=(list,number)=>{const out=[];for(const w of list){if(typeof w!=='string')break;out.push(number(w));}return out;};
 const read={
  sin(list,number,end){const [offset=0,amplitude=0,frequency,delay=0,damping=0,phase=0]=numbers(list,number);return {form:'sin',offset,amplitude,frequency:frequency||1/end,delay,damping,phase};},
- pulse(list,number,end){const [low=0,high=low,delay=0,rise=0,fall=0,width,period,count=0]=numbers(list,number);return {form:'pulse',low,high,delay,rise,fall,width:width||Infinity,period:period||Infinity,count,end};},
+ pulse(list,number,end){const [low=0,high=low,delay=0,rise=0,fall=0,width,period,count=0]=numbers(list,number);return {form:'pulse',low,high,delay,rise,fall,width:width===0&&!(rise+fall>0)?Infinity:width??Infinity,period:period||Infinity,count,end};},
  exp(list,number,end){const step=end/50,[low=0,high=0,rise=0,riseTime,fall,fallTime]=numbers(list,number);return {form:'exp',low,high,rise,riseTime:riseTime||step,fall:fall??rise+step,fallTime:fallTime||step};},
  sffm(list,number,end){const [offset=0,amplitude=0,frequency,index=0,signal]=numbers(list,number);return {form:'fm',offset,amplitude,frequency:frequency||1/end,index,signal:signal||1/end};},
  // Its order changed between versions of ngspice: before it was scale, offset, signal, carrier and delay.
@@ -37,7 +37,7 @@ const read={
   const words=[...list],points=[];let repeat=null,times=Infinity,delay=0;
   if(/^file$/i.test(words[0]?.key||words[0]))throw Error('sus puntos están en otro archivo.');
   if(/^repeat$/i.test(words[0])){words.shift();repeat=0;if(/^for$/i.test(words.shift()))times=number(words.shift());}
-  while(typeof words[0]==='string'&&!/^endrepeat$/i.test(words[0])){const said=words.shift();let t=number(said);const v=number(words.shift()),last=points.at(-1);if(last&&t<=last[0]&&said[0]==='+')t+=last[0];points.push([t,v]);}
+  while(typeof words[0]==='string'&&!/^endrepeat$/i.test(words[0])){const said=words.shift();let t=number(said);const v=number(words.shift()),last=points.at(-1);if(last&&said[0]==='+')t+=last[0];points.push([t,v]);}
   for(const w of words)if(w.key==='r'||w.key==='repeat'){const from=number(w.value);if(from>=0)repeat=from;}else if(w.key==='td')delay=number(w.value);
   if(!points.length)throw Error('la fuente PWL no trae puntos.');
   // Two values at the same instant are a jump: it takes next to nothing.
@@ -88,6 +88,8 @@ const waiting=delay=>delay>0?{delay}:{};
 function pwl({points,repeat,times,delay,end}){
  const first=points[0][1];if(points.length===1||points.every(p=>p[1]===first))return steady(first);
  if(repeat===null)return {points,first,...waiting(delay)};
+ // From its last point on there is nothing to repeat.
+ if(!(repeat<points.at(-1)[0]))return {points,first,once:true,...waiting(delay)};
  // What comes before the part that is repeated is a wait if nothing moves in it.
  const from=points.findIndex(p=>p[0]>=repeat),start=points[from][0];
  if(times===Infinity&&points.slice(0,from+1).every(p=>p[1]===first)){const own=points.slice(from).map(([t,v])=>[tidy(t-start),v]);return {points:repeat===0&&start>0?[[0,first],...points]:own,repeat:true,first,...waiting(tidy(delay+(repeat===0?0:start)))};}
@@ -98,7 +100,7 @@ function pwl({points,repeat,times,delay,end}){
 }
 function pulse({low,high,delay,rise,fall,width,period,count},generator){
  if(low===high)return steady(low);
- const on=width+(rise+fall)/2,whole=rise+width+fall,abrupt=rise+fall<=2e-3*Math.min(width,period-width),edge=1e-6*Math.min(width,period,1e-3),back=period<Infinity?Math.max(0,-delay)%period:Math.max(0,-delay);
+ const on=width+(rise+fall)/2,whole=rise+width+fall,abrupt=rise+fall<=2e-3*Math.min(width,period-width),edge=1e-6*Math.min(width||Infinity,period,1e-3),back=period<Infinity?Math.max(0,-delay)%period:Math.max(0,-delay);
  const value=u=>u<=0?low:u<rise?low+(high-low)*u/rise:u<=rise+width?high:u<whole?high+(low-high)*(u-rise-width)/fall:low,first=back?value(back):low;
  if(period<Infinity&&!(count>0)){
   if(abrupt&&width<period){

@@ -105,9 +105,10 @@ export function importNetlist(text,name='Netlist importada'){
   formula=formula.replace(/\bi\s*\(\s*([^\s(),]+)\s*\)/gi,(_,wanted)=>{const low=wanted.toLowerCase();if(!currents.has(low)){const out=between(e.ref);following(e,'ccvs',wanted,[out,'0'],1,e.ref+'_I');currents.set(low,out);}return signal(currents.get(low));});
   formula=formula.replace(/\bv\s*\(\s*([^\s(),]+)\s*(?:,\s*([^\s(),]+)\s*)?\)/gi,(_,a,b)=>b===undefined?signal(e.net(a)):`(${signal(e.net(a))}-${signal(e.net(b))})`);
   if(nodes.length>2)throw Error('su fórmula usa más de dos tensiones.');
-  const {formula:plain,names,known:has,param}=e.formula(formula);let out=plain.replace(/\btime\b/g,'t').replace(/(?<![&|])([&|])(?![&|])/g,'$1$1').replace(/<>/g,'!=');
+  const {formula:plain,names,known:has,param}=e.formula(formula);let out=plain.replace(/(?<![&|])([&|])(?![&|])/g,'$1$1').replace(/<>/g,'!=');
   for(const word of names)if(!['v1','v2','time','pi','e'].includes(word)){if(!has(word))throw Error(`no se entiende «${word}» en su fórmula.`);out=out.replace(new RegExp(`(?<![\\w.])${word}(?!\\w|\\s*\\()`,'g'),`(${param(word)})`);}
-  return {formula:out,inputs:nodes};
+  // Only now: a parameter may be called T.
+  out=out.replace(/\btime\b/g,'t');return {formula:out,inputs:nodes};
  }
  const byFormula=(e,given,current)=>{const out=ends(e,2),{formula:plain,inputs}=behaviour(e,given),many=current?times(e):1,formula=many===1?plain:`(${plain})*${many}`;voltages.set(e.key,formulaSource(e.ref,formula,out,{current,inputs}));};
  /** The linear sources of several controls are as many sources: currents side by side, voltages one after the other. */
@@ -121,16 +122,16 @@ export function importNetlist(text,name='Netlist importada'){
  const switched=(e,model,control,out)=>{const {params,kind}=model,both=params.von!==undefined&&params.voff!==undefined,middle=both?(params.von+params.voff)/2:params.vt??params.it??0,half=both?(params.von-params.voff)/2:params.vh??params.ih??0;if(both&&half<0)throw Error('se cierra al bajar la tensión, y eso no se puede importar.');if(!/^(V?SW|I?CSW|ISWITCH)/.test(kind))throw Error(`su modelo ${model.name} no es de un interruptor.`);add(e.ref,'vswitch',[...control,...out],{value:middle,hysteresis:2*Math.abs(half),onResistance:Math.max(1e-6,params.ron??1),offResistance:Math.min(1e12,params.roff??1e12)});};
 
  const readers={
-  R(e){const value=sized(e,'r','resistance')*scale(e)/times(e);if(value<0)throw Error('una resistencia negativa no se puede importar.');apart(e);add(e.ref,'resistor',ends(e,2),resistorOf(e,value));},
+  R(e){const value=sized(e,'r','resistance')*scale(e)/times(e);if(value===0){add(e.ref,'resistor',ends(e,2),{value:1e-6});return;}if(value<0)throw Error('una resistencia negativa no se puede importar.');apart(e);add(e.ref,'resistor',ends(e,2),resistorOf(e,value));},
   C(e){const value=settled(e,sized(e,'c','capacitance')*scale(e)*times(e),/^(C|CAP)$/);if(!(value>0))throw Error('su capacidad es cero.');const esr=extra(e,'rser'),ic=extra(e,'ic');add(e.ref,'capacitor',ends(e,2),{value,...(ic?{ic}:{}),...(esr>0?{esr}:{})}).charged=e.pairs.has('ic');},
   L(e){const value=settled(e,sized(e,'l','inductance')*scale(e)/times(e),/^(L|IND)$/);if(!(value>0))throw Error('su inductancia es cero.');const series=extra(e,'rser'),ic=extra(e,'ic'),[a,b]=ends(e,2),coupled=elements.some(o=>o.kind==='K'&&o.plain.some(n=>o.same(n)===e.key)),apart=series>0&&coupled,middle=apart?between(e.ref):b;made.set('coil:'+e.key,add(e.ref,'inductor',[a,middle],{value,...(ic?{ic}:{}),...(series>0&&!coupled?{windingResistance:series}:{})}));if(apart)add(e.ref+'_R','resistor',[middle,b],{value:series});},
   V(e){
-   const out=ends(e,2),{random,cut,formula,...fields}=sourceParts(readSource(e.words.slice(2),e.number,end),false);if(random)note(`${e.ref}: su ruido es del mismo tipo, con otra secuencia.`);if(cut)note(`${e.ref}: su señal quedó escrita solo hasta los ${Number(end.toPrecision(6))} s que dura el análisis.`);
+   const out=ends(e,2),{random,cut,once,formula,...fields}=sourceParts(readSource(e.words.slice(2),e.number,end),false);if(random)note(`${e.ref}: su ruido es del mismo tipo, con otra secuencia.`);if(once)note(`${e.ref}: pide repetirse desde donde su señal termina, y no hay nada que repetir: va una sola vez.`);if(cut)note(`${e.ref}: su señal quedó escrita solo hasta los ${Number(end.toPrecision(6))} s que dura el análisis.`);
    if(formula)return void voltages.set(e.key,formulaSource(e.ref,formula,out,fields));
    // A source of zero volts is how SPICE measures a current.
    const meter=fields.type==='dc'&&fields.value===0,{type,...rest}=meter?{type:'ammeter'}:fields,item=add(e.ref,type,out,rest);if(meter)meters.add(item);voltages.set(e.key,{item,at:0});
   },
-  I(e){const out=ends(e,2),{random,cut,formula,type,...fields}=sourceParts(timesWave(readSource(e.words.slice(2).filter(w=>w.key!=='m'),e.number,end),times(e)),true);if(random)note(`${e.ref}: su ruido es del mismo tipo, con otra secuencia.`);if(cut)note(`${e.ref}: su señal quedó escrita solo hasta los ${Number(end.toPrecision(6))} s que dura el análisis.`);if(formula)formulaSource(e.ref,formula,out,{current:true,...fields});else add(e.ref,type,out,fields);},
+  I(e){const out=ends(e,2),{random,cut,once,formula,type,...fields}=sourceParts(timesWave(readSource(e.words.slice(2).filter(w=>w.key!=='m'),e.number,end),times(e)),true);if(random)note(`${e.ref}: su ruido es del mismo tipo, con otra secuencia.`);if(once)note(`${e.ref}: pide repetirse desde donde su señal termina, y no hay nada que repetir: va una sola vez.`);if(cut)note(`${e.ref}: su señal quedó escrita solo hasta los ${Number(end.toPrecision(6))} s que dura el análisis.`);if(formula)formulaSource(e.ref,formula,out,{current:true,...fields});else add(e.ref,type,out,fields);},
   D(e){semiconductor(e,2,(p,kind,many)=>{if(kind!=='D')throw Error('su modelo no es de un diodo.');if(p.is===undefined&&(p.ron!==undefined||p.vfwd!==undefined))throw Error('los diodos ideales de LTspice no se pueden importar.');apart(e);const {is=1e-14,n=1}=p,fields=taking(DIODE,{n,...p,is:cold(is,p,n)},many);return p.bv>0?{type:'zener',fields:{...fields,...zenerOf(p,many)}}:{type:'diode',fields};});},
   Q(e){semiconductor(e,3,(p,kind,many)=>{if(!/^(NPN|PNP|LPNP)$/.test(kind))throw Error('su modelo no es de un transistor bipolar.');apart(e);return {type:kind==='NPN'?'npn':'pnp',fields:{earlyVoltage:1e9,...taking(BIPOLAR,{...p,bf:gainOf(e,p),is:cold(p.is??1e-16,p,1)},many)}};});},
   M(e){
@@ -165,9 +166,11 @@ export function importNetlist(text,name='Netlist importada'){
    if(k>most)note(`${e.ref}: su acoplamiento de ${k} quedó en ${most}.`);
   },
  };
+ /** What measures a current moves the source that it measures: if it fails half way, everything goes back to its place. */
+ const saved=()=>{const lists=[items,taken].map(l=>[l,[...l]]),maps=[used,voltages,meters,made].map(m=>[m,[...m]]),ends=items.map(i=>[i,[...i.keys]]);return ()=>{for(const [list,was]of lists)list.splice(0,Infinity,...was);for(const [map,was]of maps){map.clear();for(const v of was)map instanceof Map?map.set(...v):map.add(v);}for(const [item,keys]of ends)item.keys=keys;};};
  for(const group of [readers,later])for(const e of elements){
   const read=group[e.kind];if(!read){if(group===readers&&!later[e.kind]){skipped.push(e.ref);note(`${e.ref}: no hay un equivalente para los elementos ${e.kind} de SPICE.`);}continue;}
-  const count=items.length;try{read(e);}catch(error){items.length=Math.min(items.length,Math.max(count,0));skipped.push(e.ref);note(`${e.ref}: ${error.message}`);}
+  const count=items.length,undo=group===later?saved():()=>{items.length=Math.min(items.length,count);};try{read(e);}catch(error){undo();skipped.push(e.ref);note(`${e.ref}: ${error.message}`);}
  }
  if(!items.length)throw Error(!elements.length&&deck.library?.length?`La netlist solo define ${deck.library.slice(0,4).join(', ')}. Agregá una línea que lo use, como «X1 … ${deck.library[0]}».`:'No se encontraron componentes compatibles en la netlist.'+(notes.length?' '+notes[0]:''));
 
@@ -191,8 +194,8 @@ export function timesOf(commands,deck,note){
  const duration=numbers.length>1?numbers[1]:numbers[0],step=numbers.length>1?numbers[0]:0;let end=.02;
  if(duration>0){
   if(numbers.length>2&&numbers[2]>0)note(`La netlist guarda desde los ${Number(numbers[2].toPrecision(6))} s (TSTART), y acá la captura empieza en 0 s: también muestra lo de antes.`);
-  end=duration;if(duration<=10)Object.assign(simulation,{mode:'transient',duration,initialConditions:plain.some(w=>/^uic$/i.test(w))?'zero':'op',...(step>0?{steps:Math.max(400,Math.min(2000,Math.round(duration/step)))}:{})});
-  else{Object.assign(simulation,{mode:'transient',duration:10});note(`La netlist pide ${duration} s y una captura llega a 10 s.`);}
+  const initialConditions=plain.some(w=>/^uic$/i.test(w))?'zero':'op';end=duration;if(duration<=10)Object.assign(simulation,{mode:'transient',duration,initialConditions,...(step>0?{steps:Math.max(400,Math.min(2000,Math.round(duration/step)))}:{})});
+  else{Object.assign(simulation,{mode:'transient',duration:10,initialConditions});note(`La netlist pide ${duration} s y una captura llega a 10 s.`);}
  }
  const given=commands.find(c=>c.name==='temp')?.words||[],asked=given[0]??commands.filter(c=>/^options?$|^opt$/.test(c.name)).flatMap(c=>c.words).find(w=>w.key==='temp')?.value;
  if(asked!==undefined)try{

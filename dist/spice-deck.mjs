@@ -53,7 +53,7 @@ export function fromTheLeft(text){
 }
 /** The text of a formula in lower case and with plain numbers. */
 export const plainFormula=text=>fromTheLeft(bare(text).toLowerCase().replace(LITERAL,(_,digits,prefix)=>String(scaled(digits,prefix))));
-const namesIn=formula=>[...new Set([...formula.matchAll(/[a-z_]\w*(?!\w|\s*\()/g)].map(m=>m[0]).filter(name=>!/^\d/.test(name)))];
+const namesIn=formula=>[...new Set([...formula.matchAll(/(?<![\w.])[a-z_]\w*(?!\w|\s*\()/g)].map(m=>m[0]))];
 
 const block=(outer,nodes=[])=>({outer,nodes,lines:[],starts:[],params:new Map(),models:new Map(),subckts:new Map()});
 const LIMIT=5000;
