@@ -72,7 +72,7 @@
 **Puede dar distinto que en la 0.37.0:**
 
 - Los sketches que leen un pin en el mismo instante en que cambiaron otro, por 1 µs.
-- Los programas que dependían de alguno de los errores de arriba, como la demora de un ATtiny85 a 8 MHz.
+- Los programas que dependían de alguno de los errores de arriba, como la demora de un ATtiny85 a 8 MHz. Un programa en C puede correrse unos ciclos de reloj, y el DMA de la Pico también.
 - Los circuitos con TL431, Darlington, LM393, reductores en su límite, o chips sin alimentación o al revés.
 - Los esquemas de KiCad que se vuelvan a importar: cambian los valores y límites que antes se leían mal.
 
