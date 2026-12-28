@@ -1,17 +1,29 @@
 export function interpolate(times,values,time){if(!times.length)return 0;if(time<=times[0])return values[0];if(time>=times.at(-1))return values.at(-1);let lo=0,hi=times.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(times[m]<=time)lo=m;else hi=m;}const f=(time-times[lo])/(times[hi]-times[lo]);return values[lo]+f*(values[hi]-values[lo]);}
 export function cursorReadings(series,traces,t1,t2){const times=series.map(s=>s.time),dt=t2-t1;return {t1,t2,dt,inverse:Math.abs(dt)>1e-15?1/Math.abs(dt):null,channels:traces.map(t=>{const a=interpolate(times,t.values,t1),b=interpolate(times,t.values,t2);return {name:t.name,unit:t.unit,a,b,delta:b-a};})};}
+/** Where a signal goes up through a level: the sample after each crossing. What rides on the signal, ripple or noise, makes it
+ * go through several times; those are one crossing, the last, because in between it does not get a fifth of the way to its ends. */
+function risings(values,level,min,max){
+ const bottom=level-.2*(level-min),top=level+.2*(max-level),all=[],strong=[];let armed=values[0]<level,pending=0,seen=0;
+ for(let i=1;i<values.length;i++){
+  if(values[i-1]<level&&values[i]>=level){all.push(i);if(armed){pending=i;seen++;}}
+  if(armed&&pending&&values[i]>=top){strong.push(pending);armed=false;pending=seen=0;}else if(values[i]<=bottom){armed=true;pending=seen=0;}
+ }
+ // The record may end before the signal gets to the top.
+ if(pending&&seen===1)strong.push(pending);return {all,strong};
+}
 // Average over elapsed time, integrating each linear segment and its square.
-// Normalization preserves measurements whose squares would otherwise underflow.
+// Two samples may share their time: a jump has both of its ends. Normalization preserves measurements whose squares would otherwise underflow.
 export function statistics(times,values){
  if(!values.length)return null;
- if(times.length!==values.length||times.some((t,i)=>!Number.isFinite(t)||(i&&t<=times[i-1]))||values.some(v=>!Number.isFinite(v)))throw Error('Las medidas requieren un registro de tiempo válido.');
+ if(times.length!==values.length||times.length>1&&times.at(-1)===times[0]||times.some((t,i)=>!Number.isFinite(t)||(i&&t<times[i-1]))||values.some(v=>!Number.isFinite(v)))throw Error('Las medidas requieren un registro de tiempo válido.');
  let min=Infinity,max=-Infinity;for(const value of values){min=Math.min(min,value);max=Math.max(max,value);}const scale=Math.max(Math.abs(min),Math.abs(max));
  if(values.length===1)return {mean:values[0],min,max,peakToPeak:0,rms:Math.abs(values[0]),frequency:null};
  const normalized=values.map(v=>scale?v/scale:0),duration=times.at(-1)-times[0];let area=0,squareArea=0;
  for(let i=1;i<times.length;i++){const weight=(times[i]-times[i-1])/duration,a=normalized[i-1],b=normalized[i];area+=weight*(a+b)/2;squareArea+=weight*(a*a+a*b+b*b)/3;}
- const mean=area*scale,rms=Math.sqrt(Math.max(0,squareArea))*scale,crossings=[];
- for(let i=1;i<values.length;i++)if(normalized[i-1]<area&&normalized[i]>=area&&normalized[i]!==normalized[i-1])crossings.push(times[i-1]+(times[i]-times[i-1])*(area-normalized[i-1])/(normalized[i]-normalized[i-1]));
- const frequency=crossings.length>=2?(crossings.length-1)/(crossings.at(-1)-crossings[0]):null;
+ const mean=area*scale,rms=Math.sqrt(Math.max(0,squareArea))*scale,{all,strong}=risings(normalized,area,scale?min/scale:0,scale?max/scale:0),at=i=>times[i-1]+(times[i]-times[i-1])*(area-normalized[i-1])/(normalized[i]-normalized[i-1]);
+ // What dies out soon after the start still has a frequency when it is regular.
+ let crossings=strong.map(at);if(crossings.length<2){crossings=all.map(at);const gaps=crossings.slice(1).map((t,i)=>t-crossings[i]);if(gaps.length<2||Math.max(...gaps)>1.5*Math.min(...gaps))crossings=[];}
+ const frequency=crossings.length>=2&&crossings.at(-1)>crossings[0]?(crossings.length-1)/(crossings.at(-1)-crossings[0]):null;
  return {mean,min,max,peakToPeak:max-min,rms,frequency:max-min<=scale*Number.EPSILON*32?null:frequency};
 }
 // Edge and duty metrics of a repetitive signal, using 10-90 % crossing times. The duty is the share of the time that the
@@ -23,10 +35,11 @@ export function pulseMetrics(times,values){
  for(const v of values){if(v<low)low=v;if(v>high)high=v;}
  const span=high-low;if(!(span>Math.max(Math.abs(high),Math.abs(low))*1e-6))return null;
  const a=low+.1*span,b=low+.9*span,mid=low+.5*span,cross=(i,level)=>times[i-1]+(times[i]-times[i-1])*(level-values[i-1])/(values[i]-values[i-1]);
+ const rises=risings(values,mid,low,high).strong;
  let rise=null,fall=null,lastLow=null,lastHigh=null,above=0,first=null,last=null,from=0;const sampled={rise:false,fall:false};
  for(let i=1;i<values.length;i++){
   const dt=times[i]-times[i-1],p=values[i-1]-mid,q=values[i]-mid;
-  if(p<0&&q>=0){last={time:cross(i,mid),above};first??=last;}
+  if(i===rises[0]||i===rises.at(-1)){last={time:cross(i,mid),above};first??=last;}
   above+=dt*(p>=0&&q>=0?1:p<0&&q<0?0:Math.max(p,q)/Math.abs(q-p));
   if(values[i-1]<a&&values[i]>=a){lastLow=cross(i,a);from=i;}
   if(values[i-1]<b&&values[i]>=b&&lastLow!==null&&rise===null){rise=cross(i,b)-lastLow;sampled.rise=i>from;}
@@ -80,7 +93,7 @@ export function spectrum(times,values,{window='hann',removeDC=true}={}){
  if(times.length<16||values.length!==times.length)throw Error('FFT requiere al menos 16 muestras temporales.');
  // A wide capture must use its entire duration, and all of its samples: with fewer, what is faster than they can tell shows up
  // as a tone that is not there.
- const count=Math.min(LONGEST,times.length),ts=times,vs=values,dt=(ts.at(-1)-ts[0])/(count-1);if(!(dt>0)||!Number.isFinite(dt)||ts.some((t,i)=>!Number.isFinite(t)||(i&&t<=ts[i-1]))||vs.some(v=>!Number.isFinite(v)))throw Error('FFT requiere un registro de tiempo válido.');
+ const count=Math.min(LONGEST,times.length),ts=times,vs=values,dt=(ts.at(-1)-ts[0])/(count-1);if(!(dt>0)||!Number.isFinite(dt)||ts.some((t,i)=>!Number.isFinite(t)||(i&&t<ts[i-1]))||vs.some(v=>!Number.isFinite(v)))throw Error('FFT requiere un registro de tiempo válido.');
  const resampled=ts.length!==count||ts.some((t,i)=>Math.abs(t-(ts[0]+i*dt))>dt*1e-5),samples=resampled?Array.from({length:count},(_,i)=>interpolate(ts,vs,ts[0]+i*dt)):vs;
  const scale=samples.reduce((most,v)=>Math.max(most,Math.abs(v)),0),normalized=samples.map(v=>scale?v/scale:0),mean=removeDC?normalized.reduce((s,v)=>s+v,0)/count:0,n=(count<=4096?4:count<=16384?2:1)*2**Math.ceil(Math.log2(count)),re=new Float64Array(n),im=new Float64Array(n);let gain=0;
  for(let i=0;i<count;i++){const w=window==='hann'?.5-.5*Math.cos(2*Math.PI*i/count):1;gain+=w;re[i]=(normalized[i]-mean)*w;}

@@ -4,9 +4,9 @@ import {boardSpecs} from './mcu-board.mjs';
 import {copyData} from './values.mjs';
 import {beginPort,endPort,sendBytes,receive,quietPorts,finished} from './serial-line.mjs';
 import {fail} from './sketch-parser.mjs';
-import {allApis,portCall,takesFunction,NOT_A_NUMBER,constantsFor,looseConstants,numericType,bytesOf} from './sketch-compiler.mjs';
+import {allApis,portCall,takesFunction,constantsFor,looseConstants,numericType,bytesOf} from './sketch-compiler.mjs';
 import {espRegisters} from './sketch-registers.mjs';
-import {textOf,untilZero,putText,toInteger,toDecimal,inBase,textReaders,textWriters,format,fixedWidth} from './sketch-text.mjs';
+import {textOf,untilZero,putText,toInteger,toDecimal,inBase,textReaders,textWriters,format,fixedWidth,decimals} from './sketch-text.mjs';
 export {compileSketch,validateSketchLibraries} from './sketch-compiler.mjs';
 const MAX_ELEMENTS=4096,MAX_CELLS=16384,MAX_TEXT=8192,MAX_INPUT=8192;
 
@@ -14,16 +14,17 @@ const MAX_ELEMENTS=4096,MAX_CELLS=16384,MAX_TEXT=8192,MAX_INPUT=8192;
 export function scalar(value,type='int'){return {value,type};}
 export const num=x=>typeof x==='object'&&x!==null&&Object.hasOwn(x,'value')?x.value:x;
 export const isFloat=x=>['double','float'].includes(x?.type);
-const truth=v=>typeof v==='string'||!!v; // a text is a place in memory: it is never zero
+const truth=v=>typeof v==='string'||Number.isNaN(v)||!!v; // a text is a place in memory: it is never zero
 export function cast(value,type){
  if(type==='string'){const text=textOf(value);return text.length>MAX_TEXT?fail('El texto supera 8192 caracteres'):text;}
  if(type==='cstring'){const v=num(value);return v===0||v===null?null:textOf(value);}
  value=num(value);if(value===null)value=0;
  if(type==='bool')return truth(value)?1:0;
  if(typeof value==='string'){if(type==='char'&&value.length===1)value=value.charCodeAt(0);else fail('No se puede convertir una cadena a número');}
- if(!Number.isFinite(value))fail('Resultado numérico no finito');
- if(type==='float'){const rounded=Math.fround(value);if(!Number.isFinite(rounded))fail('Resultado float fuera de rango');return rounded;}
+ if(type==='float')return Math.fround(value);
  if(type==='double')return value;
+ // An integer has no infinity: what is left of one is what the boards leave, the longest number or nothing.
+ if(!Number.isFinite(value))return /^(int32_t|uint32_t|u?int64_t)$/.test(type)&&!Number.isNaN(value)?cast(-(2**31),type):0;
  value=Math.trunc(value);
  switch(type){
   case 'byte':case 'uint8_t':return (value%256+256)%256;
@@ -60,15 +61,15 @@ function place(state,name){
 // An alias names a variable of a caller, a static one kept among the globals, or a part of an array: from an
 // element on (offset). Follows it to the end: the real variable, its name and frame, and the offset.
 function locate(state,name){
- const [first,frame]=place(state,name);let d=first,where={name,frame},offset=null,flat=false,constant=first.constant===true;
+ const [first,frame]=place(state,name);let d=first,where={name,frame},offset=null,flat=false,span=null,constant=first.constant===true;
  while(d.alias){
-  const a=d.alias;if(a.offset!==undefined){offset=(offset??0)+a.offset;flat=true;}
+  const a=d.alias;if(a.offset!==undefined){offset=(offset??0)+a.offset;flat=true;}if(a.span!==undefined)span=a.span;
   where={name:a.name,frame:a.frame};
   if(a.frame<0)d=state.globals[a.name];
   else{const scopes=state.frames[a.frame].scopes;let i=scopes.length-1;while(i>0&&!Object.hasOwn(scopes[i],a.name))i--;d=scopes[i][a.name];}
   constant||=d.constant===true;
  }
- return {d,where,offset,flat,constant,element:first.element===true};
+ return {d,where,offset,flat,span,constant,element:first.element===true};
 }
 // What a reference names: `at` is the place in the array or the text, null for the whole variable.
 function target(state,r){
@@ -110,8 +111,25 @@ function writeRef(state,r,v){
  const t=target(state,r),{d,at}=t;if(t.constant)fail(`No se puede modificar la constante ${r.name}`);
  if(Array.isArray(d.value)){if(wholeOf(t))fail(d.type==='char'?'Un array de char no se asigna: usá strcpy()':'Un array necesita índice');d.value[at]=cast(v,d.type);return scalar(d.value[at],d.type);}
  if(at!==null&&typeof d.value==='string'){if(at>=d.value.length)fail(`Índice fuera del texto ${r.name}`);const c=cast(v,'char');d.value=d.value.slice(0,at)+String.fromCharCode(c&255)+d.value.slice(at+1);return scalar(c,'char');}
- d.value=cast(v,d.type);return scalar(d.value,d.type);
+ d.value=cast(v,d.type);delete d.passed;return scalar(d.value,d.type);
 }
+// Moves a pointer one place, as p++ does. A pointer to a text keeps what it has gone past, to be able to come back.
+function movePointer(state,r,by){
+ const v=near(state,r.name);if(r.index!==null||v===null)return false;
+ if(v.alias){
+  const q=locate(state,r.name);if(q.element||!Array.isArray(q.d.value)||q.d.columns&&!q.flat)return false;
+  const to=(v.alias.offset??0)+by;if((q.offset??0)+by<0||(q.offset??0)+by>q.d.value.length)fail(`El puntero ${r.name} sale del array`);
+  v.alias={...v.alias,offset:to};return true;
+ }
+ if(v.type!=='cstring')return false;if(v.value===null)fail(`El puntero ${r.name} es nulo`);
+ if(v.constant)fail(`No se puede modificar la constante ${r.name}`);
+ // while(*p++) ends one place after the final zero, and there is nothing further on.
+ if(by>0){if(v.passed?.endsWith('\0'))fail(`El puntero ${r.name} sale del texto`);v.passed=(v.passed||'')+(v.value[0]??'\0');v.value=v.value.slice(1);}
+ else{const c=v.passed?.at(-1);if(!c)fail(`El puntero ${r.name} sale del texto`);if(c!=='\0')v.value=c+v.value;v.passed=v.passed.slice(0,-1);}
+ return true;
+}
+/** The text that a pointer is at; those to numbers are only worth something with an index. */
+function textAt(state,r){const {d}=locate(state,r.name);return !Array.isArray(d.value)||lettersOf(d.type)?readRef(state,r):scalar(0);}
 // The array that an argument names, and where it starts. A lone variable is an array of one.
 function arrayOf(state,arg,name,reads=false){
  if(arg?.type!=='array'&&arg?.type!=='reference')fail(`${name}: se esperaba un array`);
@@ -124,8 +142,8 @@ const cellsOf=state=>[state.globals,...state.frames.flatMap(f=>f.scopes)].reduce
 
 // What a turn of loop() may do without leaving a trace. With the pins frozen at an instant, a turn that
 // changes nothing would repeat itself for ever, so one is enough.
-const reading=/^(digitalRead|analogRead|analogReadMilliVolts|millis|micros|map|constrain|min|max|abs|round|floor|ceil|trunc|sqrt|cbrt|hypot|pow|sq|exp|log|log2|log10|sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|fmod|radians|degrees|isnan|bitRead|bit|highByte|lowByte|makeWord|digitalPinToInterrupt|is[A-Z]\w*|toupper|tolower|String|F|strlen|strn?cmp|strcasecmp|strstr|strchr|atoi|atof|strtol|__format|__servoRead)$|\.(available|peek)$/,writing=/^(digitalWrite|analogWrite|pinMode)$/;
-function keeps(state,r,old){const [d,frame]=place(state,r.name),shared=d.alias?d.alias.frame<0:frame<0;return !shared||num(readRef(state,r))===old;}
+const reading=/^(digitalRead|analogRead|analogReadMilliVolts|millis|micros|map|constrain|min|max|abs|round|floor|ceil|trunc|sqrt|cbrt|hypot|pow|sq|exp|log|log2|log10|sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|fmod|radians|degrees|isnan|isinf|isfinite|lround|__byteAt|bitRead|bit|highByte|lowByte|makeWord|digitalPinToInterrupt|is[A-Z]\w*|toupper|tolower|String|F|strlen|strn?cmp|strcasecmp|strstr|strchr|atoi|atof|strtol|__format|__servoRead)$|\.(available|peek)$/,writing=/^(digitalWrite|analogWrite|pinMode)$/;
+function keeps(state,r,old){const [d,frame]=place(state,r.name),shared=d.alias?d.alias.frame<0:frame<0;return !shared||Object.is(num(readRef(state,r)),old);}
 const pinState=q=>q&&[q.mode,q.digital,q.pwm?.duty,q.pwm?.frequency,q.tone,q.dac,q.uart];
 
 // ---- Arithmetic ------------------------------------------------------------------------------------
@@ -174,7 +192,7 @@ function binary(op,a,b,board,notice=()=>{}){
  const floating=isFloat(a)||isFloat(b);let v,type=['<<','>>'].includes(op)?promotedType(a,board):arithmeticType(a,b,board);
  if(floating&&['%','&','|','^','<<','>>'].includes(op))fail(`El operador ${op} necesita operandos enteros`);
  x=cast(x,type);y=cast(y,type);
- if((op==='/'||op==='%')&&y===0)fail('División por cero');
+ if((op==='/'||op==='%')&&y===0){if(!floating)fail('División por cero');notice('Hubo una división por cero con decimales: da inf o nan, y el programa sigue, como en la placa.');}
  if((type==='int64_t'||type==='uint64_t')&&!/[=<>]$/.test(op)||(type==='int64_t'||type==='uint64_t')&&(op==='<<'||op==='>>'))return scalar(wide(op,x,y,type),type);
  switch(op){
   case '+':v=x+y;break;case '-':v=x-y;break;case '*':v=floating?x*y:Math.imul(x,y);break;
@@ -184,7 +202,6 @@ function binary(op,a,b,board,notice=()=>{}){
   case '&':v=x&y;break;case '|':v=x|y;break;case '^':v=x^y;break;case '<<':v=x<<y;break;case '>>':v=a?.type==='uint32_t'?x>>>y:x>>y;break;
   default:fail(`Operador no compatible: ${op}`);
  }
- if(!Number.isFinite(v))fail('Resultado no finito');
  return scalar(cast(v,type),type);
 }
 
@@ -201,7 +218,7 @@ function softApi(name,args,a,s,env,board,{voltage,output,pin}){
  const b=boardSpecs[board],give=(v,type='int')=>scalar(cast(v,numericType(type,board)),numericType(type,board)),text=i=>typeof a[i]==='string'?a[i]:a[i]===null||a[i]===0?fail(`${name} recibió un texto nulo`):textOf(args[i]);
  if(Object.hasOwn(mathNames,name)){
   if(a.some(x=>typeof x!=='number'))fail(`${name} necesita argumentos numéricos finitos`);
-  const v=mathNames[name](...a);return scalar(Number.isFinite(v)?cast(v,numericType('double',board)):NOT_A_NUMBER,numericType('double',board));
+  return scalar(cast(mathNames[name](...a),numericType('double',board)),numericType('double',board));
  }
  if(Object.hasOwn(charKinds,name))return give(charKinds[name].test(String.fromCharCode(a[0]&255))?1:0);
  const store=(i,value,room)=>{const {d,offset,list}=arrayOf(s,args[i],name);if(list)putText(list,offset,value,room);else d.value=value;return value;};
@@ -211,7 +228,10 @@ function softApi(name,args,a,s,env,board,{voltage,output,pin}){
   case 'sq':return binary('*',args[0],args[0],board);
   case 'toupper':return give(String.fromCharCode(a[0]&255).toUpperCase().charCodeAt(0));case 'tolower':return give(String.fromCharCode(a[0]&255).toLowerCase().charCodeAt(0));
   case 'F':return args[0];
-  case 'String':if(!args.length)return scalar('','string');return scalar(args.length===1?textOf(args[0]):isFloat(args[0])?a[0].toFixed(Math.max(0,Math.min(20,a[1]))):typeof a[0]==='number'?inBase(a[0],a[1]):textOf(args[0]),'string');
+  // The byte where a text is, for a sketch that goes through one letter by letter.
+  case '__byteAt':return give(typeof a[0]==='string'?a[0].charCodeAt(0)||0:a[0],'uint8_t');
+  case 'lround':return give(rounded(a[0]),'long');case 'isinf':return give(Math.abs(a[0])===Infinity?1:0);case 'isfinite':return give(Number.isFinite(a[0])?1:0);
+  case 'String':if(!args.length)return scalar('','string');return scalar(args.length===1?isFloat(args[0])?decimals(a[0],2,b.avr):textOf(args[0]):isFloat(args[0])?decimals(a[0],Math.max(0,Math.min(20,a[1])),b.avr):typeof a[0]==='number'?inBase(a[0],a[1]):textOf(args[0]),'string');
   case 'strlen':return give(text(0).length,'unsigned_int');
   case 'strcmp':case 'strncmp':case 'strcasecmp':{let x=text(0),y=text(1);if(name==='strncmp'){x=x.slice(0,a[2]);y=y.slice(0,a[2]);}if(name==='strcasecmp'){x=x.toLowerCase();y=y.toLowerCase();}return give(x<y?-1:x>y?1:0);}
   case 'strcpy':return scalar(store(0,text(1)),'cstring');case 'strncpy':return scalar(store(0,text(1).slice(0,a[2]),a[2]+1),'cstring');
@@ -226,10 +246,10 @@ function softApi(name,args,a,s,env,board,{voltage,output,pin}){
   case 'atoi':return give(toInteger(text(0)),'long');case 'atof':return give(toDecimal(text(0)),'double');
   case 'strtol':{const v=parseInt(text(0),a[2]||10);return give(Number.isFinite(v)?v:0,'long');}
   case '__format':return scalar(written(text(0),args.slice(1)),'string');
-  case '__printed':return scalar(printed(args,a),'string');
+  case '__printed':return scalar(printed(args,a,board),'string');
   case 'sprintf':{const t=store(0,written(text(1),args.slice(2)));return give(t.length);}
   case 'snprintf':{const t=store(0,written(text(2),args.slice(3)),a[1]);return give(t.length);}
-  case 'itoa':return scalar(store(1,inBase(a[0],a[2])),'cstring');case 'dtostrf':return scalar(store(3,fixedWidth(a[0],a[1],a[2])),'cstring');
+  case 'itoa':return scalar(store(1,inBase(a[0],a[2])),'cstring');case 'dtostrf':return scalar(store(3,fixedWidth(a[0],a[1],a[2],b.avr)),'cstring');
   case 'memset':case 'memcpy':{
    const to=arrayOf(s,args[0],name),each=bytesOf(to.d.type,board),count=Math.ceil(a[2]/each);
    if(!to.list){if(name==='memset')to.d.value=cast(a[1],to.d.type);return give(0);}
@@ -272,7 +292,7 @@ function eeprom(method,args,a,s,board){
  // get and put move the bytes of a variable of any type.
  const q=arrayOf(s,args[1],`EEPROM.${method}`,method==='put'),type=q.d.type,each=bytesOf(type,board),list=q.list&&args[1].type==='array'?q.list:null,count=list?list.length-q.offset:1,base=at(0,each*count),view=new DataView(new ArrayBuffer(8));
  if(!Number.isInteger(each)||type==='string'||type==='cstring')fail('EEPROM no guarda String: usá un array de char');
- const real=type==='float'||type==='double'&&each===4,get=i=>{for(let k=0;k<each;k++)view.setUint8(k,cells[base+i*each+k]??255);const v=real?view.getFloat32(0,true):type==='double'?view.getFloat64(0,true):Number(each===8?view.getBigInt64(0,true):each===4?view.getUint32(0,true):each===2?view.getUint16(0,true):view.getUint8(0));return cast(Number.isFinite(v)?v:NOT_A_NUMBER,type);};
+ const real=type==='float'||type==='double'&&each===4,get=i=>{for(let k=0;k<each;k++)view.setUint8(k,cells[base+i*each+k]??255);const v=real?view.getFloat32(0,true):type==='double'?view.getFloat64(0,true):Number(each===8?view.getBigInt64(0,true):each===4?view.getUint32(0,true):each===2?view.getUint16(0,true):view.getUint8(0));return cast(v,type);};
  const put=(i,v)=>{if(real)view.setFloat32(0,v,true);else if(type==='double')view.setFloat64(0,v,true);else if(each===8)view.setBigInt64(0,BigInt(Math.trunc(v)),true);else view.setUint32(0,v>>>0,true);for(let k=0;k<each;k++)cells[base+i*each+k]=view.getUint8(k);};
  for(let i=0;i<count;i++){
   if(method==='put')put(i,list?list[q.offset+i]:q.list?q.list[q.offset]:q.d.value);
@@ -283,15 +303,20 @@ function eeprom(method,args,a,s,board){
 
 // ---- Pins, time and ports --------------------------------------------------------------------------
 export function pinNumber(board,value,analog=false){let p=num(value);if(!Number.isInteger(p))fail('El número de pin debe ser entero');if(analog&&!boardSpecs[board].analogPins.includes(p)&&boardSpecs[board].analogNames['A'+p]!==undefined)p=boardSpecs[board].analogNames['A'+p];if(!boardSpecs[board].gpios.includes(p))fail(`Pin ${p} no disponible en ${boardSpecs[board].name}`);return p;}
-export function api(name,args,s,env,board){const b=boardSpecs[board],a=args.map(num);const p=()=>pinNumber(board,a[0]),output=pin=>{if(b.inputOnly.includes(pin))fail(`GPIO${pin} es sólo entrada`);s.pins[pin].mode='OUTPUT';};const voltage=pin=>{const v=typeof env.voltages==='function'?env.voltages(pin):env.voltages?.[pin];if(v!==undefined&&!Number.isFinite(v))fail(`Tensión no finita en pin ${pin}`);return v??(s.pins[pin].mode==='INPUT_PULLUP'?b.voltage:0);};let v=0,type=b.avr?'int16_t':'int32_t';const soft=softApi(name,args,a,s,env,board,{voltage,output,pin:p});if(soft)return soft;if(!/^(Serial\d?|__uart)\.(print(ln)?|write)$/.test(name)&&!takesFunction.test(name)&&a.some(v=>typeof v!=='number'||!Number.isFinite(v)))fail(`${name} necesita argumentos numéricos finitos`);
+const rounded=x=>Math.sign(x)*Math.floor(Math.abs(x)+.5);
+// The functions that work with decimals. To any other an infinity gets as the integer that is left of it.
+const decimal=/^(constrain|min|max|abs|round|floor|ceil|sqrt|pow|sin|cos|tan|isnan)$/;
+export function api(name,args,s,env,board){const b=boardSpecs[board],a=args.map(num);const p=()=>pinNumber(board,a[0]),output=pin=>{if(b.inputOnly.includes(pin))fail(`GPIO${pin} es sólo entrada`);s.pins[pin].mode='OUTPUT';};const voltage=pin=>{const v=typeof env.voltages==='function'?env.voltages(pin):env.voltages?.[pin];if(v!==undefined&&!Number.isFinite(v))fail(`Tensión no finita en pin ${pin}`);return v??(s.pins[pin].mode==='INPUT_PULLUP'?b.voltage:0);};let v=0,type=b.avr?'int16_t':'int32_t';const soft=softApi(name,args,a,s,env,board,{voltage,output,pin:p});if(soft)return soft;if(!/^(Serial\d?|__uart)\.(print(ln)?|write)$/.test(name)&&!takesFunction.test(name)){if(a.some(v=>typeof v!=='number'))fail(`${name} necesita argumentos numéricos`);if(!decimal.test(name))a.forEach((v,i)=>{if(!Number.isFinite(v))a[i]=cast(v,'int32_t');});}
  const line=portCall.exec(name);if(line){const software=name.startsWith('__uart'),port=software?a.shift():+line[1];if(software)args=args.slice(1);({v,type}=serialCall(line[2],port,args,a,s,env,board));if(line[2]==='wait'&&v>0){s.sleepUntil=s.time+v;s.waiting={port};v=0;}return scalar(cast(v,numericType(type,board)),numericType(type,board));}
  switch(name){case 'pinMode':{const pin=p();if(!(b.avr?[0,1,2]:[0,1,2,3]).includes(a[1]))fail('Modo de pin inválido');if(b.inputOnly.includes(pin)&&a[1]!==0)fail(`GPIO${pin} no soporta salida ni pull-up interno`);s.pins[pin].mode=['INPUT','OUTPUT','INPUT_PULLUP','INPUT_PULLDOWN'][a[1]];delete s.pins[pin].uart;if(a[1]!==1){s.pins[pin].pwm=null;s.pins[pin].tone=null;delete s.pins[pin].dac;}break;}case 'digitalWrite':{const pin=p(),d=a[1]?1:0;if(b.inputOnly.includes(pin))fail(`GPIO${pin} no tiene salida ni pull-up`);const q=s.pins[pin];if(q.uart)break; // the port has the pin
 // Two changes of a pin take time: without it the pulse would not exist in the circuit.
 if(q.mode==='OUTPUT'&&q.digital!==d&&!q.pwm&&!q.tone){if(q.changed===s.time){s.sleepUntil=s.time+1e-6;s.repeat=true;break;}q.changed=s.time;}q.digital=d;q.pwm=null;q.tone=null;delete q.dac;if(q.mode!=='OUTPUT')q.mode=d?'INPUT_PULLUP':'INPUT';break;}case 'digitalRead':v=voltage(p())>=.5*b.voltage?1:0;break;case 'analogRead':{const pin=pinNumber(board,a[0],true);if(!b.analogPins.includes(pin))fail(`Pin ${pin} no soporta ADC`);const reference=analogReference(s,b,env);if(!Number.isFinite(reference)||reference<=0)fail('Referencia ADC inválida');v=Math.round(Math.max(0,Math.min(reference,voltage(pin)))/reference*(2**(s.readBits??b.adcBits)-1));break;}case 'analogWrite':{const pin=p();output(pin);const q=s.pins[pin],top=s.writeTop??255,d=Math.round(Math.max(0,Math.min(top,a[1])));q.tone=null;delete q.dac;if(!b.pwmPins.includes(pin)){q.pwm=null;q.digital=d>=(top+1)/2?1:0;}else{q.pwm={duty:d/top,frequency:s.writeFrequency??(b.fastPwm?.includes(pin)?980:b.pwmFrequency)};if(d<=0||d>=top)q.digital=d>0?1:0;}break;}case 'millis':v=Math.floor(s.time*1000+1e-8)>>>0;type='uint32_t';break;case 'micros':v=Math.floor(s.time*1e6+1e-5)>>>0;type='uint32_t';break;case 'delay':case 'delayMicroseconds':if(name==='delay'&&s.frames.some(f=>f.interrupt))fail('delay() no funciona dentro de una interrupción');if(!Number.isFinite(a[0])||a[0]<0||a[0]>86400000)fail('Retardo fuera del rango permitido');s.sleepUntil=s.time+a[0]/(name==='delay'?1000:1e6);break;
- case 'map':{type='int32_t';const m=a.map(v=>cast(v,type));if(m[2]===m[1])fail('map() tiene un rango de entrada nulo');v=Math.trunc((m[0]-m[1])*(m[4]-m[3])/(m[2]-m[1]))+m[3];break;}case 'constrain':if(a[1]>a[2])fail('constrain() necesita mínimo ≤ máximo');v=Math.max(a[1],Math.min(a[2],a[0]));type=args[0]?.type||'int';break;case 'min':case 'max':type=arithmeticType(args[0],args[1],board);v=Math[name](cast(a[0],type),cast(a[1],type));break;case 'abs':v=Math.abs(a[0]);type=args[0]?.type||'int';break;case 'round':case 'floor':case 'ceil':case 'sqrt':case 'pow':case 'sin':case 'cos':case 'tan':v=name==='round'?Math.sign(a[0])*Math.floor(Math.abs(a[0])+.5):Math[name](...a);type='double';break;
+ case 'map':{type='int32_t';const m=a.map(v=>cast(v,type));if(m[2]===m[1])fail('map() tiene un rango de entrada nulo');v=Math.trunc((m[0]-m[1])*(m[4]-m[3])/(m[2]-m[1]))+m[3];break;}case 'constrain':if(a[1]>a[2])fail('constrain() necesita mínimo ≤ máximo');v=Math.max(a[1],Math.min(a[2],a[0]));type=args[0]?.type||'int';break;case 'min':case 'max':{type=arithmeticType(args[0],args[1],board);const x=cast(a[0],type),y=cast(a[1],type);v=(name==='min'?x<y:x>y)?x:y;break;}case 'abs':v=Math.abs(a[0]);type=args[0]?.type||'int';break;case 'round':case 'floor':case 'ceil':case 'sqrt':case 'pow':case 'sin':case 'cos':case 'tan':v=name==='round'?rounded(a[0]):Math[name](...a);
+ // In the boards with an AVR round() is a macro that gives a long: round(5.0)/2 is a division of integers.
+ type=name==='round'&&b.avr?'long':'double';break;
  case 'tone':{const pin=p();output(pin);if(!Number.isFinite(a[1])||a[1]<=0||a[1]>1e7)fail('Frecuencia de tono inválida');if(a.length===3&&(!Number.isFinite(a[2])||a[2]<0||a[2]>86400000))fail('Duración de tono inválida');s.pins[pin].pwm=null;delete s.pins[pin].dac;s.pins[pin].digital=0;s.pins[pin].tone={frequency:a[1],started:s.time,until:a.length===3?s.time+a[2]/1000:null};break;}case 'noTone':{const q=s.pins[p()];q.tone=null;q.digital=0;break;}
  case 'ledcSetup':if(!Number.isInteger(a[0])||a[0]<0||a[0]>15||a[1]<=0||a[1]>1e7||!Number.isInteger(a[2])||a[2]<1||a[2]>16)fail('Configuración LEDC inválida');s.channels[a[0]]={frequency:a[1],bits:a[2],pin:null};v=a[1];type='double';break;case 'ledcAttach':{const pin=p();output(pin);if(a[1]<=0||a[1]>1e7||!Number.isInteger(a[2])||a[2]<1||a[2]>16)fail('Configuración LEDC inválida');s.ledc[pin]={frequency:a[1],bits:a[2]};v=1;break;}case 'ledcAttachPin':{const pin=p();output(pin);const c=s.channels[a[1]];if(!c)fail('Canal LEDC no configurado');c.pin=pin;s.ledc[pin]={frequency:c.frequency,bits:c.bits};break;}case 'ledcWrite':{let pin=a[0],config=s.ledc[pin];if(!config){const c=s.channels[a[0]];if(c?.pin!==null&&c?.pin!==undefined){pin=c.pin;config=c;}}if(!config)fail('LEDC requiere ledcAttach o ledcSetup/ledcAttachPin');output(pin);s.pins[pin].pwm={duty:Math.max(0,Math.min(2**config.bits-1,a[1]))/(2**config.bits-1),frequency:config.frequency};s.pins[pin].tone=null;delete s.pins[pin].dac;v=1;break;}case 'ledcWriteTone':{const pin=p();output(pin);if(!s.ledc[pin]||a[1]<0||a[1]>1e7)fail('LEDC tono no configurado o inválido');s.pins[pin].tone=null;delete s.pins[pin].dac;s.pins[pin].digital=0;s.pins[pin].pwm=a[1]?{frequency:a[1],duty:.5}:null;v=a[1];type='double';break;}case 'dacWrite':{const pin=p();if(!b.dacPins.includes(pin))fail(`GPIO${pin} no tiene DAC`);output(pin);s.pins[pin].pwm=null;s.pins[pin].tone=null;s.pins[pin].dac=Math.round(Math.max(0,Math.min(255,a[1])))/255;break;}
- case 'isnan':v=a[0]===NOT_A_NUMBER?1:0;break;case 'bitRead':v=cast(a[0],'uint32_t')>>>a[1]&1;break;case 'bit':v=2**a[0];type='uint32_t';break;case 'highByte':v=a[0]>>8&255;type='uint8_t';break;case 'lowByte':v=a[0]&255;type='uint8_t';break;
+ case 'isnan':v=Number.isNaN(a[0])?1:0;break;case 'bitRead':v=cast(a[0],'uint32_t')>>>a[1]&1;break;case 'bit':v=2**a[0];type='uint32_t';break;case 'highByte':v=a[0]>>8&255;type='uint8_t';break;case 'lowByte':v=a[0]&255;type='uint8_t';break;
  case 'randomSeed':s.random=Math.abs(Math.trunc(a[0]))%2147483647||1;break;case 'random':{s.random=(s.random||1)*48271%2147483647;const low=a.length>1?a[0]:0,high=a.at(-1);v=high>low?low+s.random%(high-low):low;type='int32_t';break;}
  case 'digitalPinToInterrupt':{const pin=p();v=b.interrupts?b.interrupts.indexOf(pin):pin;break;}
  case 'attachInterrupt':{const pin=b.interrupts?b.interrupts[a[0]]:a[0];if(pin===undefined||!b.gpios.includes(pin))fail('Ese pin no tiene interrupción externa');if(typeof a[1]!=='string')fail('attachInterrupt necesita el nombre de una función');if(![0,1,2,3].includes(a[2]))fail('Modo de interrupción inválido: usá LOW, CHANGE, FALLING o RISING');s.watch={...s.watch,[pin]:{fn:a[1],mode:a[2],last:voltage(pin)>=.5*b.voltage}};break;}
@@ -315,10 +340,10 @@ if(q.mode==='OUTPUT'&&q.digital!==d&&!q.pwm&&!q.tone){if(q.changed===s.time){s.s
   else if(action==='detachInterrupt')t.fn=null;
   else t.on=['start','AlarmEnable'].includes(action);
   t.next=t.on&&t.fn&&t.period?s.time+t.period:null;break;}
- default:fail(`API no compatible: ${name}`);}if(typeof v!=='string'&&!Number.isFinite(v))fail('La API produjo un valor no finito');return scalar(cast(v,numericType(type,board)),numericType(type,board));}
+ default:fail(`API no compatible: ${name}`);}return scalar(cast(v,numericType(type,board)),numericType(type,board));}
 function finishFrame(s,compiled,value){const f=s.frames.pop();s.stack.length=f.base;if(f.interrupt){s.sleepUntil=f.interrupt.sleepUntil;s.waiting=f.interrupt.waiting;return;}if(s.frames.length){s.stack.push(scalar(cast(value,compiled.functions[f.fn].type==='void'?'int':compiled.functions[f.fn].type),compiled.functions[f.fn].type==='void'?'int':compiled.functions[f.fn].type));return;}if(s.phase==='init'){s.phase='setup';s.frames.push({fn:'setup',pc:0,scopes:[{}],base:0});}else{s.phase='loop';s.frames.push({fn:'loop',pc:0,scopes:[{}],base:0});}}
 // The text that print() makes of its arguments.
-export function printed(args,a){let text='';if(a.length){if(a[0]===null)text='';else if(typeof a[0]==='string')text=a[0];else if(args[0]?.type==='char'&&a.length===1)text=String.fromCharCode(a[0]&255);else if(a.length===2){if(isFloat(args[0])){if(!Number.isInteger(a[1])||a[1]<0||a[1]>12)fail('Cantidad de decimales fuera de rango');text=a[0].toFixed(a[1]);}else{if(![2,8,10,16].includes(a[1]))fail('Base de impresión inválida');text=(a[1]===10?Math.trunc(a[0]):cast(a[0],'uint32_t')).toString(a[1]).toUpperCase();}}else text=isFloat(args[0])?a[0].toFixed(2):String(a[0]);if(isFloat(args[0])&&a[0]===NOT_A_NUMBER)text='nan';}return text;}
+export function printed(args,a,board){let text='';const shown=(x,n)=>!Number.isFinite(x)?Number.isNaN(x)?'nan':x<0&&board==='esp8266'?'-inf':'inf':Math.abs(x)>4294967040&&board!=='esp8266'?'ovf':x.toFixed(n);if(a.length){if(a[0]===null)text='';else if(typeof a[0]==='string')text=a[0];else if(args[0]?.type==='char'&&a.length===1)text=String.fromCharCode(a[0]&255);else if(a.length===2){if(isFloat(args[0])){if(!Number.isInteger(a[1])||a[1]<0||a[1]>12)fail('Cantidad de decimales fuera de rango');text=shown(a[0],a[1]);}else{if(![2,8,10,16].includes(a[1]))fail('Base de impresión inválida');text=(a[1]===10?Math.trunc(a[0]):cast(a[0],'uint32_t')).toString(a[1]).toUpperCase();}}else text=isFloat(args[0])?shown(a[0],2):String(a[0]);}return text;}
 // Serial is also the monitor of the program: what it prints shows there, and what is typed there is
 // read from it. A port whose pins are connected to something is a real line besides.
 function serialCall(method,port,args,a,s,env,board){
@@ -329,7 +354,7 @@ function serialCall(method,port,args,a,s,env,board){
    const own=b.uarts[port]||[null,null],moved=s.portPins?.[port]||{},given=k=>a.length>2&&a[k]>=0?pinNumber(board,a[k]):undefined,rx=given(2)??moved.rx??own[0],tx=given(3)??moved.tx??own[1];if(tx!==null&&b.inputOnly.includes(tx))fail(`GPIO${tx} es sólo entrada`);beginPort(s,port,{baud:a[0],rx,tx},env);break;}
   case 'end':endPort(s,port);break;
   case 'setRX':case 'setTX':{const pin=pinNumber(board,a[0]);s.portPins={...s.portPins,[port]:{...s.portPins?.[port],[method==='setRX'?'rx':'tx']:pin}};break;}
-  case 'print':case 'println':{const text=printed(args,a);send([...new TextEncoder().encode(text+(method==='println'?'\r\n':''))],text+(method==='println'?'\n':''));break;}
+  case 'print':case 'println':{const text=printed(args,a,board);send([...new TextEncoder().encode(text+(method==='println'?'\r\n':''))],text+(method==='println'?'\n':''));break;}
   case 'write':{if(typeof a[0]==='string'){send([...new TextEncoder().encode(a[0])],a[0]);break;}const byte=cast(a[0],'uint8_t');send([byte],String.fromCharCode(byte));break;}
   case 'available':v=queue().length;break;case 'read':{const q=queue();v=q.length?q.shift():-1;break;}case 'peek':v=queue()[0]??-1;break;
   case 'flush':{const until=finished(s,port);if(until>s.time)s.sleepUntil=until;break;}
@@ -391,14 +416,14 @@ function undisturbed(prior,until,level){
  return true;
 }
 // The registers of an ESP32 that move its pins: a bit for each one, from the 32 on in the second half.
-function pinRegisters(s,board,level){
+function pinRegisters(s,board,level,until){
  const b=boardSpecs[board],each=(q,v,run)=>{for(let i=0;i<32;i++)if(v>>>i&1&&b.gpios.includes(q.from+i))run(q.from+i,s.pins[q.from+i]);},all=(q,test)=>{let w=0;for(let i=0;i<32;i++){const p=s.pins[q.from+i];if(p&&test(p,q.from+i))w|=1<<i;}return scalar(w>>>0,'uint32_t');};
  const write=(q,d,does)=>{
   // Two changes of a pin take time: without it the pulse would not exist in the circuit.
   let soon=false;each(q,d,(n,p)=>{if(!p.uart&&p.mode==='OUTPUT'&&p.digital!==does(n)&&p.changed===s.time)soon=true;});if(soon){s.sleepUntil=s.time+1e-7;s.repeat=true;return;}
-  each(q,d,(n,p)=>{const v=does(n);if(p.uart)return;if(p.mode==='OUTPUT'&&p.digital!==v)p.changed=s.time;p.digital=v;p.pwm=null;p.tone=null;delete p.dac;});};
- const give=(q,d,on)=>each(q,d,(n,p)=>{if(b.inputOnly.includes(n))return;if(on)p.mode='OUTPUT';else if(p.mode==='OUTPUT')p.mode='INPUT';});
- return {getRegister:q=>q.does==='in'?all(q,(p,n)=>level(n)):q.does==='put'?all(q,p=>p.digital):q.does==='gives'?all(q,p=>p.mode==='OUTPUT'):scalar(0,'uint32_t'),
+  each(q,d,(n,p)=>{const v=does(n);if(p.uart)return;if(p.mode==='OUTPUT'&&p.digital!==v){p.changed=s.time;s.moved=until;}p.digital=v;p.pwm=null;p.tone=null;delete p.dac;});};
+ const give=(q,d,on)=>each(q,d,(n,p)=>{if(b.inputOnly.includes(n))return;const was=p.mode;if(on)p.mode='OUTPUT';else if(p.mode==='OUTPUT')p.mode='INPUT';if(p.mode!==was)s.moved=until;});
+ return {getRegister:q=>q.does==='in'?settling(s,until)?scalar(0,'uint32_t'):all(q,(p,n)=>level(n)):q.does==='put'?all(q,p=>p.digital):q.does==='gives'?all(q,p=>p.mode==='OUTPUT'):scalar(0,'uint32_t'),
   setRegister:(q,x)=>{const v=cast(x,'uint32_t');if(q.does==='set')write(q,v,()=>1);else if(q.does==='clear')write(q,v,()=>0);else if(q.does==='put')write(q,0xffffffff,n=>v>>>n-q.from&1);else if(q.does==='give')give(q,v,true);else if(q.does==='take')give(q,v,false);else if(q.does==='gives'){give(q,v,true);give(q,~v>>>0,false);}return scalar(v,'uint32_t');}};
 }
 /** What executes the instructions of a program on its state, one at a time. `call` does what the functions of Arduino do. */
@@ -424,11 +449,14 @@ export function interpreter(compiled,s,env,call=api){
    case 'getarg':{
     const r=pop();if(!ins.reference){const v=near(s,r.name);if(v!==null&&!v.alias&&!Array.isArray(v.value)){stack.push(readRef(s,r));break;}}
     const t=target(s,r),whole=wholeOf(t);
-    if(whole||ins.reference&&(t.where.frame>=0||Object.hasOwn(s.globals,t.where.name)))stack.push({value:{...t.where,...(t.at!==null?{offset:t.at}:{})},type:whole?'array':'reference'});
+    if(whole||ins.reference&&(t.where.frame>=0||Object.hasOwn(s.globals,t.where.name)))stack.push({value:{...t.where,...(t.at!==null?{offset:t.at}:{}),...(t.row&&t.columns?{span:t.columns}:{})},type:whole?'array':'reference'});
     else stack.push(readRef(s,r));break;
    }
    case 'set':{const v=pop(),r=pop();stack.push(store(r,v));break;}
-   case 'inc':{const r=pop(),old=readRef(s,r),v=store(r,scalar(num(old)+ins.amount,old.type));stack.push(ins.post?old:v);break;}
+   case 'inc':{
+    const r=pop(),own=r.index===null?near(s,r.name):null;
+    if(own!==null&&(own.alias||own.type==='cstring')){const before=ins.post?textAt(s,r):null;if(movePointer(s,r,ins.amount)){quiet=false;stack.push(before??textAt(s,r));break;}}
+    const old=readRef(s,r);if(typeof num(old)==='string')fail('Un String no se incrementa');const v=store(r,scalar(num(old)+ins.amount,old.type));stack.push(ins.post?old:v);break;}
    case 'cast':stack.push(scalar(cast(pop(),ins.type),ins.type));break;
    case 'bool':stack.push(scalar(truth(num(pop()))?1:0));break;
    case 'unary':{
@@ -449,7 +477,7 @@ export function interpreter(compiled,s,env,call=api){
     const args=popMany(ins.count),r=pop(),x=num(readRef(s,r));if(typeof x!=='string')fail(`${ins.method}() necesita un String`);
     store(r,scalar(textWriters[ins.method][2](x,args),'string'));stack.push(scalar(1));break;
    }
-   case 'length':{const {d,offset,flat}=locate(s,ins.name),v=d.value;if(!Array.isArray(v)&&typeof v!=='string')fail(`${ins.name} no es un array`);stack.push(scalar(!flat&&d.columns?v.length/d.columns:v.length-(offset??0)));break;}
+   case 'length':{const {d,offset,flat,span}=locate(s,ins.name),v=d.value;if(!Array.isArray(v)&&typeof v!=='string')fail(`${ins.name} no es un array`);stack.push(scalar(!flat&&d.columns?v.length/d.columns:span??v.length-(offset??0)));break;}
    case 'sizeof':{const {d,offset,flat}=locate(s,ins.name),each=bytesOf(d.type,board),columns=flat?0:d.columns||0;stack.push(scalar(each*(Array.isArray(d.value)?ins.indexed===0?d.value.length-(offset??0):ins.indexed===1&&columns?columns:1:1),numericType('unsigned_int',board)));break;}
    case 'jump':f.pc=ins.to;break;
    case 'jfalse':if(!truth(num(pop())))f.pc=ins.to;break;
@@ -468,7 +496,7 @@ export function interpreter(compiled,s,env,call=api){
     const args=popMany(ins.count);
     if(!Object.hasOwn(compiled.functions,ins.name)){
      if(!Object.hasOwn(allApis,ins.name)&&!(compiled.calls&&Object.hasOwn(compiled.calls,ins.name)))fail(`Función o API no compatible: ${ins.name}`);
-     if(compiled.registers&&/^(REG_|(WRITE|READ|SET|CLEAR)_PERI_REG)/.test(ins.name)){const q=espRegisters(board).places.get(cast(args[0],'uint32_t'));if(!q)fail(`Ese registro no se simula: de un ESP32 están los de los pines (GPIO)`);if(/READ/.test(ins.name)){stack.push(env.getRegister(q));break;}quiet=false;const v=cast(args[1],'uint32_t'),old=/SET|CLEAR|CLR/.test(ins.name)?env.getRegister(q).value:0,w=env.setRegister(q,scalar(/CLEAR|CLR/.test(ins.name)?(old&~v)>>>0:(old|v)>>>0,'uint32_t'));if(s.repeat){s.repeat=false;stack.push(...args);f.pc--;}else stack.push(w);break;}
+     if(compiled.registers&&/^(REG_|(WRITE|READ|SET|CLEAR)_PERI_REG)/.test(ins.name)){const q=espRegisters(board).places.get(cast(args[0],'uint32_t'));if(!q)fail(`Ese registro no se simula: de un ESP32 están los de los pines (GPIO)`);if(/READ/.test(ins.name)){const v=env.getRegister(q);if(s.repeat){s.repeat=false;stack.push(...args);f.pc--;}else stack.push(v);break;}quiet=false;const v=cast(args[1],'uint32_t'),old=/SET|CLEAR|CLR/.test(ins.name)?env.getRegister(q).value:0,w=env.setRegister(q,scalar(/CLEAR|CLR/.test(ins.name)?(old&~v)>>>0:(old|v)>>>0,'uint32_t'));if(s.repeat){s.repeat=false;stack.push(...args);f.pc--;}else stack.push(w);break;}
      const pin=quiet&&writing.test(ins.name)?s.pins[num(args[0])]:null,before=pinState(pin),waiting=quiet&&ins.name.endsWith('.read')?s.serialQueue.length+Object.values(s.ports||{}).reduce((n,p)=>n+p.queue.length,0):1,result=call(ins.name,args,s,env,board);
      if(quiet&&!reading.test(ins.name))quiet=pin?s.sleepUntil===null&&pinState(pin).every((x,i)=>x===before[i]):waiting===0;
      if(s.repeat){s.repeat=false;stack.push(...args);f.pc--;}else stack.push(result);
@@ -482,12 +510,24 @@ export function interpreter(compiled,s,env,call=api){
     if(s.frames.length===1&&s.frames[0].pc===0&&s.phase==='loop'){it.idle=quiet&&!s.timers&&!s.pending?.length;quiet=true;}
     break;
    // The registers of the chip, for the sketches that use them.
-   case 'getreg':if(ins.runs)quiet=false;stack.push(env.getRegister(ins));break;
+   case 'getreg':{if(ins.runs)quiet=false;const v=env.getRegister(ins);if(s.repeat){s.repeat=false;f.pc--;}else stack.push(v);break;}
    case 'setreg':{quiet=false;const v=pop(),w=env.setRegister(ins,v);if(s.repeat){s.repeat=false;stack.push(v);f.pc--;}else stack.push(w);break;}
    default:fail('Instrucción interna no compatible');
   }
  }
  return it;
+}
+// What a pin puts in the circuit by itself. A PWM that only changes its width is still the same drive.
+const driven=q=>`${q.mode} ${q.pwm&&q.pwm.duty>0&&q.pwm.duty<1?'pwm':q.digital} ${q.dac} ${q.tone?1:0}`;
+const drives=new Set(['pinMode','digitalWrite','digitalToggle','analogWrite','dacWrite','__drive']),looksAt=new Set(['digitalRead','analogRead','analogReadMilliVolts','attachInterrupt','__until']);
+// The voltages are those of the last step that was solved. After a pin changes, whoever reads one waits for the
+// circuit to follow: otherwise a keyboard matrix, for example, would be read with the row that was active before.
+// When the steps are longer than what the program does in them, the next one is the first that knows.
+function settling(s,until){if(s.moved!==until)return false;s.sleepUntil=until+1e-6;s.repeat=true;return true;}
+function pinCall(name,args,s,env,board){
+ const until=env.time??0;if(looksAt.has(name)&&settling(s,until))return null;
+ const pin=drives.has(name)?s.pins[num(args[0])]:null,before=pin?driven(pin):null,result=api(name,args,s,env,board);
+ if(pin&&driven(pin)!==before)s.moved=until;return result;
 }
 /** Advance deterministic bytecode to time in seconds. Prior state is never mutated. */
 export function advanceSketch(compiled,prior=null,env={}){
@@ -523,7 +563,7 @@ export function advanceSketch(compiled,prior=null,env={}){
   if(s.pending?.length)interrupt(s.pending.shift().fn,limit);
  };
  const {stack}=s,budget=Math.max(1,Math.min(100000,Math.trunc(env.maxInstructions??4096)));
- let executed=0,lastLine=1;s.budgetExhausted=false;const it=interpreter(compiled,s,compiled.registers?{...env,...pinRegisters(s,board,level)}:env);
+ let executed=0,lastLine=1;s.budgetExhausted=false;const it=interpreter(compiled,s,compiled.registers?{...env,...pinRegisters(s,board,level,until)}:env,pinCall);
  let name=null,fn=null;
  try{
   while(executed<budget&&!it.idle){

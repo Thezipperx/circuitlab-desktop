@@ -1,6 +1,7 @@
 // The library of C that every chip has: texts, numbers, memory and mathematics. The headers are written as such; what they
 // declare is done here with the memory of the program, and takes about the time that the chip would need.
 import {Halt} from './machine.mjs';
+import {fixed,exponent,general} from '../values.mjs';
 
 export const headers={
 'stdint.h':`typedef signed char int8_t; typedef unsigned char uint8_t; typedef short int16_t; typedef unsigned short uint16_t;
@@ -173,7 +174,9 @@ export function formatted(vm,s,text,next){
    const x=Number(v);if(vm.noFloats?.(s)){out+='?'.padStart(width);continue;}
    if(!Number.isFinite(x)){body=Number.isNaN(x)?'nan':'inf';if(kind<'a')body=body.toUpperCase();sign=x<0?'-':plus;}
    else{const y=Math.abs(x),d=precision??6;sign=x<0||Object.is(x,-0)?'-':plus;const e=z=>z.replace(/e([+-])(\d)$/,'e$10$2');
-    if(/f/i.test(kind))body=y.toFixed(Math.min(100,d));else if(/e/i.test(kind))body=e(y.toExponential(Math.min(100,d)));else{const g=d||1,exp=y?Number(y.toExponential(g-1).split('e')[1]):0;body=exp<-4||exp>=g?e(y.toExponential(g-1)):y.toFixed(Math.max(0,g-1-exp));if(!flags.includes('#')&&/\./.test(body))body=body.replace(/\.?0+(e|$)/,'$1');}if(kind<'a')body=body.toUpperCase();}
+    // The library of the AVR takes an exact half away from zero, as JavaScript does.
+    const plain=avr?(z,n)=>z.toFixed(n):fixed,powers=avr?(z,n)=>z.toExponential(n):exponent;
+    if(/f/i.test(kind))body=plain(y,Math.min(100,d));else if(/e/i.test(kind))body=e(powers(y,Math.min(100,d)));else body=e(general(y,d,flags.includes('#'),{plain,powers}));if(kind<'a')body=body.toUpperCase();}
   }
   const zero=flags.includes('0')&&!left&&!/^(?:inf|nan)$/i.test(body)&&!(precision!==null&&'diouxX'.includes(kind))&&kind!=='s'&&kind!=='c',room=width-sign.length-body.length;out+=left?sign+body+' '.repeat(Math.max(0,room)):zero?sign+'0'.repeat(Math.max(0,room))+body:' '.repeat(Math.max(0,room))+sign+body;
  }

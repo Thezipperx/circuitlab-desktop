@@ -84,7 +84,8 @@ export class TimedPanel{
  }
  takeDuration(){
   const input=this.form.duration,output=this.q('.timed-error');delete input.dataset.wrong;output.textContent='';input.removeAttribute('aria-invalid');
-  try{const v=parseValue(input.value);if(!(v>0&&v<=LONGEST))throw Error('Usá una duración entre 0 y 3600 s.');if(v!==this.api.duration())this.api.setDuration(v);input.value=time(v);this.render();return true;}catch(error){input.dataset.wrong='1';input.setAttribute('aria-invalid','true');output.textContent=error.message;return false;}
+  // The field shows it rounded: untouched, the duration stays as it was.
+  try{const v=input.value===time(this.api.duration())?this.api.duration():parseValue(input.value);if(!(v>0&&v<=LONGEST))throw Error('Usá una duración entre 0 y 3600 s.');if(v!==this.api.duration())this.api.setDuration(v);input.value=time(v);this.render();return true;}catch(error){input.dataset.wrong='1';input.setAttribute('aria-invalid','true');output.textContent=error.message;return false;}
  }
  /** The circuit was edited, or another one was opened. */
  refresh(){

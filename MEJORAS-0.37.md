@@ -1,5 +1,31 @@
 # CircuitLab Studio 0.37
 
+## Sin publicar · Correcciones
+
+**Sketches de Arduino**
+
+- **Leer un pin justo después de escribir otro** da el nivel nuevo. Antes daba el de antes de escribir, y un teclado de matriz informaba la tecla de otra fila. La lectura tarda 1 µs cuando una salida acaba de cambiar.
+- **`p++` sobre un texto o un array** avanza el puntero, y también se admiten `*p++` y `*++p`.
+- **Verificar** rechaza un nombre sin declarar, una variable repetida o una constante que se modifica, aunque esa parte no se ejecute.
+- **Dividir un decimal por cero** da `inf` o `nan` y el programa sigue, con un aviso, como en la placa. Con enteros sigue siendo un error. Hay `INFINITY`, `isinf()` e `isfinite()`.
+- **`round()`** da un entero en las placas AVR: `round(5.4)/2` es 2.
+- **`pgm_read_byte(tabla + i)`** lee ese byte de la tabla, y un `for` de rango adentro de otro recorre cada fila de un array de dos dimensiones.
+- **`print()`** escribe `ovf` cuando el número no entra, y `printf` redondea los empates al par, como la biblioteca de C. También en los programas en C de la Pico y el ESP32.
+
+**Análisis**
+
+- **La respuesta en frecuencia** cuenta las bobinas del transformador de dos secundarios, los relés de dos polos y biestables y los motores paso a paso, y el capacitor de salida y el lazo del módulo reductor. Antes los tomaba como resistencias.
+- **El ruido** cuenta el canal de los JFET, los MOSFET de empobrecimiento y los Darlington. Las piezas activas sin ruido en su modelo se nombran en un aviso.
+
+**Osciloscopio y ventana**
+
+- **Medidas** ya no queda vacía cuando un microcontrolador deja dos muestras en el mismo instante.
+- **La frecuencia y el ciclo útil** no cuentan los cruces que agregan el rizado o el ruido: una senoidal de 50 Hz con 8 % de rizado podía leerse como 100 Hz.
+- **En Por tiempo,** salir del campo Duración sin tocarlo ya no la redondea, y los valores chicos de una acción se muestran completos.
+- **Ctrl+D, Ctrl+Y y Ctrl+S** funcionan con Bloq Mayús activado.
+
+**Puede dar distinto que en la 0.37.0:** los sketches que leen un pin en el mismo instante en que cambiaron otro, por 1 µs. El resto del cálculo en el tiempo da lo mismo, dígito por dígito.
+
 ## 0.37.0 · Simular una placa completa, y por el tiempo que elijas
 
 **Raspberry Pi Pico en C, con su SDK**

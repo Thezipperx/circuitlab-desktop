@@ -11,6 +11,8 @@ import {LinearSolver,solveComplex} from './solver.mjs';
 import {resistanceAt} from './controls.mjs';
 import {ratingsOf} from './ratings.mjs';
 import {format,byType,pins} from './catalog.mjs';
+import {modelDefaults} from './model-definitions.mjs';
+import {BUCK_GAIN} from './panel-devices.mjs';
 import {saturatedCurrent,fluxOf,forwardLaw,bipolarLaw,channelLaw,bjtEvaluate,GMIN} from './semiconductors.mjs';
 
 const BOLTZMANN=1.380649e-23,CHARGE=1.602176634e-19;
@@ -106,7 +108,7 @@ function stampTransadmittance(re,im,size,p,n,cp,cn,yr,yi){
 const reciprocal=(a,b)=>{const norm=a*a+b*b;return [a/norm,-b/norm];};
 const product=(ar,ai,br,bi)=>[ar*br-ai*bi,ar*bi+ai*br];
 
-const DIODES=['diode','schottky','led','zener'],BIPOLARS=['npn','pnp'],CHANNELS=['nmos','pmos'];
+const DIODES=['diode','schottky','led','zener'],BIPOLARS=['npn','pnp'],CHANNELS=['nmos','pmos'],FIELD_EFFECT=['jfet','pjfet','nmosdep'];
 /** The temperature of a part: its own when it heats up, or that of the circuit. */
 const heatOf=(readings,c,temperature)=>[...DIODES,...BIPOLARS,...CHANNELS].includes(c.type)&&Number.isFinite(readings[c.id]?.temperature)?readings[c.id].temperature:temperature;
 /** The junction of a diode around the point where it works: its resistance in series, its conductance and the time that its charge takes. */
@@ -115,10 +117,17 @@ function junctionAround(c,reading,celsius){
 }
 /** What it lets through at a frequency. Its charge is behind the resistance: however fast it goes, that one stays. */
 const throughJunction=({rs,g,transit},w)=>{const b=g*w*transit,[dr,di]=reciprocal(1+rs*g,rs*b);return product(g,b,dr,di);};
+// The coils of a part between its pins, each one with a resistance and an inductance: at rest only the first is there.
+const COILS={relay:[[0,1]],relay2:[[0,1]],relaylatch:[[0,1],[2,3]],stepper:[[0,1],[2,3]],stepper6:[[0,1],[2,1],[3,4],[5,4]]};
+/** The admittances of three coupled windings at a frequency, by rows: the inverse of R + jωM. */
+function windingsAt({primaryInductance:lp,value,ratio2,coupling,windingResistance},w){
+ const L=[lp,lp/value**2,lp/ratio2**2],columns=L.map((_,k)=>{const re=new Float64Array(9),im=new Float64Array(9),one=new Float64Array(3);for(let i=0;i<3;i++)for(let j=0;j<3;j++)im[3*i+j]=w*(i===j?L[i]:coupling*Math.sqrt(L[i]*L[j]));re[0]=re[4]=re[8]=windingResistance;one[k]=1;return solveComplex(re,im,one,new Float64Array(3),3);});
+ return L.map((_,i)=>columns.map(q=>[q.re[i],q.im[i]]));
+}
 // Elements whose admittance depends on frequency. The DC Jacobian already holds
 // their static part, which each patch removes before adding the complex value.
 function reactivePatches(project,top,size,readings={},temperature=27,physical=true){
- const patches=[],approximated=[];let owner=null;const add=stamp=>patches.push(Object.assign(stamp,{part:owner}));
+ const patches=[],approximated=[],still=[];let owner=null;const add=stamp=>patches.push(Object.assign(stamp,{part:owner}));
  for(const c of withCables(project).components){
   const ns=top.cp[c.id];owner=c.id;
   // As in the time domain, the semiconductors only have charges when they have their curves.
@@ -136,7 +145,10 @@ function reactivePatches(project,top,size,readings={},temperature=27,physical=tr
   else if(c.type==='inductor'){const slope=c.coreSaturation>0?saturatedCurrent(fluxOf(readings[c.id]?.current||0,c.coreSaturation),c.coreSaturation).slope:1,wire=c.windingResistance>0?c.windingResistance:0;add((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-(wire?1/wire:1e6),0);const [yr,yi]=wire?reciprocal(wire,w*c.value/slope):[0,-slope/(w*c.value)];stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});}
   else if(c.type==='ferrite')add((re,im,w)=>{const dc=c.dcResistance??.1,x=w*c.value/(TWO_PI*(c.cornerFrequency??3e7)),norm=c.value**2+x*x,[yr,yi]=reciprocal(dc+c.value*x*x/norm,c.value**2*x/norm);stampAdmittance(re,im,size,ns[0],ns[1],yr-1/dc,yi);});
   else if(c.type==='speaker')add((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-1/c.value,0);const [yr,yi]=reciprocal(c.value,w*(c.inductance??.0002));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});
-  else if(c.type==='relay')add((re,im,w)=>{const r=c.windingResistance??400;stampAdmittance(re,im,size,ns[0],ns[1],-1/r,0);const [yr,yi]=reciprocal(r,w*(c.inductance??.5));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});
+  else if(COILS[c.type]){
+   const {windingResistance:r,inductance}={...modelDefaults(c.type),...c};if(/^stepper/.test(c.type))still.push(c.ref);
+   add((re,im,w)=>{const [yr,yi]=reciprocal(r,w*inductance);for(const [p,n]of COILS[c.type])stampAdmittance(re,im,size,ns[p],ns[n],yr-1/r,yi);});
+  }
   else if(c.type==='crystal')add((re,im,w)=>{
    const cm=c.motionalCapacitance??20e-15,L=1/((TWO_PI*c.value)**2*cm),[yr,yi]=reciprocal(c.seriesResistance??30,w*L-1/(w*cm));
    stampAdmittance(re,im,size,ns[0],ns[1],yr-1e-12,yi+w*(c.parallelCapacitance??3e-12));
@@ -150,9 +162,23 @@ function reactivePatches(project,top,size,readings={},temperature=27,physical=tr
    stampAdmittance(re,im,size,ns[0],ns[1],y11r,y11i);stampAdmittance(re,im,size,ns[2],ns[3],y22r,y22i);
    stampTransadmittance(re,im,size,ns[0],ns[1],ns[2],ns[3],y12r,y12i);stampTransadmittance(re,im,size,ns[2],ns[3],ns[0],ns[1],y12r,y12i);
   });
+  else if(c.type==='transformer2'){
+   const own={...modelDefaults(c.type),...c},r=own.windingResistance;
+   add((re,im,w)=>windingsAt(own,w).forEach((row,i)=>row.forEach(([yr,yi],j)=>{
+    if(i===j)stampAdmittance(re,im,size,ns[2*i],ns[2*i+1],yr-1/r,yi);else stampTransadmittance(re,im,size,ns[2*i],ns[2*i+1],ns[2*j],ns[2*j+1],yr,yi);
+   })));
+  }
+  else if(c.type==='buckmodule'){
+   // Its output capacitor and the integrator of its error, that at rest has the gain of the model and falls with the frequency.
+   const {outputEsr,outputCapacitance,bandwidth,outputResistance}={...modelDefaults(c.type),...c},[,,out,back,fb]=ns,regulating=readings[c.id]?.meta?.regulating;
+   add((re,im,w)=>{
+    const [yr,yi]=reciprocal(outputEsr,-1/(w*outputCapacitance));stampAdmittance(re,im,size,out,back,yr,yi);if(!regulating)return;
+    const [gr,gi]=reciprocal(1,w*BUCK_GAIN/(TWO_PI*bandwidth)),g=BUCK_GAIN/outputResistance;stampTransadmittance(re,im,size,out,back,fb,back,g*(gr-1),g*gi);
+   });
+  }
   else if(['motor','motorac','motor3ac','solenoid','actuator','contactor'].includes(c.type))approximated.push(c.ref);
  }
- return {patches,approximated};
+ return {patches,approximated,still};
 }
 
 // One dominant pole gives a real op-amp its finite gain-bandwidth product.
@@ -252,7 +278,7 @@ export function acAnalysis(drawn,{source,start=10,stop=1e6,points=200,outputs=[]
  const stimulus=project.components.find(c=>c.id===source);
  if(!stimulus)throw Error('Elegí la fuente que excita el circuito.');
  const op=simulate(project,{...simulation,mode:'dc',linearize:true,own:outputs.filter(o=>o.kind==='current').map(o=>o.component)}),lin=op.linearization,top={...op.topology,cp:lin.cp},{size,nodes}=lin,scratch=outputs.some(o=>o.kind==='current')?{re:new Float64Array(size*size),im:new Float64Array(size*size)}:null;
- const {patches,approximated}=reactivePatches(project,top,size,op.readings,simulation.temperature,lin.physical),poles=opampPoles(project,top,lin,op.readings);
+ const {patches,approximated,still}=reactivePatches(project,top,size,op.readings,simulation.temperature,lin.physical),poles=opampPoles(project,top,lin,op.readings);
  const base=new Float64Array(size*size);
  for(let i=0;i<size;i++)base.set(lin.matrix[i],i*size);
  const branch=drivenBy(stimulus,lin),ns=top.cp[stimulus.id];
@@ -274,6 +300,7 @@ export function acAnalysis(drawn,{source,start=10,stop=1e6,points=200,outputs=[]
  });
  const warnings=[...op.warnings];
  if(approximated.length)warnings.push('Respuesta AC aproximada con el modelo estático de '+approximated.join(', ')+'.');
+ if(still.length)warnings.push('Respuesta AC con el rotor quieto en '+still.join(', ')+'.');
  return {
   type:'ac',
   title:`Respuesta en frecuencia · estímulo 1 ${givesCurrent(stimulus)?'A':'V'} en ${stimulus.ref}`,
@@ -463,6 +490,8 @@ export function operatingPoint(project,{simulation={}}={}){
 
 // ---- Noise ------------------------------------------------------------------
 
+// Active parts whose noise is not in their models: the result says so instead of looking quieter than the circuit is.
+const QUIET=new Set(['opamp','opampsupply','comparator','lm393','inamp','inampsupply','audioamp','tl431','lm317','regulator','regulatorneg','igbt','npnbias','pnpbias','dualdiode','rgbled','bridge','optocoupler','ujt','put','triode','pentode','tubediode']);
 // Spectral density of every physical noise source at the operating point, each
 // as a current between two nets, in A²/Hz: a number, or what it is at each angular frequency.
 function noiseSources(project,top,readings,temperature,physical=true){
@@ -482,6 +511,12 @@ function noiseSources(project,top,readings,temperature,physical=true){
   else if(DIODES.includes(c.type))sources.push({name:c.ref+' disparo',p:ns[0],n:ns[1],density:2*CHARGE*Math.abs(r?.current||0)});
   else if(['npn','pnp'].includes(c.type)){const [ic,ib]=r?.terminalCurrents||[0,0];sources.push({name:c.ref+' colector',p:ns[0],n:ns[2],density:2*CHARGE*Math.abs(ic)},{name:c.ref+' base',p:ns[1],n:ns[2],density:2*CHARGE*Math.abs(ib)});}
   else if(['nmos','pmos'].includes(c.type)){const id=Math.abs(r?.terminalCurrents?.[0]||0),gm=2*Math.sqrt(Math.max(0,id*channelLaw(c,kelvin-273.15).transconductance/2));sources.push({name:c.ref+' canal',p:ns[0],n:ns[2],density:(8/3)*BOLTZMANN*kelvin*gm});}
+  else if(FIELD_EFFECT.includes(c.type)){
+   // The noise of the whole channel. When it saturates this is 8/3·kT·gm, and with no voltage across it, that of its resistance.
+   const s=c.type==='pjfet'?-1:1,[vd,vg,vs]=(r?.pinVoltages||[0,0,0]).map(v=>s*v),cut=Math.abs(c.value),open=vg-Math.min(vd,vs)+cut,far=Math.max(0,1-Math.abs(vd-vs)/open),{idss}={...modelDefaults(c.type),...c};
+   if(open>0)sources.push({name:c.ref+' canal',p:ns[0],n:ns[2],density:(8/3)*BOLTZMANN*kelvin*(2*idss/(cut*cut))*open*(1+far+far*far)/(1+far)});
+  }
+  else if(c.type==='darlington')sources.push({name:c.ref+' colector',p:ns[0],n:ns[2],density:2*CHARGE*Math.abs(r?.current||0)},{name:c.ref+' base',p:ns[1],n:ns[2],density:2*CHARGE*Math.abs(r?.meta?.baseCurrent||0)});
  }
  return sources.filter(s=>(typeof s.density==='function'||s.density>0)&&s.p!==s.n);
 }
@@ -517,13 +552,13 @@ export function noiseAnalysis(drawn,{source,start=10,stop=1e6,points=120,output,
  }
  let band=0;for(let i=1;i<frequency.length;i++)band+=.5*(outputDensity[i]**2+outputDensity[i-1]**2)*(frequency[i]-frequency[i-1]);
  const ranked=[...totals].sort((a,b)=>b[1]-a[1]).slice(0,3),sum=[...totals.values()].reduce((a,b)=>a+b,0)||1;
- const middle=Math.floor(frequency.length/2);
+ const middle=Math.floor(frequency.length/2),quiet=project.components.filter(c=>QUIET.has(c.type)).map(c=>c.ref);
  return {
   type:'noise',title:'Densidad de ruido',
   x:{label:'Frecuencia',unit:'Hz',scale:'log'},
   panels:[{label:'Ruido en la salida',unit:'V/√Hz',scale:'log',traces:[{name:output.label,x:frequency,y:outputDensity}]},{label:'Ruido referido a la entrada',unit:givesCurrent(stimulus)?'A/√Hz':'V/√Hz',scale:'log',traces:[{name:'Entrada',x:frequency,y:inputDensity}]}],
   metrics:[{label:'Ruido total en la banda',value:format(Math.sqrt(band),'V')+' RMS'},{label:'Densidad en '+format(frequency[middle],'Hz'),value:format(outputDensity[middle],'V/√Hz')},...ranked.map(([name,value])=>({label:name,value:(value/sum*100).toFixed(1)+' %'}))],
-  warnings:op.warnings,
+  warnings:quiet.length?[...op.warnings,'El cálculo no incluye el ruido propio de '+quiet.join(', ')+'.']:op.warnings,
  };
 }
 

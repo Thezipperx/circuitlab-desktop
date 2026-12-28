@@ -1,12 +1,15 @@
 // Texts in the sketches: String, the functions of string.h and the formats of printf(). A String and a
 // char* are one kind of value here; an array of char reads as the text up to its final zero.
+import {fixed,exponent,general} from './values.mjs';
 
+/** A number with decimals. What is not finite is said in words, in capitals by the library of the AVR. */
+export const decimals=(x,n,capitals=false)=>{if(Number.isFinite(x))return x.toFixed(n);const word=Number.isNaN(x)?'nan':x<0?'-inf':'inf';return capitals?word.toUpperCase():word;};
 /** What print() and String() make of a value. */
 export function textOf(v){
  const x=v?.value??v;
  if(typeof x==='string')return x;if(x===null||x===undefined)return '';
  if(v?.type==='char')return String.fromCharCode(x&255);
- if(v?.type==='float'||v?.type==='double')return x.toFixed(2);
+ if(v?.type==='float'||v?.type==='double')return decimals(x,2);
  return String(x);
 }
 export const untilZero=(list,from=0)=>{let out='';for(let i=from;i<list.length&&list[i]!==0;i++)out+=String.fromCharCode(list[i]&255);return out;};
@@ -71,8 +74,8 @@ export function format(text,args,{avr=false,notice=()=>{}}={}){
    else{
     if(typeof x!=='number')throw Error(`El formato %${kind} necesita un número`);
     const p=digits??6,n=Math.abs(x);if(x<0||Object.is(x,-0))sign='-';else if(flags.includes('+'))sign='+';else if(flags.includes(' '))sign=' ';
-    const power=()=>n.toExponential(p).replace(/e([+-])(\d)$/,'e$10$2');
-    body='fF'.includes(kind)?n.toFixed(Math.min(100,p)):'eE'.includes(kind)?power():String(Number(n.toPrecision(Math.max(1,p))));if('EG'.includes(kind))body=body.toUpperCase();
+    const power=()=>exponent(n,p).replace(/e([+-])(\d)$/,'e$10$2');
+    if(!Number.isFinite(x)){body=Number.isNaN(x)?'nan':'inf';if(Number.isNaN(x))sign='';zero=false;}else body='fF'.includes(kind)?fixed(n,Math.min(100,p)):'eE'.includes(kind)?power():general(n,p,flags.includes('#')).replace(/e([+-])(\d)$/,'e$10$2');if('EG'.includes(kind))body=body.toUpperCase();
    }
   }else throw Error(`Formato no compatible: %${kind}`);
   const pad=Math.abs(w)-sign.length-body.length;
@@ -81,4 +84,4 @@ export function format(text,args,{avr=false,notice=()=>{}}={}){
  return cut?out.slice(0,out.indexOf('\0')):out;
 }
 /** dtostrf(value, width, decimals) */
-export const fixedWidth=(x,width,decimals)=>{const t=x.toFixed(Math.max(0,Math.min(20,decimals)));return width<0?t.padEnd(-width):t.padStart(width);};
+export const fixedWidth=(x,width,places,capitals)=>{const t=decimals(x,Math.max(0,Math.min(20,places)),capitals);return width<0?t.padEnd(-width):t.padStart(width);};
