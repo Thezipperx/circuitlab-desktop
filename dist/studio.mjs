@@ -7,7 +7,7 @@ import {materialPages} from './materials.mjs';
 // single-item editor keeps working whenever a group is not involved.
 import {catalog,byType,format} from './catalog.mjs';
 import {allExamples,openExample} from './examples-ui.mjs';
-import {netView,signalChoice} from './net-ui.mjs';
+import {netView,resultView,signalChoice} from './net-ui.mjs';
 import {searchable} from './library-ui.mjs';
 import {designReview} from './design-rules.mjs';
 import {allItems,alignItems,copyItems,distributeItems,itemsInBox,mirrorGroup,normalizeBox,pasteItems,removeItems,renumber,rotateGroup,translate} from './selection.mjs';
@@ -107,7 +107,7 @@ export class Studio{
  copySelection(){const ids=this.items();if(!ids.size)return false;this.clip=copyItems(this.api.project(),ids);const paste=$('paste-btn');if(paste)paste.disabled=false;this.api.toast(ids.size+' elementos copiados · Ctrl+V para pegar');return true;}
  pasteSelection(at=null){if(!this.clip)return;const {project,ids}=pasteItems(this.api.project(),this.clip,at);this.apply(project,ids);}
  duplicateSelection(){if(this.copySelectionQuietly())this.pasteSelection();}
- copySelectionQuietly(){const ids=this.items();if(!ids.size)return false;this.clip=copyItems(this.api.project(),ids);return true;}
+ copySelectionQuietly(){const ids=this.items();if(!ids.size)return false;this.clip=copyItems(this.api.project(),ids);const paste=$('paste-btn');if(paste)paste.disabled=false;return true;}
  nudge(dx,dy){const ids=this.items();if(!ids.size)return;try{this.apply(translate(this.api.project(),ids,dx,dy),this.group.size?this.group:[]);}catch(error){this.api.toast(error.message);}}
  // ---- pointer ----
  bindPointer(){
@@ -175,8 +175,14 @@ export class Studio{
    el?.classList.add('multi-selected');
   }
  }
+ /** What is not in the circuit any more, because it was undone or another one was opened, is not selected either. */
+ keepGroup(){
+  if(!this.group.size)return;const {components,wires}=this.api.project(),here=new Set([...components,...wires].map(item=>item.id));
+  for(const id of this.group)if(!here.has(id))this.group.delete(id);if(this.group.size<2)this.group.clear();
+ }
  // ---- rendering hook ----
  afterRender(){
+  this.keepGroup();
   this.drawSelection();this.paintVoltages();this.renderGroupInspector();this.decorateInspector();this.refreshTip();this.scheduleProblems();
   const select=$('category-select');if(select)select.value=this.api.category();
   const project=this.api.project();
@@ -186,8 +192,9 @@ export class Studio{
  renderGroupInspector(){
   if(this.group.size<2)return;
   const project=this.api.project(),count=project.components.filter(c=>this.group.has(c.id)).length,wires=this.group.size-count;
-  $('properties').innerHTML=`<div class="selected-card"><div><strong>${this.group.size} elementos</strong><span>${count} componentes · ${wires} cables</span></div></div><div class="align-grid" aria-label="Alinear">${[['left','alignLeft','Alinear a la izquierda'],['center','alignCenter','Centrar en horizontal'],['right','alignRight','Alinear a la derecha'],['top','alignTop','Alinear arriba'],['middle','alignMiddle','Centrar en vertical'],['bottom','alignBottom','Alinear abajo']].map(([mode,name,title])=>`<button data-align="${mode}" title="${title}" aria-label="${title}">${icon(name)}</button>`).join('')}</div><div class="group-actions"><button class="dialog-action" data-align="x">Distribuir ↔</button><button class="dialog-action" data-align="y">Distribuir ↕</button><button class="dialog-action" data-group="rotate">Rotar 90°</button><button class="dialog-action" data-group="mirror">Espejar</button><button class="dialog-action" data-group="duplicate">Duplicar</button><button class="dialog-action" data-group="delete">Eliminar</button></div>`;
-  $('properties').onclick=null;$('properties').querySelector('.group-actions').parentElement.addEventListener('click',e=>{const b=e.target.closest('[data-group],[data-align]');if(!b)return;e.stopImmediatePropagation();if(b.dataset.align)return this.alignSelection(b.dataset.align);const action=b.dataset.group;if(action==='rotate')this.rotateSelection();if(action==='mirror')this.mirrorSelection();if(action==='duplicate')this.duplicateSelection();if(action==='delete')this.removeSelection();},{once:true,capture:true});
+  $('properties').innerHTML=`<div class="group-panel"><div class="selected-card"><div><strong>${this.group.size} elementos</strong><span>${count} componentes · ${wires} cables</span></div></div><div class="align-grid" aria-label="Alinear">${[['left','alignLeft','Alinear a la izquierda'],['center','alignCenter','Centrar en horizontal'],['right','alignRight','Alinear a la derecha'],['top','alignTop','Alinear arriba'],['middle','alignMiddle','Centrar en vertical'],['bottom','alignBottom','Alinear abajo']].map(([mode,name,title])=>`<button data-align="${mode}" title="${title}" aria-label="${title}">${icon(name)}</button>`).join('')}</div><div class="group-actions"><button class="dialog-action" data-align="x">Distribuir ↔</button><button class="dialog-action" data-align="y">Distribuir ↕</button><button class="dialog-action" data-group="rotate">Rotar 90°</button><button class="dialog-action" data-group="mirror">Espejar</button><button class="dialog-action" data-group="duplicate">Duplicar</button><button class="dialog-action" data-group="delete">Eliminar</button></div></div>`;
+  // Its buttons are of this drawing and go away with it: the panel keeps what it does with a single element.
+  $('properties').querySelector('.group-panel').addEventListener('click',e=>{const b=e.target.closest('[data-group],[data-align]');if(!b)return;e.stopPropagation();if(b.dataset.align)return this.alignSelection(b.dataset.align);const action=b.dataset.group;if(action==='rotate')this.rotateSelection();if(action==='mirror')this.mirrorSelection();if(action==='duplicate')this.duplicateSelection();if(action==='delete')this.removeSelection();});
  }
  setVoltageColors(enabled){this.voltageColors=enabled;try{localStorage.setItem('circuitlab-voltage-colors',String(enabled));}catch{}const toggle=$('voltage-colors-toggle');if(toggle)toggle.checked=enabled;this.api.render();}
  voltageScale(result){
@@ -199,7 +206,7 @@ export class Studio{
  paintVoltages(){
   const result=this.api.result(),paths=document.querySelectorAll('#wire-layer .wire');
   if(!this.voltageColors||!result?.series?.length){for(const p of paths)p.style.stroke='';return;}
-  const view=netView(this.api.project()),row=result.series.at(-1),scale=this.voltageScale(result);
+  const view=resultView(this.api.project(),result),row=result.series.at(-1),scale=this.voltageScale(result);
   for(const path of paths){
    if(path.classList.contains('overloaded')||path.classList.contains('selected')){path.style.stroke='';continue;}
    const node=view?.wireNodes.get(path.parentElement.dataset.wire),voltage=node===-1?0:row.nodes?.[node];
@@ -234,7 +241,7 @@ export class Studio{
   this.tip.style.left=flip?'':(x-box.left+14)+'px';this.tip.style.right=flip?(box.right-x+14)+'px':'';this.tip.style.top=Math.max(4,y-box.top+14)+'px';
  }
  tipContent(target,result){
-  const project=this.api.project(),view=netView(project),row=result.series.at(-1),voltageAt=node=>node===-1?0:row.nodes?.[node];
+  const project=this.api.project(),view=resultView(project,result),row=result.series.at(-1),voltageAt=node=>node===-1?0:row.nodes?.[node];
   const pin=target.closest?.('[data-pin]');
   if(pin){
    const [id,index]=pin.dataset.pin.split(':'),c=project.components.find(item=>item.id===id),node=view?.terminals.get(pin.dataset.pin)?.node,v=voltageAt(node);
@@ -242,7 +249,7 @@ export class Studio{
   }
   const wire=target.closest?.('[data-wire]');
   if(wire){
-   const node=view?.wireNodes.get(wire.dataset.wire),v=voltageAt(node),current=result.wireEffects?.[wire.dataset.wire]?.current;
+   const node=netView(project)?.wireNodes.get(wire.dataset.wire),v=voltageAt(view?.wireNodes.get(wire.dataset.wire)),current=result.wireEffects?.[wire.dataset.wire]?.current;
    return Number.isFinite(v)?`<b>Red ${node===-1?'de referencia':node+1}</b><span>${esc(reading(v,'V'))}</span>${Number.isFinite(current)?`<span>${esc(reading(current,'A',1e-12))}</span>`:''}`:'';
   }
   const part=target.closest?.('[data-id]');

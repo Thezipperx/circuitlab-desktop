@@ -26,7 +26,20 @@ import {readCopper} from '../dist/kicad/board.mjs';
 import {wiresFromBoard} from '../dist/kicad/board-wires.mjs';
 import {validateCopper} from '../dist/kicad/board.mjs';
 import {twoPins,placed,sheet} from './kicad-fixture.mjs';
-import {boardText} from './board-fixture.mjs';
+import {boardText,buckBoard} from './board-fixture.mjs';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+import {byType} from '../dist/catalog.mjs';
+import {componentSignalLabel} from '../dist/scope.mjs';
+import {curveOf,fitCurve} from '../dist/curves.mjs';
+import {defaultCable} from '../dist/cables.mjs';
+import {signalValues,resultView,anchorNode} from '../dist/net-ui.mjs';
+import {Studio} from '../dist/studio.mjs';
+import {AnalysisPanel} from '../dist/analysis-panel.mjs';
+import {BoardPanel} from '../dist/board-panel.mjs';
+import {BoardLink,BoardSession} from '../dist/board-link.mjs';
+import {BoardField,LISTEN} from '../dist/kicad/board-field.mjs';
+import {answer as boardAnswer} from '../dist/board-worker.mjs';
 
 const near=(a,b,t=1e-6)=>assert.ok(Math.abs(a-b)<=t*Math.max(1e-30,Math.abs(b)),`${a} != ${b}`);
 const mk=parts=>validateProject(JSON.parse(JSON.stringify(buildProject({name:'x',parts}).project))),of=(p,ref)=>p.components.find(c=>c.ref===ref).id;
@@ -271,4 +284,72 @@ test('250, 251 y 252 · triángulos, repeticiones imposibles y tiempos relativos
 test('253 y 254 · un .tran largo guarda cómo empieza, y una resistencia de 0 Ω entra',()=>{
  const long=uic=>deck(`Largo\nV1 in 0 DC 5\nR1 in out 1k\nC1 out 0 100u IC=2\n.ic V(out)=4\n.tran 10m 20${uic}`),a=long(' uic');assert.equal(a.project.simulation.initialConditions,'zero');assert.equal(a.part('C1').ic,2);assert.ok(!a.part('C1').icHeld);assert.equal(long('').project.simulation.initialConditions,'op');
  const b=deck('Cero\nV1 a 0 DC 5\nR0 a b 0\nR1 b 0 1k');assert.deepEqual([b.skipped,b.notes],[[],[]]);near(b.part('R0').value,1e-6);near(dc(b.project).readings[b.part('R1').id].voltage,5);
+});
+
+// ---- The oscilloscope, the panels and the board ----
+const appLine=start=>readFileSync(new URL('../dist/app.mjs',import.meta.url),'utf8').split(/\r?\n/).find(l=>l.startsWith(start));
+test('274 · el nombre de una señal dice entre qué terminales mide el motor',()=>{
+ const labelled=(type,expected,current)=>{const p={components:[{...makeComponent(type,0,0),id:'x',ref:'U1'}]};assert.equal(componentSignalLabel({id:'x',quantity:'voltage'},p),expected,type);if(current)assert.equal(componentSignalLabel({id:'x',quantity:'current'},p),current,type);};
+ labelled('opampsupply','V(U1.5, REF)','I(U1.5)');labelled('pjfet','V(U1.1, U1.3)','I(U1.1)');labelled('regulatorneg','V(U1.2, U1.3)','I(U1.2)');labelled('cd4066','V(U1.1, U1.5)','I(U1.1)');
+ // Against what the simulation gives, with a different voltage on each terminal.
+ for(const type of ['opampsupply','pjfet','regulatorneg','cd4066','hc00','hc04','hc132','hc10','hc688','lm393','tl431','igbt','lm317','lm35','uln2003','hc138','hc595','cd4051','cd4052','cd4067','vcvs','inamp','wattmeter','rgbled','resnet','buckreg','acdc','ssr','jfet','npn','lm358'].filter(t=>byType[t])){
+  const n=pins(makeComponent(type,0,0)).length;let held=0;
+  // Some of these voltages, which nobody would put on a chip, have no solution: two that have one are enough.
+  for(let k=0;k<8&&held<2;k++){
+   const volts=[.7,3.3,-1.2,5,12,1.9,-4,2.6],parts=[{type,ref:'X1',pins:Array.from({length:n},(_,i)=>'N'+i)},...Array.from({length:n},(_,i)=>[{type:'dc',ref:'V'+(i+1),value:volts[(i*3+k*5)%8]*(1+.07*i+.03*k)*.4,pins:['S'+i,'GND']},{type:'resistor',ref:'R'+(i+1),value:100*(1+.3*i),pins:['S'+i,'N'+i]}]).flat()],p=buildProject({name:'x',parts}).project;let r;try{r=dc(p);}catch{continue;}const id=of(p,'X1'),got=r.readings[id],at=r.topology.cp[id].map(m=>m<0?0:r.series.at(-1).nodes[m]);
+   const [,plus,minus]=/^V\(X1\.(\d+), (?:X1\.)?(\d+|REF)\)$/.exec(componentSignalLabel({id,quantity:'voltage'},p)),pin=/^I\(X1\.(\d+)\)$/.exec(componentSignalLabel({id,quantity:'current'},p))[1];
+   assert.ok(Math.abs(at[plus-1]-(minus==='REF'?0:at[minus-1])-got.voltage)<1e-6,`${type}: V(${plus}, ${minus})`);assert.ok(Math.abs(Math.abs(got.terminalCurrents[pin-1])-Math.abs(got.current))<1e-9,`${type}: I(${pin})`);held++;
+  }
+  assert.equal(held,2,type);
+ }
+});
+test('275 · la curva de un JFET de canal P va con la puerta positiva, como sus puntos',()=>{
+ const c=makeComponent('pjfet',0,0),{x,y}=curveOf(c).panels[0].traces[0];assert.equal(x[0],0);near(x.at(-1),2.2);near(y[0],.005);assert.ok(y.every((v,i)=>!i||v<=y[i-1]));
+ const {points}=fitCurve(c,[[0,.005],[1,.00125]]);assert.ok(JSON.stringify(points).includes('0.00125'));near(y[x.findIndex(v=>v>=1)],.005*(1-x.find(v=>v>=1)/2)**2);
+ const n=curveOf(makeComponent('jfet',0,0)).panels[0].traces[0].x;assert.ok(Math.min(...n)<-2&&Math.max(...n)<=0);
+});
+test('284 y 285 · con cables ideales o todos reales, un cable y las redes se siguen midiendo',()=>{
+ const p=mk([V(5),R('R1',1000,'A','OUT'),R('R2',1000,'OUT','GND')]),top=topologyOf(p),view=topologyOf(p).cp[of(p,'R2')][0],wire=p.wires.find(w=>top.index(w.points[0])===view)||p.wires[0];wire.cable={...defaultCable};
+ const signal={kind:'voltage',positive:{kind:'terminal',componentId:of(p,'R2'),terminal:0},negative:{kind:'reference'}},onWire={...signal,positive:{kind:'wire',wireId:wire.id}};
+ for(const cables of ['drawn','ideal','all']){
+  const r=simulate(p,{mode:'transient',duration:1e-3,steps:10,faults:false,cables});for(const s of [signal,onWire]){const values=signalValues(s,p,r);assert.ok(values,cables);near(values.at(-1),2.5,1e-3);}
+  const seen=resultView(p,r);near(r.series.at(-1).nodes[anchorNode(signal.positive,seen)],2.5,1e-3);assert.match(cableReadings(wire,r),cables==='ideal'?/tomó este cable como ideal/:/Corriente eficaz/);
+ }
+ // The result of another circuit still has nothing to say about this one.
+ const other=mk([V(5),R('R1',1000,'A','B'),R('R2',1000,'B','C'),R('R3',1000,'C','GND')]);assert.equal(signalValues(signal,p,simulate(other,{mode:'dc'})),null);
+});
+test('286 y 287 · medir en B lo muestra, y copiar una pieza reemplaza lo copiado antes',()=>{
+ const fields={'channel-b':{value:'',options:[{value:'r'}]},'channel-b-off':{checked:true},'quantity-b':{},'measure-channel':{},'scope-toggle':{setAttribute(){}}},nothing=()=>{};
+ vm.runInContext(appLine('function assignChannel(')+";assignChannel('B','r');",vm.createContext({renderChannels:nothing,choiceSignal:()=>null,$:id=>fields[id],document:{querySelector:nothing},animatePanels:nothing,drawScope:nothing,persist:nothing}));assert.equal(fields['channel-b-off'].checked,false);assert.equal(fields['channel-b'].value,'r');
+ const box={structuredClone,toast:nothing,$:()=>({}),project:{components:[{id:'a',ref:'R1'}]},selected:'a',copiedComponent:null,circuitlabStudio:{clip:{components:[1,2]}}};vm.runInContext(appLine('function copySelected(')+';copySelected();',vm.createContext(box));assert.equal(box.copiedComponent.ref,'R1');assert.equal(box.circuitlabStudio.clip,null);
+});
+test('288 · lo que ya no está en el circuito deja de estar seleccionado',()=>{
+ const p={components:[{id:'a'},{id:'b'}],wires:[{id:'w'}]},studio=ids=>Object.assign(Object.create(Studio.prototype),{api:{project:()=>p},group:new Set(ids)}),left=ids=>{const s=studio(ids);s.keepGroup();return [...s.group];};
+ assert.deepEqual(left(['a','w']),['a','w']);assert.deepEqual(left(['a','w','gone']),['a','w']);assert.deepEqual(left(['a','gone']),[]);assert.deepEqual(left(['x','y']),[]);
+});
+test('289 · en las ondas el zoom se centra donde se apuntó',async()=>{
+ const line={frequency:1e8,level:30,from:0},frame={x0:0,y0:0,x1:60,y1:40},centre=async zoom=>{let box;const panel=Object.assign(Object.create(BoardPanel.prototype),{session:{known:{emission:{lines:[line]}}},form:{wave:'',range:'3',edge:'5n'},fields(){},canvas:{clientWidth:600,clientHeight:300},zoom,field({area}){({box}=area(frame));return null;}});await panel.ondas({layers:[{depth:0}]},()=>true);return [(box.x0+box.x1)/2,(box.y0+box.y1)/2];};
+ const at=async(zoom,x,y)=>{const [a,b]=await centre(zoom);near(a,x);near(b,y);};await at(null,.03,.02);await at({k:2,x:30,y:20},.03,.02);await at({k:2,x:100,y:-50},.1,-.05);
+});
+test('290 · el formulario de análisis suelta lo que ya no está en el circuito',()=>{
+ let p=mk([{type:'pulse',ref:'V1',value:5,pins:['A','GND']},R('R1',1000,'A','B'),R('R2',1000,'B','GND')]);const r1=of(p,'R1'),panel=Object.assign(Object.create(AnalysisPanel.prototype),{project:()=>p,simulation:()=>({}),tab:'dc',selected:null,result:null,form:{secondTarget:r1+'|value',nodeNegative:r1+'|0',exclude:r1,subType:'ac'},formElement:{}});
+ panel.renderForm();assert.equal(panel.form.secondTarget,r1+'|value');assert.equal(panel.form.exclude,'');panel.form.exclude=r1;panel.form.nodeNegative=r1+'|0';
+ // A pulse is not a stimulus, in the form and in the analysis of each run.
+ assert.equal(panel.form.source,'');assert.doesNotMatch(panel.subAnalysis(),/V1 ·/);
+ p=mk([V(5),R('R9',1000,'A','B'),R('R8',1000,'B','GND')]);panel.renderForm();assert.deepEqual([panel.form.secondTarget,panel.form.nodeNegative,panel.form.exclude],['','','']);assert.doesNotMatch(panel.formElement.innerHTML,/secondStart/);
+});
+test('305 · las corrientes de dos ventanas que empiezan juntas no se confunden',()=>{
+ const {project,text}=buckBoard(),make=()=>{const f=new BoardField({board:readCopper(text),project}),times=Float64Array.from({length:1001},(_,i)=>i*1e-7);f.use({times,flows:f.links.terminals.map(()=>Float64Array.from(times,t=>t<11e-6?Math.sin(4e5*t):0))});return f;},f=make(),clean=make(),short=[0,LISTEN];
+ const whole=f.phasors(1e5,[0,1e-4])[0],part=f.phasors(1e5,short)[0];clean.known.clear();assert.deepEqual([...part],[...clean.phasors(1e5,short)[0]]);assert.notDeepEqual([...whole],[...part]);assert.equal(f.phasors(1e5,short)[0],part);
+});
+test('306 · la placa se vuelve a pedir si falló, y dos pedidos juntos esperan lo mismo',async()=>{
+ const {project}=buckBoard(),asked=[];let fails=true;const series=[0,1e-6,2e-6].map(time=>({time,readings:{}})),link={ask:async(kind)=>{asked.push(kind);await null;if(fails)throw Error('Se canceló.');return kind==='links'?{terminals:[{id:'x',terminal:0}],parts:['L1']}:{heat:{},lines:[]};}};
+ const board={},session=new BoardSession({link,project:()=>project,board:()=>board,result:()=>({mode:'transient',series:series.map(r=>({...r,readings:{x:{terminalCurrents:[1]}}})).concat([])}),options:()=>({})}),result=session.result();session.result=()=>result;
+ await assert.rejects(session.load(),/Se canceló/);fails=false;const [a,b]=await Promise.all([session.load(),session.load()]);assert.ok(a.capture&&b.capture);assert.deepEqual(a.parts,['L1']);assert.deepEqual(asked,['links','links','capture']);
+ fails=true;result.series=[...result.series];await assert.rejects(session.load());fails=false;assert.ok((await session.load()).capture);session.forget();assert.deepEqual(session.known,{});assert.ok((await session.load()).capture);
+});
+test('307 · quién produce el campo sale de la misma captura que su dibujo',()=>{
+ const {project,text}=buckBoard();boardAnswer({kind:'read',text,name:'b'});const {terminals}=boardAnswer({kind:'links',project});const times=Float64Array.from({length:400},(_,i)=>i*1e-7);boardAnswer({kind:'capture',times,flows:terminals.map(()=>Float64Array.from(times,t=>Math.sin(6e6*t)))});
+ const at={frequency:1e6,x:25,y:17,h:5};assert.ok(boardAnswer({kind:'share',...at}).field>0);for(const kind of ['sources','share'])assert.throws(()=>boardAnswer({kind,fine:true,window:0,...at}),/Falta medir la emisión/);
+ const f=new BoardField({board:readCopper(text),project});f.use({times,flows:f.links.terminals.map(()=>Float64Array.from(times,t=>t<1e-5?Math.sin(6.28e6*t):0))});assert.ok(f.share({...at,window:[0,1e-5]}).field>3*f.share({...at,window:[2e-5,3e-5]}).field);
 });

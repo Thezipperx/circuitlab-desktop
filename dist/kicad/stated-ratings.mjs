@@ -4,8 +4,10 @@ import {realParts} from '../part-data.mjs';
 const decimal=text=>Number(text.replace(',','.')),START='(?:^|[^\\dA-Z.,])',END='(?![A-Z\\d])',FIGURE='(\\d+(?:[.,]\\d+)?)';
 // "1/4W", "125mW" and "2 W"; and "50V", "50VDC", "2kV" and "6V3". Of an alternating voltage the peak counts.
 const WATTS=new RegExp(`${START}${FIGURE}(?:/(\\d+))?\\s*([KM])?W${END}`,'i'),VOLTS=new RegExp(`${START}${FIGURE}\\s*(K)?V(DC|CC|AC|CA)?${END}`,'i'),BETWEEN=new RegExp(`${START}(\\d+)V(\\d+)${END}`,'i');
+// Between its figures the V only counts with the voltages that capacitors are made for: "4V7" is that of a zener.
+const RATED=new Set([2.5,2.7,3.6,3.8,5.4,5.5,6.3,7.5,12.5]);
 const wattsOf=text=>{const m=WATTS.exec(text);return m?decimal(m[1])/(Number(m[2])||1)*({K:1e3,M:1e-3}[m[3]?.toUpperCase()]??1):null;};
-const voltsOf=text=>{const m=VOLTS.exec(text);if(m)return decimal(m[1])*(m[2]?1000:1)*(/^[AC]*A[C]?$/i.test(m[3]||'')?Math.SQRT2:1);const b=BETWEEN.exec(text);return b?Number(b[1]+'.'+b[2]):null;};
+const voltsOf=text=>{const m=VOLTS.exec(text);if(m)return decimal(m[1])*(m[2]?1000:1)*(/^[AC]*A[C]?$/i.test(m[3]||'')?Math.SQRT2:1);const b=BETWEEN.exec(text),between=b?Number(b[1]+'.'+b[2]):null;return RATED.has(between)?between:null;};
 // A slow fuse, «250 mA T», lets the inrush of a transformer through: it opens in some seconds at twice its current and in some
 // hundredths at ten times.
 const SLOW=/\d\s*M?A\s*,?\s*T{1,2}\b|\bT{1,2}\s*\d+(?:[.,]\d+)?\s*M?A|SLOW|\bLENTO|RETARDO|TIME.?LAG/;
