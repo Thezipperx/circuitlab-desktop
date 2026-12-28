@@ -17,7 +17,7 @@ En Linux:
 
 - **Ubuntu, Debian y derivadas:** `sudo apt install ./CircuitLab-Studio-0.37.0-Linux-amd64.deb`. Queda en el menú de aplicaciones y abre los archivos `.circuitlab`. Con los paquetes recomendados desactivados, instalá también `xdg-desktop-portal-gtk` si tu escritorio no trae un portal de archivos: sin él, Enter y el doble clic no sirven en los diálogos de abrir y guardar.
 - **Cualquier distribución:** `chmod +x CircuitLab-Studio-0.37.0-Linux-x86_64.AppImage` y abrirlo. No se instala.
-- **Nix, con flakes:** `nix run github:Thezipperx/circuitlab-desktop` lo abre y `nix profile install github:Thezipperx/circuitlab-desktop` lo instala. Mientras el repositorio sea privado hace falta una cuenta con acceso; con una clave SSH, la dirección es `git+ssh://git@github.com/Thezipperx/circuitlab-desktop`.
+- **Nix, con flakes:** `nix run github:Thezipperx/circuitlab-desktop` lo abre y `nix profile install github:Thezipperx/circuitlab-desktop` lo instala.
 
 Todas las variantes incluyen todo lo necesario: no requieren Node.js, terminal, navegador ni un servidor en ejecución. Diseñar y simular funciona sin conexión. Consultar índices de placas o importar una biblioteca desde una URL sí requiere Internet. 
 
