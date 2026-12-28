@@ -169,7 +169,7 @@ function libraryName(id){
  return m?[m[2],m[1]]:[lib,name];
 }
 // The libraries that come with KiCad whose name says something of what is in them.
-const STOCK=new Set(('4xxx 4xxx_IEEE 74xGxx 74xx 74xx_IEEE Amplifier_Audio Amplifier_Buffer Amplifier_Current Amplifier_Difference Amplifier_Instrumentation Amplifier_Operational Amplifier_Video Analog Analog_ADC Analog_DAC Analog_Switch Audio Auxiliary_Items '
+export const STOCK=new Set(('4xxx 4xxx_IEEE 74xGxx 74xx 74xx_IEEE Amplifier_Audio Amplifier_Buffer Amplifier_Current Amplifier_Difference Amplifier_Instrumentation Amplifier_Operational Amplifier_Video Analog Analog_ADC Analog_DAC Analog_Switch Audio Auxiliary_Items '
  +'Battery_Management Buffer Comparator Connector Connector_Audio Connector_Generic Connector_Generic_MountingPin Connector_Generic_Shielded Converter_ACDC Converter_DCDC Converter_DCDC_Isolated Device Diode Diode_Bridge Diode_Laser Display_Character Display_Graphic '
  +'Driver Driver_Display Driver_FET Driver_LED Driver_Motor Filter Graphic Interface Interface_CAN_LIN Interface_CurrentLoop Interface_Expansion Interface_LineDriver Interface_UART Interface_USB Isolator Isolator_Analog Jumper LED Logic_LevelTranslator Logic_Programmable '
  +'MCU_Espressif MCU_Microchip_ATmega MCU_Microchip_ATtiny MCU_Module MCU_RaspberryPi Mechanical Memory_EEPROM Memory_EPROM Memory_Flash Memory_NVRAM Memory_RAM Memory_ROM Motor Oscillator Potentiometer_Digital Power_Management Power_Protection Power_Supervisor '
@@ -188,13 +188,14 @@ const OWN_WORD=new Set(['Connector','Jumper','LED','Motor','Relay','Transformer'
 const FAMILIES=[['Relay',/^(G2RL?-\d|G5(LE|NB|Q|V|L)|G6[A-Z]|FINDER-\d|JQC-|HF(3-\d|115F)|E[CE]2-\d|FRT5)/i],['Isolator',/^(ADUM\d|ISOW?[67]\d{3}|CA-IS\d|6N13\d|HCPL-?\d|HCNW\d|H11[AL]|SI86\d\d)/i]];
 const familyLibrary=(lib,name)=>STOCK.has(lib)?null:FAMILIES.find(([,pattern])=>pattern.test(name))?.[0];
 /** What a symbol is, also when its library is a private one. */
-function recognizeNamed(d,unit,end){
+export function recognizeNamed(d,unit,end){
  const own=recognizeOwn(d,STOCK.has(d.lib));if(own)return own;
  const origin=gatheredName(d.lib,d.name);
  if(!origin){const lib=familyLibrary(d.lib,d.name);return lib&&recognize({...d,lib},unit,end)||recognize(d,unit,end);}
  const [lib,name]=origin,moved=()=>recognize({...d,lib,name},unit,end);
  return OWN_WORD.has(lib)&&!name.startsWith(lib)?recognize(d,unit,end)||moved():moved();
 }
+const short=text=>String(text||'').replace(/[\u0000-\u001f]+/g,' ').slice(0,300);
 const pointOf=q=>q.symbol.prefix+key(q.wx,q.wy);
 /** Symbols and the parts they are of. The units of a part share its reference; a symbol with no number yet, or with one that
  * is taken, is a part of its own: two of them must never pass for one. */
@@ -399,7 +400,7 @@ export function importSchematic(sheets,name='Proyecto KiCad'){
    if(model?.type){Object.assign(c,model.props);const stated=statedRatings(c.type,s.fields.Value,/^[np](pn|np|mos)$/.test(c.type)?knownPart(c.type,s.fields.Value||'')?.part:undefined);if(stated)c.ratings={...stated,...c.ratings};}
    else{
     c.pinList=terminals.map(p=>(p.name&&p.name!=='~'?plainText(p.name):p.number).slice(0,20));
-    if(model?.inert)c.inert=true;
+    if(model?.inert)c.inert=true;else if(!unitted)c.origin={lib:short(device.lib),name:short(device.name),about:short(device.description),types:terminals.map(p=>/^[a-z_]{1,20}$/.test(p.type)?p.type:'')};
    }
    report(s,c,model,terminals);
    const drawing=drawSymbol(s.lib,{unit:s.unit,style:s.style,rot:s.rot,mirror:s.mirror});

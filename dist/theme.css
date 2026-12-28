@@ -56,3 +56,5 @@
 [data-theme=dark] .field input[aria-invalid=true]{background:#402c30;border-color:#ee8a80}
 [data-theme=dark] .field-error,[data-theme=dark] .fault-label{color:#ffa69a;fill:#ffa69a}
 @media(max-width:560px){.header-actions{gap:5px}#theme-toggle{width:27px;height:27px;padding:5px}.header-actions #theme-toggle{display:inline-flex}}
+
+[data-theme=dark] .contact-control rect{fill:#2e3035;stroke:#8f949f}[data-theme=dark] .contact-control text{fill:#d5d8de}[data-theme=dark] .contact-control .on rect{fill:#22364f;stroke:#689ee4}[data-theme=dark] .contact-control .on text{fill:#87b2ea}

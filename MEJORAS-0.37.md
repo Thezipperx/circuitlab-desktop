@@ -2,12 +2,15 @@
 
 ## Sin publicar
 
+- **Un proyecto importado de KiCad con una versión anterior se actualiza al abrirlo.** Las partes que entonces no tenían modelo, y hoy sí, lo reciben: una llave vieja se puede abrir y cerrar. También se leen del esquema los límites que antes eran genéricos, como los 50 V de un capacitor o los datos de un TIP3055. Solo cambia lo que nadie tocó, se avisa cuántas partes fueron, el detalle queda en Registro y se puede deshacer. Una parte que no se reconoce con seguridad queda como estaba.
+- **Las importaciones nuevas guardan qué símbolo era cada parte sin modelo,** para que una versión que lo aprenda la reconozca sin volver al archivo de KiCad.
+- **Llaves, pulsadores, niveles lógicos y encoders se manejan sobre el esquema mientras se simula,** con un botón junto a la parte que dice cómo está. El dibujo de KiCad de una llave no cambia al cerrarla, y antes había que buscar el botón en Propiedades.
 - **El ruido externo se ve en una captura larga.** Cuando los flancos de una fuente conmutada o las chispas de un motor no entraban en la captura, el osciloscopio los sacaba todos, y las muestras podían caer siempre en la parte tranquila: la onda parecía limpia. Ahora queda el pico más alto y el más bajo de cada tramo, como en un osciloscopio con detección de picos, y avisa que te acerques para ver todos los pulsos.
 - **En Por tiempo se calculan también los orígenes rápidos,** como los 65 kHz de una fuente conmutada durante 5 s, que antes se dejaban afuera. Tarda más: se ve cuánto falta.
 - **Una acción que cambia el origen del ruido** trae la tensión, la frecuencia y el acople usuales de ese origen, como al elegirlo en Propiedades. Antes una «Fuente conmutada cercana» seguía con la frecuencia del origen anterior. Si otra acción fija uno de esos valores en el mismo momento, vale el suyo.
 - **Lo que deja cada flanco del ruido** se sigue con pasos más cortos, y su valor eficaz es más exacto en una captura larga.
 
-**Puede dar distinto que en la 0.37.1:** los circuitos con ruido externo.
+**Puede dar distinto que en la 0.37.1:** los circuitos con ruido externo, y los proyectos importados de KiCad con una versión anterior.
 
 ## 0.37.1 · Los 123 issues de la 0.37.0, y más correcciones
 
