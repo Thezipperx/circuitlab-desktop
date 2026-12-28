@@ -1,6 +1,6 @@
 # CircuitLab Studio 0.37
 
-## Sin publicar
+## 0.37.2 · Los proyectos viejos de KiCad se actualizan, y las llaves se manejan sobre el esquema
 
 - **Un proyecto importado de KiCad con una versión anterior se actualiza al abrirlo.** Las partes que entonces no tenían modelo, y hoy sí, lo reciben: una llave vieja se puede abrir y cerrar. También se leen del esquema los límites que antes eran genéricos, como los 50 V de un capacitor o los datos de un TIP3055. Solo cambia lo que nadie tocó, se avisa cuántas partes fueron, el detalle queda en Registro y se puede deshacer. Una parte que no se reconoce con seguridad queda como estaba.
 - **Las importaciones nuevas guardan qué símbolo era cada parte sin modelo,** para que una versión que lo aprenda la reconozca sin volver al archivo de KiCad.
