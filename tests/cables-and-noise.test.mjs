@@ -1,3 +1,4 @@
+import {calculateTimed,movedParts,TimedTrace,valueBefore} from '../dist/timed-run.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeComponent} from '../dist/catalog.mjs';
@@ -91,6 +92,24 @@ test('las formas de onda son repetibles, acotadas y con sus quiebres en orden',(
   let t=0;for(let k=0;k<60;k++){const next=disturbanceEdge(c,t,.01);if(next===Infinity)break;assert.ok(next>t);t=next;}assert.equal(t>0,[1,2].includes(kind));});
  const radio={...interferencePresets[3],kind:3,frequency:1e8};assert.equal(followed(radio,.02),false);assert.equal(disturbanceStep(radio,.02),Infinity);
  const r=run(dividers(radio),{duration:.02,steps:200});assert.ok(r.warnings.some(w=>/EMI1: 100 MHz es demasiado rápido/.test(w)));assert.ok(swing(r,'R2',.001)<1e-6,'sin pasos suficientes no se inventa un valor');
+});
+test('en una captura larga queda la envolvente del ruido, aunque los flancos no entren',()=>{
+ const load=[at('capacitor','C1',500,300,90,2e-11,{netPins:{0:'A',1:'GND'}})],voltages=(series,from,to)=>series.filter(s=>s.time>=from&&s.time<to).map(s=>s.readings.R2.voltage);
+ const timed=(p,duration,steps,actions=[])=>{const trace=new TimedTrace(),result=calculateTimed(p,{duration,steps,samples:steps,actions,options:{timestep:'adaptive',semiconductors:'physical'}},{onPiece:piece=>trace.add(structuredClone(piece))});return {...result,series:trace.series(result.readings)};};
+ // Las muestras caen siempre en la parte tranquila de cada ciclo: 1 kHz visto cada 100 µs.
+ const slow=dividers({value:200,frequency:1000,coupling:5e-13,cableField:0,kind:2},load),r=timed(slow,5,50000);assert.ok(r.unedged);
+ for(let k=0;k<20;k++){const v=voltages(r.series,k/4+.001,(k+1)/4);assert.ok(Math.max(...v)>4&&Math.min(...v)<1,'tramo '+k);}
+ for(let k=1;k<r.series.length;k++)assert.ok(r.series[k].time>r.series[k-1].time,'instantes en orden');
+ // El valor eficaz es el de los pulsos, que no se dibujan más anchos de lo que son.
+ const rms=series=>{let sum=0;for(let k=1;k<series.length;k++){const a=series[k-1].readings.R2.voltage-2.5,b=series[k].readings.R2.voltage-2.5;sum+=(a*a+a*b+b*b)/3*(series[k].time-series[k-1].time);}return Math.sqrt(sum/(series.at(-1).time-series[0].time));};
+ near(rms(r.series.slice(20)),rms(timed(slow,.01,4000).series.slice(20)),.15);
+ // Lo usual de una fuente conmutada y de una radio, en más tiempo del que se sigue en vivo.
+ for(const [kind,duration]of [[2,.5],[3,.1]]){const noise={...interferencePresets[kind],kind},r=timed(dividers(noise,load),duration,2000),v=voltages(r.series,duration/2,duration);assert.deepEqual(r.warnings,[]);assert.ok(Math.max(...v)>2.6&&Math.min(...v)<2.4,interferenceKinds[kind]);}
+});
+test('una acción que cambia el origen del ruido trae lo usual de ese origen, salvo lo que se fija aparte',()=>{
+ const p=dividers({...interferencePresets[1],kind:1}),id=p.components.find(c=>c.type==='emi').id,change=(property,value,at)=>({component:id,property,value,at}),[moved]=movedParts(p,[change('kind',2,.1)]);assert.equal(moved.id,id);
+ const last=actions=>movedParts(p,actions).at(-1);for(const [key,value]of Object.entries(interferencePresets[2]))assert.equal(last([change('kind',2,.1)])[key],value);
+ assert.equal(last([change('kind',2,.1),change('frequency',1000,.1)]).frequency,1000);assert.equal(valueBefore(p,[change('kind',2,.1),change('frequency',1000,.2)],1),65000);
 });
 test('un cable largo toma ruido, y menos si es trenzado o blindado',()=>{
  const p=validateProject(loadExample('lab-cable-noise')),r=run(p,{duration:.1}),free=structuredClone(p);free.components=free.components.filter(c=>c.type!=='emi');const clean=run(free,{duration:.1}),error=id=>{const c=p.components.find(c=>c.ref===id).id;let worst=0;for(const s of r.series){const same=clean.series.find(x=>Math.abs(x.time-s.time)<1e-9);if(same&&s.time>.02)worst=Math.max(worst,Math.abs(s.readings[c].voltage-same.readings[c].voltage));}return worst;};
