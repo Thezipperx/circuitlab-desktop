@@ -123,7 +123,7 @@ export class Studio{
  }
  onPointerDown(e){
   if(e.button!==0||e.pointerType==='touch'||!this.idle()||!e.target.closest?.('#schematic')||e.altKey)return;
-  const t=e.target,pin=t.closest('[data-pin]'),knob=t.closest('[data-knob],[data-label]'),item=t.closest('[data-id]')||t.closest('[data-wire]'),id=item?.dataset.id||item?.dataset.wire;
+  const t=e.target,pin=t.closest('[data-pin]'),knob=t.closest('[data-knob],[data-label],[data-contact]'),item=t.closest('[data-id]')||t.closest('[data-wire]'),id=item?.dataset.id||item?.dataset.wire;
   if(pin||knob){if(!e.shiftKey)this.clearGroup();return;}
   if(e.shiftKey&&id){
    stop(e);const next=new Set(this.group);
