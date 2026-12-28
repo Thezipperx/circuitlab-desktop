@@ -15,7 +15,7 @@
 - **Un diodo de un proyecto viejo** toma del esquema solo sus propios límites, y no los de otro de su familia.
 - **Registro** muestra la hora en 24 horas.
 
-**Puede dar distinto que en la 0.37.1:** los circuitos con ruido externo, los proyectos importados de KiCad con una versión anterior, y los que alimentan un módulo reductor, un DC-DC o un servo con una fuente a la que no le alcanza la corriente.
+**Puede dar distinto que en la 0.37.1:** los circuitos con ruido externo, los proyectos importados de KiCad con una versión anterior, y los que alimentan un módulo reductor, un DC-DC o un servo con una fuente a la que no le alcanza la corriente. También el encendido y el apagado de los operacionales, mientras tienen menos de 1 V de alimentación.
 
 ## 0.37.1 · Los 123 issues de la 0.37.0, y más correcciones
 

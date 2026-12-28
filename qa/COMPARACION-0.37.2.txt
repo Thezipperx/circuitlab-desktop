@@ -11,3 +11,4 @@ different: component-servo transient: solverStats
 280 of 282 exact-output comparisons passed across 94 examples (DC, transient and resumed state). 0 compared an expected error.
 
 1124 de 1128 idénticas. Las 4 restantes dan las mismas tensiones y corrientes: el ICL7660 guarda si estaba encendido, y el servo cambia solo la cantidad de cuentas del cálculo.
+Tres placas completas, instante por instante: iguales, salvo lo que cambia un operacional con menos de 1 V de alimentación.
