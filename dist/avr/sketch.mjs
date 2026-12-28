@@ -12,7 +12,7 @@ import {powerOf} from './chips.mjs';
 const LOOKS=/^(digitalRead|millis|bitRead|abs|min|max)$|\.(available|peek)$/;
 const ENTRY=26,EXIT=22,ROOM=63,SOFTWARE=100;
 // Cycles of the functions of Arduino at which nobody looks closely; the others are worked out where they are.
-const TAKES={map:640,random:760,sqrt:480,pow:3200,sin:1700,cos:1700,tan:2400,exp:1900,log:1900,min:8,max:8,constrain:16,abs:4,bitRead:12,bit:8,highByte:1,lowByte:1,String:260,F:0,strlen:60,sprintf:2600,snprintf:2600,dtostrf:1800,itoa:420};
+const TAKES={map:640,random:760,sqrt:480,pow:3200,sin:1700,cos:1700,tan:2400,exp:1900,log:1900,min:8,max:8,constrain:16,abs:4,bitRead:12,bit:8,highByte:1,lowByte:1,String:260,F:0,strlen:60,__byteAt:3,sprintf:2600,snprintf:2600,dtostrf:1800,itoa:420};
 
 export class SketchChip{
  constructor(chip,compiled){
@@ -110,7 +110,7 @@ export class SketchChip{
    case 'begin':{if(!(a[0]>0))fail('Baud rate inválido');if(!own){const rx=a.length>2?a[2]:null,tx=a.length>3?a[3]:null;(s.core.soft??={})[port]={baud:a[0],rx,tx,at:-1,byte:0,next:Infinity};if(tx!==null&&tx>=0){this.put(s,tx,1);this.mode(s,tx,1);}if(rx!==null&&rx>=0){this.mode(s,rx,2);const at=this.spot(rx);s.heard[at.p]|=at.mask;}return give(0);}
     if(this.usb&&!port)return give(0);const u=this.uart(port),r=this.names(u.n);let div=Math.floor((this.chip.clock/4/a[0]-1)/2);if(div>4095){this.store(s,r.A,0);div=Math.floor((this.chip.clock/8/a[0]-1)/2);}else this.store(s,r.A,2);this.store(s,r.baud+1,div>>8);this.store(s,r.baud,div&255);this.store(s,r.C,6);this.change(s,r.B,0x98,32);s.cycle+=120;return give(0);}
    case 'end':if(own&&!(this.usb&&!port)){const u=this.uart(port);if(!this.idle(s,port)){s.hold={kind:'tx',port,empty:true};s.k.repeat=true;return null;}this.change(s,this.names(u.n).B,0,0xb8);}else if(!own&&s.core.soft)delete s.core.soft[port];s.core.rx[port]={list:[]};return give(0);
-   case 'print':case 'println':{if(!busy)s.cycle+=isFloat(args[0])?1800:typeof a[0]==='number'?420:30;return out([...new TextEncoder().encode(printed(args,a)+(method==='println'?'\r\n':''))]);}
+   case 'print':case 'println':{if(!busy)s.cycle+=isFloat(args[0])?1800:typeof a[0]==='number'?420:30;return out([...new TextEncoder().encode(printed(args,a,this.board)+(method==='println'?'\r\n':''))]);}
    case 'write':return out(typeof a[0]==='string'?[...new TextEncoder().encode(a[0])]:[cast(a[0],'uint8_t')]);
    case 'available':s.cycle+=30;return give(this.queue(s,port).length);case 'peek':s.cycle+=20;return give(this.queue(s,port)[0]??-1);case 'read':{const q=this.queue(s,port);s.cycle+=30;if(!q.length)return give(-1);s.core.rx[port]={list:q.slice(1)};return give(q[0]);}
    case 'flush':if(!this.idle(s,port)){s.hold={kind:'tx',port,empty:true};s.k.repeat=true;return null;}return give(0);

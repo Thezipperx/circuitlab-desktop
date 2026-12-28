@@ -261,6 +261,7 @@ export function parse(tokens,{classes={},library=false,reserved={},only=null}={}
 
  // ---- Expressions ----
  function args(){const list=[];expect('(');if(!is(')'))do{list.push(expression());if(!is(','))break;take();}while(true);expect(')');return list;}
+ // *p++ and *++p: what the pointer is at, and one place further on.
  function primary(){
   const t=take();
   if(t.kind==='literal'){let v=t.v;if(t.type==='cstring')while(at().kind==='literal'&&at().type==='cstring')v+=take().v;return {kind:'literal',v,type:t.type,line:t.line,...(t.plain?{plain:true}:{})};}
@@ -274,6 +275,7 @@ export function parse(tokens,{classes={},library=false,reserved={},only=null}={}
    const e=expression(UNARY);if(e.kind==='address')return e.of;
    if(e.kind==='var')return {kind:'index',name:e.name,index:literal(0,t.line),line:t.line};
    if(e.kind==='binary'&&e.op==='+'&&e.left.kind==='var')return {kind:'index',name:e.left.name,index:e.right,line:t.line};
+   if(isStep(e))return walked(e,t.line);
    fail('Los punteros solo se admiten como parámetros',t.line);
   }
   if(t.kind==='op'&&['!','~','+','-','++','--'].includes(t.v))return {kind:'unary',op:t.v,arg:expression(UNARY),line:t.line};
@@ -510,4 +512,8 @@ export function parse(tokens,{classes={},library=false,reserved={},only=null}={}
  return {globals,functions,objects,structs};
 }
 /** The tree of a sketch or of the source of a library. */
+/** p++ or --p, over the name of a variable. */
+export const isStep=e=>e.kind==='unary'&&(e.op==='++'||e.op==='--')&&e.arg.kind==='var';
+/** What a pointer is at when it moves: *p++, *++p. */
+export const walked=(step,line)=>({kind:'walk',at:{kind:'index',name:step.arg.name,index:{kind:'literal',v:0,type:'int',line},line},step,line});
 export const parseTokens=(tokens,options)=>parse([...tokens,{kind:'end',v:'<eof>',line:tokens.at(-1)?.line??1}],options);

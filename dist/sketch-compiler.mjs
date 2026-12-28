@@ -3,7 +3,7 @@
 // of its fields, so that the runtime only knows numbers, texts and arrays.
 import {boardSpecs} from './mcu-board.mjs';
 import {sketchLibraries,coreFunctions,streamFunctions} from './sketch-library.mjs';
-import {fail,preprocess,parseTokens} from './sketch-parser.mjs';
+import {fail,preprocess,parseTokens,isStep,walked} from './sketch-parser.mjs';
 import {textReaders,textWriters} from './sketch-text.mjs';
 import {chipMacros,chipTokens,chipUse} from './sketch-registers.mjs';
 
@@ -12,16 +12,16 @@ export const apis={pinMode:[2,2],digitalWrite:[2,2],digitalRead:[1,1],analogRead
 // A sketch may have its own function with one of these names.
 const one=[1,1],many=(least,most=32)=>[least,most];
 const softApis={
- log:one,log10:one,log2:one,exp:one,atan:one,atan2:[2,2],asin:one,acos:one,sinh:one,cosh:one,tanh:one,cbrt:one,hypot:[2,2],fmod:[2,2],sq:one,radians:one,degrees:one,trunc:one,
+ log:one,log10:one,log2:one,exp:one,atan:one,atan2:[2,2],asin:one,acos:one,sinh:one,cosh:one,tanh:one,cbrt:one,lround:one,isinf:one,isfinite:one,hypot:[2,2],fmod:[2,2],sq:one,radians:one,degrees:one,trunc:one,
  isDigit:one,isAlpha:one,isAlphaNumeric:one,isSpace:one,isUpperCase:one,isLowerCase:one,isPunct:one,isPrintable:one,isHexadecimalDigit:one,toupper:one,tolower:one,
- String:[0,2],F:one,strlen:one,strcmp:[2,2],strncmp:[3,3],strcasecmp:[2,2],strcpy:[2,2],strncpy:[3,3],strcat:[2,2],strncat:[3,3],strstr:[2,2],strchr:[2,2],strtok:[2,2],atoi:one,atof:one,strtol:[3,3],
+ String:[0,2],F:one,__byteAt:one,strlen:one,strcmp:[2,2],strncmp:[3,3],strcasecmp:[2,2],strcpy:[2,2],strncpy:[3,3],strcat:[2,2],strncat:[3,3],strstr:[2,2],strchr:[2,2],strtok:[2,2],atoi:one,atof:one,strtol:[3,3],
  sprintf:many(2),snprintf:many(3),__format:many(1),__printed:[1,2],itoa:[3,3],dtostrf:[4,4],memset:[3,3],memcpy:[3,3],
  makeWord:[2,2],yield:[0,0],digitalToggle:one,analogReference:one,analogReadResolution:one,analogWriteResolution:one,analogWriteFreq:one,analogWriteRange:one,analogReadMilliVolts:one,ledcDetach:one,__servo:[2,2],__servoRead:one,
 };
 // Other names of the same functions.
-const aliases={fabs:'abs',fabsf:'abs',lround:'round',roundf:'round',floorf:'floor',ceilf:'ceil',sqrtf:'sqrt',powf:'pow',sinf:'sin',cosf:'cos',tanf:'tan',logf:'log',log10f:'log10',expf:'exp',atanf:'atan',atan2f:'atan2',fmodf:'fmod',fmin:'min',fmax:'max',truncf:'trunc',
+const aliases={fabs:'abs',fabsf:'abs',lroundf:'lround',roundf:'round',floorf:'floor',ceilf:'ceil',sqrtf:'sqrt',powf:'pow',sinf:'sin',cosf:'cos',tanf:'tan',logf:'log',log10f:'log10',expf:'exp',atanf:'atan',atan2f:'atan2',fmodf:'fmod',fmin:'min',fmax:'max',truncf:'trunc',
  isdigit:'isDigit',isalpha:'isAlpha',isalnum:'isAlphaNumeric',isspace:'isSpace',isWhitespace:'isSpace',isupper:'isUpperCase',islower:'isLowerCase',ispunct:'isPunct',isprint:'isPrintable',isxdigit:'isHexadecimalDigit',toUpperCase:'toupper',toLowerCase:'tolower',
- PSTR:'F',pgm_read_byte:'F',pgm_read_byte_near:'F',pgm_read_word:'F',pgm_read_word_near:'F',pgm_read_dword:'F',pgm_read_dword_near:'F',pgm_read_float:'F',pgm_read_float_near:'F',pgm_read_ptr:'F',
+ PSTR:'F',pgm_read_byte:'__byteAt',pgm_read_byte_near:'__byteAt',pgm_read_word:'F',pgm_read_word_near:'F',pgm_read_dword:'F',pgm_read_dword_near:'F',pgm_read_float:'F',pgm_read_float_near:'F',pgm_read_ptr:'F',
  strlen_P:'strlen',strcmp_P:'strcmp',strncmp_P:'strncmp',strcasecmp_P:'strcasecmp',strcpy_P:'strcpy',strncpy_P:'strncpy',strcat_P:'strcat',strstr_P:'strstr',sprintf_P:'sprintf',snprintf_P:'snprintf',memcpy_P:'memcpy',atol:'atoi',strtoul:'strtol',strtod:'atof',utoa:'itoa',ltoa:'itoa',ultoa:'itoa',
  cli:'noInterrupts',sei:'interrupts',BIT:'bit',ledcDetachPin:'ledcDetach',analogWriteFrequency:'analogWriteFreq'};
 // The arguments that are arrays where the function writes, or reads byte by byte.
@@ -38,11 +38,9 @@ export const takesFunction=/^(attachInterrupt|timerAttachInterrupt|Timer1\.attac
 const onlyLedc=/^(ledc|dacWrite|analogReadMilliVolts)/;
 
 // ---- Constants and types of each board --------------------------------------------------------------
-// Sketches have no infinities; this value stands for the NAN that some libraries return.
-export const NOT_A_NUMBER=Math.fround(-9.99e37);
 export const constantsFor=b=>({HIGH:1,LOW:0,INPUT:0,OUTPUT:1,INPUT_PULLUP:2,DEC:10,HEX:16,OCT:8,BIN:2,LED_BUILTIN:b.ledPin,PI:Math.PI,TWO_PI:2*Math.PI,HALF_PI:Math.PI/2,true:1,false:0,...b.analogNames});
 // Names that a sketch may use for its own things: declaring them again replaces them.
-export const looseConstants=(b,modules)=>({...Object.fromEntries((b.uarts||[]).map((_,n)=>['Serial'+(n||''),1])),SERIAL_8N1:6,NULL:0,nullptr:0,LOW_LEVEL:0,CHANGE:1,FALLING:2,RISING:3,MSBFIRST:1,LSBFIRST:0,NAN:NOT_A_NUMBER,INPUT_PULLDOWN:3,M_PI:Math.PI,EULER:Math.E,M_E:Math.E,DEG_TO_RAD:Math.PI/180,RAD_TO_DEG:180/Math.PI,INT8_MAX:127,UINT8_MAX:255,INT16_MAX:32767,UINT16_MAX:65535,INT32_MAX:2147483647,UINT32_MAX:4294967295,LONG_MAX:2147483647,ULONG_MAX:4294967295,INT_MAX:b.avr?32767:2147483647,UINT_MAX:b.avr?65535:4294967295,
+export const looseConstants=(b,modules)=>({...Object.fromEntries((b.uarts||[]).map((_,n)=>['Serial'+(n||''),1])),SERIAL_8N1:6,NULL:0,nullptr:0,LOW_LEVEL:0,CHANGE:1,FALLING:2,RISING:3,MSBFIRST:1,LSBFIRST:0,NAN:NaN,INFINITY:Infinity,INPUT_PULLDOWN:3,M_PI:Math.PI,EULER:Math.E,M_E:Math.E,DEG_TO_RAD:Math.PI/180,RAD_TO_DEG:180/Math.PI,INT8_MAX:127,UINT8_MAX:255,INT16_MAX:32767,UINT16_MAX:65535,INT32_MAX:2147483647,UINT32_MAX:4294967295,LONG_MAX:2147483647,ULONG_MAX:4294967295,INT_MAX:b.avr?32767:2147483647,UINT_MAX:b.avr?65535:4294967295,
  ...(b.avr?{DEFAULT:1,EXTERNAL:0,INTERNAL:3,INTERNAL1V1:3,INTERNAL2V56:4}:{ADC_0db:0,ADC_2_5db:1,ADC_6db:2,ADC_11db:3}),
  SPI_MODE0:0,SPI_MODE1:1,SPI_MODE2:2,SPI_MODE3:3,...Object.fromEntries([2,4,8,16,32,64,128].map(n=>['SPI_CLOCK_DIV'+n,n])),...(b.i2c?{SDA:b.i2c[0],SCL:b.i2c[1]}:{}),...(b.spi?{SS:b.spi[0],MOSI:b.spi[1],MISO:b.spi[2],SCK:b.spi[3]}:{}),...(b.pinNames||{}),__SDA:b.i2c?.[0]??-1,__SCL:b.i2c?.[1]??-1,__SS:b.spi?.[0]??-1,__MOSI:b.spi?.[1]??-1,__MISO:b.spi?.[2]??-1,__SCK:b.spi?.[3]??-1,__AVR:b.avr?1:0,__WIRE:b.avr?32:128,...Object.assign({},...modules.map(m=>sketchLibraries[m]?.constants))});
 // What the compiler of each board defines, for #if and #ifdef.
@@ -61,8 +59,8 @@ export const bytesOf=(type,board)=>{const t=numericType(type,board),avr=boardSpe
 
 // ---- Tree to instructions ---------------------------------------------------------------------------
 const number=(v,line,type='int')=>({kind:'literal',v,type,line}),variable=(name,line)=>({kind:'var',name,line});
-export function compileAst(ast,board,extraApis={},chip=null){
- const spec=boardSpecs[board],functions=Object.create(null),usable={...apis,...softApis,...extraApis},structs=ast.structs||{};
+export function compileAst(ast,board,extraApis={},chip=null,modules=[]){
+ const spec=boardSpecs[board],given={...constantsFor(spec),...looseConstants(spec,modules)},functions=Object.create(null),usable={...apis,...softApis,...extraApis},structs=ast.structs||{};
  for(let n=0;n<spec.uarts.length;n++)for(const m in portMethods)if(m!=='wait')usable['Serial'+(n||'')+'.'+m]=portMethods[m];
  const registerOf=e=>e.kind==='var'&&chip?.registers.get(e.name)||null;
  const can=name=>Object.hasOwn(usable,name),own=name=>Object.hasOwn(ast.functions,name)?ast.functions[name]:null;
@@ -78,6 +76,15 @@ export function compileAst(ast,board,extraApis={},chip=null){
   const whole=shapeOf(name.slice(0,dot));return whole&&structs[whole.struct].find(f=>f.struct&&f.name===name.slice(dot+1))||null;
  }
  const shaped=e=>e.kind==='address'?shaped(e.of):e.kind==='var'||e.kind==='index'?shapeOf(e.name):null;
+ // buffer + n, where a function writes: the array from its element n on.
+ const moved=a=>a.kind==='binary'&&a.op==='+'&&a.left.kind==='var'&&!shaped(a.left)?{kind:'address',of:{kind:'index',name:a.left.name,index:a.right,line:a.line},line:a.line}:a;
+
+ // The names that each part of the program can see, as the runtime finds them. The board stops at a wrong one when
+ // it gets there; here it is told before, even in a branch that never runs. The functions come before the global
+ // variables, so what they do not declare waits until the end.
+ const globalNames=new Map(),waiting=[];
+ const check=(d,name,write,line)=>{if(!d)fail(`Variable no declarada: ${name}`,line);if(write&&d.constant&&!(write==='move'&&d.pointer))fail(`No se puede modificar la constante ${name}`,line);};
+ const known=name=>globalNames.get(name)??(Object.hasOwn(given,name)?{constant:true}:null);
 
  // Object.method(a) and functions of the same name keep their own names in the libraries.
  function resolve(e){
@@ -90,6 +97,8 @@ export function compileAst(ast,board,extraApis={},chip=null){
    if(e.name==='bitToggle'&&b)return {kind:'assign',op:'^=',left:v,right:mask(),line};
    if(e.name==='bitWrite'&&x)return {kind:'assign',op:'=',left:v,right:{kind:'conditional',condition:x,yes:{kind:'binary',op:'|',left:v,right:mask(),line},no:{kind:'binary',op:'&',left:v,right:{kind:'unary',op:'~',arg:mask(),line},line},line},line};
    if(e.name==='word'&&e.args.length===2)return {...e,name:'makeWord',label};
+   // A table in the flash is read with the place of what is wanted: table + i, or p++.
+   if(/^pgm_read_/.test(e.name)&&!can(e.name)&&v&&!b)e={...e,args:[isStep(v)?walked(v,line):moved(v)]};
    return !can(e.name)&&Object.hasOwn(aliases,e.name)?{...e,name:aliases[e.name],label}:{...e,label};
   }
   const base=e.name.slice(0,dot),method=e.name.slice(dot+1),kind=ast.objects?.[base],serial=/^Serial(\d?)$/.exec(base);
@@ -115,21 +124,24 @@ export function compileAst(ast,board,extraApis={},chip=null){
  }
 
  for(const [name,f]of [...Object.entries(ast.functions),['__init',{params:[],type:'void',body:{kind:'block',body:ast.globals,line:1}}]]){
-  const code=[],loops=[];let level=0,hidden=0;shapes=[globalShapes];
+  const code=[],loops=[],top=name==='__init',names=[new Map(f.params.flatMap(q=>q.struct?leaves(q.struct).map(leaf=>[`${q.name}.${leaf.name}`,{constant:q.constant,pointer:q.array||leaf.dims.length>0}]):[[q.name,{constant:q.constant,pointer:q.array}]]))];let level=0,hidden=0;shapes=[globalShapes];
   const emit=(op,data={},line=1)=>(code.push({op,...data,...(data.type?{type:numericType(data.type,board,op==='push'?data.v:null)}:{}),line}),code.length-1),patch=(i,to)=>code[i].to=to;
-  const enter=line=>{emit('enter',{},line);level++;shapes.push(new Map());},leave=line=>{emit('leave',{},line);level--;shapes.pop();};
+  const enter=line=>{emit('enter',{},line);level++;shapes.push(new Map());names.push(new Map());},leave=line=>{emit('leave',{},line);level--;shapes.pop();names.pop();};
+  const see=(name,write,line)=>{
+   if(f.library)return;for(let i=names.length-1;i>=0;i--)if(names[i].has(name))return check(names[i].get(name),name,write,line);
+   if(top)check(known(name),name,write,line);else waiting.push({name,write,line});
+  };
+  const put=d=>{const scope=top&&level===1?globalNames:names.at(-1);if(scope.has(d.name)&&!f.library)fail(`Variable duplicada: ${d.name}`,d.line);scope.set(d.name,{constant:d.constant});};
   const push=(v,line,type='int')=>emit('push',{v,type},line);
-  function ref(e){
-   if(e.kind==='address')return ref(e.of);if(registerOf(e))fail(`${e.name} es un registro: se usa por su nombre, sin & ni como argumento por referencia`,e.line);
+  function ref(e,write=false){
+   if(e.kind==='address')return ref(e.of,write);if(registerOf(e))fail(`${e.name} es un registro: se usa por su nombre, sin & ni como argumento por referencia`,e.line);
    if(e.kind!=='var'&&e.kind!=='index')fail('Destino de asignación inválido',e.line);
    if(e.kind==='index'){expr(e.index);if(e.second)expr(e.second);}
-   emit('ref',{name:e.name,indexed:e.kind==='var'?0:e.second?2:1},e.line);
+   see(e.name,write==='move'&&e.kind==='index'?true:write,e.line);emit('ref',{name:e.name,indexed:e.kind==='var'?0:e.second?2:1},e.line);
   }
   const lvalue=e=>e.kind==='var'||e.kind==='index';
   // What avr-gcc works out by itself takes no time in the chip.
   const settled=e=>e.kind==='literal'||e.kind==='var'&&!!chip&&Object.hasOwn(chip.constants,e.name)||(e.kind==='binary'&&!/^(&&|\|\|)$/.test(e.op)?settled(e.left)&&settled(e.right):e.kind==='unary'&&!/^(\+\+|--)$/.test(e.op)&&settled(e.arg));
-  // buffer + n, where a function writes: the array from its element n on.
-  const moved=a=>a.kind==='binary'&&a.op==='+'&&a.left.kind==='var'&&!shaped(a.left)?{kind:'address',of:{kind:'index',name:a.left.name,index:a.right,line:a.line},line:a.line}:a;
 
   // ---- Calls ----
   // Leaves an argument on the stack: a value, or the name of what the function may change.
@@ -138,7 +150,7 @@ export function compileAst(ast,board,extraApis={},chip=null){
     if(!shaped(a))fail('Se esperaba el nombre de una estructura',a.line);
     return leaves(q.struct).reduce((n,leaf)=>n+argument({reference:q.reference,array:q.array||leaf.dims.length>0},member(a,leaf.name)),0);
    }
-   if(q.array)a=moved(a);const target=a.kind==='address'?a.of:a;if(registerOf(target)&&!q.reference&&!q.array&&a.kind!=='address'){expr(a);return 1;}
+   if(q.array)a=moved(a);const target=a.kind==='address'?a.of:a;if((registerOf(target)||target.kind==='var'&&chip&&Object.hasOwn(chip.constants,target.name))&&!q.reference&&!q.array&&a.kind!=='address'){expr(a);return 1;}
    if(lvalue(target)){ref(target);emit('getarg',{reference:!!(q.reference||q.array||a.kind==='address')},a.line);}else expr(a);
    return 1;
   }
@@ -173,13 +185,14 @@ export function compileAst(ast,board,extraApis={},chip=null){
   function method(e){
    const reader=textReaders[e.name],writer=textWriters[e.name];if(!reader&&!writer)fail(`Función o API no compatible: ${e.label||e.name}`,e.line);
    const [least,most]=reader||writer;if(e.args.length<least||e.args.length>most)fail(`Cantidad de argumentos incorrecta en ${e.label||e.name}`,e.line);
-   const changes=writer&&lvalue(e.object);if(changes)ref(e.object);else expr(e.object);
+   const changes=writer&&lvalue(e.object);if(changes)ref(e.object,true);else expr(e.object);
    e.args.forEach((a,i)=>{if(i===0&&/^(toCharArray|getBytes)$/.test(e.name)&&lvalue(a)){ref(a);emit('getarg',{reference:false},e.line);}else expr(a);});
    emit(changes?'textset':'text',{method:e.name,count:e.args.length},e.line);
   }
 
   // ---- Expressions: each one leaves its value on the stack ----
   function assign(e){
+   if(e.left.kind==='walk'){const {at,step}=e.left,move=()=>{expr(step);emit('pop',{},e.line);};if(!step.post)move();assign({...e,left:at});if(step.post)move();return;}
    const shape=shaped(e.left);
    if(shape){
     if(e.op!=='=')fail('Las estructuras solo se pueden copiar',e.line);
@@ -189,7 +202,7 @@ export function compileAst(ast,board,extraApis={},chip=null){
    }
    if(e.right.kind==='list')fail('Un array solo se llena con {…} al declararlo',e.line);
    const own=registerOf(e.left);if(own){if(e.op!=='=')emit('getreg',own,e.line);expr(e.right);if(e.op!=='=')emit('binary',{operator:e.op.slice(0,-1)},e.line);emit('setreg',own,e.line);return;}
-   ref(e.left);if(e.op!=='='){emit('dup',{},e.line);emit('get',{},e.line);}
+   ref(e.left,true);if(e.op!=='='){emit('dup',{},e.line);emit('get',{},e.line);}
    expr(e.right);if(e.op!=='=')emit('binary',{operator:e.op.slice(0,-1)},e.line);emit('set',{},e.line);
   }
   function sizeOf(e){
@@ -197,7 +210,7 @@ export function compileAst(ast,board,extraApis={},chip=null){
    if(e.type){if(e.struct)push(leaves(e.struct).reduce((n,q)=>n+bytesOf(q.type,board)*q.dims.reduce((m,d)=>m*(d?.kind==='literal'?d.v:1),1),0),l);else push(e.pointer?spec.avr?2:4:bytesOf(e.type,board),l);return;}
    const of=e.of,shape=shaped(of);
    if(shape)sum(leaves(shape.struct).map(q=>()=>sizeOf({of:member(of,q.name),line:l})));
-   else if(lvalue(of))emit('sizeof',{name:of.name,indexed:of.kind==='var'?0:of.second?2:1},l);
+   else if(lvalue(of)){see(of.name,false,l);emit('sizeof',{name:of.name,indexed:of.kind==='var'?0:of.second?2:1},l);}
    else if(of.kind==='literal'&&typeof of.v==='string')push(of.v.length+1,l);
    else if(of.kind==='literal'||of.kind==='cast')push(bytesOf(of.type,board),l);
    else fail('sizeof necesita un tipo o una variable',l);
@@ -208,9 +221,10 @@ export function compileAst(ast,board,extraApis={},chip=null){
     case 'literal':emit('push',{v:e.v,type:e.type},l);break;
     case 'var':case 'index':if(registerOf(e)){emit('getreg',registerOf(e),l);break;}if(chip&&e.kind==='var'&&Object.hasOwn(chip.constants,e.name)){push(chip.constants[e.name],l,Math.abs(chip.constants[e.name])>32767?'uint32_t':'int');break;}if(shaped(e)&&!(e.kind==='index'&&e.second))fail(`${e.name} es una estructura: usá uno de sus campos`,l);ref(e);emit('get',{},l);break;
     case 'address':expr(e.of);break;
+    case 'walk':{const move=()=>{expr(e.step);emit('pop',{},l);};if(!e.step.post)move();expr(e.at);if(e.step.post)move();break;}
     case 'cast':expr(e.arg);emit('cast',{type:e.type},l);break;
     case 'sizeof':sizeOf(e);break;
-    case 'unary':if((e.op==='++'||e.op==='--')&&registerOf(e.arg)){assign({left:e.arg,op:e.op[0]+'=',right:number(1,l),line:l});break;}if(e.op==='++'||e.op==='--'){ref(e.arg);emit('inc',{amount:e.op==='++'?1:-1,post:!!e.post},l);}else{expr(e.arg);emit('unary',{operator:e.op},l);}break;
+    case 'unary':if((e.op==='++'||e.op==='--')&&registerOf(e.arg)){assign({left:e.arg,op:e.op[0]+'=',right:number(1,l),line:l});break;}if(e.op==='++'||e.op==='--'){ref(e.arg,'move');emit('inc',{amount:e.op==='++'?1:-1,post:!!e.post},l);}else{expr(e.arg);emit('unary',{operator:e.op},l);}break;
     case 'assign':assign(e);break;
     case 'sequence':e.items.forEach((q,i)=>{if(i)emit('pop',{},l);expr(q);});break;
     case 'binary':
@@ -270,12 +284,12 @@ export function compileAst(ast,board,extraApis={},chip=null){
      else values=d.init.items.map(i=>i.value);
     }
     for(const v of values)expr(v);
-    emit('declareArray',{...common,count:values.length,...(two?{two,rows}:{})},l);return;
+    put(d);emit('declareArray',{...common,count:values.length,...(two?{two,rows}:{})},l);return;
    }
    if(d.init?.kind==='list'){if(d.init.items.length>1)fail('Inicializador de variable inválido',l);d={...d,init:d.init.items[0]?.value??null};}
-   if(d.reference&&d.init&&(lvalue(d.init)||d.init.kind==='address')){ref(d.init);emit('getarg',{reference:true},l);emit('declareRef',common,l);return;}
+   if(d.reference&&d.init&&(lvalue(d.init)||d.init.kind==='address')){ref(d.init);emit('getarg',{reference:true},l);put(d);emit('declareRef',common,l);return;}
    if(d.init)expr(d.init);else push(isText(d.type)?'':0,l,isText(d.type)?'string':'int');
-   emit('declare',common,l);
+   put(d);emit('declare',common,l);
   }
 
   // ---- Statements ----
@@ -305,14 +319,14 @@ export function compileAst(ast,board,extraApis={},chip=null){
      if(over.kind==='list'){const n=`__list${hidden++}`;declare({...s.decl,reference:false,name:n,dims:[null],init:over,line:l});over=variable(n,l);}
      if(over.kind!=='var')fail('El for de rango necesita el nombre de un array',l);
      const n=`__each${hidden++}`,shape=shapeOf(over.name),counter=variable(n,l),item={kind:'index',name:over.name,index:counter,line:l};
-     push(0,l);emit('declare',{name:n,type:'int'},l);
-     const start=code.length;expr(counter);emit('length',{name:shape?`${over.name}.${leaves(shape.struct)[0].name}`:over.name},l);emit('binary',{operator:'<'},l);const end=emit('jfalse',{},l);
+     push(0,l);put({name:n,line:l});emit('declare',{name:n,type:'int'},l);
+     const start=code.length;const whole=shape?`${over.name}.${leaves(shape.struct)[0].name}`:over.name;expr(counter);see(whole,false,l);emit('length',{name:whole},l);emit('binary',{operator:'<'},l);const end=emit('jfalse',{},l);
      const loop=looped({continues:true},()=>{enter(l);declare({...s.decl,dims:[],init:item,line:l});stmt(s.body);leave(l);}),step=code.length;
      ref(counter);emit('inc',{amount:1,post:false},l);emit('pop',{},l);emit('jump',{to:start},l);
      patch(end,code.length);land(loop.breaks,code.length);land(loop.continues,step);leave(l);break;
     }
     case 'switch':{
-     enter(l);const n=`__switch${hidden++}`,jumps=new Map();expr(s.value);emit('declare',{name:n,type:'auto'},l);
+     enter(l);const n=`__switch${hidden++}`,jumps=new Map();expr(s.value);put({name:n,line:l});emit('declare',{name:n,type:'auto'},l);
      for(const q of s.body)if(q.kind==='case'&&q.test){expr(variable(n,q.line));expr(q.test);emit('binary',{operator:'=='},q.line);jumps.set(q,emit('jtrue',{},q.line));}
      const other=emit('jump',{},l);let fallback=null;
      const loop=looped({},()=>{for(const q of s.body)if(q.kind!=='case')stmt(q);else if(q.test)patch(jumps.get(q),code.length);else fallback=code.length;});
@@ -335,6 +349,7 @@ export function compileAst(ast,board,extraApis={},chip=null){
   stmt(f.body);push(isText(f.type)?'':0,f.line,isText(f.type)?'string':'int');emit('return',{},f.line);if(chip?.vectors)code.forEach((ins,i)=>{if((ins.op==='jump'||ins.op==='jtrue')&&ins.to<=i)ins.back=true;});
   functions[name]={params:params.map(({default:_,...q})=>({...q,type:numericType(q.type,board)})),type:numericType(f.type,board),code,...(f.library?{library:true}:{})};
  }
+ for(const q of waiting)check(known(q.name),q.name,q.write,q.line);
  return functions;
 }
 
@@ -364,7 +379,7 @@ export function compileSketch(source,board='arduino',options={}){
  if(coreFunctions.names.test(text))parts.push(coreFunctions.source);if(streamFunctions.names.test(text))parts.push(streamFunctions.source);
  const own=[];for(const part of parts)if(part.trim()){const lib=library(part);own.push(...lib.globals);for(const [name,f]of Object.entries(lib.functions))if(!Object.hasOwn(ast.functions,name))ast.functions[name]={...f,library:true};}
  ast.globals=[...own,...ast.globals];
- const functions=compileAst(ast,board,Object.assign({},...modules.map(m=>moduleApis[m]),chip?.calls),chip);
+ const functions=compileAst(ast,board,Object.assign({},...modules.map(m=>moduleApis[m]),chip?.calls),chip,modules);
  let hash=2166136261;for(const c of text){hash^=c.charCodeAt(0);hash=Math.imul(hash,16777619);}
  const serial=/\bSerial\d?\s*\.\s*begin|\bSoftwareSerial\b/.test(text);
  return {board,source,identity:`${board}:${hash>>>0}:${text.length}${modules.length?':'+modules.join():''}`,functions,modules,serial,wired:parts.some(t=>t.trim()&&t!==streamFunctions.source),...(chip?{calls:chip.calls}:{}),...(chip?.vectors?{onChip:true,vectors:chip.vectors}:chip?{registers:true}:{})};

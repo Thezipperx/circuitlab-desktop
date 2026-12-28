@@ -50,7 +50,7 @@ test('texts in arrays of char, and the functions of string.h',()=>{
 test('printf writes as each board does',()=>{
  const f=setup('char b[60];sprintf(b,"%5d|%-5d|%05d|%+d|%x|%X|%o|%c|%s|%.2s|%%|%u",42,42,-42,7,255,255,8,\'k\',"txt","abc",3u);Serial.print(b);');
  for(const board of ['arduino','esp32'])assert.equal(out(f,{board}),'   42|42   |-0042|+7|ff|FF|10|k|txt|ab|%|3');
- assert.equal(out(setup('Serial.printf("%.2f %8.3f %-6.1f| %e %g\\n",3.14159,-2.5,1.25,12345.678,0.5);'),{board:'esp32'}),'3.14   -2.500 1.3   | 1.234568e+04 0.5\n');
+ assert.equal(out(setup('Serial.printf("%.2f %8.3f %-6.1f| %e %g\\n",3.14159,-2.5,1.25,12345.678,0.5);'),{board:'esp32'}),'3.14   -2.500 1.2   | 1.234568e+04 0.5\n');
  const uno=run(setup('char b[30];snprintf(b,30,"%d %ld %f",70000L,70000L,1.5);Serial.print(b);char c[6];snprintf(c,6,"%s","demasiado");Serial.print(c);dtostrf(3.14159,7,2,b);Serial.print(b);itoa(255,b,2);Serial.print(b);'));
  assert.equal(uno.serialOutput,'4464 70000 ?demas   3.1411111111');assert.equal(uno.notices.length,2);
  fails(setup('char b[9];sprintf(b,"%d");'),/Faltan valores/);
