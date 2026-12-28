@@ -39,7 +39,7 @@ export class Moment{
  /** For a part of a new calculation. */
  start(part,temperature,followsEdges,ground){
   this.physical=part.physical;this.temperature=temperature;this.protocolEvents=part.events;this.followsEdges=followsEdges;this.attached=part.attached;this.good=false;
-  this.device.ground=ground;this.device.placedWires=this.device.placedLinks=0;
+  this.device.ground=ground;this.device.placedWires=this.device.placedLinks=0;this.device.answers.length=0;
  }
  get time(){this.timed=true;return this.clock;}
  get dt(){this.timed=true;return this.floor?Math.max(1e-15,this.span||1e-6):this.span;}
@@ -112,7 +112,12 @@ export class Device{
  resistor(p,n,resistance){return this.branch(p,n,1/resistance);}
  // Supply current of a chip. In the last ten millivolts it fades with the voltage: a constant current that
  // switches on at zero leaves no steady solution for a rail that is starting, or without ground.
- consume(p,n,current,powered=true){if(!(current>0))return 0;if(this.under(p,n,.01))return this.resistor(p,n,.01/current);return powered?this.current(p,n,current):0;}
+ // One that is off, or upside down, takes nothing but a leak.
+ consume(p,n,current,powered=true){if(!(current>0))return 0;if(!powered||this.under(p,n,0))return this.resistor(p,n,1e9);return this.under(p,n,.01)?this.resistor(p,n,.01/current):this.current(p,n,current);}
+ /** An output that only takes current, down to a voltage of its own: with less than that across it, it lets go. `on` is whether it is asked to. */
+ sink(p,n,resistance,level,on=true){
+  const state=this.follow(last=>!on?0:last>0&&this.diff(p,n)<level*(1-1e-9)?2:1);return state===1?this.branch(p,n,1/resistance,level):this.branch(p,n,1e-9);
+ }
  current(p,n,current){
   const k=this.feeds++,q=2*k;if(q===this.feedPins.length){this.feedPins=longer(this.feedPins);this.feedValues=longer(this.feedValues);}
   this.feedPins[q]=p;this.feedPins[q+1]=n;this.feedValues[k]=current;return current;
@@ -171,6 +176,9 @@ export class Device{
  wasBelowSpan(a,b,supply,share){return this.compare(ACCEPTED|SHARE|LESS,a,b,supply,share);}
  /** Any other decision, as a function of the present voltages. */
  decide(choose){const k=this.decisions++,answer=choose();this.decided[k]=choose;this.answers[k]=answer;return answer;}
+ /** A decision that also depends on the one before it: the voltages that a stage left are those of its own law, and only there does it
+  * show whether it was the right one. `choose` gets that one, or nothing the first time. */
+ follow(choose){let last=this.answers[this.decisions];return this.decide(()=>last=choose(last));}
  /** Whether every comparison gives the same at the voltages `x`, the frozen ones `y` and the accepted ones `z`. */
  holds(ix,x,y,z){
   const {guards,guardPins,guardValues}=this;

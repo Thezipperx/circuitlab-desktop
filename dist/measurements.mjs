@@ -105,7 +105,8 @@ export function spectrum(times,values,{window='hann',removeDC=true}={}){
  const uniform=k=>Math.hypot(re[k],im[k])/gain;
  const candidates=[];for(let k=1;k<bins.length;k++)if(uniform(k)>=uniform(k-1)&&(k===bins.length-1||uniform(k)>=uniform(k+1)))candidates.push(k);
  let peak=candidates[0]||1;for(const k of candidates)if(bins[k].amplitude>bins[peak].amplitude)peak=k;
- const log=k=>Math.log(uniform(k)||Number.MIN_VALUE);
+ // The neighbours of a tone are the skirts of the window. Without one, those of a tone in its place are nothing, and say nothing of where it is.
+ const floor=.1*uniform(peak)||Number.MIN_VALUE,log=k=>Math.log(Math.max(uniform(k),floor));
  let shift=0;if(peak>0&&peak<bins.length-1){const a=log(peak-1),b=log(peak),c=log(peak+1);shift=Math.max(-.5,Math.min(.5,.5*(a-c)/(a-2*b+c)||0));}
  const corrected=peak>0&&peak<bins.length-1?bins[peak].amplitude*Math.exp(-.25*(log(peak-1)-log(peak+1))*shift):bins[peak].amplitude;
  let dominant={frequency:bins[peak].amplitude===0?0:(peak+shift)*fs/n,amplitude:corrected};

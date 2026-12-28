@@ -10,6 +10,13 @@ import {calculateTimed,answerTimed,stagesOf,TimedTrace,wholeCapture,movedParts,a
 import {TimedPanel} from '../dist/timed-panel.mjs';
 import {cableReadings} from '../dist/cable-ui.mjs';
 import {editor} from './assistant-fixture.mjs';
+import {validateProperty} from '../dist/project.mjs';
+import {acAnalysis,noiseAnalysis,thevenin} from '../dist/analysis.mjs';
+import {designReview} from '../dist/design-rules.mjs';
+import {measureStress} from '../dist/stress.mjs';
+import {spectrum} from '../dist/measurements.mjs';
+import {netlist} from '../dist/spice-export.mjs';
+import {commandOled,drawOled,oledParts,oledView,wakeOled} from '../dist/oled-display.mjs';
 
 const near=(a,b,t=1e-6)=>assert.ok(Math.abs(a-b)<=t*Math.max(1e-30,Math.abs(b)),`${a} != ${b}`);
 const mk=parts=>validateProject(JSON.parse(JSON.stringify(buildProject({name:'x',parts}).project))),of=(p,ref)=>p.components.find(c=>c.ref===ref).id;
@@ -93,4 +100,87 @@ test('225 · una llave o un pulsador solo admiten sus estados, y el alto de una 
 test('228 · una sola muestra entre from y to cuenta',async()=>{
  const {run}=editor(null);await run('project.build',{name:'x',parts:[{type:'pwl',ref:'V1',points:'0 0\n0.499 0\n0.5 10\n0.501 0\n1 0',pins:['A','GND']},R('R1',1000,'A','GND')]});
  const r=await run('simulation.run',{duration:1,steps:1000,signals:['V(A)'],refs:['R1'],points:3,from:.49988,to:.50012});assert.deepEqual(r.signals[0].values,[8.8,10,8.8]);near(r.signals[0].max,10);near(r.parts[0].peakVoltage,10);near(r.parts[0].meanPower,.0885,.01);
+});
+
+// ---- Models and analyses ----
+const dc=(p,more={})=>simulate(p,{mode:'dc',faults:false,...more}),transient=(p,duration,steps,more={})=>simulate(p,{mode:'transient',duration,steps,faults:false,...more});
+const volts=(r,p,ref)=>r.readings[of(p,ref)].voltage,amps=(r,p,ref)=>r.readings[of(p,ref)].current,dcv=(ref,value,a,b='GND')=>({type:'dc',ref,value,pins:[a,b]});
+const levels=[{semiconductors:'ideal'},{semiconductors:'physical'}];
+
+test('226 · en continua el módulo reductor tampoco absorbe corriente ni pasa sus límites',()=>{
+ const build=(input,top,load,back)=>mk([dcv('V1',input,'IN'),{type:'buckmodule',ref:'U1',pins:['IN','GND','OUT','GND','FB']},R('R1',top,'OUT','FB'),R('R2',1000,'FB','GND'),{...R('RL',load,'OUT','GND'),ratings:{maxPower:500}},...(back?[dcv('V2',back,'B'),R('R3',.1,'B','OUT')]:[])]);
+ const at=(...a)=>{const p=build(...a),r=dc(p);return {v:volts(r,p,'RL'),i:r.readings[of(p,'U1')].meta.outputCurrent};};
+ const back=at(24,3000,5,5.2);near(back.v,5.097914,1e-4);assert.ok(back.i>=0&&back.i<1e-6,'absorbe '+back.i);
+ const over=at(24,3000,.82);near(over.i,6,1e-4);near(over.v,4.92,1e-3);
+ const low=at(8.2,5000,5);assert.ok(low.v<=7.4&&low.v>7.2,'sale con '+low.v);near(at(24,3000,5).v,5,.002);
+});
+test('227 · la OLED consume por los puntos que se ven',()=>{
+ const {oled}=oledParts(()=>()=>{},()=>()=>{}),c={type:'oled',size:1,value:3.3},say=(o,...bytes)=>bytes.reduce(commandOled,o),lit=o=>oled.meta({oled:o},c).lit;
+ for(const [page,normal]of [[0xb5,0],[0xb1,.25]])for(const [mode,expected]of [[0xa6,normal],[0xa7,1-normal]]){
+  let o=say(wakeOled(),0x8d,0x14,0xaf,0xa1,0xc8,0xa8,0x1f,page,0,0x10,mode);for(let i=0;i<128;i++)o=drawOled(o,255);
+  const seen=oledView(o,c);let n=0;for(let y=0;y<32;y++)for(let x=0;x<128;x++)n+=seen(x,y)?1:0;assert.equal(n/4096,expected);near(lit(o),expected);
+ }
+});
+test('229, 230 y 231 · TL431, Darlington y LM393 solo toman corriente',()=>{
+ for(const level of levels){
+  const ref=mk([dcv('V1',5,'A'),R('R1',1000,'A','K'),dcv('V2',3.5,'REF'),{type:'tl431',ref:'U1',pins:['K','REF','GND']}]);for(const r of [dc(ref,level),transient(ref,.001,20,level)]){const v=volts(r,ref,'U1');assert.ok(v>1.5&&v<2.6,'cátodo en '+v);}
+  const dead=mk([R('R1',1000,'GND','K'),dcv('V2',3.5,'REF'),{type:'tl431',ref:'U1',pins:['K','REF','GND']}]);assert.ok(Math.abs(volts(dc(dead,level),dead,'U1'))<1e-3);
+  const shunt=mk([dcv('V1',12,'A'),R('R1',1000,'A','K'),{type:'tl431',ref:'U1',pins:['K','K','GND']}]);near(volts(dc(shunt,level),shunt,'U1'),2.495,1e-3);
+  const q=mk([R('RC',100,'C','GND'),dcv('V1',5,'A'),R('RB',1000,'A','B'),{type:'darlington',ref:'Q1',pins:['C','B','E']},R('RE',.001,'E','GND')]);for(const r of [dc(q,level),transient(q,.001,20,level)])assert.ok(Math.abs(volts(r,q,'RC'))<1e-3,'colector en '+volts(r,q,'RC'));
+  const fed=mk([dcv('V2',12,'VCC'),R('RC',100,'VCC','C'),dcv('V1',5,'A'),R('RB',1000,'A','B'),{type:'darlington',ref:'Q1',pins:['C','B','GND']}]);near(volts(dc(fed,level),fed,'RC'),12-.9552,2e-3);
+  const cmp=pull=>mk([dcv('V1',2,'M'),{type:'lm393',ref:'U1',pins:['GND','M','GND','OUT']},R('RL',100,'OUT',pull?'VCC':'GND'),...(pull?[dcv('V2',5,'VCC')]:[])]);
+  const alone=cmp(false),pulled=cmp(true);assert.ok(Math.abs(volts(dc(alone,level),alone,'U1'))<1e-6);near(volts(dc(pulled,level),pulled,'U1'),.2+4.8*20/120,1e-3);
+ }
+});
+test('232 y 233 · temperaturas bajo cero, y umbrales en su orden',()=>{
+ for(const [type,least]of [['ds18b20',-55],['dht',-40],['i2ctemp',-55],['si7021',-40],['mpu6050',-40],['rtc',-40]]){
+  const c=makeComponent(type,0,0,[]);for(const value of [0,-10,least,25])validateProperty(c,'value',value);assert.throws(()=>validateProperty(c,'value',least-1),/mide desde −/);
+ }
+ const refused=(type,key,value,why)=>assert.throws(()=>validateProperty(makeComponent(type,0,0,[]),key,value),why,type);
+ refused('hc132','highThreshold',.2,/umbral superior/);refused('relay2','dropout',.9,/liberación/);for(const type of ['uc3842','tl494','sg3525'])refused(type,'offVoltage',40,/tensión de corte/);
+});
+test('242 · una pieza dañada no deja pasar corriente por su capacidad',()=>{
+ const p=mk([{type:'pulse',ref:'V1',value:20,frequency:10000,duty:.5,pins:['A','GND']},R('R1',10,'A','B'),{type:'diode',ref:'D1',junctionCapacitance:1e-8,pins:['B','GND'],ratings:{thermalTime:1e-5,maxPower:.5,maxCurrent:.1}}]),r=simulate(p,{mode:'transient',duration:.0005,steps:500,semiconductors:'physical',faults:true}),d=of(p,'D1'),after=r.series.filter((s,i)=>i&&r.series[i-1].readings[d].effect?.failed);
+ assert.ok(after.length>50);for(const s of after)assert.ok(Math.abs(s.readings[d].current-s.readings[of(p,'R1')].current)<1e-6);
+});
+const drop=(p,ref)=>({kind:'drop',component:of(p,ref),label:ref,unit:'V'}),net=(p,ref,terminal)=>({kind:'node',component:of(p,ref),terminal,label:ref,unit:'V'}),curve=(r,panel=0)=>r.panels[panel].traces[0].y;
+test('243 · el ruido de un potenciómetro en un extremo es el de su resistencia real',()=>{
+ const p=mk([dcv('V1',5,'A'),{type:'pot',ref:'RV1',value:1e5,position:0,pins:['A','GND','W']},{type:'ac',ref:'V2',value:1,pins:['C','GND']},R('R1',1e9,'C','W')]);
+ const r=noiseAnalysis(p,{source:of(p,'V2'),start:100,stop:1000,points:3,output:net(p,'RV1',2)});near(curve(r)[0],Math.sqrt(4*1.380649e-23*300.15*99.9),.01);
+});
+test('244 y 245 · un LED al revés se avisa, y un operacional ideal muestra su salida',()=>{
+ for(const level of levels){const p=mk([dcv('V1',9,'A'),R('R1',470,'A','B'),{type:'led',ref:'D1',pins:['GND','B']}]);assert.match(JSON.stringify(designReview(p,{readings:dc(p,level).readings})),/D1 está en inversa/);}
+ const p=mk([{type:'ac',ref:'V1',value:1,frequency:1000,pins:['A','GND']},{type:'opamp',ref:'U1',pins:['A','O','O']},R('R1',1000,'O','GND')]),m=measureStress(p,transient(p,.005,200)).get(of(p,'U1'));near(m.across.peak,1,.02);near(m.across.rms,.7071,.03);assert.ok(m.slope>5500);near(m.voltageRhythm.frequency,1000,.02);
+});
+test('276 · el pico de un tono sin vecinos no se dispara',()=>{
+ const count=32768,times=Array.from({length:count},(_,i)=>i/count);
+ for(const extra of [0,.001,.03]){const {peak}=spectrum(times,times.map(t=>Math.cos(2*Math.PI*8192*t)+extra*Math.cos(2*Math.PI*8191*t)),{window:'rect',removeDC:true});near(peak.amplitude,1,.02);near(peak.frequency,8192,1e-4);}
+});
+test('277 y 281 · operacional sin resistencia de salida, y la fase de una fuente lógica',()=>{
+ const p=mk([dcv('V1',12,'P'),dcv('V2',-12,'N'),{type:'ac',ref:'V3',value:1,pins:['A','GND']},{type:'opampsupply',ref:'U1',pins:['A','O','P','N','O']},R('R1',1000,'O','GND')]);delete p.components.find(c=>c.ref==='U1').outputResistance;
+ const r=acAnalysis(p,{source:of(p,'V3'),start:100,stop:1e4,points:3,outputs:[net(p,'R1',0)]});assert.ok(Math.abs(curve(r)[0])<1e-3);
+ const q=mk([{type:'logic',ref:'U1',value:5,pins:['GND','OUT']},R('R1',1000,'OUT','GND')]),a=acAnalysis(q,{source:of(q,'U1'),start:10,stop:1000,points:3,outputs:[drop(q,'U1')]});assert.ok(Math.abs(curve(a,1)[0])<1e-6);
+});
+test('278 · detrás de un transformador que flota, los análisis dan lo mismo que con su masa unida',()=>{
+ const build=tied=>mk([{type:'ac',ref:'V1',value:1,frequency:1000,pins:['A','GND']},{type:'transformer',ref:'T1',value:1,primaryInductance:1,windingResistance:1,coupling:.999,pins:['A','GND','S','M']},R('Rload',100,'S','M'),dcv('V2',24,'P','M'),R('R4',1e-4,'P','C'),{type:'npn',ref:'Q1',pins:['C','B','E']},R('R1',10,'C','B'),{type:'zener',ref:'D1',value:12,pins:['M','B']},R('R2',.01,'E','F'),R('RL',.1,'F','M'),...(tied?[R('R5',1000,'M','GND')]:[])]);
+ const simulation={semiconductors:'physical'},all=[true,false].map(tied=>{const p=build(tied),id=of(p,'Rload'),source=of(p,'V1'),r=acAnalysis(p,{source,start:1000,stop:2000,points:2,outputs:[drop(p,'Rload')],simulation}),t=thevenin(p,{positive:{component:id,terminal:0},negative:{component:id,terminal:1},simulation}),n=noiseAnalysis(p,{source,start:1000,stop:2000,points:2,output:drop(p,'Rload'),simulation});return {p,r,t,n};});
+ assert.ok(simulate(all[1].p,{...simulation,mode:'dc',faults:false,linearize:true}).linearization.islands,'la prueba tiene que pasar por ahí');
+ const [a,b]=all;near(curve(a.r)[0],-.25,.05);near(curve(b.r)[0],curve(a.r)[0],1e-3);near(b.t.resistance,.9901,1e-3);near(b.t.resistance,a.t.resistance,1e-4);assert.ok(curve(a.n)[0]>0);near(curve(b.n)[0],curve(a.n)[0],1e-3);
+});
+test('279 · un chip apagado o alimentado al revés no es un cortocircuito',()=>{
+ for(const level of levels){
+  const p=mk([dcv('V1',-5,'IN'),{type:'regulator',ref:'U1',quiescentCurrent:.005,pins:['IN','OUT','GND']},R('RL',1000,'OUT','GND')]);assert.ok(Math.abs(amps(dc(p,level),p,'V1'))<1e-3);
+  for(const v of [5,.005,-5]){const q=mk([dcv('V1',v,'IN'),{type:'buckreg',ref:'U1',value:1.23,quiescentCurrent:.003,pins:['IN','GND','GND','SW','GND']},R('RL',1000,'SW','GND')]);assert.ok(Math.abs(amps(dc(q,level),q,'V1'))<1e-6,`${v} V: ${amps(dc(q,level),q,'V1')}`);}
+ }
+});
+test('280 · en continua un reductor sin llave a masa no absorbe, y respeta su corriente',()=>{
+ const build=(load,back,more={})=>mk([dcv('V1',12,'IN'),{type:'buckreg',ref:'U1',value:1.23,maxCurrent:3,switchResistance:.1,synchronous:0,pins:['IN','IN','GND','SW','FB'],...more},{type:'schottky',ref:'D1',pins:['GND','SW']},{type:'inductor',ref:'L1',value:4.7e-5,windingResistance:.05,pins:['SW','OUT']},{type:'capacitor',ref:'C1',value:1e-4,pins:['OUT','GND']},R('R1',3065,'OUT','FB'),R('R2',1000,'FB','GND'),R('RL',load,'OUT','GND'),...(back?[dcv('V2',back,'B'),R('R3',.1,'B','OUT')]:[])]);
+ for(const level of levels){
+  const a=build(1000,5.5),r=dc(a,level);assert.ok(Math.abs(amps(r,a,'U1'))<1e-5,'absorbe '+amps(r,a,'U1'));near(volts(r,a,'RL'),5.5,1e-3);
+  const b=build(.5),s=dc(b,level);near(Math.abs(amps(s,b,'U1')),3,1e-3);near(volts(s,b,'RL'),1.5,2e-3);const c=build(5);near(volts(dc(c,level),c,'RL'),5,.006);
+  const d=build(1000,5.5,{synchronous:1});assert.ok(volts(dc(d,level),d,'RL')<5.2,'con llave a masa sí la baja');
+ }
+});
+test('282 · la netlist simula lo mismo que el proyecto aunque no diga cómo',()=>{
+ const p=board();delete p.simulation;assert.match(netlist(p),/\n\.tran 0\.00005 0\.02 /);assert.match(netlist({...p,simulation:{duration:.005}}),/\n\.tran \S+ 0\.005 /);assert.match(netlist({...p,simulation:{mode:'dc'}}),/\n\.op\n/);
 });

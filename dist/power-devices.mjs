@@ -69,8 +69,17 @@ function regulator(c,d){
  if(dc){
   // Averaged over a cycle: the switch node is an amplifier of the error, fed by VIN.
   d.next={};
-  if(live&&!boost){const gain=1000,wanted=gain*(c.value-d.diff(fb,ground)),side=wanted>supply?1:wanted<0?-1:0,g=1/c.switchResistance,on=d.diff(sw,ground)<(side>0?supply:side<0?0:wanted),from=on?vin:ground;
-   d.coupled(sw,from,sw,ground,g);if(side>0)d.coupled(sw,from,vin,ground,-g);else if(!side){d.coupled(sw,from,fb,ground,g*gain);d.current(sw,from,-g*gain*c.value);}
+  if(live&&!boost){
+   const gain=1000,g=1/c.switchResistance,both=!!c.synchronous,wanted=()=>gain*(c.value-d.diff(fb,ground)),gives=target=>g*(target-d.diff(sw,ground)),most=c.maxCurrent*(1+1e-9);
+   // It regulates (1), unless that shows that it would need more than its supply (2) or its current (3), or to take current: with a switch
+   // to ground it does, down to zero volts (4), and without one it opens (0). It stays there for as long as that is what holds.
+   const mode=d.follow(last=>{
+    const w=wanted(),rail=d.diff(vin,ground);
+    if(last===0)return gives(Math.min(rail,Math.max(0,w)))>0?1:0;if(last===3)return gives(Math.min(rail,w))>c.maxCurrent?3:1;if(last===4)return w<0?4:1;if(last===2&&w<rail)return 1;
+    if(last!==1&&last!==2)return 1;const i=gives(last===2?rail:w);return i>most?3:!both&&i<-1e-6?0:last===2||w>rail?2:w<0?both?4:0:1;
+   }),from=both&&mode<4&&!d.decide(()=>gives(mode===2?d.diff(vin,ground):wanted())>0)?ground:vin;
+   if(mode===3)d.current(vin,sw,c.maxCurrent);else if(mode===4)d.branch(sw,ground,g);
+   else if(mode){d.coupled(sw,from,sw,ground,g);if(mode===2)d.coupled(sw,from,vin,ground,-g);else{d.coupled(sw,from,fb,ground,g*gain);d.current(sw,from,-g*gain*c.value);}}
   }
   d.meta={powered:live,active:false,dutyCycle:null,averaged:!boost};return;
  }

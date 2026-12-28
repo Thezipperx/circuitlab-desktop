@@ -75,6 +75,8 @@ export const proDefinitions={
 export const proSequential=['jkff','srlatch','dlatch'];
 const types=new Set(Object.keys(proDefinitions).filter(t=>t!=='pwl'));
 const LOW_IMPEDANCE=1000;
+// A TL431 with its output fully on keeps about 2 V between cathode and anode.
+const SHUNT={level:2,resistance:.5};
 const defaults=type=>Object.fromEntries(Object.entries(proDefinitions[type]?.fields||{}).map(([k,f])=>[k,f.value]));
 
 const levelOf=(d,pin,ground,rail,sampled=true)=>sampled?d.saw(pin,ground,rail/2):d.over(pin,ground,rail/2);
@@ -153,20 +155,26 @@ export function buildPro(component,context){
   case 'darlington':{
    const ib=d.diode(1,2,1.3,1000),base=d.junction(1,2,1.3,1000),{share,rest}=d.lag(c.storageTime,'drive'),target=c.value*Math.max(0,base.current)*share+rest,vce=d.diff(0,2);if(c.storageTime>0)d.next.drive=target;
    d.branch(0,2,1e-9);
-   if(target>Math.max(0,vce-.9)*2)d.branch(0,2,2,.9);
-   else if(target>0){const gain=c.value*base.conductance*share;d.coupled(0,2,1,2,gain);d.current(0,2,target-gain*base.value);}
+   // With less than its own drop between them, no current leaves through the collector.
+   const side=d.follow(last=>target>Math.max(0,vce-.9)*2?last>0&&vce<.9*(1-1e-9)?2:1:0);
+   if(side===1)d.branch(0,2,2,.9);
+   else if(side===0&&target>0){const gain=c.value*base.conductance*share;d.coupled(0,2,1,2,gain);d.current(0,2,target-gain*base.value);}
    d.voltage={p:0,n:2};d.meta={baseCurrent:ib,saturated:target>Math.max(0,vce-.9)*2};break;
   }
   case 'tl431':{
    const over=d.over(1,2,c.value);
    d.input(1,2,1e8);d.branch(0,2,1e-7);
-   if(over){d.coupled(0,2,1,2,c.transconductance);d.current(0,2,-c.transconductance*c.value);}
+   // Its output takes current, and never brings the cathode under what it needs to work.
+   const taken=()=>c.transconductance*(d.diff(1,2)-c.value),room=()=>(d.diff(0,2)-SHUNT.level)/SHUNT.resistance;
+   const side=d.follow(last=>!over?0:last===3&&room()<=0||last===2&&room()<-1e-9?3:last===2?(taken()>room()?2:1):last===1&&taken()>Math.max(0,room())?2:1);
+   if(side===1){d.coupled(0,2,1,2,c.transconductance);d.current(0,2,-c.transconductance*c.value);}
+   else if(side===2)d.branch(0,2,1/SHUNT.resistance,SHUNT.level);
    d.voltage={p:0,n:2};d.meta={regulating:over};return d.describe(2);
   }
   case 'lm393':{
    const ground=2,window=c.hysteresis/2,limit=prior.high===true?-window:window,high=dc?d.diff(0,ground)-d.diff(1,ground)>limit:d.was(0,1,limit);
    d.input(0,ground);d.input(1,ground);
-   d.branch(3,ground,high?1e-9:1/c.outputResistance,high?0:.2);
+   d.sink(3,ground,c.outputResistance,.2,!high);
    d.next={high};d.voltage={p:3,n:ground};d.currentPin=3;d.meta={active:!high};return d.describe(dc?0:2);
   }
   case 'inamp':{

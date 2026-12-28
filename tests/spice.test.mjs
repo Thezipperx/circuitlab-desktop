@@ -114,7 +114,7 @@ test('lo de adentro de un subcircuito no se confunde con lo de afuera (issue 39)
 });
 test('la netlist lleva la temperatura, los coeficientes y la fidelidad con los que se calcula (issue 40)',()=>{
  const wired=(list,simulation)=>({...bench(...list),simulation}),R=more=>['resistor','R1',{value:1000,...more}],text=(list,simulation)=>netlist(wired(list,simulation));
- assert.match(text([R({temperatureCoefficient:10000})],{temperature:127}),/^R1 \S+ \S+ 1000 TC=0\.01$/m);assert.match(text([R({temperatureCoefficient:10000})],{temperature:127}),/\n\.temp 127\n\.op\n\.end$/);
+ assert.match(text([R({temperatureCoefficient:10000})],{temperature:127}),/^R1 \S+ \S+ 1000 TC=0\.01$/m);assert.match(text([R({temperatureCoefficient:10000})],{temperature:127,mode:'dc'}),/\n\.temp 127\n\.op\n\.end$/);
  // At 27 °C nothing is said of the temperature, and the coefficient of a part is still one of its data.
  const plain=text([R({temperatureCoefficient:-50})],{});assert.match(plain,/1000 TC=-0\.00005$/m);assert.doesNotMatch(plain,/\.temp/);assert.doesNotMatch(text([R()],{}),/TC=/);
  // One that would be left with nothing goes with what the simulator uses, and says so.

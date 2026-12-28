@@ -75,7 +75,10 @@ export function buildPanel(component,context){
   if(on){
    const wanted=()=>past+gain*(c.value-d.diff(fb,back));
    const settled=()=>Math.abs(c.value-d.diff(fb,back))<.03*c.value; // at rest there is no last step to start from: first it goes to where the feedback, if it is a divider, comes to the reference
-   const side=d.decide(()=>{if(dc&&settled())return 1;if(dc&&d.diff(out,back)>high)return 4;const w=wanted(),t=Math.min(high,Math.max(0,w)),i=g*(t-d.diff(out,back));return i<=0?0:i>c.maxCurrent?3:w>=high?2:1;});
+   const law=()=>{const w=wanted(),i=g*(Math.min(high,Math.max(0,w))-d.diff(out,back));return i<=0?0:i>c.maxCurrent?3:w>=high?2:1;};
+   // Near the reference it regulates, unless regulating has just shown that it would go past a limit, and as long as that one holds.
+   const near=last=>{const w=wanted(),i=g*(w-d.diff(out,back));return last===1?i<-1e-6?0:i>c.maxCurrent*(1+1e-6)?3:w>high?2:1:last===0?w<=d.diff(out,back)?0:1:last===3||last===2?law()===last?last:w>=high?law():1:1;};
+   const side=d.follow(last=>dc&&settled()?near(last):dc&&d.diff(out,back)>high?4:law());
    drive=Math.min(high,Math.max(0,wanted()));
    if(side===3){d.current(back,out,c.maxCurrent);current=c.maxCurrent;drive=Math.min(drive,d.diff(out,back)+c.maxCurrent*c.outputResistance);}
    else if(side===4)d.branch(out,back,g,d.diff(fb,back)>0?Math.min(high,d.diff(out,back)*c.value/d.diff(fb,back)):0);
