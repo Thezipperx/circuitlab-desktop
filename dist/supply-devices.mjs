@@ -87,11 +87,15 @@ export function buildSupply(component,context){
  }
  switch(c.type){
  case 'opampsupply':{
-  const [plus,minus,vp,vn,out]=[0,1,2,3,4],powered=d.over(vp,vn,.5),g=1/c.outputResistance;
+  const [plus,minus,vp,vn,out]=[0,1,2,3,4],g=1/c.outputResistance;
+  // What it takes from a weak supply that is dying holds it down: letting go at once would lift it again, and no voltage
+  // would be a solution. So its consumption fades under half a volt, and an output that was on lets go with the next
+  // step and waits for one volt.
+  const lit=!dc&&d.was(vp,vn,prior.starved?1:.5),starved=!dc&&!lit&&(prior.starved===true||prior.output!==undefined),powered=lit||!starved&&d.over(vp,vn,.5);
   d.input(plus,vn,1e12);d.input(minus,vn,1e12);d.input(vp,vn);
   d.voltage={p:out,n:-1};d.currentPin=out;
-  if(!powered){d.input(out,vn);d.next={};d.meta={powered,saturated:false};steady=2;break;}
-  d.consume(vp,vn,c.quiescentCurrent);
+  if(c.quiescentCurrent>0&&d.over(vp,vn,0)&&d.under(vp,vn,.5))d.resistor(vp,vn,.5/c.quiescentCurrent);else d.consume(vp,vn,c.quiescentCurrent);
+  if(!powered){d.input(out,vn);d.next=starved?{starved}:{};d.meta={powered,saturated:false};steady=2;break;}
   // Output before the limits, measured from mid supply: gain·vd + offset.
   let full=c.value,rest=0,old=0,limit=Infinity;
   if(d.physical&&!dc){const {dt}=d,pole=dt*2*Math.PI*c.gbw/c.value,hold=1/(1+pole);old=prior.output||0;limit=c.slewRate*dt;full=c.value*pole*hold;rest=hold*old;}
