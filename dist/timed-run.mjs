@@ -38,8 +38,8 @@ export const changeOf=(c,property)=>changeable(c).find(o=>o.property===property)
 /** A value as it is read and as it is typed: a position goes in percent. */
 export function valueText(change,value){
  if(change.options)return change.options[value]??String(value);
- if(change.unit==='%')return Number((value*100).toPrecision(6)).toLocaleString('es-AR')+' %';
- return ['','clics','°C','lx'].includes(change.unit)?Number(value.toPrecision(6)).toLocaleString('es-AR',{useGrouping:false})+(change.unit?' '+change.unit:''):format(value,change.unit);
+ if(change.unit==='%')return Number((value*100).toPrecision(6)).toLocaleString('es-AR',{maximumSignificantDigits:6})+' %';
+ return ['','clics','°C','lx'].includes(change.unit)?Number(value.toPrecision(6)).toLocaleString('es-AR',{useGrouping:false,maximumSignificantDigits:6})+(change.unit?' '+change.unit:''):format(value,change.unit);
 }
 export function readValue(change,text){
  const plain=String(text).trim().replace(/(°C|lx|clics)$/,'').trim();
