@@ -1,6 +1,7 @@
 // The programmable inputs and outputs of an RP2040: two blocks of four state machines, each one with its nine instructions, its
 // two queues and its own divider of the clock. They are reached by their registers, as in the chip, so that the functions of the
 // SDK, the DMA and a program that writes them by hand all see the same.
+import {IN} from '../esp/units.mjs';
 const low=n=>n>=32?0xffffffff:2**n-1,bits=(v,at,n)=>v>>>at&low(n),turned=(v,n)=>n%32?(v<<n%32|v>>>32-n%32)>>>0:v>>>0;
 const reversed=v=>{let w=0;for(let i=0;i<32;i++)if(v>>>i&1)w|=1<<31-i;return w>>>0;};
 /** A state machine as it wakes up. `k` is the next beat of its clock, which is counted from `from`. */
@@ -18,18 +19,20 @@ export class Pio{
  /** The first beat of a state machine from a cycle on. */
  arm(q,from){const every=beat(q);q.k=Math.max(q.k,Math.ceil((from-q.from)/every-1e-9));while(when(q)<from)q.k++;q.due=when(q);}
  /** Something has changed that a state machine may be waiting for. */
- wake(s,p,why,late=1){const now=this.units.when(s);p.sm.forEach((q,i)=>{if(q.stalled&&p.on>>i&1&&q.due===Infinity&&(why===null||why===q.stalled))this.arm(q,now+late);});}
+ wake(s,p,why,late=1){const now=this.units.when(s);p.sm.forEach((q,i)=>{if(q.stalled&&(p.on>>i&1||q.forced>=0)&&q.due===Infinity&&(why===null||why===q.stalled))this.arm(q,now+late);});}
  due(s){let at=Infinity;for(const p of s.pio)if(p)for(const q of p.sm)if(q.due<at)at=q.due;return at;}
  /** All that have a beat at this cycle, in their order. */
  fire(s){const {now}=this.units;for(let n=0;n<2;n++){const p=s.pio[n];if(p)for(let i=0;i<4;i++)if(p.sm[i].due<=now)this.beat(s,p,n,i);}}
  beat(s,p,n,i){
   const q=p.sm[i];q.k++;const forced=q.forced>=0,ins=forced?q.forced:p.mem[q.pc],from=q.pc;
   const wait=this.run(s,p,n,i,ins,forced);if(wait){q.stalled=wait;q.due=wait==='beat'?when(q):Infinity;if(wait==='beat')q.stalled=null;return;}
-  q.stalled=null;if(forced&&q.forced===ins)q.forced=-1;void from;const sides=q.pins>>>29,delay=q.forced>=0?0:bits(ins,8,5-sides);q.k+=delay;q.due=p.on>>i&1?when(q):Infinity;
+  q.stalled=null;if(forced&&q.forced===ins)q.forced=-1;void from;const sides=q.pins>>>29,delay=q.forced>=0?0:bits(ins,8,5-sides);q.k+=delay;q.due=p.on>>i&1||q.forced>=0?when(q):Infinity;
  }
  /** Changes some of the pins that a block gives, or their directions. */
  set(s,p,n,what,value,mask){const old=p[what],now=(old&~mask|value&mask)>>>0;if(now===old)return;p[what]=now;const {func}=s,mine=6+n;for(let d=(now^old)>>>0;d;d&=d-1){const pin=31-Math.clz32(d&-d);if(func[pin]===mine)this.units.refresh(s,pin);}}
- seen(s){let w=0;const {levels}=s;for(let i=0;i<30;i++)if(levels[i])w|=1<<i;return w>>>0;}
+ seen(s){let w=0;const {levels,g}=s;for(let i=0;i<30;i++)if(levels[i]&&g[i]&IN)w|=1<<i;return w>>>0;}
+ /** What a block sees of a pin: nothing if its input is off. */
+ level(s,pin){return s.levels[pin]&&s.g[pin]&IN?1:0;}
  listens(s,at,n){for(let i=0;i<n;i++){const pin=(at+i)%32;if(pin<30)s.heard[pin>>3]|=1<<(pin&7);}}
  /** Runs an instruction. What it answers is what it waits for, or nothing when it is done. */
  run(s,p,n,i,ins,forced=false){
@@ -40,11 +43,11 @@ export class Pio{
   if(auto&&op!==3&&q.out>=pull(q))this.refill(s,p,n,i);
   switch(op){
   case 0:{
-   let yes=true;switch(arg){case 1:yes=!q.x;break;case 2:yes=q.x!==0;q.x=q.x-1>>>0;break;case 3:yes=!q.y;break;case 4:yes=q.y!==0;q.y=q.y-1>>>0;break;case 5:yes=q.x!==q.y;break;case 6:{const pin=bits(q.exec,24,5);this.listens(s,pin,1);yes=!!s.levels[pin];break;}case 7:yes=q.out<pull(q);}
+   let yes=true;switch(arg){case 1:yes=!q.x;break;case 2:yes=q.x!==0;q.x=q.x-1>>>0;break;case 3:yes=!q.y;break;case 4:yes=q.y!==0;q.y=q.y-1>>>0;break;case 5:yes=q.x!==q.y;break;case 6:{const pin=bits(q.exec,24,5);this.listens(s,pin,1);yes=!!this.level(s,pin);break;}case 7:yes=q.out<pull(q);}
    if(yes)q.pc=num;else next();return null;}
   case 1:{
    const wanted=ins>>>7&1,source=ins>>>5&3;if(source===2){const flag=num&16?num&4|(num+i&3):num&7,on=p.irq>>>flag&1;if(on!==wanted)return 'irq';if(wanted){p.irq&=~(1<<flag);this.changed(s,p);}next();return null;}
-   const pin=source?(bits(q.pins,15,5)+num)%32:num;this.listens(s,pin,1);if((s.levels[pin]??0)!==wanted)return 'pin';next();return null;}
+   const pin=source?(bits(q.pins,15,5)+num)%32:num;this.listens(s,pin,1);if(this.level(s,pin)!==wanted)return 'pin';next();return null;}
   case 2:{
    const count=num||32,full=q.shift>>>16&1&&q.in+count>=push(q);if(full&&q.rx.length>=roomRx(q))return 'rx';
    const v=arg===0?this.read(s,q,count):arg===1?q.x:arg===2?q.y:arg===6?q.isr:arg===7?q.osr:0,w=(v&low(count))>>>0;
@@ -77,7 +80,7 @@ export class Pio{
  // ---- Queues, from the side of the processor and of the DMA ----
  canPut(s,n,i){const q=s.pio[n]?.sm[i];return !q||q.tx.length<roomTx(q);}
  canTake(s,n,i){return !!s.pio[n]?.sm[i].rx.length;}
- put(s,n,i,v){const p=this.of(s,n),q=p.sm[i];if(q.tx.length>=roomTx(q)){p.debug|=1<<16+i;return;}q.tx=[...q.tx,v>>>0];if(q.stalled==='tx'&&p.on>>i&1&&q.due===Infinity){
+ put(s,n,i,v){const p=this.of(s,n),q=p.sm[i];if(q.tx.length>=roomTx(q)){p.debug|=1<<16+i;return;}q.tx=[...q.tx,v>>>0];if(q.stalled==='tx'&&(p.on>>i&1||q.forced>=0)&&q.due===Infinity){
    // The automatic pull does not wait for the instruction: the register is full by the next beat.
    if(q.shift>>>17&1&&q.out>=pull(q)&&(q.forced>=0?q.forced:p.mem[q.pc])>>>13===3)this.refill(s,p,n,i);this.arm(q,this.units.when(s)+1);this.units.schedule(s);}}
  take(s,n,i){const p=this.of(s,n),q=p.sm[i];if(!q.rx.length){p.debug|=1<<8+i;return 0;}const v=q.rx[0];q.rx=q.rx.slice(1);if(q.stalled==='rx'){this.wake(s,p,'rx');this.units.schedule(s);}return v;}
@@ -104,14 +107,17 @@ export class Pio{
     case 4:q.exec=v&0x7fffffff;if(v>>>17&7)this.units.note(s,'PIO: OUT_STICKY y la habilitación de salida por un bit (OUT_EN) no se simulan.');break;
     // Joining the two queues of a state machine empties them.
     case 8:if((q.shift^v)>>>30){q.tx=[];q.rx=[];}q.shift=v>>>0;break;
-    case 16:{const w=this.run(s,p,n,i,v&0xffff,true);if(w){q.forced=v&0xffff;q.stalled=w==='beat'?null:w;if(p.on>>i&1)q.due=w==='beat'?now+1:Infinity;}else if(q.stalled&&p.on>>i&1)this.arm(q,now+1);break;}
+    // It takes the place of another one that was still waiting, and goes on by itself even if the machine is stopped.
+    case 16:{
+     if(q.forced>=0){q.forced=-1;q.raised=false;}const held=q.stalled,w=this.run(s,p,n,i,v&0xffff,true);q.stalled=null;if(w){q.forced=v&0xffff;q.stalled=w==='beat'?null:w;q.due=w==='beat'?now+1:Infinity;}
+     else if(q.forced>=0||held&&p.on>>i&1){q.due=Infinity;this.arm(q,now+1);}break;}
     case 20:q.pins=v>>>0;}
    this.units.schedule(s);return;
   }
   switch(at){
    case 0:{
     for(let i=0;i<4;i++){const q=p.sm[i];if(v>>>4+i&1)Object.assign(q,{isr:0,in:0,out:32,forced:-1,raised:false,stalled:null});if(v>>>8+i&1){q.from=now;q.k=0;}
-     const on=v>>>i&1,was=p.on>>>i&1;if(on&&(!was||v>>>4+i&1||v>>>8+i&1))this.arm(q,now+1);else if(!on)q.due=Infinity;}
+     const on=v>>>i&1,was=p.on>>>i&1;if(on&&(!was||v>>>4+i&1||v>>>8+i&1))this.arm(q,now+1);else if(!on&&(was||q.forced<0))q.due=Infinity;}
     p.on=v&15;break;}
    case 8:p.debug&=~v;break;case 0x30:{const old=p.irq;p.irq&=~v;if(old!==p.irq)this.changed(s,p);break;}case 0x34:{const old=p.irq;p.irq|=v&255;if(old!==p.irq)this.changed(s,p);break;}
    case 0x12c:p.inte[0]=v&0xfff;s.look=true;break;case 0x130:p.force[0]=v&0xfff;s.look=true;break;case 0x138:p.inte[1]=v&0xfff;s.look=true;break;case 0x13c:p.force[1]=v&0xfff;s.look=true;break;

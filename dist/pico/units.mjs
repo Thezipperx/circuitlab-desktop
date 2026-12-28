@@ -21,7 +21,7 @@ export class PicoUnits extends EspUnits{
  }
  start(s,{watch=null,cause=1}={}){
   const {chip}=this;Object.assign(s,{ee:{},watch:watch||this.ports.map(()=>255),ext:new Uint8Array(this.ports.length),heard:new Uint8Array(this.ports.length),compares:false,above:0,need:null,edge:null,notes:null,text:'',typed:null,typedAt:0,g:new Uint8Array(chip.count).fill(DOWN|IN),func:new Uint8Array(chip.count).fill(NONE),from:new Int16Array(chip.count).fill(-1),wave:new Uint8Array(chip.count),sig:new Float64Array(chip.count+2),levels:new Uint8Array(chip.count),
-   ledc:{timers:[],channels:[]},ledcDue:Infinity,uarts:[],i2c:[],spi:[],waves:[],timers:[],alarms:[],listens:{},dac:[null,null],cause,events:[],pio:[null,null],dma:null,pwm:Array.from({length:8},slice),pwmDue:Infinity,pwmRaised:0,pwmAsks:0,look:false,hz:CLOCK,peri:CLOCK,time0:0,cycle0:0,tick:1/CLOCK});
+   ledc:{timers:[],channels:[]},ledcDue:Infinity,uarts:[],i2c:[],spi:[],waves:[],timers:[],alarms:[],listens:{},dac:[null,null],cause,events:[],pio:[null,null],dma:null,pwm:Array.from({length:8},slice),pwmDue:Infinity,pwmRaised:0,pwmAsks:0,pwmForce:0,look:false,hz:CLOCK,peri:CLOCK,time0:0,cycle0:0,tick:1/CLOCK});
   for(let n=0;n<chip.count;n++)this.refresh(s,n);this.schedule(s);
  }
  copy(s){super.copy(s);s.func=s.func.slice();s.pio=s.pio.map(p=>p&&copyPio(p));if(s.dma)s.dma=copyDma(s.dma);return s;}
@@ -45,12 +45,15 @@ export class PicoUnits extends EspUnits{
  }
  sense(s,n,level){if(s.levels[n]===level)return;super.sense(s,n,level);
   // Two beats go by before a state machine sees a pin.
-  let any=false;for(const p of s.pio)if(p?.on){this.pio.wake(s,p,'pin',2);any=true;}if(any&&this.now===null)this.schedule(s);}
+  let any=false;for(const p of s.pio)if(p&&(p.on||p.sm.some(q=>q.forced>=0))){this.pio.wake(s,p,'pin',2);any=true;}if(any&&this.now===null)this.schedule(s);}
  hear(s,key,q,level){if(q.kind!=='edge'){super.hear(s,key,q,level);return;}s.raised={...s.raised,[q.pin]:(s.raised[q.pin]||0)|(level?8:4)};s.look=true;if(!s.stop)s.next=Math.min(s.next,this.when(s));}
  /** The pin that has a wire of a unit, or -1. */
  pinOf(s,func,unit,wire){for(let n=0;n<this.chip.count;n++)if(s.func[n]===func){const r=roleOf(n,func);if(r.unit===unit&&r.wire===wire)return n;}return -1;}
  // The console is the USB, so that a serial port is only its pins.
  openUart(s,n,q){const u=super.openUart(s,n,{...q,tx:null,rx:null});this.set(s,'uarts',n,{...u,clock:s.hz});this.wires(s,n);return s.uarts[n];}
+ // Its queue offers room when it goes down through an eighth of its size, until it is filled again.
+ sent(s,u,n){super.sent(s,u,n);const now=s.uarts[n];if(u.queue.length>4&&now.queue.length<=4){this.set(s,'uarts',n,{...now,spare:true});s.look=true;}}
+ send(s,n,bytes){super.send(s,n,bytes);const u=s.uarts[n];if(u.spare&&u.queue.length>4)this.set(s,'uarts',n,{...u,spare:false});}
  wires(s,n){const u=s.uarts[n];if(!u)return;const tx=this.pinOf(s,UART,n,'tx'),rx=this.pinOf(s,UART,n,'rx');this.set(s,'uarts',n,{...u,tx:tx<0?null:tx,rx:rx<0?null:rx});if(rx>=0)this.listen(s,'uart'+n,{kind:'uart',port:n,pin:rx});else this.forget(s,'uart'+n);}
 
  // ---- PWM: eight counters, each one with two outputs ----

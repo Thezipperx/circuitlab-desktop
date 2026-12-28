@@ -125,11 +125,12 @@ export class EspUnits{
  // ---- I²C, as master: what is to be done comes as a list ----
  /** ops: 'start', 'stop', {write:byte, check}, {read:count, last}. The answer is how many bytes came, or that nobody was there. */
  restI2c(s,n,sda,scl){for(const pin of [sda,scl]){s.g[pin]|=IN|OUT|DRAIN;this.route(s,pin,200+n,1);}}
- startI2c(s,n,{sda,scl,speed,ops,stretch=13e-3}){for(const pin of [sda,scl]){s.g[pin]|=IN|OUT|DRAIN;if(s.from[pin]!==200+n)this.route(s,pin,200+n,1);}this.listen(s,'scl'+n,{kind:'scl',port:n,pin:scl});s.heard[sda>>3]|=1<<(sda&7);this.set(s,'i2c',n,{sda,scl,half:this.hertz(s)/speed/2,ops,i:0,step:0,count:0,byte:0,got:[],due:s.cycle+this.hertz(s)/speed/2,rising:false,most:Math.round(stretch*this.hertz(s)),down:!!s.i2c[n]?.held});this.schedule(s);}
+ startI2c(s,n,{sda,scl,speed,ops,stretch=13e-3,until=Infinity}){for(const pin of [sda,scl]){s.g[pin]|=IN|OUT|DRAIN;if(s.from[pin]!==200+n)this.route(s,pin,200+n,1);}this.listen(s,'scl'+n,{kind:'scl',port:n,pin:scl});s.heard[sda>>3]|=1<<(sda&7);this.set(s,'i2c',n,{sda,scl,half:this.hertz(s)/speed/2,ops,i:0,step:0,count:0,byte:0,got:[],due:s.cycle+this.hertz(s)/speed/2,rising:false,most:Math.round(stretch*this.hertz(s)),until,down:!!s.i2c[n]?.held});this.schedule(s);}
  i2c(s,b,n){
   const now=this.now,op=b.ops[b.i],put=q=>this.set(s,'i2c',n,{...b,...q}),wait=(step,q={})=>put({step,due:now+b.half,...q}),end=(error,q={})=>{put({due:Infinity,done:true,error,...q});s.events=[...s.events,{kind:'i2c',port:n}];};
   // The clock goes up when it is let go: whoever is on the other side may hold it down for a while.
-  if(b.rising){end('timeout',{held:false});this.drive(s,b.sda,1);return;}const rise=step=>{put({step,rising:true,due:now+b.most});this.drive(s,b.scl,1);const c=s.i2c[n];if(c.rising&&s.levels[b.scl])this.set(s,'i2c',n,{...c,rising:false,due:now+b.half});};
+  // Someone may also have put a limit to the whole transfer: both wires are let go.
+  if(b.rising||now>=b.until){end('timeout',{held:false,rising:false});this.drive(s,b.scl,1);this.drive(s,b.sda,1);return;}const rise=step=>{put({step,rising:true,due:Math.min(now+b.most,Math.max(now,b.until))});this.drive(s,b.scl,1);const c=s.i2c[n];if(c.rising&&s.levels[b.scl])this.set(s,'i2c',n,{...c,rising:false,due:now+b.half});};
   if(op===undefined){end(null,{held:b.down});return;}
   if(op==='start'){if(b.step===0){if(!b.down&&!s.levels[b.scl]){end('timeout');this.note(s,'La línea SCL de I²C no sube: faltan las resistencias a la alimentación.');return;}this.drive(s,b.sda,1);if(b.down){wait(1);return;}wait(2);return;}if(b.step===1){rise(2);return;}if(b.step===2){if(!s.levels[b.sda]){end('timeout');return;}this.drive(s,b.sda,0);wait(3);return;}this.drive(s,b.scl,0);wait(0,{i:b.i+1,down:true,count:0});return;}
   if(op==='stop'){if(b.step===0){this.drive(s,b.sda,0);wait(1);return;}if(b.step===1){rise(2);return;}this.drive(s,b.sda,1);wait(0,{i:b.i+1,down:false});return;}
