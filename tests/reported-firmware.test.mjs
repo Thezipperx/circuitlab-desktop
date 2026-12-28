@@ -4,6 +4,7 @@ import {compileProgram} from '../dist/firmware-languages.mjs';
 import {advanceChip,serialAt} from '../dist/chip-runner.mjs';
 import {simulate} from '../dist/engine.mjs';
 import {buildProject} from '../dist/circuit-builder.mjs';
+import {compileSketch} from '../dist/sketch-compiler.mjs';
 import {assemblePio} from '../dist/pico/pioasm.mjs';
 
 // Each one is the program of an issue, with what a real board prints. They run without a circuit: every pin that is read is at 3.3 V.
@@ -474,4 +475,205 @@ int main(void) {
   while (1);
 }`;
  near(last(board('arduinomicro',c,{D4:'A',A5:'GND',D9:'P'},[{type:'dc',ref:'V2',value:2.5,pins:['A','GND']}],['P'],{duration:.002,steps:100}).of(0)),5,.1);
+});
+
+// ---- Sketches of Arduino ----
+/** What a sketch prints, in a board without anything else. */
+const sketch=(firmware,{type='arduino',duration=.02,steps=100,parts=[],pins={},clock}={})=>{
+ const {project}=buildProject({name:'x',parts:[{type:'dc',ref:'V1',value:/esp/.test(type)?3.3:5,pins:['V','GND']},{type,ref:'U1',pins:{[/esp/.test(type)?'3V3':['attiny85','atmega328'].includes(type)?'VCC':'5V']:'V',GND:'GND',...pins}},...parts]}),u=project.components.find(c=>c.type===type);Object.assign(u,{firmware,...(clock?{clock}:{})});
+ const r=simulate(project,{mode:'transient',duration,steps,semiconductors:'physical',integration:'gear2',timestep:'adaptive',initialConditions:'zero',captureEvents:true}),{meta}=r.readings[u.id];assert.equal(meta.runtimeError??null,null);
+ return {text:(meta.serialOutput||'').replace(/\r/g,'').trim(),r,of:ref=>{const {id}=project.components.find(c=>c.ref===ref);return r.series.map(f=>[f.time,f.readings[id].voltage]);}};
+};
+const says=(code,text,more)=>assert.equal(sketch(code,more).text,text),load=(ref,n)=>({type:'resistor',ref,value:10000,pins:[n,'GND']}),rises=points=>points.filter(([,v],i)=>i&&v>1.6&&points[i-1][1]<=1.6).length;
+
+test('Issue 293: los límites de los enteros valen lo que dicen',()=>{const a=`
+void setup() {
+  Serial.begin(9600);
+  Serial.println(LONG_MAX);
+  Serial.println(UINT16_MAX);
+  uint32_t m = UINT32_MAX;
+  Serial.println(m);
+  Serial.println(UINT32_MAX);
+}
+void loop() {}`;
+ for(const type of ['arduino','esp32'])says(a,'2147483647\n65535\n4294967295\n4294967295',{type});
+});
+
+test('Issue 294: #if true es verdadero',()=>{const a=`
+#define DEBUG true
+void setup() {
+  Serial.begin(9600);
+  #if DEBUG
+  Serial.println("ON");
+  #else
+  Serial.println("OFF");
+  #endif
+  #if true
+  Serial.println("TRUE_OK");
+  #else
+  Serial.println("TRUE_FAIL");
+  #endif
+}
+void loop() {}`;
+ says(a,'ON\nTRUE_OK');
+});
+
+test('Issue 295: F_CPU es el reloj del chip desde el principio',()=>{const a=`
+void setup() {
+  Serial.begin(9600);
+  Serial.println(F_CPU);
+}
+void loop() {}`,b=`
+#if F_CPU == 8000000
+#include <SoftwareSerial.h>
+SoftwareSerial ss(3, 4);
+#endif
+void setup() {
+  DDRB |= (1 << PB0);
+  #if F_CPU == 8000000
+  ss.begin(9600);
+  #endif
+}
+void loop() {}`;
+ says(a,'8000000',{type:'attiny85'});says(a,'16000000');says(a,'8000000',{type:'atmega328',clock:8e6});
+ assert.ok(compileSketch(b,'attiny85',{clock:8e6}).onChip);
+});
+
+test('Issue 296: los temporizadores siguen después de noInterrupts() e interrupts()',()=>{const a=`
+#include <TimerOne.h>
+volatile int hits = 0;
+void isr() { hits++; PINB = _BV(PB5); }
+void setup() {
+  Serial.begin(9600);
+  DDRB |= _BV(DDB5);
+  noInterrupts();
+  Timer1.initialize(1000);
+  Timer1.attachInterrupt(isr);
+  interrupts();
+  delay(5);
+  Serial.println(hits);
+}
+void loop() {}`;
+ for(const code of [a,a.replace('interrupts();\n  delay','SREG |= 0x80;\n  delay'),a.replace('interrupts();\n  delay','sei();\n  delay')])says(code,'5');
+});
+
+test('Issue 297: en el ESP32 los canales del LEDC no se confunden con los pines',()=>{const a=`
+void setup() {
+  ledcSetup(0, 5000, 8);
+  ledcAttachPin(2, 0);   // GPIO 2 en canal 0
+  ledcSetup(2, 1000, 8);
+  ledcAttachPin(4, 2);   // GPIO 4 en canal 2
+  ledcWrite(2, 128);     // debe escribir al canal 2 (IO4)
+}
+void loop() {}`,b=`
+void setup() {
+  ledcSetup(0, 5000, 8);
+  ledcAttachPin(2, 0);
+  ledcWriteTone(0, 1000);
+}
+void loop() {}`;
+ const pins={IO2:'A',IO4:'B'},parts=[load('RA','A'),load('RB','B')],go=code=>sketch(code,{type:'esp32',pins,parts,duration:.005,steps:200}),top=p=>Math.max(...p.map(q=>q[1])),one=go(a);
+ near(top(one.of('RA')),0,.01);near(top(one.of('RB')),3.3,.1);near(rises(go(b).of('RA')),5,1);near(rises(go('void setup(){ledcAttach(2,1000,8);ledcWrite(2,128);}void loop(){}').of('RA')),5,1);
+});
+
+test('Issue 298: REG++ devuelve el valor anterior',()=>{const a=`
+void setup() {
+  Serial.begin(9600);
+  GPIOR0 = 5;
+  int prev = GPIOR0++;
+  Serial.print(prev); Serial.print(","); Serial.println(GPIOR0);
+}
+void loop() {}`;
+ says(a,'5,6');says(a.replace('GPIOR0++','GPIOR0--'),'5,4');says(a.replace('GPIOR0++','++GPIOR0'),'6,6');
+});
+
+test('Issue 299: sizeof y las conversiones aceptan size_t, word y boolean',()=>{const a=`
+void setup() {
+  Serial.begin(9600);
+  Serial.println(sizeof(size_t));
+}
+void loop() {}`,b=`
+void setup() {
+  int a = 1;
+  boolean b = (boolean)!a;
+}
+void loop() {}`;
+ says(a,'2');says(a,'4',{type:'esp32'});assert.ok(compileSketch(b,'arduino'));
+ says('void setup(){Serial.begin(9600);int m=5;Serial.println((word)~m);Serial.println((boolean)!m);Serial.println((size_t)-1);Serial.println(sizeof(size_t*));}void loop(){}','65530\n0\n65535\n2');
+ says('void setup(){Serial.begin(9600);char word[5]="hola";Serial.println(sizeof(word));int uint=7;Serial.println((uint)-1);}void loop(){}','5\n6');
+});
+
+test('Issue 300: en int &a = x, b = y solo a es una referencia',()=>{const a=`
+void setup() {
+  Serial.begin(9600);
+  int x = 1, y = 2;
+  int &a = x, b = y; // b es un int por valor, no una referencia
+  b = 99;
+  Serial.println(y);
+}
+void loop() {}`;
+ says(a,'2');assert.ok(compileSketch('void setup() { int x = 1; int &a = x, b; } void loop() {}','arduino'));
+});
+
+test('Issue 301: for (auto x : {…}) toma el tipo de sus valores',()=>{const a=`
+void setup() {
+  Serial.begin(9600);
+  for (auto f : {1.5, 2.5}) Serial.println(f);
+}
+void loop() {}`,b=`
+void setup() {
+  Serial.begin(9600);
+  for (auto s : {"a", "b"}) Serial.println(s);
+}
+void loop() {}`;
+ says(a,'1.50\n2.50');says(b,'a\nb');says(b.replace('{\"a\", \"b\"}','{1, 2}'),'1\n2');
+});
+
+test('Issue 302: strtol con base 0, memcpy a una variable e interrupciones por nivel bajo',()=>{const a=`
+void setup() {
+  Serial.begin(9600);
+  Serial.println(strtol("0x1F", NULL, 0));
+  int src = 42, dst = 0;
+  memcpy(&dst, &src, sizeof(dst));
+  Serial.println(dst);
+}
+void loop() {}`,b=`
+volatile int hits = 0;
+void isr() { hits++; }
+void setup() {
+  Serial.begin(9600);
+  pinMode(2, INPUT);
+  attachInterrupt(digitalPinToInterrupt(2), isr, LOW);
+  noInterrupts();
+  delayMicroseconds(500);
+  interrupts();
+  Serial.println(hits);
+}
+void loop() {}`;
+ says(a,'31\n42');
+ says('void setup(){Serial.begin(9600);Serial.println(strtol("017",NULL,0));Serial.println(strtol("-25",NULL,0));Serial.println(strtol("0",NULL,0));byte b[4]={0x78,0x56,0x34,0x12};uint32_t n;memcpy(&n,b,4);Serial.println(n,HEX);float f=1.5;byte g[4];memcpy(g,&f,4);Serial.println(g[3]);int k[3]={1,2,3};memset(k,0xFF,4);Serial.println(k[1]);Serial.println(k[2]);}void loop(){}','15\n-25\n0\n12345678\n63\n-1\n3');
+ const at=down=>({pins:{D2:'P'},parts:[{type:'pwl',ref:'V9',points:down,pins:['P','GND']}],duration:.004,steps:200});says(b,'0',at('0 0\n0.000359 0\n0.00036 5\n1 5'));
+});
+
+test('Issue 303: en un sketch con registros, tone() reemplaza al PWM y una interrupción no congela el programa',()=>{const a=`
+void setup() {
+  DDRB |= _BV(DDB5); // activa ejecución en SketchChip
+  analogWrite(9, 128);
+  tone(9, 1000);
+}
+void loop() {}`,b=`
+#include <TimerOne.h>
+volatile int hits = 0;
+void isr() { hits++; }
+void setup() {
+  Serial.begin(9600);
+  DDRB |= _BV(DDB5);
+  Timer1.initialize(500);
+  Timer1.attachInterrupt(isr);
+  delay(2);
+  int v = map(5, 0, 10, 0, 100);
+  Serial.print(hits); Serial.print(","); Serial.println(v);
+}
+void loop() {}`;
+ near(rises(sketch(a,{pins:{D9:'P'},parts:[load('RP','P')],duration:.005,steps:200}).of('RP')),5,1);assert.match(sketch(b).text,/^[34],50$/);
 });

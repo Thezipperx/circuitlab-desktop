@@ -6,6 +6,7 @@ import {sketchLibraries,coreFunctions,streamFunctions} from './sketch-library.mj
 import {fail,preprocess,parseTokens,isStep,walked} from './sketch-parser.mjs';
 import {textReaders,textWriters} from './sketch-text.mjs';
 import {chipMacros,chipTokens,chipUse} from './sketch-registers.mjs';
+import {boardChips} from './avr/chips.mjs';
 
 // ---- What a sketch can call: name → [least, most arguments] ----------------------------------------
 export const apis={pinMode:[2,2],digitalWrite:[2,2],digitalRead:[1,1],analogRead:[1,1],analogWrite:[2,2],millis:[0,0],micros:[0,0],delay:[1,1],delayMicroseconds:[1,1],map:[5,5],constrain:[3,3],min:[2,2],max:[2,2],abs:[1,1],round:[1,1],floor:[1,1],ceil:[1,1],sqrt:[1,1],pow:[2,2],sin:[1,1],cos:[1,1],tan:[1,1],tone:[2,3],noTone:[1,1],ledcAttach:[3,3],ledcWrite:[2,2],ledcSetup:[3,3],ledcAttachPin:[2,2],ledcWriteTone:[2,2],dacWrite:[2,2],attachInterrupt:[3,3],detachInterrupt:[1,1],digitalPinToInterrupt:[1,1],interrupts:[0,0],noInterrupts:[0,0],bitRead:[2,2],bit:[1,1],highByte:[1,1],lowByte:[1,1],isnan:[1,1],random:[1,2],randomSeed:[1,1],timerBegin:[1,3],timerAttachInterrupt:[2,3],timerAlarm:[4,4],timerAlarmWrite:[3,3],timerAlarmEnable:[1,1],timerAlarmDisable:[1,1],SPISettings:[0,3],__spi:[2,2],__drive:[2,2],__wait:[1,1],__until:[3,3]};
@@ -45,7 +46,7 @@ export const looseConstants=(b,modules)=>({...Object.fromEntries((b.uarts||[]).m
  SPI_MODE0:0,SPI_MODE1:1,SPI_MODE2:2,SPI_MODE3:3,...Object.fromEntries([2,4,8,16,32,64,128].map(n=>['SPI_CLOCK_DIV'+n,n])),...(b.i2c?{SDA:b.i2c[0],SCL:b.i2c[1]}:{}),...(b.spi?{SS:b.spi[0],MOSI:b.spi[1],MISO:b.spi[2],SCK:b.spi[3]}:{}),...(b.pinNames||{}),__SDA:b.i2c?.[0]??-1,__SCL:b.i2c?.[1]??-1,__SS:b.spi?.[0]??-1,__MOSI:b.spi?.[1]??-1,__MISO:b.spi?.[2]??-1,__SCK:b.spi?.[3]??-1,__AVR:b.avr?1:0,__WIRE:b.avr?32:128,...Object.assign({},...modules.map(m=>sketchLibraries[m]?.constants))});
 // What the compiler of each board defines, for #if and #ifdef.
 const boardDefines={arduino:['__AVR__','__AVR_ATmega328P__','ARDUINO_AVR_UNO','ARDUINO_ARCH_AVR'],atmega328:['__AVR__','__AVR_ATmega328P__','ARDUINO_ARCH_AVR'],arduinomega:['__AVR__','__AVR_ATmega2560__','ARDUINO_AVR_MEGA2560','ARDUINO_ARCH_AVR'],arduinomicro:['__AVR__','__AVR_ATmega32U4__','ARDUINO_AVR_LEONARDO','ARDUINO_ARCH_AVR'],attiny85:['__AVR__','__AVR_ATtiny85__','ARDUINO_ARCH_AVR'],esp32:['ESP32','ARDUINO_ARCH_ESP32','CONFIG_IDF_TARGET_ESP32'],esp32c3:['ESP32','ARDUINO_ARCH_ESP32','CONFIG_IDF_TARGET_ESP32C3'],esp32s3:['ESP32','ARDUINO_ARCH_ESP32','CONFIG_IDF_TARGET_ESP32S3'],esp8266:['ESP8266','ARDUINO_ARCH_ESP8266'],pico:['ARDUINO_ARCH_RP2040','PICO_RP2040','ARDUINO_RASPBERRY_PI_PICO'],bluepill:['STM32F1xx','STM32F103xB','ARDUINO_ARCH_STM32','ARDUINO_BLUEPILL_F103C8']};
-const definesOf=(board,clock)=>({ARDUINO:10819,...Object.fromEntries((boardDefines[board]||[]).map(n=>[n,1])),F_CPU:clock?clock:boardSpecs[board].avr?16e6:board==='pico'?133e6:board==='bluepill'?72e6:board==='esp32c3'||board==='esp8266'?160e6:240e6});
+const definesOf=(board,clock)=>({ARDUINO:10819,...Object.fromEntries((boardDefines[board]||[]).map(n=>[n,1])),F_CPU:clock||(boardSpecs[board].avr?boardChips[board][1]:board==='pico'?133e6:board==='bluepill'?72e6:board==='esp32c3'||board==='esp8266'?160e6:240e6)});
 
 export function numericType(type,board,value=null){
  const avr=boardSpecs[board].avr;
@@ -224,7 +225,9 @@ export function compileAst(ast,board,extraApis={},chip=null,modules=[]){
     case 'walk':{const move=()=>{expr(e.step);emit('pop',{},l);};if(!e.step.post)move();expr(e.at);if(e.step.post)move();break;}
     case 'cast':expr(e.arg);emit('cast',{type:e.type},l);break;
     case 'sizeof':sizeOf(e);break;
-    case 'unary':if((e.op==='++'||e.op==='--')&&registerOf(e.arg)){assign({left:e.arg,op:e.op[0]+'=',right:number(1,l),line:l});break;}if(e.op==='++'||e.op==='--'){ref(e.arg,'move');emit('inc',{amount:e.op==='++'?1:-1,post:!!e.post},l);}else{expr(e.arg);emit('unary',{operator:e.op},l);}break;
+    case 'unary':if((e.op==='++'||e.op==='--')&&registerOf(e.arg)){
+     // What stays is what the register had before.
+     if(e.post){const own=registerOf(e.arg);emit('getreg',own,l);emit('dup',{},l);push(1,l);emit('binary',{operator:e.op[0]},l);emit('setreg',own,l);emit('pop',{},l);break;}assign({left:e.arg,op:e.op[0]+'=',right:number(1,l),line:l});break;}if(e.op==='++'||e.op==='--'){ref(e.arg,'move');emit('inc',{amount:e.op==='++'?1:-1,post:!!e.post},l);}else{expr(e.arg);emit('unary',{operator:e.op},l);}break;
     case 'assign':assign(e);break;
     case 'sequence':e.items.forEach((q,i)=>{if(i)emit('pop',{},l);expr(q);});break;
     case 'binary':
@@ -369,11 +372,9 @@ function library(source){let tree=parsed.get(source);if(!tree){tree=parseTokens(
 export function compileSketch(source,board='arduino',options={}){
  if(!Object.hasOwn(boardSpecs,board))fail('Placa no compatible');
  if(typeof source!=='string'||source.length>100000)fail('El sketch debe tener hasta 100000 caracteres');
- const libraries=validateSketchLibraries(options.libraries||[]),used=new Set(),read=clock=>chipTokens(preprocess(source,{libraries,modules:used,defines:definesOf(board,clock),macros:chipMacros(board)}),board);let {tokens,vectors}=read();
+ const libraries=validateSketchLibraries(options.libraries||[]),used=new Set(),{tokens,vectors}=chipTokens(preprocess(source,{libraries,modules:used,defines:definesOf(board,options.clock),macros:chipMacros(board)}),board);
  const text=tokens.map(t=>t.kind==='literal'&&typeof t.v==='string'?JSON.stringify(t.v):t.v).join(' ');
- const modules=[...used],spec=boardSpecs[board],classes=Object.assign({},...modules.map(m=>sketchLibraries[m].classes)),parse=()=>{const tree=parseTokens(tokens,{classes,reserved:apis});tree.classes=classes;return tree;};let ast=parse(),chip=chipUse(ast,board,vectors);
- // A program that counts the cycles of its chip knows its clock.
- if(chip?.vectors&&options.clock&&options.clock!==16e6){({tokens,vectors}=read(options.clock));ast=parse();chip=chipUse(ast,board,vectors);}
+ const modules=[...used],spec=boardSpecs[board],classes=Object.assign({},...modules.map(m=>sketchLibraries[m].classes)),parse=()=>{const tree=parseTokens(tokens,{classes,reserved:apis});tree.classes=classes;return tree;},ast=parse(),chip=chipUse(ast,board,vectors);
  for(const [module,bus,label]of [['SPI.h','spi','SPI'],['Wire.h','i2c','I2C']])if(modules.includes(module)&&!spec[bus])fail(`${spec.name}: los pines ${label} no están disponibles`);
  const parts=modules.map(m=>sketchLibraries[m].source);
  if(coreFunctions.names.test(text))parts.push(coreFunctions.source);if(streamFunctions.names.test(text))parts.push(streamFunctions.source);

@@ -37,7 +37,9 @@ export class SketchChip{
  restart(s){this.boot(s);}
  copy(s){const {core}=s,copy=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,{...v}])),c={...s,m:s.m.slice(),k:copyState(s.k),hold:s.hold&&{...s.hold},core:{...core,tx:copy(core.tx),rx:copy(core.rx),jobs:copy(core.jobs),calls:{...core.calls},tone:core.tone&&{...core.tone},soft:core.soft&&copy(core.soft)}};this.units.copy(c);return c;}
  load(s,at){if(at===0x5f)return s.sreg;if(at===0x5d)return this.chip.ram-80&255;if(at===0x5e)return this.chip.ram-80>>8;const f=this.reads[at];return f?f(s,at):s.m[at];}
- store(s,at,v){if(at===0x5f){if(v&128&&!(s.sreg&128))s.check=2;s.sreg=v;return;}const f=this.writes[at];if(f)f(s,v&255,at);else s.m[at]=v;}
+ store(s,at,v){if(at===0x5f){if(v&128)this.allow(s);s.sreg=v;return;}const f=this.writes[at];if(f)f(s,v&255,at);else s.m[at]=v;}
+ /** The interrupts go on: whatever was waiting for them is looked at again. */
+ allow(s){if(s.sreg&128)return;s.check=2;s.sreg|=128;s.core.due=0;}
  change(s,at,on,off=0){this.store(s,at,this.load(s,at)&~off|on);}
  getRegister(s,{at,wide}){s.cycle+=at<0x60?1:2;if(!wide)return scalar(this.load(s,at),'uint8_t');s.cycle+=2;const low=this.load(s,at);return scalar(low|this.load(s,at+1)<<8,'uint16_t');}
  setRegister(s,{at,wide},v){s.cycle+=at<0x60?1:2;const x=cast(v,wide?'uint16_t':'uint8_t');if(wide){s.cycle+=2;this.store(s,at+1,x>>8);}this.store(s,at,x&255);return scalar(x,wide?'uint16_t':'uint8_t');}
@@ -82,7 +84,7 @@ export class SketchChip{
  // A tone is a timer that turns the pin over at each of its ends.
  tone(s,n,f,ms){
   const t=this.tones;if(!t)fail('tone() no se simula en esta placa cuando el sketch usa registros');const {R}=this,k=this.toneN,F=this.chip.clock,most=t.wide?65535:255,scales=t.wide?[[1,1],[8,2],[64,3],[256,4],[1024,5]]:[[1,1],[8,2],[32,3],[64,4],[128,5],[256,6],[1024,7]],[scale,bits]=scales.find(([p])=>F/f/2/p-1<=most)||scales.at(-1),top=Math.max(0,Math.min(most,Math.floor(F/f/2/scale)-1)),at=this.spot(n);
-  this.mode(s,n,1);s.core.tone={pin:n,port:at.port,mask:at.mask,left:ms>0?Math.floor(2*f*ms/1000):-1};if(t.wide){this.store(s,R[`TCCR${k}A`],0);this.store(s,R[`TCCR${k}B`],8|bits);this.store(s,t.channels[0].at+1,top>>8);}else{this.store(s,R[`TCCR${k}A`],2);this.store(s,R[`TCCR${k}B`],bits);}this.store(s,t.channels[0].at,top&255);this.change(s,t.mask,t.channels[0].flag);
+  this.unplug(s,n);this.mode(s,n,1);s.core.tone={pin:n,port:at.port,mask:at.mask,left:ms>0?Math.floor(2*f*ms/1000):-1};if(t.wide){this.store(s,R[`TCCR${k}A`],0);this.store(s,R[`TCCR${k}B`],8|bits);this.store(s,t.channels[0].at+1,top>>8);}else{this.store(s,R[`TCCR${k}A`],2);this.store(s,R[`TCCR${k}B`],bits);}this.store(s,t.channels[0].at,top&255);this.change(s,t.mask,t.channels[0].flag);
  }
  sing(s){const {tone}=s.core;if(!tone){s.cycle+=20;return;}if(tone.left===0){this.quiet(s);return;}if(tone.left>0)tone.left--;this.store(s,tone.port,s.m[tone.port]^tone.mask);s.cycle+=60;}
  quiet(s,n=null){const {tone}=s.core,t=this.tones;if(!tone||n!==null&&tone.pin!==n)return;this.change(s,t.mask,0,t.channels[0].flag);if(!t.wide){this.store(s,this.R[`TCCR${this.toneN}A`],1);this.store(s,this.R[`TCCR${this.toneN}B`],4);}this.put(s,tone.pin,0);s.core.tone=null;}
@@ -154,7 +156,7 @@ export class SketchChip{
    case 'delay':if(f.busy){f.busy=null;return give(0);}if(!(a[0]>0))return give(0);if(!(s.sreg&128))noticeIn(state,'delay() con las interrupciones apagadas no termina: millis() no avanza.');f.busy={};s.hold={kind:'time',from:this.micros(s),us:a[0]*1000};state.repeat=true;return null;
    case 'delayMicroseconds':case '__wait':case '_delay_ms':case '_delay_us':case '_delay_loop_1':case '_delay_loop_2':{if(f.busy){f.busy=null;return give(0);}const n=name==='__wait'?a[0]*chip.clock:name==='_delay_loop_1'?3*(a[0]||256):name==='_delay_loop_2'?4*(a[0]||65536):a[0]*this.perMicro*(name==='_delay_ms'?1000:1);if(!(n>=1))return give(0);f.busy={};s.wait=s.cycle+n;state.repeat=true;return null;}
    case '__until':{const n=pin(),at=this.spot(n);if(f.busy){f.busy=null;return give(0);}if(((s.pins[at.p]&at.mask)!==0)===!!a[1]){s.heard[at.p]|=at.mask;return give(0);}f.busy={};s.hold={kind:'level',p:at.p,mask:at.mask,level:!!a[1],until:s.cycle+a[2]*chip.clock};state.repeat=true;return null;}
-   case 'interrupts':s.cycle++;if(!(s.sreg&128))s.check=2;s.sreg|=128;return give(0);case 'noInterrupts':s.cycle++;s.sreg&=~128;return give(0);
+   case 'interrupts':s.cycle++;this.allow(s);return give(0);case 'noInterrupts':s.cycle++;s.sreg&=~128;return give(0);
    case 'attachInterrupt':case 'detachInterrupt':{const n=b.interrupts?b.interrupts[a[0]]:a[0];if(n===undefined||!b.gpios.includes(n))fail('Ese pin no tiene interrupción externa');const at=this.units.place(chip.pins[n]),i=chip.outside.findIndex(q=>q&&this.units.place(q).p===at.p&&this.units.place(q).mask===at.mask),mask=chip.small?R.GIMSK:R.EIMSK,bit=1<<(chip.small?6:i);s.cycle+=40;if(name==='detachInterrupt'){this.change(s,mask,0,bit);delete s.core.calls[i];return give(0);}if(typeof a[1]!=='string')fail('attachInterrupt necesita el nombre de una función');s.core.calls[i]=a[1];const sense=chip.small?R.MCUCR:i<4?R.EICRA:R.EICRB,shift=chip.small?0:i%4*2;this.change(s,sense,(a[2]&3)<<shift,3<<shift);this.change(s,mask,bit);return give(0);}
    case '__servo':{const n=pin();s.cycle+=60;const j=s.core.jobs[n];if(!a[1]){if(j){delete s.core.jobs[n];this.put(s,n,0);}return give(0);}this.unplug(s,n);if(j)j.width=a[1];else{this.mode(s,n,1);s.core.jobs[n]={width:a[1],now:a[1],high:false,due:s.cycle+50*this.perMicro};s.core.due=Math.min(s.core.due,s.core.jobs[n].due);}return give(0);}
    case '__servoRead':return give(s.core.jobs[pin()]?.width??0);
@@ -162,13 +164,13 @@ export class SketchChip{
    case 'set_sleep_mode':{const at=R.SMCR??R.MCUCR,mask=R.SMCR===undefined?0x18:14;s.cycle+=3;this.change(s,at,a[0]&mask,mask);return give(0);}case 'sleep_enable':this.change(s,R.SMCR??R.MCUCR,1<<B.SE);s.cycle+=2;return give(0);case 'sleep_disable':this.change(s,R.SMCR??R.MCUCR,0,1<<B.SE);s.cycle+=2;return give(0);
    case 'sleep_mode':case 'sleep_cpu':if(name==='sleep_mode'){if(f.busy){f.busy=null;this.change(s,R.SMCR??R.MCUCR,0,1<<B.SE);return give(0);}this.change(s,R.SMCR??R.MCUCR,1<<B.SE);f.busy={};state.repeat=true;}s.cycle++;if(this.units.sleeps(s))s.asleep=true;return give(0);
    case 'sleep_bod_disable':s.cycle+=2;return give(0);
-   case '__asm':{const text=String(a[0]).toLowerCase();for(const word of text.split(/[\n\t;]+/).map(w=>w.trim()).filter(Boolean)){if(word==='nop')s.cycle++;else if(word==='sei'||word==='cli'){s.cycle++;if(word==='sei'){if(!(s.sreg&128))s.check=2;s.sreg|=128;}else s.sreg&=~128;}else if(word==='wdr'){s.cycle++;this.units.calm(s);}else fail(`«${word}» no se puede usar dentro de un sketch: para ensamblador, elegí ese lenguaje en el editor`);}return give(0);}
+   case '__asm':{const text=String(a[0]).toLowerCase();for(const word of text.split(/[\n\t;]+/).map(w=>w.trim()).filter(Boolean)){if(word==='nop')s.cycle++;else if(word==='sei'||word==='cli'){s.cycle++;if(word==='sei')this.allow(s);else s.sreg&=~128;}else if(word==='wdr'){s.cycle++;this.units.calm(s);}else fail(`«${word}» no se puede usar dentro de un sketch: para ensamblador, elegí ese lenguaje en el editor`);}return give(0);}
   }
   if(name.startsWith('power_')){const [,what,way]=name.split('_'),units=powerOf(chip)[what];if(!units)fail(`El ${chip.name} no tiene ${name}()`);for(const [register,bits]of units)this.change(s,R[register],way==='disable'?bits:0,way==='disable'?0:bits);return give(0);}
   if(/^EEPROM\.(read|write|update|get|put)$/.test(name))return this.memory(s,name,args,a,f);
   // The rest is the same for every sketch: numbers, texts, memory and the timers of the libraries.
   state.time=this.units.timeOf(s);const v=api(name,args,state,{voltages:()=>0},this.board);
-  if(state.timers)s.core.due=0;if(state.sleepUntil!==null){s.wait=s.cycle+(state.sleepUntil-state.time)*chip.clock;state.sleepUntil=null;}s.cycle+=TAKES[name]??40;return v;
+  if(state.timers)s.core.due=0;if(state.sleepUntil!=null){s.wait=s.cycle+(state.sleepUntil-state.time)*chip.clock;state.sleepUntil=null;}s.cycle+=TAKES[name]??40;return v;
  }
 
  /** The EEPROM, as its library uses it: a byte starts to be stored and the program goes on, but whoever comes next waits for it. */
