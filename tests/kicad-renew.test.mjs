@@ -55,4 +55,7 @@ test('una parte vieja que ya tenía modelo toma los límites de su texto, salvo 
  const {project:next,completed}=renewParts(project(c,q,mine,set)),[a,b,d,e]=next.components;
  assert.equal(a.ratings.maxVoltage,50);assert.equal(b.ratings.maxCurrent,15);assert.notEqual(b.value,q.value);assert.equal(d.value,77);assert.equal(d.saturationCurrent,mine.saturationCurrent);assert.equal(e.ratings.maxVoltage,16);assert.deepEqual(completed,['C1','Q4','Q5']);
  assert.equal(renewParts(next).project,next); // once is enough
+ // The limits of a relative of a diode are not its own: a 1N5822 carries 3 A, and a 1N5819, 1 A.
+ const [d1,d2,d3]=renewParts(project(drawn('diode','D1','1N4002'),drawn('schottky','D2','1N5822'),drawn('diode','D3','1N4007'))).project.components;
+ assert.deepEqual([d1.ratings,d2.ratings,d3.ratings.maxReverse],[undefined,undefined,1000]);assert.notEqual(d1.saturationCurrent,makeComponent('diode',0,0).saturationCurrent);
 });

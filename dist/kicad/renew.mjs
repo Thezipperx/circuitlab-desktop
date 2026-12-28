@@ -67,7 +67,8 @@ function complete(c){
  if(!c.art||!c.padList||!c.part||c.type==='kicadpart')return c;
  const plain=makeComponent(c.type,0,0),untouched=c.value===plain.value&&Object.entries(plain).every(([k,v])=>typeof v!=='number'||['x','y','rotation'].includes(k)||c[k]===v);
  if(c.type==='diode'&&/^D\d/.test(c.ref)&&untouched&&!c.ratings&&COLOURED.test(c.part)){const m=ask({...deviceOf({...c,pinList:['A','K']},'Device','LED')});if(m?.type==='led'){const next=upgrade({...c,pinList:['A','K']},m);if(next)return next;}}
- const known=FIGURES.includes(c.type)?knownPart(c.type,c.part):null,{part,ratings,...figures}=known||{},written=statedRatings(c.type,c.part,part),stated=!c.ratings&&(ratings||written)?{...written,...ratings}:null;
+ // As when importing: the limits of a relative of a diode are not its own, a 1N4002 stands 100 V and a 1N4007, 1000 V.
+ const known=FIGURES.includes(c.type)?knownPart(c.type,c.part):null,{part,ratings,...figures}=known||{},written=statedRatings(c.type,c.part,/^[np](pn|np|mos)$/.test(c.type)?part:undefined),stated=!c.ratings&&(ratings||written)?{...written,...ratings}:null;
  const learned=untouched&&Object.entries(figures).some(([k,v])=>c[k]!==v)&&Object.keys(figures).every(k=>c[k]===undefined||c[k]===plain[k]);
  return learned||stated?{...c,...(learned?figures:{}),...(stated?{ratings:stated}:{})}:c;
 }
