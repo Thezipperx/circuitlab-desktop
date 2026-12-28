@@ -1,6 +1,13 @@
 > CircuitLab Studio 0.37.2 contra la 0.37.1 (cf37714)
-> node qa/compare-engine.mjs <copia de la 0.37.1> k/3
+> node qa/compare-engine.mjs <copia de la 0.37.1> k/4
 
-378 of 378 exact-output comparisons passed across 126 examples (DC, transient and resumed state). 1 compared an expected error.
-375 of 375 exact-output comparisons passed across 125 examples (DC, transient and resumed state). 0 compared an expected error.
-375 of 375 exact-output comparisons passed across 125 examples (DC, transient and resumed state). 0 compared an expected error.
+282 of 282 exact-output comparisons passed across 94 examples (DC, transient and resumed state). 0 compared an expected error.
+282 of 282 exact-output comparisons passed across 94 examples (DC, transient and resumed state). 1 compared an expected error.
+different: component-chargepump transient: state
+different: component-chargepump resumed: state
+280 of 282 exact-output comparisons passed across 94 examples (DC, transient and resumed state). 0 compared an expected error.
+different: component-servo dc: solverStats
+different: component-servo transient: solverStats
+280 of 282 exact-output comparisons passed across 94 examples (DC, transient and resumed state). 0 compared an expected error.
+
+1124 de 1128 idénticas. Las 4 restantes dan las mismas tensiones y corrientes: el ICL7660 guarda si estaba encendido, y el servo cambia solo la cantidad de cuentas del cálculo.

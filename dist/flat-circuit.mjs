@@ -96,7 +96,7 @@ export class FlatCircuit{
   // The answers in the equations as they are now, and whether these still say what was put in them.
   this.answers=[];this.standing=false;this.stamped={scale:1,shunt:0};
   this.exposed=new Set();this.entries=[];this.noises=[];this.jumps=[];
-  this.arranged=false;this.islands=null;
+  this.arranged=false;this.islands=null;this.late=false;
  }
  /** What a junction or a channel does at a temperature. */
  setLaws(part,celsius){
@@ -186,6 +186,8 @@ export class FlatCircuit{
  room(x=null,older=null){for(const r of this.rooms)if(r!==x&&r!==older)return r;}
  /** The solution becomes the starting point of the next step. */
  accept(x){if(this.watching)this.follow(this.previous,x,this.ages);else{this.previous.set(x);this.outdate(this.ages);}this.era++;}
+ /** Whether the parts decide on the voltages of the last accepted step instead of the present ones. */
+ decideLate(late){if(late===this.late)return;this.late=late;this.standing=false;for(const {moments}of this.parts)if(moments)for(const q of moments){q.late=late;q.good=false;}}
  forgetJunctions(){for(const part of this.bipolars){part.vbe=.6;part.vbc=0;}}
  // The four places of a conductance between two nodes.
  place(at,p,n,slots=this.slots){const {linear}=this;slots[at]=linear.slot(p,p);slots[at+1]=linear.slot(n,n);slots[at+2]=linear.slot(p,n);slots[at+3]=linear.slot(n,p);}

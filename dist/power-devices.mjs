@@ -135,12 +135,16 @@ export function buildPower(component,context){
   }
   // The power taken is what was delivered in the previous step, so the input never fights back.
   const power=on?Math.max(0,delivered)/c.efficiency:0,taken=dc?power:prior.power||0,idle=mains?0:c.quiescentCurrent;
-  if(on){if(mains)d.resistor(0,1,Math.max(1,square/Math.max(taken,1e-3)));else d.current(0,1,(dc?taken/Math.max(v,c.minimumInput*.5):taken/Math.max(before,c.minimumInput*.5))+idle);}
+  if(on){if(mains)d.resistor(0,1,Math.max(1,square/Math.max(taken,1e-3)));else d.consume(0,1,(dc?taken/Math.max(v,c.minimumInput*.5):taken/Math.max(before,c.minimumInput*.5))+idle);}
   const smooth=dc?power:(prior.power||0)+(power-(prior.power||0))*(1-Math.exp(-dt/(mains?.01:2e-5)));
   d.next={on,square,power:smooth};d.voltage={p:2,n:3};d.currentPin=2;d.meta={powered:on,regulated:on&&out<c.maxCurrent,outputVoltage:d.diff(2,3),outputCurrent:out,inputPower:taken,dissipatedPower:Math.max(0,taken*(1-c.efficiency))};return d.describe(dc?0:1);
  }
  case 'chargepump':{
-  const [vp,cp,cn,ground,out]=[0,1,2,3,4],powered=d.over(vp,ground,1.2),g=1/c.switchResistance;
+  const [vp,cp,cn,ground,out]=[0,1,2,3,4],g=1/c.switchResistance;
+  // Its switches load a weak supply that is dying: letting go at once would lift it again, and with neither answer would
+  // there be a solution. One that was on lets go with the next step, and waits for a little more to start again.
+  const lit=!dc&&prior.on===true&&d.was(vp,ground,1.2),starved=!dc&&!lit&&(prior.on===true||prior.starved===true&&!d.was(vp,ground,1.5)),powered=lit||!starved&&d.over(vp,ground,1.2);
+  if(!dc)d.next=powered?{on:true}:starved?{starved}:{};
   d.input(vp,ground);d.input(cp,ground);d.input(cn,ground);d.input(out,ground);
   if(powered){
    d.consume(vp,ground,c.quiescentCurrent);

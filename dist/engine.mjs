@@ -292,7 +292,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
   landing=null;return Math.min(end+edge,from+crossingWidth);
  };
  // Newton's method from the approximation `x`. `restless` is the node that moved the most in a run that failed.
- let x=flat.room(),stride=Infinity,runaway=null,gshunt=0,gmin=0,strayWorks=false,strayRun=0,restless=-1;
+ let lateRun=0,closing=false,x=flat.room(),stride=Infinity,runaway=null,gshunt=0,gmin=0,strayWorks=false,strayRun=0,restless=-1;
  let spare=new Float64Array(parts.length).fill(NaN),other=spare.slice();
  const iterate=()=>{
   const attempts=stride<Infinity?Math.max(maxIterations,400):maxIterations;let older=null,trial=null,tries=0,quiet=false;flat.shunt=gshunt+gmin;
@@ -308,7 +308,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
    // A solution found with trial voltages still has to repeat itself with its own.
    if(trial!==null)limited=true;trial=null;tries=0;
    let damping=dampedParts.length?iterationDamping(dampedParts,x,next):1;
-   if(stride<Infinity){let longest=0;for(let i=0;i<N;i++){const d=Math.abs(next[i]-x[i]);if(d>longest)longest=d;}if(longest>stride)damping=Math.min(damping,stride/longest);}
+   if(stride<Infinity){if(closing&&iter>100)stride*=.95;let longest=0;for(let i=0;i<N;i++){const d=Math.abs(next[i]-x[i]);if(d>longest)longest=d;}if(longest>stride)damping=Math.min(damping,stride/longest);}
    // Two pieces of a law can send the solution to each other for ever. Halving the jump lands
    // between them, and after a few halvings on the piece that holds the answer.
    else if(iter>=14&&older){let jump=0,back=0;for(let i=0;i<N;i++){const d=Math.abs(next[i]-x[i]),e=Math.abs(next[i]-older[i]);if(d>jump)jump=d;if(e>back)back=e;}if(jump>1e-7&&back<.2*jump||jump>1e-3&&iter>=40)damping=Math.min(damping,.5);}
@@ -334,6 +334,9 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  // Circuits with strong feedback can bounce between two states for ever. The last recovery walks
  // there in short steps instead.
  const walk=()=>{for(const step of [2,.25]){restart();stride=step;try{if(newton())return true;}finally{stride=Infinity;}}return false;};
+ // A chip that asks for more than its supply can give settles in the last millivolts, where its current fades: between with and
+ // without it, every stride of the walk goes past that. Strides that get shorter and shorter end up there.
+ const close=()=>{restart();closing=true;stride=1;try{return newton();}finally{closing=false;stride=Infinity;}};
  const stepping=()=>{for(let g=1e-2;g>=1e-13;g/=10){gmin=g;const ok=newton();if(!ok)break;}gmin=0;if(newton())return true;if(walk())return true;if(!flat.dc)return false;restart();for(let k=1;k<=20;k++){flat.scale=k/20;const from=x.slice();if(newton())continue;x=from;stride=.25;const ok=newton();stride=Infinity;if(!ok){flat.scale=1;return false;}}flat.scale=1;return true;};
  // The operating point of a circuit with several loops may need a finer way than one of a tenth at a time: each part of it
  // that fails goes back to the last solution and is walked in shorter steps. Only for what nothing above has solved.
@@ -356,11 +359,16 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  // step goes past a threshold it leaves everything as it was and returns the instant where it has to end.
  const run=(time,dc,physicalDt=outputDt)=>{
   dt=physicalDt;if(!dc&&noises.length)expose(time);const restarted=restartIntegration;if(!dc&&sourceEdge(lastSourceTime,time))restartIntegration=true;
+  // Near the threshold of a supply that is dying, a chip that lets go lifts it and one that takes current sinks it: neither of
+  // the two is a solution. A real one goes on and off; here it does so from one step to the next, only where nothing else works.
+  if(flat.late&&(dc||--lateRun<0))flat.decideLate(false);
   flat.begin(time,dc,dt,restartIntegration);x=flat.room();x.set(previous);runaway=null;flat.sample=null;flat.hold=!dc&&hasSampled;
   for(let phase=flat.hold?0:1;phase<2;phase++){
    let converged=guess();if(!converged){restart();let lost=null;try{converged=stepping();}catch(error){if(!dc||!(error instanceof SingularMatrixError))throw error;lost=error;}finally{gmin=0;flat.scale=1;}
     if(!converged&&dc)try{converged=descend();}finally{gmin=0;}if(!converged&&lost)throw lost;}
    if(!converged)converged=held();
+   if(!converged)converged=close();
+   if(!converged&&!dc&&!flat.late){flat.decideLate(true);lateRun=30;restart();converged=guess();if(!converged){restart();try{converged=stepping();}finally{gmin=0;flat.scale=1;}}if(!converged)converged=held()||close();}
    if(!converged){if(runaway)throw runaway;const near=restless<0?[]:cs.filter(c=>top.cp[c.id].includes(restless)),out=Error('El circuito no converge. Revisá realimentaciones y modelos no lineales; reducí el paso temporal.'+(near.length?' Ocurrió '+(dc?'':'en t = '+format(time,'s')+', ')+'cerca de '+near.slice(0,4).map(c=>c.ref).join(', ')+'.':''));out.components=near.map(c=>c.id);throw out;}
    if(flat.hold)flat.freeze(x);
   }

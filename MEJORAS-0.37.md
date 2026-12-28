@@ -5,7 +5,8 @@
 - **Un proyecto importado de KiCad con una versión anterior se actualiza al abrirlo.** Las partes que entonces no tenían modelo, y hoy sí, lo reciben: una llave vieja se puede abrir y cerrar. También se leen del esquema los límites que antes eran genéricos, como los 50 V de un capacitor o los datos de un TIP3055. Solo cambia lo que nadie tocó, se avisa cuántas partes fueron, el detalle queda en Registro y se puede deshacer. Una parte que no se reconoce con seguridad queda como estaba.
 - **Las importaciones nuevas guardan qué símbolo era cada parte sin modelo,** para que una versión que lo aprenda la reconozca sin volver al archivo de KiCad.
 - **Llaves, pulsadores, niveles lógicos y encoders se manejan sobre el esquema mientras se simula,** con un botón junto a la parte que dice cómo está. El dibujo de KiCad de una llave no cambia al cerrarla, y antes había que buscar el botón en Propiedades.
-- **Cortar la alimentación de un operacional ya no detiene la simulación.** Con una alimentación débil que se apagaba de a poco, como la de una fuente a la que se le abre la llave general, aparecía «El circuito no converge» cuando le quedaba medio volt. Ahora se apaga y vuelve a encender.
+- **Una alimentación que se apaga ya no detiene la simulación.** Al abrir la llave general de una fuente, un operacional o un ICL7660 que se quedaba sin tensión podía cortar todo con «El circuito no converge». Ahora se apagan y vuelven a encender. Lo mismo vale para compuertas, contadores, memorias, sensores, pantallas, placas y servos con una alimentación débil. En algunos controladores de fuentes conmutadas (TL494, SG3525, UC3842) con 1 kΩ en serie con su alimentación todavía puede aparecer.
+- **Un módulo reductor, un DC-DC o un servo que piden más de lo que da su fuente la hunden, pero ya no la dan vuelta.** Con una fuente muy débil aparecían cientos de voltios negativos en su entrada.
 - **El ruido externo se ve en una captura larga.** Cuando los flancos de una fuente conmutada o las chispas de un motor no entraban en la captura, el osciloscopio los sacaba todos, y las muestras podían caer siempre en la parte tranquila: la onda parecía limpia. Ahora queda el pico más alto y el más bajo de cada tramo, como en un osciloscopio con detección de picos, y avisa que te acerques para ver todos los pulsos.
 - **Medidas ya no inventa la frecuencia de un ruido cuyos pulsos no entran en la captura.** Una fuente de 65 kHz vista durante 1 s podía leerse como 4 kHz. Ahora dice que te acerques para medirla. Una señal más grande que el ruido se mide igual que antes.
 - **En Por tiempo se calculan también los orígenes rápidos,** como los 65 kHz de una fuente conmutada durante 5 s, que antes se dejaban afuera. Tarda más: se ve cuánto falta.
@@ -14,7 +15,7 @@
 - **Un diodo de un proyecto viejo** toma del esquema solo sus propios límites, y no los de otro de su familia.
 - **Registro** muestra la hora en 24 horas.
 
-**Puede dar distinto que en la 0.37.1:** los circuitos con ruido externo, y los proyectos importados de KiCad con una versión anterior.
+**Puede dar distinto que en la 0.37.1:** los circuitos con ruido externo, los proyectos importados de KiCad con una versión anterior, y los que alimentan un módulo reductor, un DC-DC o un servo con una fuente a la que no le alcanza la corriente.
 
 ## 0.37.1 · Los 123 issues de la 0.37.0, y más correcciones
 
