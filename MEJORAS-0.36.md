@@ -36,6 +36,8 @@
 
 **Correcciones**
 
+- **En un circuito sin tierra,** el 0 V es la red de retorno más usada de la placa, como GND_P o AGND. Antes era un terminal de la primera fuente, y V(+15V) podía leerse como 10 V.
+- **El osciloscopio** muestra las escalas sin pisarse y el menú Ajustes completo en una ventana chica.
 - **Un chip de un bus con una alimentación que sube de a poco** ya no detiene el cálculo con «El circuito no converge».
 
 ## 0.36.2 · Los 20 issues de la 0.36.1

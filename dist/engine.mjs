@@ -31,6 +31,7 @@ export function segmentIndex(wires){
  const none=[];
  return {touching(p,visit){for(const s of columns.get(p.x)||none)if(p.y>=s.low&&p.y<=s.high)visit(s);for(const s of rows.get(p.y)||none)if(p.x>=s.low&&p.x<=s.high)visit(s);}};
 }
+const returnName=/^(?:[ADPS]?GND(?:[_-]?\w*)?|\w+[_-]GND|0V|VSS)$/i;
 export function topology(project,{automaticReference=true}={}){
  const {components,wires}=withCables(project),ids=new Map(),keys=[],parent=[],points=[];
  const id=p=>{const k=pinKey(p);let i=ids.get(k);if(i===undefined){i=keys.length;ids.set(k,i);keys.push(k);parent.push(i);points.push(p);}return i;};
@@ -47,10 +48,12 @@ export function topology(project,{automaticReference=true}={}){
  for(const [name,point]of labelled){const named=ids.get('net:'+name);if(named!==undefined)join(named,point);}
  if(!grounds.length&&!automaticReference)throw Error('Agregá GND o activá la referencia automática.');
  let at=components.findIndex(c=>c.type==='ground');
+ // Boards name their returns GND_P or AGND: the one with most labels is a better zero than a terminal of the first source.
+ if(at<0){const uses=new Map();components.forEach((c,i)=>{if(c.type!=='netlabel'||!returnName.test(c.net||''))return;const u=uses.get(c.net);if(u)u.n++;else uses.set(c.net,{i,n:1});});at=[...uses.values()].reduce((best,u)=>u.n>best.n?u:best,{i:-1,n:0}).i;}
  if(at<0)at=components.findIndex(c=>referenceTypes.includes(c.type));
  if(at<0)at=terminals.findIndex(list=>list.length);
  if(at<0)throw Error('El esquema está vacío.');
- const refPin=grounds.length||components[at].type==='logic'?0:terminals[at].length>1?1:0,reference={automatic:!grounds.length,component:components[at].ref,terminal:refPin+1};
+ const refPin=grounds.length||components[at].type==='logic'?0:terminals[at].length>1?1:0,reference={automatic:!grounds.length,component:components[at].ref,terminal:refPin+1,...(components[at].type==='netlabel'?{net:String(components[at].net||components[at].ref)}:{})};
  for(const point of grounds)join(point,terminals[at][refPin]);
  if(ids.has('reference:'))join(ids.get('reference:'),terminals[at][refPin]);
  if(grounds.length&&ids.has('net:GND'))join(ids.get('net:GND'),grounds[0]);
@@ -492,7 +495,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  if(captureLimited&&!long)warnings.push('Captura de eventos limitada a '+eventCaptureLimit+' flancos: reducí la base de tiempo para inspeccionar todos los pulsos.');
  const loose=[...floatingNodes].filter(n=>!unusedSide(n));if(loose.length)warnings.push('Nodo flotante (sin camino de continua a la referencia): '+loose.map(n=>terminalNames(n).join(', ')).join(' · ')+'. Se fijó con una conductancia de 1 pS.');
  const foreign=cs.filter(c=>c.type==='kicadpart'&&!c.inert).map(c=>c.ref);if(foreign.length)warnings.push('Sin modelo de simulación, quedan abiertas: '+foreign.slice(0,12).join(', ')+(foreign.length>12?' y '+(foreign.length-12)+' más':'')+'.');
- if(top.reference.automatic)warnings.push('Referencia automática: '+top.reference.component+' · terminal '+top.reference.terminal+' = 0 V (sin conexión a tierra física).');
+ if(top.reference.automatic)warnings.push('Referencia automática: '+(top.reference.net||top.reference.component+' · terminal '+top.reference.terminal)+' = 0 V (sin conexión a tierra física).');
  if(!physical&&cs.some(c=>['npn','pnp','nmos','pmos'].includes(c.type)))warnings.push('Transistores en nivel ideal: las protecciones usan límites genéricos editables.');
  for(const c of outside)if(!noises.includes(c))warnings.push(`${c.ref}: ${format(c.frequency,'Hz')} es demasiado rápido para una captura de ${format(duration,'s')}, así que ese ruido no se calculó. Reducí la duración.`);
  if(noises.length&&!entry.nodes.length&&!entry.cables.size)warnings.push(noises.map(c=>c.ref).join(', ')+': el ruido no llega a ningún nodo.');

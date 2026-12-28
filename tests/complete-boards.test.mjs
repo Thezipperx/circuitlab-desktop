@@ -4,7 +4,7 @@ import {statedRatings} from '../dist/kicad/stated-ratings.mjs';
 import assert from 'node:assert/strict';
 import {makeComponent} from '../dist/catalog.mjs';
 import {loadExample} from '../dist/examples.mjs';
-import {simulate} from '../dist/engine.mjs';
+import {simulate,topology} from '../dist/engine.mjs';
 import {buildProject} from '../dist/circuit-builder.mjs';
 import {importSchematic} from '../dist/kicad/schematic.mjs';
 import {validateProject} from '../dist/project.mjs';
@@ -91,4 +91,14 @@ test('a screen that came with the drawing of its KiCad symbol shows its picture 
   assert.ok(166*scale<=(rotation%180?80:120)&&86*scale<=(rotation%180?120:80));assert.match(svg,new RegExp(`rotate\\(${rotation?-rotation:'-?0'}\\)`));assert.equal(svg.includes('scale(-1 1)'),mirror);
  }
  assert.match(devicePicture(c,reading),/^<svg class="reading-picture"[^]*stroke="#f4f8ff"/);assert.equal(devicePicture(makeComponent('resistor',0,0,[]),{meta:{}}),'');
+});
+test('sin tierra, la referencia es la red de retorno más usada de la placa',()=>{
+ const part=(ref,type,value,pins)=>({ref,type,value,pins}),{project}={project:buildProject({name:'aislada',parts:[part('V1','dc',5,['VCC','GND_G']),part('R1','resistor','1k',['VCC','GND_G']),part('V2','dc',9,['B','X']),part('R2','resistor','1k',['B','X']),part('R3','resistor','1M',['X','GND_G'])]}).project};
+ const top=topology(project);assert.equal(top.reference.net,'GND_G');const v1=project.components.find(c=>c.ref==='V1');assert.equal(top.cp[v1.id][1],-1);
+ assert.ok(simulate(project).warnings.some(w=>/Referencia automática: GND_G = 0 V/.test(w)));
+});
+test('al parar el giro continuo, el encoder queda donde estaba',()=>{
+ const e=makeComponent('encoder',0,0,[]);Object.assign(e,{turning:50});const p={components:[e],wires:[]};
+ const go=(initialState,duration)=>simulate(p,{mode:'transient',duration,steps:200,initialState,faults:false}),a=go(null,.1),clicks=r=>r.readings[e.id].meta.clicks;assert.ok(clicks(a)>4.9);
+ e.turning=0;const b=go(a.state,.1);assert.equal(clicks(b),5);e.value=1;assert.equal(clicks(go(b.state,.1)),6);
 });
