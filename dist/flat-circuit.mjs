@@ -45,6 +45,8 @@ const pinsAt=(ix,x,v=new Array(ix.length))=>{for(let i=0;i<ix.length;i++)v[i]=x[
 // How many rounds decide whether to follow the voltages, how many go by before trying again, and how much of the
 // circuit may move.
 const TRIAL=32,REST=4096,BUSY=.1;
+// Below this conductance, in siemens, a branch only says at what voltage a floating part of the circuit stands.
+const WEAK=1e-8;
 // The parts that heat up, and as far as they go: past this, silicon is not one any more.
 const HEATED=new Set([RECTIFIER,REGULATOR,BIPOLAR,CHANNEL]),HOTTEST=300;
 
@@ -94,7 +96,7 @@ export class FlatCircuit{
   // The answers in the equations as they are now, and whether these still say what was put in them.
   this.answers=[];this.standing=false;this.stamped={scale:1,shunt:0};
   this.exposed=new Set();this.entries=[];this.noises=[];this.jumps=[];
-  this.arranged=false;
+  this.arranged=false;this.islands=null;
  }
  /** What a junction or a channel does at a temperature. */
  setLaws(part,celsius){
@@ -160,7 +162,7 @@ export class FlatCircuit{
   // The rest depends on the voltages in ways that are not worth comparing.
   this.switches=ops.flatMap((o,at)=>o.kind===BJT&&!this.physical?[at]:[]);this.regions=new Uint8Array(ops.length);
   this.comparable=!ops.some(o=>[CORE,ZENER,MOS,BROKEN].includes(o.kind)||o.kind===BJT&&this.physical)&&!this.supplies.some(s=>s.amplifier||this.broken(s.part.index));
-  this.arranged=true;
+  this.arranged=true;if(this.islands!==null)this.islands.stale=true;
  }
  /** Starts a step: whatever stays the same while it is being solved. */
  begin(time,dc,dt,restart){
@@ -310,7 +312,7 @@ export class FlatCircuit{
      else{const {c,onResistance}=parts[i];G=w>c.value?1/onResistance:1e-10;J=w>c.value?-G*c.value:0;}
      V[slots[at+1]]+=G;V[slots[at]]+=G;V[slots[at+3]]-=G;V[slots[at+2]]-=G;b[n]-=J;b[p]+=J;break;
     }
-    case MODEL:this.stampModel(parts[who[o]],comparable?this.answers[o].model:this.ask(parts[who[o]],x,true));break;
+    case MODEL:{const model=comparable?this.answers[o].model:this.ask(parts[who[o]],x,true);if(this.islands!==null&&!comparable)this.answers[o]={model,serial:model.serial};this.stampModel(parts[who[o]],model);break;}
     case BJT:if(physical){if(this.stampBipolar(parts[who[o]],x,p,n,opZ[o]))late=true;}else this.stampSwitch(parts[who[o]],x,p,n,opZ[o]);break;
     case MOS:this.stampChannel(parts[who[o]],x,p,n,opZ[o]);break;
     case CORE:{
@@ -321,8 +323,9 @@ export class FlatCircuit{
    }
   }
   this.stampSources(x);
-  if(this.stray)for(let i=0;i<this.nodes;i++){V[linear.slot(i,i)]+=this.stray;b[i]+=this.stray*this.previous[i];}
-  if(this.shunt>0)for(let i=0;i<this.nodes;i++)V[linear.slot(i,i)]+=this.shunt;
+  if(this.islands!==null)this.stampIslands();
+  if(this.stray)for(let i=0;i<this.nodes;i++){this.anchor(i,this.stray);b[i]+=this.stray*this.previous[i];const h=this.islands===null?-1:this.islands.head[i];if(h>=0&&h!==i)b[h]+=this.stray*this.previous[i];}
+  if(this.shunt>0)for(let i=0;i<this.nodes;i++)this.anchor(i,this.shunt);
   b[ground]=0;if(comparable){this.standing=!this.stray;this.stamped.scale=this.scale;this.stamped.shunt=this.shunt;}return late;
  }
  /** The flux of a coil at the end of a step, as the current that would give it without saturation. Its wire takes part of the voltage. */
@@ -335,8 +338,53 @@ export class FlatCircuit{
  alone(part,x){
   const names=['kind','opP','opN','opZ','who','g','j'],kept=names.map(n=>this[n]),{slots,supplies,stray,shunt}=this,mine=[];this.owner.forEach((i,o)=>{if(i===part.index)mine.push(o);});
   names.forEach((n,k)=>{this[n]=kept[k].constructor.from(mine,o=>kept[k][o]);});Object.assign(this,{slots:new Int32Array(4*mine.length).fill(-1),supplies:[],stray:0,shunt:0});
-  const {comparable}=this;this.comparable=false;
-  try{this.stamp(x);return this.linear.matrix();}finally{this.comparable=comparable;this.standing=false;names.forEach((n,k)=>{this[n]=kept[k];});Object.assign(this,{slots,supplies,stray,shunt});}
+  const {comparable,islands}=this;this.comparable=false;this.islands=null;
+  try{this.stamp(x);return this.linear.matrix();}finally{this.comparable=comparable;this.islands=islands;this.standing=false;names.forEach((n,k)=>{this[n]=kept[k];});Object.assign(this,{slots,supplies,stray,shunt});}
+ }
+ // ---- Floating parts ----
+ // What is behind an isolated supply hangs from the rest by a few picoamperes, next to branches that carry amperes. Adding up
+ // its nodes one by one, the rounding of those amperes is larger than what holds it, and its voltage never settles. Its
+ // current as a whole does not have them: inside, what leaves a node enters another. So the equation of one of its nodes,
+ // the head, gives way to that sum, made only of what crosses the border. The answer is the same, without that rounding.
+ /** Looks for those parts in the equations as they are. Returns whether there is one that was not known. */
+ isolate(){
+  const {parts,ground,nodes,kind,opP,opN,who,g,moving,supplies,islands:known}=this,above=known?known.above:Int32Array.from({length:ground+1},(_,i)=>i),varies=new Set(moving.map(m=>m.at));
+  const find=i=>{while(above[i]!==i)i=above[i]=above[above[i]];return i;},join=(a,b)=>{above[find(a)]=find(b);};
+  for(let o=0;o<kind.length;o++){
+   const part=parts[who[o]];
+   if(kind[o]===CONDUCT){if(varies.has(o)||g[o]>WEAK)join(opP[o],opN[o]);}
+   else if(kind[o]===MODEL){for(const {good,device:{wires,wirePins,wireValues}}of part.moments)if(good)for(let k=0;k<wires;k++)if(wireValues[2*k]>WEAK)join(this.nodeOf(part.ix,wirePins[2*k]),this.nodeOf(part.ix,wirePins[2*k+1]));}
+   else for(const node of part.ix)join(opP[o],node);
+  }
+  for(const {p,n}of supplies)join(p,n);
+  // Each one is known by its first node. What is tied to the reference, and a node on its own, stay as they are.
+  const members=new Map(),head=new Int32Array(ground+1).fill(-1);for(let i=0;i<nodes;i++){const root=find(i);if(!members.has(root))members.set(root,[]);members.get(root).push(i);}
+  members.delete(find(ground));for(const list of members.values())if(list.length>1)for(const i of list)head[i]=list[0];
+  const heads=[...new Set(head)].filter(i=>i>=0),branches=[],models=[];
+  for(let o=0;o<kind.length;o++)if(kind[o]===CONDUCT){if(head[opP[o]]!==head[opN[o]])branches.push(o);}else if(kind[o]===MODEL&&parts[who[o]].ix.some(node=>head[node]>=0))models.push(o);
+  this.islands={above,head,heads,branches,models,cells:0,rows:[],stale:false};this.standing=false;
+  return heads.length>0&&!known?.head.every((h,i)=>h===head[i]);
+ }
+ // A conductance from a node to the reference.
+ anchor(i,g){const {linear,islands}=this,h=islands===null?-1:islands.head[i];linear.values[linear.slot(i,i)]+=g;if(h>=0&&h!==i)linear.values[linear.slot(h,i)]+=g;}
+ stampIslands(){
+  if(this.islands.stale)this.isolate();
+  const {islands,linear,b,opP,opN,who,g,j,parts,answers}=this,{head,heads,branches,models}=islands,V=linear.values;if(!heads.length)return;
+  if(islands.cells!==linear.cells.length){const at=new Map(heads.map((h,i)=>[h,i]));islands.rows=heads.map(()=>[]);for(let e=1;e<linear.cells.length;e++)islands.rows[at.get(linear.cells[e]/linear.size|0)]?.push(e);}
+  for(let i=0;i<heads.length;i++){for(const e of islands.rows[i])V[e]=0;b[heads[i]]=0;}
+  const put=(p,n,at,value)=>{const a=head[p],z=head[n];if(a>=0)V[linear.slot(a,at)]+=value;if(z>=0)V[linear.slot(z,at)]-=value;},feed=(p,n,I)=>{const a=head[p],z=head[n];if(a>=0)b[a]-=I;if(z>=0)b[z]+=I;};
+  for(const o of branches){const p=opP[o],n=opN[o];put(p,n,p,g[o]);put(p,n,n,-g[o]);feed(p,n,j[o]);}
+  for(const o of models){
+   const {ix}=parts[who[o]],{wires,wirePins,wireValues,feeds,feedPins,feedValues,links,linkPins,linkValues}=answers[o].model;
+   for(let k=0;k<wires;k++){
+    const p=this.nodeOf(ix,wirePins[2*k]),n=this.nodeOf(ix,wirePins[2*k+1]),G=wireValues[2*k];if(head[p]===head[n])continue;
+    if(G>WEAK)islands.stale=true; // it joins them from now on
+    put(p,n,p,G);put(p,n,n,-G);feed(p,n,-G*wireValues[2*k+1]);
+   }
+   for(let k=0;k<feeds;k++){const p=this.nodeOf(ix,feedPins[2*k]),n=this.nodeOf(ix,feedPins[2*k+1]);if(head[p]!==head[n])feed(p,n,feedValues[k]);}
+   for(let k=0;k<links;k++){const p=this.nodeOf(ix,linkPins[4*k]),n=this.nodeOf(ix,linkPins[4*k+1]);if(head[p]===head[n])continue;put(p,n,this.nodeOf(ix,linkPins[4*k+2]),linkValues[k]);put(p,n,this.nodeOf(ix,linkPins[4*k+3]),-linkValues[k]);}
+  }
+  islands.cells=linear.cells.length;
  }
  stampModel(part,model){
   const {linear,b}=this,V=linear.values,{wires,feeds,links}=model;
