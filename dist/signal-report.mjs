@@ -48,15 +48,15 @@ export function listSignals(project){
 }
 
 // The measures of a stretch, by its real length in time: the samples are not evenly spaced.
-function measures(times,values){
+function measures(times,values,thin){
  // What is left of adding thousands of samples up is not a level.
- const s=statistics(times,values),none=v=>Math.abs(v)<1e-9*Math.max(Math.abs(s.min),Math.abs(s.max))?0:v,out={min:none(s.min),max:none(s.max),mean:none(s.mean),rms:s.rms,final:none(values.at(-1))};
+ const s=statistics(times,values,thin),none=v=>Math.abs(v)<1e-9*Math.max(Math.abs(s.min),Math.abs(s.max))?0:v,out={min:none(s.min),max:none(s.max),mean:none(s.mean),rms:s.rms,final:none(values.at(-1))};
  if(s.frequency){
   out.frequency=s.frequency;const p=pulseMetrics(times,values),period=1/s.frequency;
   // The edges only say something of a square wave.
   if(p&&p.rise!==null&&p.fall!==null&&p.rise+p.fall<period*.2)Object.assign(out,{duty:p.duty,...(p.sampled.rise?{rise:p.rise}:{}),...(p.sampled.fall?{fall:p.fall}:{})});
  }
- return Object.fromEntries(Object.entries(out).map(([k,v])=>[k,tidy(v)]));
+ return {...Object.fromEntries(Object.entries(out).map(([k,v])=>[k,tidy(v)])),...(s.missed?{frequencyNote:'Hay más pulsos de los que caben en esta captura: para medir su frecuencia, pedí una duración menor.'}:{})};
 }
 const between=(times,values,t)=>{let lo=0,hi=times.length-1;if(t<=times[0])return values[0];if(t>=times[hi])return values[hi];while(hi-lo>1){const m=lo+hi>>1;if(times[m]<=t)lo=m;else hi=m;}return values[lo]+(values[hi]-values[lo])*(t-times[lo])/(times[hi]-times[lo]);};
 /** A signal in a few points. If it moves between them more than they show, its limits in each stretch instead. */
@@ -91,7 +91,7 @@ export function report(project,result,{signals,refs,points,from,to}={}){
  const whole=few?rows.map(r=>r.time):null,limit=Math.min(stop,end),inner=few?pick.filter(r=>r.time>start&&r.time<limit):[],cut=read=>{const all=rows.map(read),[a,b]=[start,limit].map(t=>between(whole,all,t));return [a,...inner.map(read),b];},of=read=>few?cut(read):pick.map(read);if(few)times.splice(0,times.length,start,...inner.map(r=>r.time),limit);
  const out={mode:result.mode,...(dc?{}:{duration:tidy(end),samples:rows.length,...(from!==undefined||to!==undefined?{from:tidy(times[0]),to:tidy(times.at(-1))}:{})})};
  if(few)out.note=`Entre from y to ${window.length?'hay una sola muestra':'no hay ninguna muestra'}: los valores salen de ${window.length?'unirla con':'unir'} las vecinas${window.length?' por rectas':' con una recta'}. Con más steps, o con una duration más corta, ese tramo se ve mejor.`;
- out.signals=signals.map(s=>{const values=of(r=>valueAt(s,r));if(dc)return {name:s.name,unit:s.unit,value:tidy(values[0])};return {name:s.name,unit:s.unit,...measures(times,values),...(points?sample(times,values,points):{})};});
+ out.signals=signals.map(s=>{const values=of(r=>valueAt(s,r));if(dc)return {name:s.name,unit:s.unit,value:tidy(values[0])};return {name:s.name,unit:s.unit,...measures(times,values,few?null:pick.map(r=>!!r.thin)),...(points?sample(times,values,points):{})};});
  if(points&&!dc){
   out.time=Array.from({length:points},(_,k)=>tidy(times[0]+(times.at(-1)-times[0])*k/(points-1)));
   if(!few&&out.signals.some(s=>s.low))out.note='low y high son los extremos de la señal alrededor de cada instante: cambia más rápido que los puntos pedidos. Para ver su forma, acortá el tramo con from y to o pedí más points.';

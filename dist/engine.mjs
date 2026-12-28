@@ -20,7 +20,7 @@ import {crossingMargins,changedOutput,delayedTypes,hastyTypes,triggered} from '.
 import {busTypes,nextBusEvent} from './bus-devices.mjs';
 import {panelEventTypes,nextPanelEvent} from './panel-devices.mjs';
 import {withCables,cableEffects} from './cables.mjs';
-import {Recorder,rowsOf,EVENT,EDGE,SYNTHETIC,PEAK} from './packed-series.mjs';
+import {Recorder,rowsOf,EVENT,EDGE,SYNTHETIC,PEAK,CROWDED,THIN} from './packed-series.mjs';
 import {withFidelity,ACCURACY} from './fidelity.mjs';
 import {disturbance,disturbanceEdge,disturbanceStep,followed,reachOf} from './interference.mjs';
 const referenceTypes=['dc','battery','ac','pulse','clock','logic','funcgen'];
@@ -392,10 +392,12 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  // In a long capture they do not all fit, and the samples may fall always between them, or always at the same
  // point of a carrier. Like a scope that detects peaks, the highest and the lowest of each stretch are kept.
  const swift=captureEvents&&noises.some(c=>!struck.includes(c)&&disturbanceStep(c,pursued)<outputDt/2),felt=[...new Set(entry.nodes.map(n=>n.node))],level=()=>{let sum=0;for(const n of felt)sum+=previous[n];return sum;};
- const stretch=Math.max(1,Math.ceil(steps/2000));let peaks=null,struckAt=[],outdone=[],calm=null,before=0;
- const newStretch=()=>{peaks={hit:[1,-1].map(side=>({side,best:0,at:[]})),wave:[1,-1].map(side=>({side,best:-Infinity,at:[]}))};struckAt=[];outdone=[];};
+ const stretch=Math.max(1,Math.ceil(steps/2000));let peaks=null,struckAt=[],outdone=[],calm=null,before=0,jumps=0;
+ const newStretch=()=>{peaks={hit:[1,-1].map(side=>({side,best:0,at:[]})),wave:[1,-1].map(side=>({side,best:-Infinity,at:[]}))};struckAt=[];outdone=[];jumps=0;};
  const peakTimes=()=>new Set([...peaks.hit,...peaks.wave].flatMap(p=>p.at));
- const markPeaks=()=>{const at=peakTimes();if(!at.size)return;if(recorder)recorder.mark(stretchFrom,at,PEAK);else for(let r=series.length-1;r>=0&&series[r].time>stretchFrom;r--)if(series[r].event&&at.has(series[r].time))series[r].peak=true;};
+ // Of more than two jumps, or of more than a cycle, those two peaks do not say how many there were: who measures a frequency has to know.
+ const cyclesLost=swift&&noises.some(c=>!struck.includes(c)&&c.frequency*stretch*outputDt>1);
+ const markPeaks=()=>{const at=peakTimes(),crowded=jumps>2,thin=cyclesLost||crowded&&edges>edgeLimit;if(!at.size)return;if(recorder)recorder.mark(stretchFrom,at,PEAK|(crowded?CROWDED:0)|(thin?THIN:0));else for(let r=series.length-1;r>=0&&series[r].time>stretchFrom;r--)if(series[r].event&&at.has(series[r].time))Object.assign(series[r],{peak:true},crowded&&{crowded},thin&&{thin});};
  let stretchFrom=startTime;if(noises.length)newStretch();
  const endStretch=()=>{
   markPeaks();const at=peakTimes(),gone=new Set([...outdone,...(edges>edgeLimit?struckAt:[])].filter(t=>!at.has(t)));
@@ -406,7 +408,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
   const now=level();let kept=false,jumping=false;
   if(struck.length){
    const edge=struck.reduce((best,c)=>Math.min(best,disturbanceEdge(c,from,pursued)),Infinity),within=to-from<2e-6&&edge-from<2e-6;jumping=within;
-   if(!within)calm=null;else calm??={level:before,at:from};
+   if(!within)calm=null;else if(!calm){calm={level:before,at:from};jumps++;}
    if(captureEvents&&!last&&(within||edge-to<Math.max(1e-9,outputDt*2e-6))){
     // The row before a jump makes its front steep: it does not count among those that have to fit.
     if(within&&edges<=edgeLimit)keepEdge(last);if(!within||edges>edgeLimit)record(EVENT|EDGE);struckAt.push(to);kept=true;
@@ -435,7 +437,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
   if(!captureEvents||edges>edgeLimit||last)return;
   if(++edges<=edgeLimit){record(EVENT|EDGE);return;}
   if(noises.length)markPeaks();if(recorder){recorder.drop(EDGE,PEAK);return;}
-  let kept=0;for(const old of series)if(!old.edge||old.peak)series[kept++]=old;series.length=kept;
+  let kept=0;for(const old of series)if(!old.edge||old.peak){if(old.crowded)old.thin=true;series[kept++]=old;}series.length=kept;
  };
  // A bus or a sketch sets the pace of its own edges, not that of a timer or a filter beside it:
  // the local error of the capacitors and inductors shortens the steps here too.

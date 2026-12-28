@@ -386,7 +386,7 @@ export class Studio{
  }
  logMessage(level,text){
   const dock=globalThis.circuitlabDock;if(!dock)return;
-  const time=new Date().toLocaleTimeString('es-AR'),last=this.history[0];
+  const time=new Date().toLocaleTimeString('es-AR',{hourCycle:'h23'}),last=this.history[0];
   if(last?.text===text&&last.level===level){last.time=time;last.count=(last.count||1)+1;}else this.history.unshift({level,text,time});
   this.history.length=Math.min(this.history.length,200);
   dock.pane('log').innerHTML=this.history.map(e=>`<div class="dock-row ${e.level}"><i></i><time>${e.time}</time><span>${esc(e.text)}${e.count>1?' (×'+e.count+')':''}</span></div>`).join('');

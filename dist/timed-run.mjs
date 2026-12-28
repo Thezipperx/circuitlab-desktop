@@ -152,7 +152,7 @@ export class TimedTrace{
  get steps(){return Math.max(1,this.pieces.reduce((n,rows)=>n+rows.reduce((k,r)=>k+(r.event||r.edge?0:1),0),0)-1);}
  /** All of them. With more edges than fit none is kept: a trace that has them only at the beginning would mislead. */
  series(readings){
-  const rows=this.pieces.flat().filter(r=>r.peak||!(r.edge?this.unedged:r.event&&this.unevents)),last=rows.at(-1);rows[rows.length-1]={time:last.time,nodes:last.nodes,readings};return rows;
+  const rows=this.pieces.flat().filter(r=>r.peak||!(r.edge?this.unedged:r.event&&this.unevents)),last=rows.at(-1);if(this.unedged)for(const r of rows)if(r.crowded)r.thin=true;rows[rows.length-1]={time:last.time,nodes:last.nodes,readings};return rows;
  }
 }
 /** A capture with what its cables stood in all of it, and not only in its last stretch. One that carried too much only for a while says when. */

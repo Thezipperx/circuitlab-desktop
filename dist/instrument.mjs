@@ -223,11 +223,12 @@ export class InstrumentView {
   // Until something triggers there is nothing to measure, as there is nothing on the screen.
   if(this.context.blank){host.innerHTML=`<table><thead><tr><th></th><th>RMS</th><th>Pico a pico</th><th>Media</th></tr></thead><tbody>${this.traces.filter(t=>t.available!==false).map(t=>`<tr><th style="color:${t.color}">${t.key==='M'?'ƒ':t.name}</th><td>—</td><td>—</td><td>—</td></tr>`).join('')}</tbody></table>`;return;}
   const real=this.realIndices(),rows=this.traces.filter(t=>t.available!==false).map(t=>{
-   const indices=t.missing?real.filter(i=>!Number.isNaN(t.values[i])):real,times=indices.map(i=>this.times[i]),values=indices.map(i=>t.values[i]),s=statistics(times,values);if(!s)return null;
+   const indices=t.missing?real.filter(i=>!Number.isNaN(t.values[i])):real,times=indices.map(i=>this.times[i]),values=indices.map(i=>t.values[i]),s=statistics(times,values,indices.map(i=>!!this.series[i].thin));if(!s)return null;
    // Next to the swing of the signal, the last digits of the calculation are a zero.
    const say=v=>format(Math.abs(v)<s.peakToPeak*1e-6?0:v,t.unit),mark=marks?.channels.find(c=>c.name===t.name),cells=mark?[['En T1',say(mark.a)],['En T2',say(mark.b)],['Diferencia',say(mark.delta)]]:[];
    if(automatic){
     cells.push(['RMS',format(s.rms,t.unit)],['pp',format(s.peakToPeak,t.unit)],['Media',this.context.chips?say(s.mean):format(s.mean,t.unit)]);
+    if(s.missed)cells.push(['f','acercate para medirla']);
     if(s.frequency){const p=pulseMetrics(times,values);let thd=null;try{thd=harmonicDistortion(times,values);}catch{}cells.push(['f',format(s.frequency,'Hz')]);if(p){cells.push(['Ciclo',(p.duty*100).toFixed(1)+' %']);for(const [name,edge]of [['tr','rise'],['tf','fall']])if(p[edge]!==null)cells.push([name,(p.sampled[edge]?'':'< ')+format(p[edge],'s')]);}if(thd!==null)cells.push(['THD',(thd*100).toFixed(2)+' %']);}
    }
    return {trace:t,cells};

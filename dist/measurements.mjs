@@ -13,7 +13,9 @@ function risings(values,level,min,max){
 }
 // Average over elapsed time, integrating each linear segment and its square.
 // Two samples may share their time: a jump has both of its ends. Normalization preserves measurements whose squares would otherwise underflow.
-export function statistics(times,values){
+// `thin` marks the samples that are the peaks kept of many pulses: what goes up at them does not say how often they came,
+// unless it is a slower signal, with many of them in each cycle.
+export function statistics(times,values,thin=null){
  if(!values.length)return null;
  if(times.length!==values.length||times.length>1&&times.at(-1)===times[0]||times.some((t,i)=>!Number.isFinite(t)||(i&&t<times[i-1]))||values.some(v=>!Number.isFinite(v)))throw Error('Las medidas requieren un registro de tiempo válido.');
  let min=Infinity,max=-Infinity;for(const value of values){min=Math.min(min,value);max=Math.max(max,value);}const scale=Math.max(Math.abs(min),Math.abs(max));
@@ -23,8 +25,9 @@ export function statistics(times,values){
  const mean=area*scale,rms=Math.sqrt(Math.max(0,squareArea))*scale,{all,strong}=risings(normalized,area,scale?min/scale:0,scale?max/scale:0),at=i=>times[i-1]+(times[i]-times[i-1])*(area-normalized[i-1])/(normalized[i]-normalized[i-1]);
  // What dies out soon after the start still has a frequency when it is regular.
  let crossings=strong.map(at);if(crossings.length<2){crossings=all.map(at);const gaps=crossings.slice(1).map((t,i)=>t-crossings[i]);if(gaps.length<2||Math.max(...gaps)>1.5*Math.min(...gaps))crossings=[];}
+ const missed=!!thin&&strong.length>1&&strong.length>thin.reduce((n,t)=>n+(t?1:0),0)/8&&strong.filter(i=>thin[i]||thin[i-1]).length>strong.length/2;if(missed)crossings=[];
  const frequency=crossings.length>=2&&crossings.at(-1)>crossings[0]?(crossings.length-1)/(crossings.at(-1)-crossings[0]):null;
- return {mean,min,max,peakToPeak:max-min,rms,frequency:max-min<=scale*Number.EPSILON*32?null:frequency};
+ return {mean,min,max,peakToPeak:max-min,rms,frequency:max-min<=scale*Number.EPSILON*32?null:frequency,...(missed?{missed}:{})};
 }
 // Edge and duty metrics of a repetitive signal, using 10-90 % crossing times. The duty is the share of the time that the
 // signal spends above half way, over whole periods where there is one. `sampled` says that an edge has samples in

@@ -10,6 +10,7 @@ import {wireFlows} from '../dist/wire-current.mjs';
 import {netView,signalValues} from '../dist/net-ui.mjs';
 import {adviseCircuit} from '../dist/part-advice.mjs';
 import {samplingPlan} from '../dist/sampling.mjs';
+import {statistics} from '../dist/measurements.mjs';
 import {liveRate} from '../dist/live.mjs';
 import {loadExample} from '../dist/examples.mjs';
 import {ampacity,cableModel,cableSections,cableLabel,idealWires,validateCable,withCables} from '../dist/cables.mjs';
@@ -105,6 +106,15 @@ test('en una captura larga queda la envolvente del ruido, aunque los flancos no 
  near(rms(r.series.slice(20)),rms(timed(slow,.01,4000).series.slice(20)),.15);
  // Lo usual de una fuente conmutada y de una radio, en más tiempo del que se sigue en vivo.
  for(const [kind,duration]of [[2,.5],[3,.1]]){const noise={...interferencePresets[kind],kind},r=timed(dividers(noise,load),duration,2000),v=voltages(r.series,duration/2,duration);assert.deepEqual(r.warnings,[]);assert.ok(Math.max(...v)>2.6&&Math.min(...v)<2.4,interferenceKinds[kind]);}
+});
+test('una captura larga no inventa la frecuencia de un ruido cuyos pulsos no entran, y sigue midiendo la de la señal',()=>{
+ const load=[at('capacitor','C1',500,300,90,2e-11,{netPins:{0:'A',1:'GND'}})],noise={...interferencePresets[2],kind:2};
+ const timed=(p,duration,steps)=>{const trace=new TimedTrace(),result=calculateTimed(p,{duration,steps,samples:steps,actions:[],options:{timestep:'adaptive',semiconductors:'physical'}},{onPiece:piece=>trace.add(structuredClone(piece))}),series=trace.series(result.readings).filter(s=>!s.synthetic);return statistics(series.map(s=>s.time),series.map(s=>s.readings.R2.voltage),series.map(s=>!!s.thin));};
+ const all=timed(dividers(noise,load),.02,2000);near(all.frequency,65000,.01);assert.equal(all.missed,undefined);
+ for(const duration of [.07,.3]){const s=timed(dividers(noise,load),duration,2000);assert.equal(s.frequency,null);assert.equal(s.missed,true);assert.ok(s.peakToPeak>1);}
+ // Una señal propia, más grande que el ruido, se mide igual.
+ const p=dividers({...noise,value:noise.value/40},load),i=p.components.findIndex(c=>['dc','battery'].includes(c.type)),{id,x,y,rotation,ref,netPins}=p.components[i];p.components[i]={...at('ac',ref,x,y,rotation,5,{frequency:200}),id,...(netPins?{netPins}:{})};
+ near(timed(p,.3,6000).frequency,200,.02);
 });
 test('una acción que cambia el origen del ruido trae lo usual de ese origen, salvo lo que se fija aparte',()=>{
  const p=dividers({...interferencePresets[1],kind:1}),id=p.components.find(c=>c.type==='emi').id,change=(property,value,at)=>({component:id,property,value,at}),[moved]=movedParts(p,[change('kind',2,.1)]);assert.equal(moved.id,id);
