@@ -3,7 +3,7 @@ import {stripLights} from './led-strip-layout.mjs';
 import {boardSpecs} from './mcu-board.mjs';
 import {busTypes} from './bus-devices.mjs';
 import {lcdPicture} from './character-lcd.mjs';
-import {oledPicture} from './oled-display.mjs';
+import {oledPicture,oledOnArt,oledClose} from './oled-display.mjs';
 import {relayArms} from './symbol-shapes.mjs';
 export function deviceDetails(c,reading){const m=reading?.meta;if(!m||reading?.effect?.failed||!Object.keys(m).length)return [];const values=[];const add=(name,value,unit='')=>values.push([name,typeof value==='number'?format(value,unit):value]);if(Number.isFinite(m.meanPower)){add('Potencia instantánea',m.instantPower,'W');add('Potencia media',m.meanPower,'W');add('Energía',m.energy,'J');}if(Number.isFinite(m.charge))add('Carga',(m.charge*100).toFixed(1)+' %');if(Number.isFinite(m.photocurrent))add('Fotocorriente',m.photocurrent,'A');if(m.state===0||m.state===1)add('Estado Q',String(m.state));if(Number.isFinite(m.sum))add('Suma',String(m.sum));if(Number.isFinite(m.dissipatedPower))add('Pérdidas',m.dissipatedPower,'W');
  if(m.powered===false)add('Estado','Sin alimentación');if(m.referenceValid===false)add('Referencia','VREF inválida · conversión deshabilitada');if(c.type==='relay')add('Contacto',m.closed?'COM → NO':'COM → NC');
@@ -57,8 +57,10 @@ export function deviceDetails(c,reading){const m=reading?.meta;if(!m||reading?.e
  if(m.overrange)add('Entrada','Fuera de rango · limitada');
  return values;
 }
+/** What a screen shows, large, for the readings of the part. */
+export const devicePicture=(c,reading)=>reading?.meta?.oled&&!reading.effect?.failed?oledClose(c,reading.meta):'';
 // Visual feedback follows accepted electrical readings, never changes the solver.
-export function deviceVisual(c,reading){const m=reading?.meta;if(!m||reading?.effect?.failed||c.art)return '';const group=s=>`<g class="device-state" fill="none" stroke="currentColor" stroke-width="2" pointer-events="none">${s}</g>`;
+export function deviceVisual(c,reading){const m=reading?.meta;if(!m||reading?.effect?.failed)return '';if(c.art)return m.oled?oledOnArt(c,m):'';const group=s=>`<g class="device-state" fill="none" stroke="currentColor" stroke-width="2" pointer-events="none">${s}</g>`;
  if(m.screen)return lcdPicture(c,m,reading.time);
  if(m.oled)return oledPicture(c,m);
  if(['rgbstrip','ws2812','ws2811'].includes(c.type))return stripLights(c,reading);

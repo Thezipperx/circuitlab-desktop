@@ -226,3 +226,4 @@ html:root body .scope-window.scope-floating .dock-pane{min-height:0}
 @container bar (max-width:780px){html:root body #copy-btn,html:root body #paste-btn,html:root body #duplicate-btn,html:root body #labels-btn{display:none}}
 @container bar (max-width:560px){html:root body #zoom-in,html:root body #zoom-out,html:root body #grid-btn,html:root body #erc-btn,html:root body #mirror-btn,html:root body #delete-btn{display:none}}
 @container bar (max-width:780px){html:root body .toolbar .tool,html:root body .toolbar-right button,html:root body .toolbar-right summary{min-width:26px;padding-left:3px;padding-right:3px}html:root body .toolbar-right>i,html:root body .tool-group>i{margin:0 2px}html:root body #zoom-fit{min-width:38px}}
+.reading-picture{display:block;width:100%;margin:8px 0;color:var(--ui-border-strong)}

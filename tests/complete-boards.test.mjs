@@ -81,3 +81,14 @@ test('los límites que dice el esquema llegan a cada parte',()=>{
  assert.deepEqual(said('resnet','0R05 3W Kelvin'),{maxPower:3});assert.deepEqual(said('resistor','10k 1/4W'),{maxPower:.25});assert.equal(said('resistor','0R22'),null);
  assert.equal(said('nmos','IRF540','IRF540N').maxCurrent,33);assert.equal(said('diode','1N4001').maxReverse,50);assert.equal(said('npn','RARO'),null);assert.equal(knownPart('npn','TIP3055').ratings.maxPower,90);
 });
+test('a screen that came with the drawing of its KiCad symbol shows its picture there, level, and large in its readings',async()=>{
+ const {deviceVisual,devicePicture}=await import('../dist/device-ui.mjs'),{wakeOled,commandOled,drawOled}=await import('../dist/oled-display.mjs'),{makeComponent}=await import('../dist/catalog.mjs');
+ let oled=wakeOled();for(const byte of [0x8d,0x14,0xaf])oled=commandOled(oled,byte);oled=drawOled(oled,255);
+ const c=makeComponent('oled',0,0,[]),reading={meta:{oled,powered:true}};c.art={shapes:[{d:'M-60 -40 L60 -40 L60 40 L-60 40 Z',f:2},{d:'M-80 20 L-60 20'}],texts:[],pins:[[-80,20]],box:[-80,-40,160,80],tap:1};
+ for(const [rotation,mirror]of [[0,false],[90,false],[180,true]]){
+  Object.assign(c,{rotation,mirror});const svg=deviceVisual(c,reading),scale=+/scale\(([\d.]+)\) translate/.exec(svg)[1];assert.match(svg,/stroke="#f4f8ff"/);
+  // It fits the box as it is seen: 120 by 80, or 80 by 120 when it is turned.
+  assert.ok(166*scale<=(rotation%180?80:120)&&86*scale<=(rotation%180?120:80));assert.match(svg,new RegExp(`rotate\\(${rotation?-rotation:'-?0'}\\)`));assert.equal(svg.includes('scale(-1 1)'),mirror);
+ }
+ assert.match(devicePicture(c,reading),/^<svg class="reading-picture"[^]*stroke="#f4f8ff"/);assert.equal(devicePicture(makeComponent('resistor',0,0,[]),{meta:{}}),'');
+});
