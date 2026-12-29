@@ -25,8 +25,8 @@ self.onmessage=({data})=>{try{
  if(data.kind==='timed'){answerTimed(data,(message,lists)=>self.postMessage(message,lists||[]),onProgress);return;}
  if(data.kind==='advice'){self.postMessage({id:data.id,advice:adviseCircuit(data.project,simulate(data.project,{...data.options,onProgress}))});return;}
  const started=performance.now(),project=steady(data.project),run=options=>simulate(project,{...options,kept:true,packed:!!data.packed,...(data.progress?{onProgress}:{})});
- let result;try{result=run(data.options);}catch(error){
-  // A live picture does not stop for a step that was too long: the same stretch again, with shorter ones.
+ let result;try{result=run({...data.options,...(data.options.displaySpan?{lastResort:false}:{})});}catch(error){
+  // A live picture does not stop for a step that was too long: the same stretch again, with shorter ones, before settling for less.
   if(!data.options.displaySpan||!/no converge/.test(error.message))throw error;
   result=run({...data.options,steps:Math.min(64000,data.options.steps*8)});
  }

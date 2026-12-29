@@ -20,7 +20,7 @@ import {crossingMargins,changedOutput,delayedTypes,hastyTypes,triggered} from '.
 import {busTypes,nextBusEvent} from './bus-devices.mjs';
 import {panelEventTypes,nextPanelEvent} from './panel-devices.mjs';
 import {withCables,cableEffects} from './cables.mjs';
-import {Recorder,rowsOf,EVENT,EDGE,SYNTHETIC,PEAK} from './packed-series.mjs';
+import {Recorder,rowsOf,EVENT,EDGE,SYNTHETIC,PEAK,CROWDED,THIN} from './packed-series.mjs';
 import {withFidelity,ACCURACY} from './fidelity.mjs';
 import {disturbance,disturbanceEdge,disturbanceStep,followed,reachOf} from './interference.mjs';
 const referenceTypes=['dc','battery','ac','pulse','clock','logic','funcgen'];
@@ -194,7 +194,7 @@ export function cableReport(project,rows,readings,graph){
  return {wireEffects,overloads,warnings:overloads.map(o=>overloadText(project,o))};
 }
 export const overloadText=(project,{id,rms,limit},when='')=>`Cable ${project.wires.findIndex(w=>w.id===id)+1}${when}: ${format(Number(rms.toPrecision(3)),'A')} eficaces superan los ${format(Number(limit.toPrecision(2)),'A')} que admite su sección.`;
-export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=null,faults=true,automaticReference=true,captureEvents=false,compactCapture=false,resolutionWarning=null,integration='gear2',semiconductors='ideal',initialConditions='zero',temperature=27,initialGuess=null,linearize=false,own=[],timestep='fixed',accuracy='normal',heating=false,typical=false,cables:wiring='drawn',packed=false,kept=false,onProgress=null,long=false,jumped=false,pieceSteps=0,onPiece=null}={}){
+export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=null,faults=true,automaticReference=true,captureEvents=false,compactCapture=false,resolutionWarning=null,integration='gear2',semiconductors='ideal',initialConditions='zero',temperature=27,initialGuess=null,linearize=false,own=[],timestep='fixed',accuracy='normal',heating=false,typical=false,cables:wiring='drawn',packed=false,kept=false,onProgress=null,long=false,jumped=false,pieceSteps=0,onPiece=null,lastResort=true}={}){
  project=withFidelity(project,{typical,cables:wiring},kept);if(!Object.hasOwn(ACCURACY,accuracy))throw Error('Precisión desconocida');const finer=ACCURACY[accuracy];
  if(!['fixed','adaptive'].includes(timestep))throw Error('Paso temporal desconocido');if(!Number.isFinite(temperature)||temperature<-55||temperature>175)throw Error('Usá una temperatura entre −55 y 175 °C.');if(!['gear2','trapezoidal','euler'].includes(integration))throw Error('Método de integración desconocido');if(!['ideal','physical'].includes(semiconductors))throw Error('Nivel de semiconductores desconocido');if(!['zero','op'].includes(initialConditions))throw Error('Condición inicial desconocida');if(!['dc','transient'].includes(mode))throw Error('Análisis desconocido');if(!Number.isFinite(duration)||duration<=0||duration>(long?LONGEST:10))throw Error(`La duración debe estar entre 0 y ${long?LONGEST:10} segundos.`);if(!Number.isInteger(steps)||steps<2||steps>maximumCaptureSteps)throw Error('Usá entre 2 y 64 000 muestras de captura.');
  const setup=setupOf(project,automaticReference,kept),{whole,top,expand,active,size,limits,stateKey,wires,moments}=setup,N=top.nodes.length;
@@ -292,7 +292,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
   landing=null;return Math.min(end+edge,from+crossingWidth);
  };
  // Newton's method from the approximation `x`. `restless` is the node that moved the most in a run that failed.
- let x=flat.room(),stride=Infinity,runaway=null,gshunt=0,gmin=0,strayWorks=false,strayRun=0,restless=-1;
+ const RESCUED=200;let lateRun=0,closing=false,lastChance=0,x=flat.room(),stride=Infinity,runaway=null,gshunt=0,gmin=0,strayWorks=false,strayRun=0,restless=-1;
  let spare=new Float64Array(parts.length).fill(NaN),other=spare.slice();
  const iterate=()=>{
   const attempts=stride<Infinity?Math.max(maxIterations,400):maxIterations;let older=null,trial=null,tries=0,quiet=false;flat.shunt=gshunt+gmin;
@@ -308,7 +308,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
    // A solution found with trial voltages still has to repeat itself with its own.
    if(trial!==null)limited=true;trial=null;tries=0;
    let damping=dampedParts.length?iterationDamping(dampedParts,x,next):1;
-   if(stride<Infinity){let longest=0;for(let i=0;i<N;i++){const d=Math.abs(next[i]-x[i]);if(d>longest)longest=d;}if(longest>stride)damping=Math.min(damping,stride/longest);}
+   if(stride<Infinity){if(closing&&iter>100)stride*=.95;let longest=0;for(let i=0;i<N;i++){const d=Math.abs(next[i]-x[i]);if(d>longest)longest=d;}if(longest>stride)damping=Math.min(damping,stride/longest);}
    // Two pieces of a law can send the solution to each other for ever. Halving the jump lands
    // between them, and after a few halvings on the piece that holds the answer.
    else if(iter>=14&&older){let jump=0,back=0;for(let i=0;i<N;i++){const d=Math.abs(next[i]-x[i]),e=Math.abs(next[i]-older[i]);if(d>jump)jump=d;if(e>back)back=e;}if(jump>1e-7&&back<.2*jump||jump>1e-3&&iter>=40)damping=Math.min(damping,.5);}
@@ -334,6 +334,9 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  // Circuits with strong feedback can bounce between two states for ever. The last recovery walks
  // there in short steps instead.
  const walk=()=>{for(const step of [2,.25]){restart();stride=step;try{if(newton())return true;}finally{stride=Infinity;}}return false;};
+ // A chip that asks for more than its supply can give settles in the last millivolts, where its current fades: between with and
+ // without it, every stride of the walk goes past that. Strides that get shorter and shorter end up there.
+ const close=()=>{restart();closing=true;stride=1;try{return newton();}finally{closing=false;stride=Infinity;}};
  const stepping=()=>{for(let g=1e-2;g>=1e-13;g/=10){gmin=g;const ok=newton();if(!ok)break;}gmin=0;if(newton())return true;if(walk())return true;if(!flat.dc)return false;restart();for(let k=1;k<=20;k++){flat.scale=k/20;const from=x.slice();if(newton())continue;x=from;stride=.25;const ok=newton();stride=Infinity;if(!ok){flat.scale=1;return false;}}flat.scale=1;return true;};
  // The operating point of a circuit with several loops may need a finer way than one of a tenth at a time: each part of it
  // that fails goes back to the last solution and is walked in shorter steps. Only for what nothing above has solved.
@@ -356,11 +359,17 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  // step goes past a threshold it leaves everything as it was and returns the instant where it has to end.
  const run=(time,dc,physicalDt=outputDt)=>{
   dt=physicalDt;if(!dc&&noises.length)expose(time);const restarted=restartIntegration;if(!dc&&sourceEdge(lastSourceTime,time))restartIntegration=true;
+  // Near the threshold of a supply that is dying, a chip that lets go lifts it and one that takes current sinks it: neither of
+  // the two is a solution. A real one goes on and off; here it does so from one step to the next, only where nothing else works.
+  if(flat.late&&(dc||--lateRun<0))flat.decideLate(false);
   flat.begin(time,dc,dt,restartIntegration);x=flat.room();x.set(previous);runaway=null;flat.sample=null;flat.hold=!dc&&hasSampled;
   for(let phase=flat.hold?0:1;phase<2;phase++){
    let converged=guess();if(!converged){restart();let lost=null;try{converged=stepping();}catch(error){if(!dc||!(error instanceof SingularMatrixError))throw error;lost=error;}finally{gmin=0;flat.scale=1;}
     if(!converged&&dc)try{converged=descend();}finally{gmin=0;}if(!converged&&lost)throw lost;}
    if(!converged)converged=held();
+   // A shorter step comes first: only the shortest one, or one that cannot be shortened, gets here. The steps that follow it do too for a while.
+   const last=lastResort&&(dc||lastChance);if(!converged&&last)converged=close();
+   if(!converged&&last&&!dc&&!flat.late){flat.decideLate(true);lateRun=30;restart();converged=guess();if(!converged){restart();try{converged=stepping();}finally{gmin=0;flat.scale=1;}}if(!converged)converged=held()||close();}
    if(!converged){if(runaway)throw runaway;const near=restless<0?[]:cs.filter(c=>top.cp[c.id].includes(restless)),out=Error('El circuito no converge. Revisá realimentaciones y modelos no lineales; reducí el paso temporal.'+(near.length?' Ocurrió '+(dc?'':'en t = '+format(time,'s')+', ')+'cerca de '+near.slice(0,4).map(c=>c.ref).join(', ')+'.':''));out.components=near.map(c=>c.id);throw out;}
    if(flat.hold)flat.freeze(x);
   }
@@ -392,10 +401,12 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  // In a long capture they do not all fit, and the samples may fall always between them, or always at the same
  // point of a carrier. Like a scope that detects peaks, the highest and the lowest of each stretch are kept.
  const swift=captureEvents&&noises.some(c=>!struck.includes(c)&&disturbanceStep(c,pursued)<outputDt/2),felt=[...new Set(entry.nodes.map(n=>n.node))],level=()=>{let sum=0;for(const n of felt)sum+=previous[n];return sum;};
- const stretch=Math.max(1,Math.ceil(steps/2000));let peaks=null,struckAt=[],outdone=[],calm=null,before=0;
- const newStretch=()=>{peaks={hit:[1,-1].map(side=>({side,best:0,at:[]})),wave:[1,-1].map(side=>({side,best:-Infinity,at:[]}))};struckAt=[];outdone=[];};
+ const stretch=Math.max(1,Math.ceil(steps/2000));let peaks=null,struckAt=[],outdone=[],calm=null,before=0,jumps=0;
+ const newStretch=()=>{peaks={hit:[1,-1].map(side=>({side,best:0,at:[]})),wave:[1,-1].map(side=>({side,best:-Infinity,at:[]}))};struckAt=[];outdone=[];jumps=0;};
  const peakTimes=()=>new Set([...peaks.hit,...peaks.wave].flatMap(p=>p.at));
- const markPeaks=()=>{const at=peakTimes();if(!at.size)return;if(recorder)recorder.mark(stretchFrom,at,PEAK);else for(let r=series.length-1;r>=0&&series[r].time>stretchFrom;r--)if(series[r].event&&at.has(series[r].time))series[r].peak=true;};
+ // Of more than two jumps, or of more than a cycle, those two peaks do not say how many there were: who measures a frequency has to know.
+ const cyclesLost=swift&&noises.some(c=>!struck.includes(c)&&c.frequency*stretch*outputDt>1);
+ const markPeaks=()=>{const at=peakTimes(),crowded=jumps>2,thin=cyclesLost||crowded&&edges>edgeLimit;if(!at.size)return;if(recorder)recorder.mark(stretchFrom,at,PEAK|(crowded?CROWDED:0)|(thin?THIN:0));else for(let r=series.length-1;r>=0&&series[r].time>stretchFrom;r--)if(series[r].event&&at.has(series[r].time))Object.assign(series[r],{peak:true},crowded&&{crowded},thin&&{thin});};
  let stretchFrom=startTime;if(noises.length)newStretch();
  const endStretch=()=>{
   markPeaks();const at=peakTimes(),gone=new Set([...outdone,...(edges>edgeLimit?struckAt:[])].filter(t=>!at.has(t)));
@@ -406,7 +417,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
   const now=level();let kept=false,jumping=false;
   if(struck.length){
    const edge=struck.reduce((best,c)=>Math.min(best,disturbanceEdge(c,from,pursued)),Infinity),within=to-from<2e-6&&edge-from<2e-6;jumping=within;
-   if(!within)calm=null;else calm??={level:before,at:from};
+   if(!within)calm=null;else if(!calm){calm={level:before,at:from};jumps++;}
    if(captureEvents&&!last&&(within||edge-to<Math.max(1e-9,outputDt*2e-6))){
     // The row before a jump makes its front steep: it does not count among those that have to fit.
     if(within&&edges<=edgeLimit)keepEdge(last);if(!within||edges>edgeLimit)record(EVENT|EDGE);struckAt.push(to);kept=true;
@@ -435,7 +446,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
   if(!captureEvents||edges>edgeLimit||last)return;
   if(++edges<=edgeLimit){record(EVENT|EDGE);return;}
   if(noises.length)markPeaks();if(recorder){recorder.drop(EDGE,PEAK);return;}
-  let kept=0;for(const old of series)if(!old.edge||old.peak)series[kept++]=old;series.length=kept;
+  let kept=0;for(const old of series)if(!old.edge||old.peak){if(old.crowded)old.thin=true;series[kept++]=old;}series.length=kept;
  };
  // A bus or a sketch sets the pace of its own edges, not that of a timer or a filter beside it:
  // the local error of the capacitors and inductors shortens the steps here too.
@@ -467,9 +478,9 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
    charges.error=0;const taken=next-protocolTime;try{const end=run(next,false,taken);if(end!==null){cut=end;continue;}cut=Infinity;}catch(error){
     // A failed step changes nothing yet, so retry it shorter, as between plain samples.
     cut=Infinity;
-    if(taken<span/4096||taken<1e-12||/singular/i.test(error.message))throw error;shorter=taken/4;continue;
+    if(/singular/i.test(error.message))throw error;if(taken<span/4096||taken<1e-12){if(!lastResort||lastChance)throw error;lastChance=RESCUED;shorter=taken;continue;}shorter=taken/4;continue;
    }
-   flat.warm(taken);protocolTime=next;shorter=shorter*2<span?shorter*2:Infinity;
+   if(lastChance)lastChance--;flat.warm(taken);protocolTime=next;shorter=shorter*2<span?shorter*2:Infinity;
    if(paced){if(charges.error>1)pace=Math.max(span/finest,Math.min(pace,taken)/2);else if(charges.error<.15&&taken>pace*.99)pace=Math.min(span,pace*2);}if(locating){if(crossed)pace=Math.min(pace,span/8);settleEdge(next,next>=target,reset);}if(noises.length&&strike(next-taken,next,next>=target)&&paced)pace=Math.min(pace,Math.max(2e-6,span/4096));
    if(next>=mcuSettlement-tolerance)mcuSettlement=Infinity;if(Math.abs(next-mcuEvent)<=tolerance||Math.abs(next-busEvent)<=tolerance||next===struckEdge)mcuSettlement=next+1e-9;if(next<target&&next>=event-1e-9-tolerance)captureEvent();
   }
@@ -493,7 +504,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  let subdivisions=jumped&&adaptive?cautious:resume&&initialState.subdivisions?initialState.subdivisions:adaptive||mode==='transient'&&cs.some(c=>switchingTypes.has(c.type))?16:1,lastAdvance=startTime,substeps=0;const substepBudget=finer<1?1000000:250000;
  const sloping=(time,span)=>{let step=Infinity;for(const c of lines)step=Math.min(step,slopeStep(c,time+span*1e-6));return step;};
  const advance=target=>{
-  if(!adaptive&&!switchers.length&&!noises.length){run(target,false);flat.warm(outputDt);return;}
+  if(!adaptive&&!switchers.length&&!noises.length){lastChance=1;run(target,false);flat.warm(outputDt);return;}
   let time=lastAdvance,cut=Infinity;if(long)substeps=0;const span=target-time,tiny=span*1e-9;if(locating)newSpan(time,target);
   while(target-time>tiny){
    let next=Math.min(target,time+Math.min(span/subdivisions,longestStep,sloping(time,span)));const guard=Math.min(span*1e-6,longestStep*1e-4),edge=nextEdge(time,next,guard),edgeHit=edge<Infinity;if(edgeHit)next=edge;else if(target-next<=tiny)next=target;
@@ -502,8 +513,8 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
    const hit=edgeHit&&!short,reset=hit&&ramp;charges.error=0;try{const end=run(next,false,next-time);if(end!==null){cut=end;continue;}cut=Infinity;}catch(error){
     cut=Infinity;
     // A failed step changes nothing yet, so retry it shorter, like SPICE.
-    if(subdivisions>=4096||/singular/i.test(error.message))throw error;subdivisions*=4;continue;
-   }substeps++;
+    if(/singular/i.test(error.message))throw error;if(subdivisions>=4096){if(!lastResort||lastChance)throw error;lastChance=RESCUED;continue;}subdivisions*=4;continue;
+   }if(lastChance)lastChance--;substeps++;
    const refine=charges.error>1&&subdivisions<finest&&substeps<substepBudget&&!hit;
    if(refine&&undo){charges.restore(undo.charges);wear.restore(undo.wear);flat.accept(undo.previous);flat.watchFailures();restartIntegration=undo.restart;lastSourceTime=undo.source;subdivisions*=2;continue;}
    if(refine)subdivisions*=2;else if(charges.error<.15&&subdivisions>1&&next-time>.99*span/subdivisions)subdivisions/=2;

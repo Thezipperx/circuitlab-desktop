@@ -53,7 +53,7 @@ export function buildCoupled(component,context){
   const [,,to,way]=channels[0];d.voltage={p:to,n:sides[way?0:1][1]};d.currentPin=to;d.meta={powered:live.every(Boolean),outputs:levels};return d.describe(2);
  }
  case 'logicopto':{
-  const [anode,cathode,vcc,en,out,ground]=[0,1,2,3,4,5],i=d.diode(anode,cathode,c.forwardVoltage,15),drive=dc?i:prior.input??i,lit=drive>=c.value*(prior.lit?c.hysteresis:1),powered=d.diff(vcc,ground)>2;
+  const [anode,cathode,vcc,en,out,ground]=[0,1,2,3,4,5],i=d.diode(anode,cathode,c.forwardVoltage,15),drive=dc?i:prior.input??i,lit=drive>=c.value*(prior.lit?c.hysteresis:1),powered=d.over(vcc,ground,2);
   d.input(vcc,ground);d.resistor(en,vcc,2e5);d.input(ground,-1,1e12);
   const on=lit&&powered&&d.diff(en,ground)>.8;
   if(!powered)d.input(out,ground);

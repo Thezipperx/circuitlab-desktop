@@ -21,7 +21,8 @@ export const NOTHING=Object.freeze({});
 const ACROSS=Object.freeze({p:0,n:1}),out=new Float64Array(3);
 // What a comparison looks at: the present voltages, those frozen for the clocked parts or those of the last
 // accepted step; whether it asks for less instead of more; and whether its limit is a share of a supply.
-const FROZEN=1,ACCEPTED=2,LESS=4,SHARE=8,POSITIVE=16;
+// One that is the law of a branch, as that of a diode, always looks at the present ones.
+const FROZEN=1,ACCEPTED=2,LESS=4,SHARE=8,POSITIVE=16,LAWFUL=32;
 
 /** What a model is asked with. It belongs to one part and is used again and again. It notes what the model
  * looked at besides its terminals and its state: the clock, the phase of the step, the frozen voltages or
@@ -30,7 +31,7 @@ export class Moment{
  constructor(nodes){
   const list=()=>new Array(nodes.length).fill(0);
   this.v=list();this.frozen=list();this.sample=null;this.accepted=null;this.prior=NOTHING;this.dc=true;this.physical=false;this.temperature=27;this.protocolEvents=false;this.followsEdges=false;this.attached=null;this.poweredCircuit=false;
-  this.clock=this.span=0;this.held=false;this.floor=false;this.brief=false;
+  this.clock=this.span=0;this.held=false;this.late=false;this.floor=false;this.brief=false;
   this.timed=this.phased=this.sampled=this.looked=false;
   this.good=false;this.state=undefined;this.revision=0; // of the accepted voltages
   this.turn=this.cold=this.checked=-1; // of the present, the frozen and the accepted ones, the last time that the answer was good
@@ -38,7 +39,7 @@ export class Moment{
  }
  /** For a part of a new calculation. */
  start(part,temperature,followsEdges,ground){
-  this.physical=part.physical;this.temperature=temperature;this.protocolEvents=part.events;this.followsEdges=followsEdges;this.attached=part.attached;this.good=false;
+  this.physical=part.physical;this.temperature=temperature;this.protocolEvents=part.events;this.followsEdges=followsEdges;this.attached=part.attached;this.good=this.late=false;
   this.device.ground=ground;this.device.placedWires=this.device.placedLinks=0;this.device.answers.length=0;
  }
  get time(){this.timed=true;return this.clock;}
@@ -76,11 +77,11 @@ export class Device{
   this.wireSlots=new Int32Array(96);this.linkSlots=new Int32Array(32);this.placedWires=this.placedLinks=0;
   this.laws=null;this.junctions=0;
   this.context=null;this.c=null;this.v=this.frozen=this.past=null;this.prior=NOTHING;this.dc=true;this.physical=false;this.temperature=27;
-  this.left=null;this.told=null;this.show=null;this.notes=null;this.voltage=ACROSS;this.currentPin=0;this.steady=0;this.partial=false;this.still=null;
+  this.left=null;this.told=null;this.show=null;this.notes=null;this.voltage=ACROSS;this.currentPin=0;this.steady=0;this.partial=false;this.still=null;this.late=false;
  }
  open(c,context){
   this.serial++;
-  const own=context instanceof Moment;this.context=context;this.c=c;this.v=context.v;this.frozen=(own?context.sample:context.sampleV)||null;this.past=(own?context.accepted:context.acceptedV)||null;this.prior=context.prior||NOTHING;this.dc=context.dc;this.physical=context.physical===true;this.temperature=context.temperature??27;
+  const own=context instanceof Moment;this.context=context;this.c=c;this.v=context.v;this.frozen=(own?context.sample:context.sampleV)||null;this.past=(own?context.accepted:context.acceptedV)||null;this.prior=context.prior||NOTHING;this.dc=context.dc;this.late=own&&context.late&&this.past!==null;this.physical=context.physical===true;this.temperature=context.temperature??27;
   this.wires=this.feeds=this.links=this.guards=this.decisions=this.junctions=0;this.left=null;this.told=null;this.show=null;this.notes=null;this.voltage=ACROSS;this.currentPin=0;this.steady=0;this.partial=false;this.unchanged=false;this.still=null;return this;
  }
  /** Whether it puts the same in the equations, and in the same order, as another answer of the same part. */
@@ -113,7 +114,7 @@ export class Device{
  // Supply current of a chip. In the last ten millivolts it fades with the voltage: a constant current that
  // switches on at zero leaves no steady solution for a rail that is starting, or without ground.
  // One that is off, or upside down, takes nothing but a leak.
- consume(p,n,current,powered=true){if(!(current>0))return 0;if(!powered||this.under(p,n,0))return this.resistor(p,n,1e9);return this.under(p,n,.01)?this.resistor(p,n,.01/current):this.current(p,n,current);}
+ consume(p,n,current,powered=true){if(!(current>0))return 0;if(!powered||this.compare(LESS|LAWFUL,p,n,-1,0))return this.resistor(p,n,1e9);return this.compare(LESS|LAWFUL,p,n,-1,.01)?this.resistor(p,n,.01/current):this.current(p,n,current);}
  /** An output that only takes current, down to a voltage of its own: with less than that across it, it lets go. `on` is whether it is asked to. */
  sink(p,n,resistance,level,on=true){
   const state=this.follow(last=>!on?0:last>0&&this.diff(p,n)<level*(1-1e-9)?2:1);return state===1?this.branch(p,n,1/resistance,level):this.branch(p,n,1e-9);
@@ -136,7 +137,7 @@ export class Device{
  // With a transit time the diode keeps its charge under `key` from one step to the next.
  diode(p,n,threshold=.7,resistance=.5,transit=0,key='charge'){
   const value=this.diff(p,n);
-  if(!this.physical){const on=this.over(p,n,threshold);return this.branch(p,n,on?1/resistance:1e-10,on?threshold:0);}
+  if(!this.physical){const on=this.compare(LAWFUL,p,n,-1,threshold);return this.branch(p,n,on?1/resistance:1e-10,on?threshold:0);}
   const at=this.law(threshold,resistance);
   if(transit>0&&!this.dc){const {dt}=this;setCharge(this.laws,at,transit,1/dt,-(this.prior[key]||0)/dt);chargedInto(out,this.laws,at,value);this.next[key]=out[2];}
   else{diodeInto(out,this.laws,at,value);if(transit>0)this.next[key]=out[0];}
@@ -152,7 +153,9 @@ export class Device{
  input(pin,ground=-1,resistance=1e9){return this.resistor(pin,ground,resistance);}
  output(pin,ground,value,supply=null,resistance=50){const i=this.branch(pin,ground,1/resistance,value);if(supply!==null)this.current(supply,ground,Math.max(0,-i));return i;}
  // A comparison between the voltage from `a` to `b` and a limit, which may be a share of that from `supply` to `b`.
+ // In a step without a solution where every part agrees with the present voltages, they all decide on those of the last one.
  compare(kind,a,b,supply,limit){
+  if(this.late&&!(kind&LAWFUL)&&!(kind&FROZEN&&this.frozen!==null))kind=kind&~FROZEN|ACCEPTED;
   const v=(kind&FROZEN?this.frozen:kind&ACCEPTED?this.past:null)||this.v,low=b<0?0:v[b]||0,left=(a<0?0:v[a]||0)-low;let right=limit;
   if(kind&SHARE){let rail=(supply<0?0:v[supply]||0)-low;if(kind&POSITIVE&&!(rail>0))rail=0;right=rail*limit;}
   const yes=kind&LESS?left<right:left>right,k=this.guards++,q=5*k;if(k===this.guardValues.length){this.guardPins=longer(this.guardPins);this.guardValues=longer(this.guardValues);}

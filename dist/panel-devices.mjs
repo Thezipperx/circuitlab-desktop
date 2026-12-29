@@ -86,7 +86,7 @@ export function buildPanel(component,context){
    else if(side===1){regulating=true;current=-(d.branch(out,back,g,past+gain*c.value)+d.coupled(out,back,fb,back,g*gain));}
   }
   const taken=dc?Math.max(0,current*d.diff(out,back))/c.efficiency:prior.power||0;
-  if(on&&taken)d.current(input,ground,taken/Math.max(dc?supply:before,c.minimumInput*.5));
+  if(on&&taken)d.consume(input,ground,taken/Math.max(dc?supply:before,c.minimumInput*.5));
   const power=on?Math.max(0,current*d.diff(out,back))/c.efficiency:0,smooth=dc?power:(prior.power||0)+(power-(prior.power||0))*-Math.expm1(-dt/2e-5);
   d.voltage={p:out,n:back};d.currentPin=out;d.next={on,drive,charge,power:smooth};
   d.meta={powered:on,active:current>0,regulating,limiting:current>=c.maxCurrent*(1-1e-9),outputVoltage:d.diff(out,back),outputCurrent:current,inputPower:taken,feedback:d.diff(fb,back),dissipatedPower:Math.max(0,taken*(1-c.efficiency))};return d.describe(0);
