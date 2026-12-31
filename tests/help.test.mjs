@@ -37,6 +37,11 @@ test('the search needs every word, forgets accents, and opens where the words ar
  for(const e of helpIndex())if(e.section!==null)assert.ok(topicHtml(e.topic).includes(`data-section="${e.section}"`),e.topic+' '+e.section);
  assert.equal(excerpt('Dos de tiempo y dos de nivel','nivel'),'Dos de tiempo y dos de <mark>nivel</mark>');assert.equal(excerpt('a <b> c','b'),'a &lt;<mark>b</mark>&gt; c');
 });
+test('a title says what is under it, without an article in front, and the words of every day still lead there',()=>{
+ const titles=[...groups.map(([name])=>name),...guides.flatMap(g=>[g.title,...g.steps.map(x=>x.title)])];for(const t of Object.values(topics)){titles.push(t.title);for(const [kind,value]of t.body)if(kind==='h')titles.push(value);else if(kind==='list'||kind==='faq')titles.push(...value.map(([name])=>name));}
+ for(const t of titles)assert.doesNotMatch(t,/^(?:El|La|Los|Las|Un|Una|Unos|Unas) /,t);assert.equal(new Set(topicList.map(id=>topics[id].title)).size,topicList.length);
+ for(const [words,topic]of [['ventana','window'],['no anda','trouble'],['se quemó','trouble'],['perdí un circuito','trouble'],['muy lento','trouble'],['parpadea','trouble'],['armar un circuito','build'],['cables reales','wires'],['simular','run'],['pcb','kicad'],['leer protocolo','protocol'],['asistente','assistants']])assert.equal(searchHelp(words)[0]?.topic,topic,words);
+});
 test('what the guides point at is in the window',()=>{
  const code=read('index.html')+fs.readdirSync(new URL('../dist',import.meta.url)).filter(f=>f.endsWith('.mjs')&&!f.startsWith('guide')).map(read).join('\n');
  for(const g of guides){assert.ok(g.title&&g.about&&g.minutes>0&&g.steps.length>3,g.id);assert.ok(!g.steps.at(-1).when,'el último paso de '+g.id+' solo se lee');

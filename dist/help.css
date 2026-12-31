@@ -12,7 +12,7 @@ html:root body .help-search input:not(#\0){flex:1;min-width:0;height:100%;paddin
 .help nav{flex:1;min-height:0;padding:4px 8px 14px;overflow:hidden auto;scrollbar-width:thin}
 .help nav h3{margin:14px 8px 4px;font:600 11px/16px var(--font);letter-spacing:.02em;color:var(--ui-muted)}
 .help nav>div:first-child h3{margin-top:8px}
-html:root body .help nav>div>button{display:block;width:100%;min-height:28px;padding:10px 8px;border:0;border-radius:6px;background:none;color:var(--ui-ink);font:400 12.5px/16px var(--font);text-align:left;text-box:trim-both cap alphabetic}
+html:root body .help nav>div>button{display:block;width:100%;min-height:28px;padding:10px 8px;border:0;border-radius:6px;background:none;color:var(--ui-ink);font:400 12.5px/16px var(--font);text-align:left;text-box:trim-both cap alphabetic;scroll-margin:34px 0 12px}
 html:root body .help nav>div>button:hover{background:var(--ui-field)}
 html:root body .help nav>div>button[aria-current]{background:var(--ui-accent-soft);color:var(--ui-accent);font-weight:600}
 .help-results{display:grid;gap:2px}
