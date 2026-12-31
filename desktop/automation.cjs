@@ -82,7 +82,7 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
       return { png: image.toPNG().toString('base64'), ...image.getSize() };
     } finally { clearTimeout(late); }
   };
-  const AREAS = { ventana: null, esquema: 'esquema', osciloscopio: 'osciloscopio', analisis: 'analisis', componentes: 'componentes', mediciones: 'mediciones', problemas: 'problemas' };
+  const AREAS = { ventana: null, esquema: 'esquema', osciloscopio: 'osciloscopio', analisis: 'analisis', componentes: 'componentes', mediciones: 'mediciones', problemas: 'problemas', protocolo: 'protocolo' };
   // Commands that also touch files, so they live here and not in the page.
   const host = {
     'file.open': {

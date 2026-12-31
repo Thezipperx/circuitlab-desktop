@@ -3,6 +3,7 @@ import {settingValue} from './setting-inputs.mjs';
 import {format,parseValue,byType} from './catalog.mjs';
 import {scopeTraces,scopeChannels,channelNames,traceRanges,selectedTrace,digitalTrace} from './scope.mjs';
 import {channelRange,niceDivision,DIVISIONS} from './sampling.mjs';
+import {decode,frameTexts,normalizeDecoder} from './protocols.mjs';
 import {cursorReadings,interpolate,statistics,spectrum,pulseMetrics,harmonicDistortion} from './measurements.mjs';
 const $=id=>document.getElementById(id), clamp=v=>Math.max(0,Math.min(1,v)),tidy=(v,span)=>Math.abs(v)<span*1e-9?0:v;
 const text=(x,y,s,color='#c0c3ca',anchor='start',size=10)=>`<text x="${x}" y="${y}" fill="${color}" font-size="${size}" text-anchor="${anchor}">${s}</text>`;
@@ -18,7 +19,9 @@ export const timeSteps=decades(-9,0).filter(v=>v<=1),scaleSteps=decades(-6,3).fi
 export function nextStep(steps,current,direction){return direction<0?steps.findLast(v=>v<current*(1-1e-9)):steps.find(v=>v>current*(1+1e-9));}
 /** A window of time over a record: whole inside of it, or from its start if it is longer. */
 export function windowWithin(start,duration,from,to){return duration>=to-from?from:Math.max(from,Math.min(to-duration,start));}
-const GRAB=8;
+/** The room that a mark has until the next thing of its lane. */
+const beside=(frames,i)=>{const f=frames[i],other=frames[f.kind==='stop'?i-1:i+1];return other?Math.abs((f.kind==='stop'?other.end:other.start)-f.start)+(other.end-other.start):0;};
+const GRAB=8,LANE=18,escaped=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const setField=(id,value)=>{const el=$(id);el.value=String(value);if(el.dataset?.confirmedValue!==undefined)el.dataset.confirmedValue=el.value;};
 const edges=['rising','falling'];
 /** A level with the digits that it needs to stay where it was put: a wave of millivolts over some volts asks for more. */
@@ -199,6 +202,33 @@ export class InstrumentView {
   const {means}=math?this.whole(series):this.probes(series),slow=follows&&span<kept.span*.9,part=slow?Math.min(1,(to-kept.to)/kept.span):1,levels=slow?Object.fromEntries(Object.entries(means).map(([k,v])=>[k,kept.levels[k]===undefined?v:kept.levels[k]+(v-kept.levels[k])*part])):means;
   this[slot]={series,key,to,span:slow?kept.span:span,levels};return levels;
  }
+ /** What the bus on the channels says in all that is captured, or null if none is being read. Where the capture left out pulses, the
+  * stretch that is being looked at, which has them all, is the one that is read. */
+ decoded(){
+  const {project,result,record}=this.context||{},settings=normalizeDecoder(project?.simulation?.decoder);if(!settings||!result||result.mode==='dc'||this.context.blank)return null;
+  const partial=!!(result.protocol?.captureLimited||result.whole&&result.unedged),series=partial&&this.view?this.series:(record||result).series,key=JSON.stringify(settings)+this.signalsKey(),kept=this.read?.series===series&&this.read.key===key?this.read:null;if(kept)return kept.data;
+  const rows=series.filter(s=>!s.synthetic),{traces}=series.length?scopeTraces(series,scopeChannels($),'none',{project,result}):{traces:[]},real=series.flatMap((s,i)=>s.synthetic?[]:[i]);
+  const data=decode(settings,rows.map(s=>s.time),Object.fromEntries(traces.filter(t=>t.available!==false).map(t=>[t.name,real.map(i=>t.values[i])])));
+  if(partial)data.notes.push(this.view?'La captura no guardó todos los pulsos: se lee solo el tramo que estás viendo.':'La captura no guardó todos los pulsos y puede faltar algo: acercate, o acortá la duración.');
+  data.format=settings.format;this.read={series,key,data};return data;
+ }
+ /** The bytes over the waves, one lane for each line. A byte that is too narrow for its value is only a mark. */
+ lanes(data,{start,duration,left,width}){
+  const at=t=>left+(t-start)/duration*width,edge=v=>Math.max(left,Math.min(left+width,v));let out='';
+  data.lanes.forEach((lane,k)=>{
+   const y=5+k*LANE,color=this.traces.find(t=>t.name===lane.channel)?.color||'#8ab4f8';let solid=null;const bar=()=>{if(solid)out+=`<rect x="${solid[0].toFixed(1)}" y="${y+3}" width="${Math.max(1,solid[1]-solid[0]).toFixed(1)}" height="${LANE-9}" fill="${solid[2]?'#ff7b72':color}" opacity=".55"/>`;solid=null;};
+   out+=text(left-6,y+11,lane.name,color,'end',9.5);
+   for(const [i,f]of lane.frames.entries()){
+    if(f.end<start||f.start>start+duration)continue;const a=edge(at(f.start)),b=edge(at(f.end)),wide=b-a;
+    if(f.start===f.end){bar();const label=frameTexts(f,data.format)[0];out+=`<path d="M${a.toFixed(1)} ${y}v${LANE-3}" stroke="${f.kind==='stop'||f.kind==='release'?'#f2a65a':'#7ee2a8'}" stroke-width="1.4"/>`+(label&&width/duration*(beside(lane.frames,i)||duration)>16?text(a+(f.kind==='stop'?-3:3),y+11,label,'#aeb4be',f.kind==='stop'?'end':'start',9):'');continue;}
+    if(wide<5){if(solid&&a-solid[1]<2&&solid[2]===!!f.error)solid[1]=b;else{bar();solid=[a,b,!!f.error];}continue;}
+    bar();const say=frameTexts(f,data.format).find(t=>t.length*5.7+6<=wide),tone=f.error?'#ff7b72':f.kind==='address'?'#e7ba66':color;
+    out+=`<g class="scope-frame"><rect x="${(a+.5).toFixed(1)}" y="${y+.5}" width="${(wide-1).toFixed(1)}" height="${LANE-4}" rx="3" fill="${tone}" fill-opacity=".16" stroke="${tone}" stroke-width="1"/>${say?text((a+b)/2,y+11,escaped(say),'#e8ebf0','middle',9.5):''}<title>${escaped(frameTexts(f,data.format)[0])}</title></g>`;
+   }
+   bar();
+  });
+  return out;
+ }
  signalsKey(){return [...scopeChannels($).map(c=>c.name+c.id+c.quantity),$('scope-math').value,$('scope-expression')?.value].join('|');}
  /** The signals of a whole capture: their means, and what the automatic scales take into account. */
  whole(series){
@@ -322,7 +352,9 @@ export class InstrumentView {
   const panels=$('scope-layout').value==='separate'?active.map(t=>[t]):[...new Set(active.map(t=>t.unit))].map(u=>active.filter(t=>t.unit===u));
   const selected=selectedTrace(this.traces,$('measure-channel').value),chips=!!this.context.chips,cursorMode=$('cursor-mode').value,leveled=cursorMode==='both'?chosen:selected,levelPanel=panels.findIndex(items=>items.includes(leveled)),named=!chips||panels.length>1,margins=chips?{heading:named?17:8,footing:16}:{},origin=this.view?this.view.origin:trigger.armed&&chips?trigger.time:chips&&(liveMode||result?.startTime>0)?start:0;this.scales={time:duration/10,...Object.fromEntries(active.toReversed().map(t=>[t.unit,ranges[t.key].voltsPerDiv]))};this.shown=Object.fromEntries(active.map(t=>[t.key,{unit:t.unit,div:ranges[t.key].voltsPerDiv,auto:!(this.positions.vertical?.[t.key]?.unit===t.unit&&typeof this.positions.vertical[t.key].scale==='number'),coupling:t.coupling||'dc',active:t===chosen}]));let out='';
   this.frame={start,duration,origin,left:58,width:this.W-76,ranges,panels:[],marks:[],trigger:null,moment:null,cursors:{time:['time','both'].includes(cursorMode),level:['level','both'].includes(cursorMode)&&!!leveled},levelPanel:null};
-  panels.forEach((items,index)=>{const main=items.includes(chosen)?chosen:items[0],range=ranges[main.key],mixed=items.some(t=>ranges[t.key].min!==range.min||ranges[t.key].max!==range.max),g=panelGeometry(this.W,this.H,panels.length,index,margins),compact=g.height<45;this.geom=g;
+  // The bytes of a bus take some room over the waves, unless there is nearly none.
+  const bus=result?this.decoded():null,room=bus?.lanes.length&&this.H>120+LANE*bus.lanes.length?LANE*bus.lanes.length+4:0;if(room)out+=this.lanes(bus,{start,duration,left:58,width:this.W-76});
+  panels.forEach((items,index)=>{const main=items.includes(chosen)?chosen:items[0],range=ranges[main.key],mixed=items.some(t=>ranges[t.key].min!==range.min||ranges[t.key].max!==range.max),g=panelGeometry(this.W,this.H-room,panels.length,index,margins);g.top+=room;const compact=g.height<45;this.geom=g;
    const at={keys:items.map(t=>t.key),g};this.frame.panels.push(at);if(index===levelPanel)this.frame.levelPanel=at;const dyOf=t=>{const r=ranges[t.key];return v=>g.top+g.height-(v-r.min)/(r.max-r.min)*g.height;};
    out+=this.axes({min:start-origin,max:start-origin+duration},range,{yunit:main.unit,ticks:chips&&index===panels.length-1,screen:chips,ycolor:mixed?main.color:undefined})+(!chips?text(this.W-18,g.top-(compact?3:7),format(range.voltsPerDiv,items[0].unit)+'/div','#c0c3ca','end',compact?9:10):'');
    out+=`<defs><clipPath id="scope-clip-${index}"><rect x="${g.left}" y="${g.top}" width="${g.width}" height="${g.height}"/></clipPath></defs>`;

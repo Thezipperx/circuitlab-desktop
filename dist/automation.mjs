@@ -30,6 +30,9 @@ const FIDELITY=['accuracy','heating','typical','cables'];
 import {terminalNames,terminalKey} from './terminals.mjs';
 import {findSignals,listSignals,valueAt,report,tidy} from './signal-report.mjs';
 import {materialGroups,materialsCSV} from './materials.mjs';
+import {PROTOCOLS,LINES,DECODER,normalizeDecoder,decode,decodedRows,textOfLane} from './protocols.mjs';
+import {findBuses} from './bus-finder.mjs';
+import {choiceSignal,signalValues} from './net-ui.mjs';
 
 export const AUTOMATION_VERSION=3;
 
@@ -282,6 +285,23 @@ define('simulation.result',{summary:'Mide otra vez sobre la última simulación,
 define('simulation.table',{summary:'Las muestras de la última simulación como tabla CSV. Es larga: para guardarla en un archivo, file.export.',ui:'Osciloscopio → Guardar estas señales (CSV)',params:{signals:'señales · por defecto, las del osciloscopio',format:'csv'},
  run:({signals:names}={})=>{const p=current(),result=page().result?.()||fail('Primero simulá el circuito con simulation.run.'),signals=chosen(p,names,result.topology),quote=s=>'"'+String(s).replaceAll('"','""')+'"';
   return {text:[['tiempo_s',...signals.map(s=>s.name+' ['+s.unit+']')].map(quote).join(','),...result.series.filter(r=>!r.synthetic).map(r=>[r.time,...signals.map(s=>valueAt(s,r))].join(','))].join('\n')};}});
+define('simulation.decode',{summary:'Lee un puerto serie, un I²C o un SPI de la última simulación y da sus bytes en orden, con sus errores. Lo muestra también en el osciloscopio.',ui:'Osciloscopio → Leer un protocolo',
+ params:{protocol:Object.keys(PROTOCOLS).join(' | ')+' · por defecto, el primero que haya en el circuito',lines:'qué señal es cada línea: {"tx":"V(U1.TX)"} en uart (rx opcional), {"scl":…,"sda":…} en i2c, y {"sck":…,"mosi":…,"miso":…,"cs":…} en spi · sin esto las busca en el circuito',baud:'en uart, baudios · por defecto se miden',bits:'bits por dato · por defecto 8',parity:'none | even | odd',stop:'1 o 2',inverted:'en uart, true si reposa en bajo',mode:'en spi, de 0 a 3',order:'en spi, msb | lsb',threshold:'tensión que separa el 0 del 1 · por defecto, la mitad',limit:'cuántos bytes devolver · por defecto 200'},
+ run:({protocol,lines,limit=200,...rest}={})=>{
+  const p=current(),result=page().result?.()||fail('Primero simulá el circuito con simulation.run.');if(result.mode==='dc')fail('Hace falta una simulación en el tiempo: mode "transient".');
+  if(protocol!==undefined&&!Object.hasOwn(PROTOCOLS,protocol))fail('protocol debe ser '+Object.keys(PROTOCOLS).join(', ')+'.');const top=whole(limit,'limit',{min:1,max:5000}),options={};
+  for(const key of ['baud','threshold'])if(rest[key]!==undefined)options[key]=rest[key]==='auto'?'auto':num(rest[key],key,key==='baud'?{min:1,max:1e8}:{});for(const key of ['bits','stop','mode'])if(rest[key]!==undefined)options[key]=whole(rest[key],key,{min:0,max:32});for(const [key,allowed]of [['parity',['none','even','odd']],['order',['msb','lsb']]])if(rest[key]!==undefined)options[key]=allowed.includes(rest[key])?rest[key]:fail(`${key} debe ser ${allowed.join(', ')}.`);if(rest.inverted!==undefined)options.inverted=flag(rest.inverted,'inverted');
+  let choices;
+  if(lines!==undefined){
+   if(!lines||typeof lines!=='object'||Array.isArray(lines)||!Object.keys(lines).length)fail('lines debe ser un objeto como {"scl":"V(U2.SCL)","sda":"V(U2.SDA)"}.');protocol??=Object.keys(LINES).find(k=>Object.keys(lines).every(l=>LINES[k].some(([key])=>key===l)))??fail('Falta protocol: uart, i2c o spi.');
+   const known=LINES[protocol].map(([key])=>key);for(const key of Object.keys(lines))if(!known.includes(key))fail(`${protocol} no tiene la línea ${key}. Tiene: ${known.join(', ')}.`);for(const [key,,needed]of LINES[protocol])if(needed&&lines[key]===undefined)fail(`Falta la línea ${key}.`);
+   const names=known.filter(key=>lines[key]!==undefined);choices=Object.fromEntries(names.map((key,i)=>[key,findSignals(p,[String(lines[names[i]])],result.topology)[0]]).map(([key,s])=>[key,s.unit==='V'&&s.a!==undefined?s.choice:fail(`${key} tiene que ser la tensión de una red o de un terminal.`)]));
+  }else{const all=findBuses(p),bus=all.find(b=>!protocol||b.protocol===protocol)||fail(protocol&&!(protocol==='uart'&&all.loose)?`No se encontró un bus ${protocol} en el circuito: decí sus líneas con lines.`:all.loose?`El puerto serie de ${all.loose} no está conectado a nada, y así su onda no se calcula: poné una resistencia de 10 kΩ de TX a GND.`:'No se encontró un bus en el circuito: decí sus líneas con protocol y lines.');({protocol}=bus);choices=bus.lines;}
+  const keys=Object.keys(choices).slice(0,4),settings=normalizeDecoder({...DECODER,format:protocol==='uart'?'ascii':'hex',...options,protocol,lines:Object.fromEntries(keys.map((key,i)=>[key,'ABCD'[i]]))}),rows=result.series.filter(r=>!r.synthetic);
+  const data=decode(settings,rows.map(r=>r.time),Object.fromEntries(keys.map((key,i)=>['ABCD'[i],signalValues(choiceSignal(choices[key]),p,result,rows)]))),said=decodedRows(data),bytes=said.filter(r=>['address','data','break'].includes(r.what));
+  if(result.protocol?.captureLimited||result.whole&&result.unedged)data.notes.push('La captura no guardó todos los pulsos: pedí una duración menor.');page().readBus?.({settings,choices:keys.map(k=>choices[k])});
+  return {protocol,...(data.baud?{baud:data.baud}:{}),count:bytes.length,errors:said.filter(r=>r.error).length,...(protocol==='uart'?{text:Object.fromEntries(data.lanes.map((l,i)=>[Object.keys(settings.lines)[i],textOfLane(l)]))}:{}),frames:said.slice(0,top).map(r=>({time:tidy(r.time,8),...(data.lanes.length>1?{line:r.lane}:{}),what:r.what,...(r.hex?{hex:r.hex}:{}),...(r.letter?{letter:r.letter}:{}),...(r.detail?{detail:r.detail}:{})})),...(said.length>top?{more:said.length-top}:{}),...(data.notes.length?{notes:data.notes}:{})};
+ }});
 define('simulation.cancel',{summary:'Corta el cálculo en curso.',ui:'Cancelar, en el avance del cálculo',run:()=>{const was=!!running;page().cancel?.();running=null;return {cancelled:was};}});
 define('simulation.live',{summary:'Pone el circuito a andar en vivo, o lo pausa. La ventana lo muestra mientras avanza.',ui:'Simular, con Reproducción en vivo',params:{on:'true o false'},run:({on=true}={})=>{flag(on,'on');if(!page().live)fail('El editor no puede mostrar el circuito en vivo.');page().live(!!on);return {live:!!on};}});
 define('simulation.parts',{summary:'Recomienda piezas reales: simula el circuito, mide lo que soporta cada componente y dice qué tiene que tener el que se compre.',ui:'Pestaña Componentes reales → Analizar el circuito',
@@ -336,7 +356,7 @@ const compact=v=>typeof v==='number'?tidy(v):Array.isArray(v)||ArrayBuffer.isVie
 // ---- view -----------------------------------------------------------------------------------
 define('view.refresh',{summary:'Espera a que la pantalla muestre el estado actual.',ui:'Se actualiza solo al editar',
  run:async()=>{await new Promise(resolve=>{const done=setTimeout(resolve,150);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(done);resolve();}));});page().settle?.();return {ok:true};}});
-const PANELS={osciloscopio:'scope',analisis:'analysis',componentes:'advice',mediciones:'readings',problemas:'problems',registro:'log'};
+const PANELS={osciloscopio:'scope',analisis:'analysis',componentes:'advice',mediciones:'readings',problemas:'problems',registro:'log',protocolo:'protocol'};
 define('view.show',{summary:'Muestra a la persona una parte del esquema, una hoja o un panel.',ui:'Encuadrar, pestañas de hojas y panel inferior',params:{refs:'partes a centrar y resaltar · opcional',sheet:'nombre de hoja, o "todas" · opcional',panel:Object.keys(PANELS).join(' | ')+' · opcional',all:'true encuadra todo el esquema · opcional'},
  run:({refs,sheet,panel,all}={})=>{flag(all,'all');const p=current(),ids=list(refs,'refs')?.map(r=>byRef(p,r).id),key=String(panel??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();if(panel!==undefined&&!PANELS[key])fail(`panel debe ser ${Object.keys(PANELS).join(', ')}.`);
   const page_=sheet===undefined?undefined:/^todas$/i.test(sheet)?-1:sheetAt(p,sheet);
