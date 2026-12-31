@@ -60,6 +60,7 @@ test('ngspice sees the same body diode in the exported netlist, at any temperatu
   const r=run(p,{mode,duration:3e-4,steps:1500,temperature:T,accuracy:'fine',initialConditions:'op'});
   if(mode==='dc'){near(node(p,r,'B'),refs[k].value('B'),k.startsWith('sin')?.02:5e-3,k);continue;}
   const list=r.series.filter(q=>!q.synthetic),rms=Math.sqrt(list.reduce((s,q)=>s+(node(p,r,'O',q)-refs[k].value('O',q.time))**2,0)/list.length);assert.ok(rms<.03,k+': '+rms);
-  const low=Math.min(...refs[k].vectors['v(sw)']??refs[k].vectors.sw);near(Math.min(...list.map(q=>node(p,r,'SW',q))),low,.03,k);
+  // Between two steps of less than a nanosecond, version 42 leaves a point of −18 V that later ones do not have.
+  const {time,sw}=refs[k].vectors,low=Math.min(...(refs[k].vectors['v(sw)']??sw).filter((_,i)=>time[i+1]-time[i-1]>1e-9));near(Math.min(...list.map(q=>node(p,r,'SW',q))),low,.03,k);
  }
 });
