@@ -8,6 +8,7 @@ Aplicación de escritorio para Windows y Linux de 64 bits para dibujar y simular
 - **Variables del proyecto:** `{Rload}` en el campo de cada parte que lo use, y se barren por su nombre.
 - **Protocolo:** los bytes de UART, I²C y SPI, sobre las ondas y en una lista.
 - **Eficiencia y pérdidas:** cuánta potencia llega a la carga y en qué partes se va el resto.
+- **Guías paso a paso:** la primera arma un circuito y prende un LED en tres minutos, sobre la ventana de verdad. Están en **Ayuda** (F1), junto con los temas y su buscador.
 - **Inglés:** la interfaz, la ayuda y los ejemplos, en Ajustes. *The interface is also in English: choose it in Settings (Ver → Ajustes).*
 
 El detalle y las correcciones están en [MEJORAS-0.38.md](MEJORAS-0.38.md).
