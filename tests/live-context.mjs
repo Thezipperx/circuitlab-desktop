@@ -7,5 +7,7 @@ import {keepFormulas,putFormula,followVariables} from '../dist/variables.mjs';
 import {wholeOf} from '../dist/block-edits.mjs';
 import {isBlock,withBlocks,worthOf} from '../dist/blocks.mjs';
 import {insideResult} from '../dist/block-view.mjs';
+import {icon} from '../dist/icons.mjs';
 import {fieldValue,readFormula} from '../dist/variables-ui.mjs';
-export const liveContext=()=>({liveWindow,viewTrace,livePace:new LivePace(),liveShown:null,liveRest:0,renderLive(){},unpackResult,readingAt,keepCopy,copyOf,removeCopies,returnCopies,projectGroups,copyKey,projectsHtml,removedProjects:[],keepFormulas,putFormula,followVariables,fieldValue,readFormula,placedBlock:null,wholeOf,isBlock,withBlocks,worthOf,insideResult,blocksUi:{portField:()=>'',properties:()=>'',refresh(){},open(){},library:()=>({count:0,html:''})},variablesPanel:{html:()=>'',commitAll:()=>true,forget(){}}});
+// `said.run` is what the main button says.
+export const liveContext=(said={run:''})=>({icon,said,sayRun(text){said.run=text;},liveWindow,viewTrace,livePace:new LivePace(),liveShown:null,liveRest:0,renderLive(){},unpackResult,readingAt,keepCopy,copyOf,removeCopies,returnCopies,projectGroups,copyKey,projectsHtml,removedProjects:[],keepFormulas,putFormula,followVariables,fieldValue,readFormula,placedBlock:null,wholeOf,isBlock,withBlocks,worthOf,insideResult,blocksUi:{portField:()=>'',properties:()=>'',refresh(){},open(){},library:()=>({count:0,html:''})},variablesPanel:{html:()=>'',commitAll:()=>true,forget(){}}});

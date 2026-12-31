@@ -330,8 +330,8 @@ export class Studio{
   $('dialog-content').addEventListener('click',e=>{const b=e.target.closest('[data-locate]');if(b){$('dialog').close();this.flag(b.dataset.locate.split(','));return;}if(e.target.closest('#export-pdf')){$('dialog').close();this.exportSheet();}if(e.target.closest('#import-spice')){$('dialog').close();this.importSpice();}});
  }
  showReview(){
-  const issues=designReview(this.api.project(),{automaticReference:this.api.automaticReference(),readings:this.api.result()?.readings||null}),icon={error:'✕',warning:'△',info:'ⓘ'};
-  this.api.modal('Verificación del esquema',issues.length?issues.map(i=>`<div class="issue ${i.level}"><span>${icon[i.level]||'△'}</span><span class="issue-text">${esc(i.message)}</span>${i.components?.length?`<button class="dialog-action" data-locate="${esc(i.components.join(','))}">Ubicar</button>`:''}</div>`).join(''):'<div class="help-text">✓ Sin problemas: conexiones completas, sin cortocircuitos ni nodos sin referencia.<p class="muted">Revisa conectividad, lazos de fuentes, LED sin limitación y polaridad cuando hay una simulación reciente.</p></div>');
+  const issues=designReview(this.api.project(),{automaticReference:this.api.automaticReference(),readings:this.api.result()?.readings||null}),sign=level=>icon(['error','info'].includes(level)?level:'warning');
+  this.api.modal('Verificación del esquema',issues.length?issues.map(i=>`<div class="issue ${i.level}">${sign(i.level)}<span class="issue-text">${esc(i.message)}</span>${i.components?.length?`<button class="dialog-action" data-locate="${esc(i.components.join(','))}">Ubicar</button>`:''}</div>`).join(''):'<div class="all-good">'+icon('check')+'<b>Sin problemas: conexiones completas, sin cortocircuitos ni nodos sin referencia.</b><p class="muted">Revisa conectividad, lazos de fuentes, LED sin limitación y polaridad cuando hay una simulación reciente.</p></div>');
  }
  // Selects and centres components, for rule checks and simulation errors.
  flag(ids){

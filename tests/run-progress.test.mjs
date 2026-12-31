@@ -23,13 +23,13 @@ test('the bar shows the run in progress and starts over with the next one',()=>{
 test('Cancel stops the engine and leaves the button ready for another run',()=>{
  const e=editor();e.get('analysis').value='transient';e.get('simulation-playback').value='single';e.get('simulate-btn').onclick();assert.equal(e.posts.length,1);assert.equal(e.get('simulate-btn').disabled,true);
  const first=e.ctx.worker;first.onmessage({data:{id:e.posts[0].id,progress:.1,time:.001,duration:.01}});assert.equal(e.ctx.runProgress.shown.progress,.1);
- e.run('cancelSimulation()');assert.equal(first.ended,true);assert.notEqual(e.ctx.worker,first);assert.equal(e.ctx.pending,null);assert.equal(e.ctx.runProgress.shown,null);assert.equal(e.get('simulate-btn').disabled,false);assert.equal(e.get('simulate-btn').textContent,'▶ Simular');assert.equal(e.get('status-text').textContent,'Cálculo cancelado');
+ e.run('cancelSimulation()');assert.equal(first.ended,true);assert.notEqual(e.ctx.worker,first);assert.equal(e.ctx.pending,null);assert.equal(e.ctx.runProgress.shown,null);assert.equal(e.get('simulate-btn').disabled,false);assert.equal(e.ctx.said.run,'Simular');assert.equal(e.get('status-text').textContent,'Cálculo cancelado');
  e.get('simulate-btn').onclick();assert.equal(e.posts.length,2);e.reply();assert.ok(e.ctx.result);assert.equal(e.get('scope-status').textContent,'SIMULADO');
  e.run('cancelSimulation()');assert.equal(e.get('scope-status').textContent,'SIMULADO');
 });
 test('cancelling a live run pauses it',()=>{
  const e=editor();e.get('analysis').value='transient';e.get('simulation-playback').value='live';e.now(0);e.get('simulate-btn').onclick();for(let t=1;!e.posts.length&&t<50;t++){e.now(t*100);for(const [id,x]of [...e.timers]){e.timers.delete(id);x.fn();}}
- assert.ok(e.posts.length);const w=e.ctx.worker;w.onmessage({data:{id:e.posts.at(-1).id,progress:.2,time:.001,duration:.01}});e.run('cancelSimulation()');assert.equal(e.ctx.liveMode,false);assert.equal(w.ended,true);assert.equal(e.get('simulate-btn').textContent,'▶ Simular');
+ assert.ok(e.posts.length);const w=e.ctx.worker;w.onmessage({data:{id:e.posts.at(-1).id,progress:.2,time:.001,duration:.01}});e.run('cancelSimulation()');assert.equal(e.ctx.liveMode,false);assert.equal(w.ended,true);assert.equal(e.ctx.said.run,'Simular');
 });
 test('a change in the circuit does not wait for a long calculation that lost its use',()=>{
  const e=editor();e.get('analysis').value='transient';e.get('simulation-playback').value='single';e.get('simulate-btn').onclick();const w=e.ctx.worker;w.onmessage({data:{id:e.posts[0].id,progress:.1,time:.001,duration:.01}});
