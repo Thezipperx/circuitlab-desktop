@@ -44,7 +44,7 @@
 ✔ un programa largo llega como JSON entero, y se puede leer de a partes (issue 4) (1924.9719ms)
 ✔ un lote sin su lista de comandos es un error (issue 5) (732.1534ms)
 ✔ la primera parte de un esquema vacío se dibuja (issue 6) (344.0741ms)
-Automatización en http://127.0.0.1:62700 · token en C:\Users\JEREMI~1\AppData\Local\Temp\clab-main-wLymy4\automation.json
+Automatización en http://127.0.0.1:62700 · token en una carpeta temporal
 ✔ otra instancia puede pedir el canal en un puerto, y dejar un guion (issue 16) (1692.0575ms)
 ✔ soltar un terminal de un cable real lo suelta de verdad (issue 20) (492.2052ms)
 ✔ soltar cualquier terminal deja el resto como estaba, o lo dice (issue 20) (2165.971ms)
