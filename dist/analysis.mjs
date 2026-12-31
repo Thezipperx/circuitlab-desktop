@@ -10,6 +10,7 @@ import {simulate,topology} from './engine.mjs';
 import {withCables} from './cables.mjs';
 import {withFidelity} from './fidelity.mjs';
 import {argumentsOf} from './blocks.mjs';
+import {efficiencyPlan} from './efficiency.mjs';
 import {LinearSolver,solveComplex} from './solver.mjs';
 import {resistanceAt} from './controls.mjs';
 import {ratingsOf} from './ratings.mjs';
@@ -661,7 +662,8 @@ function sensitivityPlan(project,{output,tolerances=null,measure='dc',frequency=
  }};
 }
 
-const plans={dc:dcPlan,parameter:parameterPlan,montecarlo:monteCarloPlan,sensitivity:sensitivityPlan};
+const powerPlan=(project,request)=>efficiencyPlan(project,{...request,put:(p,t,v)=>withValue(p,t.component,t.property,v),describe:t=>described(project,t)});
+const plans={efficiency:powerPlan,dc:dcPlan,parameter:parameterPlan,montecarlo:monteCarloPlan,sensitivity:sensitivityPlan};
 /** The analysis in pieces, or nothing when it is a single calculation. */
 export const planAnalysis=(project,request)=>Object.hasOwn(plans,request.type)?plans[request.type](project,request):null;
 export function runAnalysis(project,request){
@@ -675,6 +677,7 @@ export function runAnalysis(project,request){
   case 'montecarlo':return monteCarlo(project,request);
   case 'thevenin':return thevenin(project,request);
   case 'op':return operatingPoint(project,request);
+  case 'efficiency':return inOrder(powerPlan(project,request));
   default:throw Error('Análisis desconocido');
  }
 }

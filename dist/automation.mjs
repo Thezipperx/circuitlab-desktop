@@ -32,7 +32,7 @@ import {findSignals,listSignals,valueAt,report,tidy} from './signal-report.mjs';
 import {materialGroups,materialsCSV} from './materials.mjs';
 import {PROTOCOLS,LINES,DECODER,normalizeDecoder,decode,decodedRows,textOfLane} from './protocols.mjs';
 import {findBuses} from './bus-finder.mjs';
-import {blocksIn,isBlock} from './blocks.mjs';
+import {ARGUMENT,blocksIn,isBlock,withBlocks} from './blocks.mjs';
 import {makeBlock,openBlock,enterBlock,leaveBlock,trailOf,holdsItself,wholeOf} from './block-edits.mjs';
 import {VARIABLE_TARGET,solveVariables,variablesOf,usedBy} from './variables.mjs';
 import {choiceSignal,signalValues} from './net-ui.mjs';
@@ -176,7 +176,7 @@ define('schematic.cable',{summary:'Convierte cables del dibujo en cables reales 
  }});
 define('schematic.check',{summary:'Revisa el circuito: terminales sueltos, falta de GND y partes sin modelo.',ui:'Pestaña Problemas',run:()=>checkCircuit(current())});
 define('schematic.signals',{summary:'Señales que se pueden medir, fuentes que sirven de estímulo y parámetros que se pueden barrer.',ui:'Análisis → Señales',
- run:()=>{const p=current(),refOf=id=>p.components.find(c=>c.id===id)?.ref,{nets,parts}=listSignals(p);return {signals:nets.map(n=>`V(${n})`),parts,note:'De cada parte: V(R1), I(R1) y P(R1). De cualquier terminal: V(U1.OUT). Entre dos puntos: V(A,B).',sources:stimulusSources(p).map(c=>c.ref),targets:sweepTargets(p).map(t=>refOf(t.component)?`${refOf(t.component)}.${t.property}`:t.component===VARIABLE_TARGET?t.property:'temperatura')};}});
+ run:()=>{const p=current(),refOf=id=>p.components.find(c=>c.id===id)?.ref,{nets,parts}=listSignals(p);return {signals:nets.map(n=>`V(${n})`),parts,note:'De cada parte: V(R1), I(R1) y P(R1). De cualquier terminal: V(U1.OUT). Entre dos puntos: V(A,B).',sources:stimulusSources(p).map(c=>c.ref),targets:sweepTargets(p).map(t=>refOf(t.component)?`${refOf(t.component)}.${t.property.replace(ARGUMENT,'')}`:t.component===VARIABLE_TARGET?t.property:'temperatura')};}});
 define('schematic.materials',{summary:'Lista de materiales: piezas iguales juntas, con su valor y sus referencias.',ui:'Lista de materiales',params:{format:'lista | csv · por defecto lista'},
  run:({format='lista'}={})=>format==='csv'?{text:materialsCSV(current())}:{materials:materialGroups(current()).map(({name,value,refs})=>({name,value,refs,quantity:refs.length}))}});
 define('schematic.spice',{summary:'Devuelve el circuito como netlist SPICE.',ui:'Exportar → Netlist SPICE',run:()=>{const missing=leftOut(current());return {text:netlist(current()),...(missing.length?{notExported:missing}:{})};}});
@@ -335,8 +335,8 @@ define('simulation.parts',{summary:'Recomienda piezas reales: simula el circuito
   if(!a)fail('La captura no tuvo mediciones para analizar.');
   return {circuit:a.blocks.map(b=>b.text),missing:a.tips.map(t=>t.text),parts:a.items.filter(i=>!refs||i.refs.some(r=>refs.includes(r))).map(i=>({refs:i.refs,does:i.role,measured:Object.fromEntries(i.seen),needs:i.needs.map(n=>n.text),options:i.parts.map(o=>o.part?{part:o.part,data:o.text}:{idea:o.text}),notes:i.notes,...(i.verdict?{current:i.verdict}:{})}))};
  }});
-define('simulation.analyze',{summary:'Corre un análisis y lo muestra en su pestaña: punto de operación, AC, barrido DC, ruido, Fourier, sensibilidad, barrido de parámetro, Monte Carlo o Thévenin.',ui:'Análisis (Ctrl+Shift+A)',
- params:{type:'op | ac | dc | noise | fourier | sensitivity | parameter | montecarlo | thevenin',source:'referencia de la fuente de estímulo (ac, noise)',start:'inicio',stop:'fin',points:'puntos · por defecto 60',signals:'señales a medir, V(OUT), V(R1) o I(R1)',target:'parámetro a barrer, como R1.value, o el nombre de una variable del proyecto (dc, parameter)',second:'otro parámetro, para una familia de curvas: {target, start, stop, points} · opcional (dc)',values:'lista de valores (parameter)',analysis:'análisis interno {type, …} (parameter, montecarlo)',fundamental:'Hz (fourier)',runs:'corridas (montecarlo)',positive:'red (thevenin)',negative:'red · opcional (thevenin)',exclude:'referencia de la carga a quitar · opcional (thevenin)'},
+define('simulation.analyze',{summary:'Corre un análisis y lo muestra en su pestaña: punto de operación, AC, barrido DC, ruido, Fourier, sensibilidad, barrido de parámetro, Monte Carlo, Thévenin o eficiencia, que dice cuánta potencia llega a la carga y en qué partes se pierde.',ui:'Análisis (Ctrl+Shift+A)',
+ params:{type:'op | ac | dc | noise | fourier | sensitivity | parameter | montecarlo | thevenin | efficiency',source:'referencia de la fuente de estímulo (ac, noise)',start:'inicio',stop:'fin',points:'puntos · por defecto 60',signals:'señales a medir, V(OUT), V(R1) o I(R1)',target:'parámetro a barrer, como R1.value, o el nombre de una variable del proyecto (dc, parameter, efficiency)',second:'otro parámetro, para una familia de curvas: {target, start, stop, points} · opcional (dc)',values:'lista de valores (parameter, efficiency)',loads:'referencias de la carga · opcional: por defecto la elige sola (efficiency)',analysis:'análisis interno {type, …} (parameter, montecarlo)',fundamental:'Hz (fourier)',runs:'corridas (montecarlo)',positive:'red (thevenin)',negative:'red · opcional (thevenin)',exclude:'referencia de la carga a quitar · opcional (thevenin)'},
  run:async(args={})=>{const p=current(),wanted=request(p,args);return shorten(compact(page().analyze?await page().analyze(wanted):runAnalysis(p,wanted)),wanted.points??args.points??60);}});
 /** The curves of an analysis without what repeats or nobody reads: the axis that they share, once, and no more points
  * than those asked for. What the missing ones would show stays in the limits of each curve. */
@@ -348,7 +348,7 @@ function shorten(answer,most){
  }
  return cut?{...answer,note:`Cada curva tiene ${cut} puntos y van ${most}; min, max y final son de la curva entera. Con points se piden más.`}:answer;
 }
-const TYPES=['op','ac','dc','noise','fourier','sensitivity','parameter','montecarlo','thevenin'],INNER=['ac','dc','transient'];
+const TYPES=['op','ac','dc','noise','fourier','sensitivity','parameter','montecarlo','thevenin','efficiency'],INNER=['ac','dc','transient'];
 function request(p,args,inner=false){
  const allowed=inner?INNER:TYPES;if(args.type==='bode')args={...args,type:'ac'};if(args.type==='transient'&&!inner)fail('Para ver las señales en el tiempo está simulation.run.');if(!allowed.includes(args.type))fail(`${inner?'analysis.type':'type'} debe ser ${allowed.join(', ')}.`);
  const {signals:names,source,target,analysis,exclude,positive,negative,...rest}=args,out={...rest,simulation:engineOptions(p)};
@@ -356,7 +356,7 @@ function request(p,args,inner=false){
  if(['ac','noise','dc'].includes(args.type)&&!inner)out.points??=60;
  if(source!==undefined)out.source=byRef(p,source).id;
  else if(['ac','noise'].includes(args.type)||args.measure==='ac')out.source=(stimulusSources(p).find(c=>['ac','funcgen'].includes(c.type))||stimulusSources(p)[0]||fail('El circuito no tiene una fuente que sirva de estímulo.')).id;
- const swept=target=>{const m=/^([^.]+)\.(\w+)$/.exec(target),found=sweepTargets(p).find(t=>m?p.components.find(c=>c.id===t.component)?.ref===m[1]&&t.property===m[2]:t.component===VARIABLE_TARGET?t.property===target:target==='temperatura'&&t.component===TEMPERATURE_TARGET);return found?{component:found.component,property:found.property}:fail(`No se puede barrer ${target}. Usá schematic.signals para ver la lista.`);};
+ const swept=target=>{const m=/^([^.]+)\.(\w+)$/.exec(target),found=sweepTargets(p).find(t=>m?p.components.find(c=>c.id===t.component)?.ref===m[1]&&(t.property===m[2]||t.property===ARGUMENT+m[2]):t.component===VARIABLE_TARGET?t.property===target:target==='temperatura'&&t.component===TEMPERATURE_TARGET);return found?{component:found.component,property:found.property}:fail(`No se puede barrer ${target}. Usá schematic.signals para ver la lista.`);};
  if(target!==undefined)out.target=swept(target);
  if(out.second){const {target:other,start,stop,points}=out.second;out.second={...swept(other??fail('Falta second.target.')),start:num(start,'second.start'),stop:num(stop,'second.stop'),points:points===undefined?5:whole(points,'second.points',{min:2,max:50})};}
  if(analysis!==undefined)out.analysis=request(p,analysis,true);if(inner)return out;
@@ -365,6 +365,9 @@ function request(p,args,inner=false){
   if(exclude!==undefined)out.exclude=byRef(p,exclude).id;
   const one=name=>outputs(chosen(p,[name??fail('Falta positive.')]))[0];
   out.positive=one(positive);if(negative!==undefined&&!/^(?:0|gnd)$/i.test(negative))out.negative=one(negative);
+ }
+ else if(args.type==='efficiency'){
+  if(out.loads!==undefined){const all=withBlocks(p).components;out.loads=list(out.loads,'loads').map(r=>all.find(c=>c.ref===r&&!drawing.has(c.type))?.id||fail(`No hay ninguna parte ${r} en el esquema.`));}if((out.target===undefined)!==(out.values===undefined))fail('target y values van juntos.');
  }
  else if(args.type!=='op'){
   out.outputs=outputs(chosen(p,names));
