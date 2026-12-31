@@ -25,6 +25,9 @@ export class Dock{
   this.nav.innerHTML=panes.map(([id,name])=>`<button type="button" role="tab" data-pane="${id}" aria-selected="${id==='scope'}">${name}<b hidden></b></button>`).join('');
   heading.prepend(this.nav);
   this.nav.addEventListener('click',e=>{const b=e.target.closest('[data-pane]');if(b)this.show(b.dataset.pane);});
+  // In a narrow window the tabs do not all fit: the wheel goes through them, and the edge with more of them fades.
+  this.nav.addEventListener('wheel',e=>{if(e.deltaX||this.nav.scrollWidth<=this.nav.clientWidth)return;this.nav.scrollLeft+=e.deltaY;e.preventDefault();},{passive:false});
+  this.nav.addEventListener('scroll',()=>this.edges());if(globalThis.ResizeObserver)new ResizeObserver(()=>this.reveal()).observe(this.nav);
   // A click on the strip that does not hit a control collapses or restores it.
   heading.addEventListener('dblclick',e=>{if(this.docked&&!e.target.closest('button,select,input')){e.stopImmediatePropagation();this.toggleFull();}},true);
   scopeWindow.buttons.maximize.addEventListener('click',e=>{if(this.docked){e.stopImmediatePropagation();this.toggleFull();}},true);
@@ -35,14 +38,20 @@ export class Dock{
  get collapsed(){const s=this.scopeWindow.state;return !s.open||s.minimized;}
  createPane(name){const pane=document.createElement('div');pane.className='dock-pane';pane.dataset.pane=name;this.section.append(pane);this.panes.set(name,pane);return pane;}
  pane(name){return this.panes.get(name);}
+ edges(){const n=this.nav;n.classList.toggle('more-before',n.scrollLeft>1);n.classList.toggle('more-after',n.scrollLeft+n.clientWidth<n.scrollWidth-1);}
+ /** The open tab is always in sight. */
+ reveal(){
+  const n=this.nav,tab=n.querySelector('[aria-selected=true]');if(tab&&n.scrollWidth>n.clientWidth){const from=tab.offsetLeft-n.offsetLeft-24,to=from+tab.offsetWidth+48;if(from<n.scrollLeft)n.scrollLeft=from;else if(to>n.scrollLeft+n.clientWidth)n.scrollLeft=to-n.clientWidth;}
+  this.edges();
+ }
  show(name){
   this.active=name;this.section.dataset.pane=name;this.board.dataset.dock=name;
   for(const b of this.nav.querySelectorAll('[data-pane]'))b.setAttribute('aria-selected',String(b.dataset.pane===name));
   if(this.collapsed)this.scopeWindow.open({focus:false});
-  this.onShow(name);this.onPane?.(name);
+  this.reveal();this.onShow(name);this.onPane?.(name);
  }
  /** A tab that only some circuits have. */
- offer(name,shown){const tab=this.nav.querySelector(`button[data-pane="${name}"]`);if(!tab||tab.hidden===!shown)return;tab.hidden=!shown;if(!shown&&this.active===name){const was=this.collapsed;this.show('scope');if(was)this.scopeWindow.minimize();}}
+ offer(name,shown){const tab=this.nav.querySelector(`button[data-pane="${name}"]`);if(!tab||tab.hidden===!shown)return;tab.hidden=!shown;this.reveal();if(!shown&&this.active===name){const was=this.collapsed;this.show('scope');if(was)this.scopeWindow.minimize();}}
  togglePane(name){if(!this.collapsed&&this.active===name)this.scopeWindow.minimize();else this.show(name);}
  toggleFull(){this.scopeWindow.toggleFull();this.onShow(this.active);}
  badge(name,count,level=''){

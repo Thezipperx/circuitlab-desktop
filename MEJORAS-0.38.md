@@ -21,6 +21,7 @@
 - **Programas en C.** Un campo de bits opera con el tipo que le da el compilador: `(r.duty-15)/2` daba 2147483643 en lugar de −5. `a?b:c` toma el tipo de sus dos lados.
 - **Sketches.** `char` no tiene signo en el ESP32, el ESP8266, la Pico y el STM32; `sizeof(tipo)` no tiene signo, y `bitRead` conserva el tipo de lo que lee.
 - **SPICE.** Se corrigieron siete reportes (issues 315 a 321): `.if` y `.else`, la corriente inicial de dos bobinas acopladas, los comentarios con `$`, los parámetros llamados `v1` y `v2`, el orden de los coeficientes de temperatura, las fuentes `B` con `TC`, y el nodo `gnd!`.
+- **En una ventana angosta,** las pestañas del panel inferior que no entran se recorren con la rueda, y la que está abierta siempre queda a la vista.
 - **Un cable suelto,** sin nada en ninguna punta, ya no impide simular.
 
 **Puede dar distinto que en la 0.37.2:** los circuitos en los que un MOSFET recibe tensión al revés, como los puentes y los reductores sincrónicos, y los programas que usaban los tipos corregidos.
