@@ -31,7 +31,7 @@ export class DesktopSession {
  /** The window failed and was opened again: the circuit is the one that was on screen, and its file too. */
  recover({name,file=null,dirty=true,set}){
   if(set==='aside'){this.notify(`«${name}» quedó guardado en Proyectos.`);return;}
-  this.record={file,baseline:dirty?null:this.mark()};this.dirty=dirty;this.update(file?.path?{path:file.path}:{});this.notify(`Se recuperó «${this.project().name}» con sus últimos cambios.`);
+  this.record={file,baseline:dirty?null:this.mark()};this.dirty=dirty;this.update(file?.path?{path:file.path}:{});if(set==='language')return;this.notify(`Se recuperó «${this.project().name}» con sus últimos cambios.`);
  }
  /** The whole document, for whoever writes the file by another way, and a ticket for `wrote`: what is edited in the meantime is not in the
   * file, and the circuit that takes its place has nothing to do with it. Only to look at the document, there is no need for this. */

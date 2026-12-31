@@ -1,5 +1,7 @@
 'use strict';
 
+const { say } = require('./speech.cjs');
+
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { randomUUID } = require('node:crypto');
@@ -63,7 +65,7 @@ function safeFilename(value, fallback = 'circuito.json') {
 }
 
 function exportOptions(value) {
-  if (!value || typeof value !== 'object') throw Error('La exportación no es válida.');
+  if (!value || typeof value !== 'object') throw Error(say('La exportación no es válida.'));
   const extensionForType = { 'text/csv': 'csv', 'image/svg+xml': 'svg', 'application/json': 'json', 'image/png': 'png', 'text/plain': 'txt' };
   const hinted = typeof value.type === 'string' ? (extensionForType[value.type] || value.type.replace(/^\./, '').toLowerCase()) : 'txt';
   let name = safeFilename(value.suggestedName, 'circuito.' + (EXPORT_EXTENSIONS.has(hinted) ? hinted : 'txt'));
@@ -76,8 +78,8 @@ function exportOptions(value) {
   if (typeof value.content === 'string') content = Buffer.from(value.content, 'utf8');
   else if (value.content instanceof ArrayBuffer) content = Buffer.from(value.content);
   else if (ArrayBuffer.isView(value.content)) content = Buffer.from(value.content.buffer, value.content.byteOffset, value.content.byteLength);
-  else throw Error('El contenido de la exportación no es válido.');
-  if (content.byteLength > EXPORT_LIMIT) throw Error('La exportación supera 96 MB.');
+  else throw Error(say('El contenido de la exportación no es válido.'));
+  if (content.byteLength > EXPORT_LIMIT) throw Error(say('La exportación supera 96 MB.'));
   return { name, extension, extensions: [extension, ...(SAME_KIND[extension] || [])], content };
 }
 
@@ -85,8 +87,8 @@ async function readProjectFile(filePath) {
   const handle = await fs.open(filePath, 'r');
   try {
     const stat = await handle.stat();
-    if (!stat.isFile()) throw Error('Elegí un archivo de proyecto.');
-    if (stat.size > PROJECT_LIMIT) throw Error('El archivo supera 96 MB.');
+    if (!stat.isFile()) throw Error(say('Elegí un archivo de proyecto.'));
+    if (stat.size > PROJECT_LIMIT) throw Error(say('El archivo supera 96 MB.'));
     const data = Buffer.alloc(stat.size + 1);
     let offset = 0;
     while (offset < data.length) {
@@ -94,7 +96,7 @@ async function readProjectFile(filePath) {
       if (!bytesRead) break;
       offset += bytesRead;
     }
-    if (offset > stat.size) throw Error('El archivo cambió mientras se leía.');
+    if (offset > stat.size) throw Error(say('El archivo cambió mientras se leía.'));
     return data.subarray(0, offset).toString('utf8');
   } finally { await handle.close(); }
 }

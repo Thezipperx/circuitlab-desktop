@@ -1,5 +1,7 @@
 'use strict';
 
+const { say } = require('./speech.cjs');
+
 // Tells whether there is a newer version of the program. It asks GitHub for the last one that was published, at most once a day, and says
 // nothing about whoever asks: neither who they are nor which version they have. It never downloads or installs anything.
 const REPOSITORY = 'Thezipperx/circuitlab-desktop';
@@ -21,10 +23,10 @@ async function latestVersion(fetch, address = LATEST) {
   const stop = new AbortController(), timer = setTimeout(() => stop.abort(), WAIT);
   try {
     const answer = await fetch(address, { signal: stop.signal, headers: { accept: 'application/vnd.github+json', 'user-agent': 'CircuitLab-Studio' }, credentials: 'omit', redirect: 'follow' });
-    if (!answer.ok) throw Error('GitHub respondió ' + answer.status);
-    const text = await answer.text(); if (text.length > MOST) throw Error('La respuesta es demasiado larga.');
+    if (!answer.ok) throw Error(say('GitHub respondió ') + answer.status);
+    const text = await answer.text(); if (text.length > MOST) throw Error(say('La respuesta es demasiado larga.'));
     const release = JSON.parse(text), found = !release.draft && !release.prerelease && partsOf(release.tag_name);
-    if (!found) throw Error('La respuesta no trae una versión.');
+    if (!found) throw Error(say('La respuesta no trae una versión.'));
     return found.join('.');
   } finally { clearTimeout(timer); }
 }

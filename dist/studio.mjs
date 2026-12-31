@@ -36,7 +36,7 @@ export const shortcuts=[
 export function rankCommands(items,query,limit=40){
  const tokens=searchable(query).trim().split(/\s+/).filter(Boolean);
  if(!tokens.length)return items.filter(i=>i.group==='Acciones').slice(0,limit);
- const order={'En el circuito':0,Acciones:1,Componentes:2,Ejemplos:3},scored=[];
+ const order={'En el circuito':0,'Acciones':1,'Componentes':2,'Ejemplos':3},scored=[];
  for(const item of items){
   const text=searchable(item.label+' '+(item.keywords||''));
   if(!tokens.every(t=>text.includes(t)))continue;
@@ -89,7 +89,7 @@ export class Studio{
   host.querySelector('.part-field')?.remove();
   if(!parts.length||!host.querySelector('.property-tabs'))return;
   const label=document.createElement('label');label.className='part-field';
-  label.innerHTML=`Modelo<select data-part aria-label="Modelo comercial"><option value="">Genérico</option>${parts.map(p=>`<option value="${esc(p.part)}" ${p.part===c.part?'selected':''}>${esc(p.part)}</option>`).join('')}</select>`;
+  label.innerHTML=`Modelo<select data-part aria-label="Modelo comercial"><option value="">Genérico</option>${parts.map(p=>`<option value="${esc(p.part)}" ${p.part===c.part?'selected':''}>${esc(p.title||p.part)}</option>`).join('')}</select>`;
   host.querySelector('.property-tabs').before(label);
  }
  // ---- selection ----

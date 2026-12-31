@@ -10,6 +10,7 @@ const { createAutomation } = require('./automation.cjs');
 const { serverFor, installedAt, clientsFor, keepHelper } = require('./assistant.cjs');
 const { revealWhenReady } = require('./reveal.cjs');
 const { createUpdates } = require('./updates.cjs');
+const { say, speak, translated, languageOf, current } = require('./speech.cjs');
 
 // --mcp: an assistant talks to CircuitLab Studio over stdin and stdout. The window process cannot
 // read a pipe on Windows, so the same executable starts again as plain Node with the same
@@ -42,6 +43,8 @@ function prefer(change) {
   choices = answer.catch(() => {});
   return answer;
 }
+// Who was already using it before there was a choice keeps the Spanish that they had, whatever the system says.
+if (preferences.language === undefined && !smokePath && require('node:fs').existsSync(path.join(profileRoot, 'Local Storage'))) { preferences = { ...preferences, language: 'es' }; void prefer({ language: 'es' }).catch(() => {}); }
 const accelerationWanted = () => preferences.hardwareAcceleration !== false;
 const accelerationActive = accelerationWanted();
 if (!accelerationActive) app.disableHardwareAcceleration();
@@ -112,7 +115,7 @@ else {
   });
   app.whenReady().then(start).catch(async error => {
     if (smokePath) await finishSmoke({ ok: false, error: error.message });
-    else { dialog.showErrorBox('CircuitLab Studio no pudo iniciarse', error.message); app.exit(1); }
+    else { dialog.showErrorBox(say('CircuitLab Studio no pudo iniciarse'), error.message); app.exit(1); }
   });
 }
 
@@ -125,7 +128,7 @@ function trustedSender(event) {
 
 function handle(channel, action) {
   ipcMain.handle(channel, (event, value) => {
-    if (!trustedSender(event)) throw Error('La solicitud no proviene de CircuitLab Studio.');
+    if (!trustedSender(event)) throw Error(say('La solicitud no proviene de CircuitLab Studio.'));
     return action(value);
   });
 }
@@ -148,9 +151,9 @@ async function withDialog(action) {
 }
 
 async function validateProjectContent(content) {
-  if (typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > PROJECT_LIMIT) throw Error('El archivo de proyecto supera 96 MB o no es válido.');
+  if (typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > PROJECT_LIMIT) throw Error(say('El archivo de proyecto supera 96 MB o no es válido.'));
   let parsed;
-  try { parsed = JSON.parse(content); } catch { throw Error('El archivo no contiene un proyecto JSON válido.'); }
+  try { parsed = JSON.parse(content); } catch { throw Error(say('El archivo no contiene un proyecto JSON válido.')); }
   const { validateProject } = await projectValidation;
   validateProject(parsed);
   return content;
@@ -196,7 +199,7 @@ async function chosenFile(selected, pattern, extension) {
   if (selected.canceled || !selected.filePath) return null;
   const whole = pattern.test(selected.filePath), file = whole ? selected.filePath : selected.filePath + '.' + extension;
   if (!await fs.access(file).then(() => true, () => false) || whole && await dialogAsks()) return file;
-  const { response } = await dialog.showMessageBox(mainWindow, { type: 'question', title: 'Reemplazar el archivo', message: 'Ya existe «' + path.basename(file) + '». ¿Querés reemplazarlo?', buttons: ['Reemplazar', 'Cancelar'], defaultId: 1, cancelId: 1, noLink: true });
+  const { response } = await dialog.showMessageBox(mainWindow, { type: 'question', title: say('Reemplazar el archivo'), message: say('Ya existe «') + path.basename(file) + say('». ¿Querés reemplazarlo?'), buttons: [say('Reemplazar'), say('Cancelar')], defaultId: 1, cancelId: 1, noLink: true });
   return response === 0 ? file : null;
 }
 
@@ -212,8 +215,8 @@ function installIPC() {
   // What was on screen when the window failed: its file and whether it had changes. It is told once.
   handle('circuitlab:recovered', () => { const value = recovered; recovered = null; return value; });
   handle('circuitlab:set-document', value => {
-    if (!value || typeof value !== 'object' || typeof value.name !== 'string' || value.name.length > 200 || typeof value.dirty !== 'boolean') throw Error('Estado de proyecto inválido.');
-    documentState = { name: value.name.replace(/[\x00-\x1f]/g, ' ').trim() || 'Circuito sin título', dirty: value.dirty };
+    if (!value || typeof value !== 'object' || typeof value.name !== 'string' || value.name.length > 200 || typeof value.dirty !== 'boolean') throw Error(say('Estado de proyecto inválido.'));
+    documentState = { name: value.name.replace(/[\x00-\x1f]/g, ' ').trim() || say('Circuito sin título'), dirty: value.dirty };
     if (value.resetPath === true || value.path !== undefined) {
       turn++;
       activePath = value.resetPath !== true && knownFiles.has(value.path) ? value.path : null;
@@ -229,7 +232,7 @@ function installIPC() {
   handle('circuitlab:open-project', asked => withDialog(async () => {
     const given = asked === true ? pendingProject : null; pendingProject = null;
     if (asked === true && !given) return null;
-    const result = given ? { canceled: false, filePaths: [path.resolve(given)] } : await dialog.showOpenDialog(mainWindow, { title: 'Abrir circuito', properties: ['openFile'], filters: [{ name: 'Proyectos de CircuitLab Studio', extensions: ['circuitlab', 'json'] }] });
+    const result = given ? { canceled: false, filePaths: [path.resolve(given)] } : await dialog.showOpenDialog(mainWindow, { title: say('Abrir circuito'), properties: ['openFile'], filters: [{ name: say('Proyectos de CircuitLab Studio'), extensions: ['circuitlab', 'json'] }] });
     if (result.canceled || !result.filePaths[0]) return null;
     const filePath = result.filePaths[0];
     const content = await validateProjectContent(await readProjectFile(filePath));
@@ -239,13 +242,13 @@ function installIPC() {
   handle('circuitlab:save-project', value => withDialog(async () => {
     // The circuit that is being saved is the one of now, whatever comes to the screen while its file is chosen and written.
     const here = turn, own = activePath;
-    if (!value || typeof value !== 'object' || (value.saveAs !== undefined && typeof value.saveAs !== 'boolean')) throw Error('Solicitud de guardado inválida.');
+    if (!value || typeof value !== 'object' || (value.saveAs !== undefined && typeof value.saveAs !== 'boolean')) throw Error(say('Solicitud de guardado inválida.'));
     const content = await validateProjectContent(value.content);
     let target = own;
     if (!target || value.saveAs) {
       let filename = safeFilename(value.suggestedName, 'circuito.circuitlab');
       if (!/\.(circuitlab|json)$/i.test(filename)) filename += '.circuitlab';
-      const selected = await dialog.showSaveDialog(mainWindow, { title: value.saveAs ? 'Guardar circuito como' : 'Guardar circuito', defaultPath: target || path.join(app.getPath('documents'), filename), filters: [{ name: 'Proyecto de CircuitLab Studio', extensions: ['circuitlab'] }, { name: 'Proyecto JSON', extensions: ['json'] }], properties: ['showOverwriteConfirmation', 'createDirectory'] });
+      const selected = await dialog.showSaveDialog(mainWindow, { title: value.saveAs ? say('Guardar circuito como') : say('Guardar circuito'), defaultPath: target || path.join(app.getPath('documents'), filename), filters: [{ name: say('Proyecto de CircuitLab Studio'), extensions: ['circuitlab'] }, { name: say('Proyecto JSON'), extensions: ['json'] }], properties: ['showOverwriteConfirmation', 'createDirectory'] });
       target = await chosenFile(selected, /\.(circuitlab|json)$/i, 'circuitlab');
       if (!target) return null;
     }
@@ -255,7 +258,7 @@ function installIPC() {
   }));
   handle('circuitlab:export-pdf', value => withDialog(async () => {
     const name = safeFilename(value?.suggestedName, 'circuito.pdf');
-    const selected = await dialog.showSaveDialog(mainWindow, { title: 'Exportar PDF', defaultPath: path.join(activePath ? path.dirname(activePath) : app.getPath('documents'), name), filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['showOverwriteConfirmation', 'createDirectory'] }), target = await chosenFile(selected, /\.pdf$/i, 'pdf');
+    const selected = await dialog.showSaveDialog(mainWindow, { title: say('Exportar PDF'), defaultPath: path.join(activePath ? path.dirname(activePath) : app.getPath('documents'), name), filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['showOverwriteConfirmation', 'createDirectory'] }), target = await chosenFile(selected, /\.pdf$/i, 'pdf');
     if (!target) return null;
     const content = await mainWindow.webContents.printToPDF({ printBackground: true, landscape: true, pageSize: 'A4', margins: { marginType: 'none' } });
     await atomicWrite(target, content);
@@ -264,23 +267,31 @@ function installIPC() {
   handle('circuitlab:open-kicad', asked => withDialog(async () => {
     const given = asked === true ? pendingKicad : null; pendingKicad = null;
     if (asked === true && !given) return null;
-    const chosen = given ? { canceled: false, filePaths: [path.resolve(given)] } : await dialog.showOpenDialog(mainWindow, { title: 'Abrir esquema de KiCad', properties: ['openFile'], filters: [{ name: 'Esquema de KiCad', extensions: ['kicad_sch', 'kicad_pro', 'kicad_pcb'] }] });
+    const chosen = given ? { canceled: false, filePaths: [path.resolve(given)] } : await dialog.showOpenDialog(mainWindow, { title: say('Abrir esquema de KiCad'), properties: ['openFile'], filters: [{ name: say('Esquema de KiCad'), extensions: ['kicad_sch', 'kicad_pro', 'kicad_pcb'] }] });
     const { canceled, filePaths } = chosen;
     if (canceled || !filePaths[0]) return null;
     return readKicadBundle(filePaths[0]);
   }));
   handle('circuitlab:open-board', () => withDialog(async () => {
-    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, { title: 'Elegir la placa de KiCad', properties: ['openFile'], filters: [{ name: 'Placa de KiCad', extensions: ['kicad_pcb'] }] });
+    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, { title: say('Elegir la placa de KiCad'), properties: ['openFile'], filters: [{ name: say('Placa de KiCad'), extensions: ['kicad_pcb'] }] });
     return canceled || !filePaths[0] ? null : { name: path.basename(filePaths[0]), text: await readProjectFile(filePaths[0]) };
   }));
   handle('circuitlab:export-file', value => withDialog(async () => {
     const { name, extension, extensions, content } = exportOptions(value);
-    const selected = await dialog.showSaveDialog(mainWindow, { title: 'Exportar archivo', defaultPath: path.join(activePath ? path.dirname(activePath) : app.getPath('documents'), name), filters: [{ name: 'Archivo ' + extension.toUpperCase(), extensions }], properties: ['showOverwriteConfirmation', 'createDirectory'] }), target = await chosenFile(selected, new RegExp('\\.(?:' + extensions.join('|') + ')$', 'i'), extension);
+    const selected = await dialog.showSaveDialog(mainWindow, { title: say('Exportar archivo'), defaultPath: path.join(activePath ? path.dirname(activePath) : app.getPath('documents'), name), filters: [{ name: say('Archivo ') + extension.toUpperCase(), extensions }], properties: ['showOverwriteConfirmation', 'createDirectory'] }), target = await chosenFile(selected, new RegExp('\\.(?:' + extensions.join('|') + ')$', 'i'), extension);
     if (!target) return null;
     await atomicWrite(target, content);
     return { path: target, name: path.basename(target) };
   }));
   // With a boolean it changes what is wanted, from the next start on; `active` is how this window was opened.
+  // The window opens again in the other language, with the same circuit and the same file.
+  handle('circuitlab:language', async value => {
+    if (!['auto', 'es', 'en'].includes(value)) return { chosen: preferences.language ?? 'auto', active: current() };
+    await prefer({ language: value === 'auto' ? undefined : value });
+    const before = current(); speak(languageOf(preferences.language, app.getLocale()));
+    if (current() !== before) { served.clear(); installMenu(); setImmediate(() => void reopen()); }
+    return { chosen: value, active: current() };
+  });
   handle('circuitlab:hardware-acceleration', async value => {
     if (typeof value === 'boolean') await prefer({ hardwareAcceleration: value }); else await choices;
     return { wanted: accelerationWanted(), active: accelerationActive };
@@ -318,27 +329,30 @@ function tellAssistant() { if (ready && mainWindow && !mainWindow.isDestroyed())
 function installMenu() {
   const item = (label, name, accelerator) => ({ label, accelerator, click: () => command(name) });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: '&Archivo', submenu: [item('Nuevo circuito', 'new', 'CmdOrCtrl+N'), item('Abrir…', 'open', 'CmdOrCtrl+O'), item('Abrir esquema de KiCad…', 'open-kicad'), { type: 'separator' }, item('Guardar', 'save', 'CmdOrCtrl+S'), item('Guardar como…', 'save-as', 'CmdOrCtrl+Shift+S'), item('Exportar…', 'export', 'CmdOrCtrl+E'), { type: 'separator' }, { label: 'Salir', accelerator: process.platform === 'win32' ? 'Alt+F4' : 'CmdOrCtrl+Q', click: () => mainWindow?.close() }] },
-    { label: '&Edición', submenu: [item('Deshacer', 'undo', 'CmdOrCtrl+Z'), item('Rehacer', 'redo', 'CmdOrCtrl+Y'), { ...item('Rehacer', 'redo', 'CmdOrCtrl+Shift+Z'), visible: false }, { type: 'separator' }, item('Cortar', 'cut', 'CmdOrCtrl+X'), item('Copiar', 'copy', 'CmdOrCtrl+C'), item('Pegar', 'paste', 'CmdOrCtrl+V'), item('Seleccionar todo', 'selectAll', 'CmdOrCtrl+A')] },
-    { label: '&Ver', submenu: [item('Buscar comandos', 'palette', 'CmdOrCtrl+K'), { type: 'separator' }, item('Osciloscopio', 'scope', 'CmdOrCtrl+Shift+O'), item('Análisis', 'analysis', 'CmdOrCtrl+Shift+A'), { type: 'separator' }, item('Ajustes…', 'settings', 'CmdOrCtrl+,'), { type: 'separator' }, { role: 'resetZoom', label: 'Tamaño normal de la interfaz' }, { role: 'zoomIn', label: 'Aumentar interfaz' }, { role: 'zoomOut', label: 'Reducir interfaz' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Pantalla completa' }] },
-    { label: '&Simulación', submenu: [item('Iniciar / pausar', 'simulate', 'F5')] },
-    { label: 'A&yuda', submenu: [item('Guía de CircuitLab Studio', 'help', 'F1'), item('Circuitos de ejemplo', 'examples'), { type: 'separator' }, item('Conectar un asistente (MCP)…', 'assistant'), { type: 'separator' }, { label: 'Acerca de CircuitLab Studio', click: () => dialog.showMessageBox(mainWindow, { type: 'info', title: 'CircuitLab Studio', message: 'CircuitLab Studio', detail: 'Versión ' + app.getVersion() + '\nDiseñá, simulá y explorá tus circuitos sin conexión.', buttons: ['Cerrar'] }) }] },
+    { label: say('&Archivo'), submenu: [item(say('Nuevo circuito'), 'new', 'CmdOrCtrl+N'), item(say('Abrir…'), 'open', 'CmdOrCtrl+O'), item(say('Abrir esquema de KiCad…'), 'open-kicad'), { type: 'separator' }, item(say('Guardar'), 'save', 'CmdOrCtrl+S'), item(say('Guardar como…'), 'save-as', 'CmdOrCtrl+Shift+S'), item(say('Exportar…'), 'export', 'CmdOrCtrl+E'), { type: 'separator' }, { label: say('Salir'), accelerator: process.platform === 'win32' ? 'Alt+F4' : 'CmdOrCtrl+Q', click: () => mainWindow?.close() }] },
+    { label: say('&Edición'), submenu: [item(say('Deshacer'), 'undo', 'CmdOrCtrl+Z'), item(say('Rehacer'), 'redo', 'CmdOrCtrl+Y'), { ...item(say('Rehacer'), 'redo', 'CmdOrCtrl+Shift+Z'), visible: false }, { type: 'separator' }, item(say('Cortar'), 'cut', 'CmdOrCtrl+X'), item(say('Copiar'), 'copy', 'CmdOrCtrl+C'), item(say('Pegar'), 'paste', 'CmdOrCtrl+V'), item(say('Seleccionar todo'), 'selectAll', 'CmdOrCtrl+A')] },
+    { label: say('&Ver'), submenu: [item(say('Buscar comandos'), 'palette', 'CmdOrCtrl+K'), { type: 'separator' }, item(say('Osciloscopio'), 'scope', 'CmdOrCtrl+Shift+O'), item(say('Análisis'), 'analysis', 'CmdOrCtrl+Shift+A'), { type: 'separator' }, item(say('Ajustes…'), 'settings', 'CmdOrCtrl+,'), { type: 'separator' }, { role: 'resetZoom', label: say('Tamaño normal de la interfaz') }, { role: 'zoomIn', label: say('Aumentar interfaz') }, { role: 'zoomOut', label: say('Reducir interfaz') }, { type: 'separator' }, { role: 'togglefullscreen', label: say('Pantalla completa') }] },
+    { label: say('&Simulación'), submenu: [item(say('Iniciar / pausar'), 'simulate', 'F5')] },
+    { label: say('A&yuda'), submenu: [item(say('Guía de CircuitLab Studio'), 'help', 'F1'), item(say('Circuitos de ejemplo'), 'examples'), { type: 'separator' }, item(say('Conectar un asistente (MCP)…'), 'assistant'), { type: 'separator' }, { label: say('Acerca de CircuitLab Studio'), click: () => dialog.showMessageBox(mainWindow, { type: 'info', title: 'CircuitLab Studio', message: 'CircuitLab Studio', detail: say('Versión ') + app.getVersion() + say('\nDiseñá, simulá y explorá tus circuitos sin conexión.'), buttons: [say('Cerrar')] }) }] },
   ]));
 }
 
+const served = new Map();
 async function serveBundle() {
   const root = await fs.realpath(distRoot);
-  const cache = new Map();
+  const cache = served;
   protocol.handle('circuitlab', async request => {
-    if (!['GET', 'HEAD'].includes(request.method)) return new Response('Método no permitido', { status: 405 });
+    if (!['GET', 'HEAD'].includes(request.method)) return new Response(say('Método no permitido'), { status: 405 });
     const target = assetPath(distRoot, request.url);
-    if (!target) return new Response('Recurso no permitido', { status: 403 });
+    if (!target) return new Response(say('Recurso no permitido'), { status: 403 });
     try {
       let bytes = cache.get(target);
       if (!bytes) {
-        const real = await fs.realpath(target);
-        if (!insideDirectory(root, real)) return new Response('Recurso no permitido', { status: 403 });
-        bytes = await fs.readFile(real);
+        // The pictures of the help show the window: each language has its own, editor.en.png for editor.png.
+        const own = target.endsWith('.png') && current() !== 'es' ? await fs.realpath(target.replace(/\.png$/, `.${current()}.png`)).catch(() => null) : null;
+        const real = own || await fs.realpath(target);
+        if (!insideDirectory(root, real)) return new Response(say('Recurso no permitido'), { status: 403 });
+        bytes = translated(path.relative(distRoot, target).replaceAll(path.sep, '/'), await fs.readFile(real));
         cache.set(target, bytes);
       }
       return new Response(request.method === 'HEAD' ? null : bytes, { headers: {
@@ -346,7 +360,7 @@ async function serveBundle() {
         'Content-Security-Policy': CONTENT_SECURITY_POLICY,
         'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
       } });
-    } catch { return new Response('Recurso no encontrado', { status: 404 }); }
+    } catch { return new Response(say('Recurso no encontrado'), { status: 404 }); }
   });
 }
 
@@ -382,7 +396,7 @@ async function confirmClose(event) {
   if (closeDialog || closePending || dialogBusy) return;
   closeDialog = true;
   try {
-    const result = await dialog.showMessageBox(mainWindow, { type: 'question', title: 'Guardar los cambios', message: '¿Querés guardar los cambios en «' + documentState.name + '»?', detail: 'Podés guardarlos en un archivo antes de cerrar CircuitLab Studio.', buttons: ['Guardar', 'No guardar', 'Cancelar'], defaultId: 0, cancelId: 2, noLink: true });
+    const result = await dialog.showMessageBox(mainWindow, { type: 'question', title: say('Guardar los cambios'), message: say('¿Querés guardar los cambios en «') + documentState.name + say('»?'), detail: say('Podés guardarlos en un archivo antes de cerrar CircuitLab Studio.'), buttons: [say('Guardar'), say('No guardar'), say('Cancelar')], defaultId: 0, cancelId: 2, noLink: true });
     if (result.response === 1) { allowClose = true; mainWindow.close(); }
     else if (result.response === 0 && ready) { closePending = true; mainWindow.webContents.send('circuitlab:command', 'save-and-close'); }
   } finally { closeDialog = false; }
@@ -392,22 +406,28 @@ async function confirmClose(event) {
 /** The process of the page ended by itself: there is nothing on screen and nobody to answer. The page keeps a copy of the circuit
  * at every change, so opening it again brings it back, with the file that it had. If it fails again right away, the
  * circuit may be the reason: then it can start with an empty one, and the other is left in Proyectos. */
+const onScreen = () => ({ name: documentState.name, dirty: documentState.dirty, file: activePath ? { path: activePath, name: path.basename(activePath) } : null });
+async function reopen() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  ready = false; closePending = false; awaitPage(); recovered = { ...onScreen(), set: 'language' };
+  await mainWindow.loadURL(APP_URL).catch(error => console.error('No se pudo volver a abrir la ventana: ' + error.message));
+}
 async function windowFailed(details) {
   if (details.reason === 'clean-exit' || allowClose || !mainWindow || mainWindow.isDestroyed()) return;
   ready = false; closePending = false; waiting?.abort();
   awaitPage();
-  recovered ??= { name: documentState.name, dirty: documentState.dirty, file: activePath ? { path: activePath, name: path.basename(activePath) } : null };
+  recovered ??= onScreen();
   const now = Date.now(), again = crashes.some(time => now - time < 60000);
   crashes = [...crashes.filter(time => now - time < 600000), now];
   console.error('La ventana falló: ' + details.reason + (details.exitCode ? ' (' + details.exitCode + ')' : ''));
   // With nobody in front of it, it opens again on its own, but not forever.
   const alone = !mainWindow.isVisible() || automationScript;
   if (alone && crashes.length > 5) { allowClose = true; app.exit(3); return; }
-  const buttons = again ? ['Volver a abrir el circuito', 'Abrir un circuito vacío', 'Cerrar'] : ['Recuperar el circuito', 'Cerrar'];
+  const buttons = again ? [say('Volver a abrir el circuito'), say('Abrir un circuito vacío'), say('Cerrar')] : [say('Recuperar el circuito'), say('Cerrar')];
   closeDialog = true;
   let response = 0;
   try {
-    if (!alone) ({ response } = await dialog.showMessageBox(mainWindow, { type: 'error', title: 'CircuitLab Studio', message: again ? 'La ventana volvió a fallar.' : 'La ventana dejó de funcionar.', detail: again ? '«' + recovered.name + '» puede ser el motivo. Si abrís un circuito vacío, queda guardado en Proyectos.' : 'Hay una copia de «' + recovered.name + '» de hace un momento, con los cambios sin guardar.', buttons, defaultId: 0, cancelId: buttons.length - 1, noLink: true }));
+    if (!alone) ({ response } = await dialog.showMessageBox(mainWindow, { type: 'error', title: 'CircuitLab Studio', message: again ? say('La ventana volvió a fallar.') : say('La ventana dejó de funcionar.'), detail: again ? say('«') + recovered.name + say('» puede ser el motivo. Si abrís un circuito vacío, queda guardado en Proyectos.') : say('Hay una copia de «') + recovered.name + say('» de hace un momento, con los cambios sin guardar.'), buttons, defaultId: 0, cancelId: buttons.length - 1, noLink: true }));
   } finally { closeDialog = false; }
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (response === buttons.length - 1) { allowClose = true; mainWindow.close(); return; }
@@ -421,7 +441,7 @@ async function windowStuck() {
   if (waiting || smokePath || automationScript || closeDialog || !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) return;
   waiting = new AbortController();
   try {
-    const { response } = await dialog.showMessageBox(mainWindow, { type: 'warning', title: 'CircuitLab Studio', message: 'La ventana no responde.', detail: 'Puede estar terminando algo largo. Si la reiniciás, el circuito vuelve con sus últimos cambios.', buttons: ['Esperar', 'Reiniciar la ventana'], defaultId: 0, cancelId: 0, noLink: true, signal: waiting.signal });
+    const { response } = await dialog.showMessageBox(mainWindow, { type: 'warning', title: 'CircuitLab Studio', message: say('La ventana no responde.'), detail: say('Puede estar terminando algo largo. Si la reiniciás, el circuito vuelve con sus últimos cambios.'), buttons: [say('Esperar'), say('Reiniciar la ventana')], defaultId: 0, cancelId: 0, noLink: true, signal: waiting.signal });
     if (response === 1 && !waiting.signal.aborted && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.forcefullyCrashRenderer();
   } finally { waiting = null; }
 }
@@ -445,12 +465,13 @@ function protectWindow(window) {
   web.session.on('will-download', (event, download, owner) => {
     if (owner !== web || !isAppURL(owner.getURL()) || !/^(blob:circuitlab:\/\/app\/|circuitlab:\/\/app\/|data:)/.test(download.getURL())) { event.preventDefault(); return; }
     const name = safeFilename(download.getFilename(), 'exportacion.txt');
-    download.setSaveDialogOptions({ title: 'Exportar archivo', defaultPath: path.join(app.getPath('documents'), name), properties: ['showOverwriteConfirmation', 'createDirectory'] });
+    download.setSaveDialogOptions({ title: say('Exportar archivo'), defaultPath: path.join(app.getPath('documents'), name), properties: ['showOverwriteConfirmation', 'createDirectory'] });
   });
 }
 
 async function start() {
   await fs.mkdir(profileRoot, { recursive: true });
+  speak(smokePath ? 'es' : languageOf(preferences.language, app.getLocale()));
   await serveBundle();
   // The page may leave an image or a text in the clipboard when a button asks for it. It cannot read the
   // clipboard, and every other permission stays closed.

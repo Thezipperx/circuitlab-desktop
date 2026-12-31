@@ -1,5 +1,6 @@
 // Optional exact-output audit against an untouched source checkout.
-// node qa/compare-engine.mjs ../circuitlab-remoto-015 [part/parts]
+// node qa/compare-engine.mjs ../circuitlab-remoto-015 [part/parts] [--no-text]
+// With --no-text only the numbers count: that is how a translated copy (qa/idioma/copia.mjs) is compared with the program.
 // It lists every difference, instead of stopping at the first one, and ends with an error if there is any.
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -10,11 +11,13 @@ if(!process.argv[2])throw Error('Pass the original CircuitLab project directory.
 const [part,parts]=(process.argv[3]||'1/1').split('/').map(Number);
 if(!(part>=1&&part<=parts))throw Error('The part goes from 1/n to n/n.');
 const original=await import(pathToFileURL(resolve(process.argv[2],'dist/engine.mjs')));
+const noText=process.argv.includes('--no-text'),numbers=value=>typeof value==='string'?'':Array.isArray(value)?value.map(numbers):value instanceof Map?new Map([...value].map(([key,v])=>[key,numbers(v)])):value&&typeof value==='object'&&!ArrayBuffer.isView(value)&&!(value instanceof Set)?Object.fromEntries(Object.entries(value).map(([key,v])=>[key,numbers(v)])):value;
 // The most events that are allowed is a setting, not a result.
 const compute=(engine,project,options)=>{try{const result=engine(project,options);delete result.topology.index;delete result.protocol?.limit;return {result};}catch(error){return {error:error.message};}};
 const chosen=examples.filter((_,i)=>i%parts===part-1);
 let comparisons=0,different=0,errors=0;
 const compare=(name,current,old)=>{
+ if(noText){current=numbers(current);old=numbers(old);}
  comparisons++;if(old.error)errors++;if(isDeepStrictEqual(current,old))return;
  different++;const fields=current.result&&old.result?[...new Set([...Object.keys(old.result),...Object.keys(current.result)])].filter(key=>!isDeepStrictEqual(current.result[key],old.result[key])).join(', '):`${old.error||'ok'} -> ${current.error||'ok'}`;
  console.log(`different: ${name}: ${fields}`);

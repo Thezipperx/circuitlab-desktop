@@ -323,7 +323,7 @@ export function recognize(device,unit,end=.02){
  if(ka&&!/^Sensor_(?!Optical)/.test(lib)&&new Set(functional.map(p=>pinName(p.name))).size===2&&!/OPTO|THYRISTOR|SCR|431/.test(said)){
   const volts=voltageIn(d.value)??voltageIn(d.name);
   if(/PHOTODIODE|^D_PHOTO|^BPW|^SFH2/.test(said))return match('photodiode',ka,{},{generic:true});
-  if(/^LED|\bLED\b/.test(name)||lib.startsWith('LED')||/\bLED\b/.test(about)){const colour=Object.keys(SUFFIX).find(k=>SUFFIX[k].test(`${value} ${name.replace(/_/g,' ')}`)),known=colour&&partsFor('led').find(p=>p.part.includes(LEDS[colour]));const {part:_p,...fields}=known||{};return match('led',ka,fields);}
+  if(/^LED|\bLED\b/.test(name)||lib.startsWith('LED')||/\bLED\b/.test(about)){const colour=Object.keys(SUFFIX).find(k=>SUFFIX[k].test(`${value} ${name.replace(/_/g,' ')}`)),known=colour&&partsFor('led').find(p=>p.part.includes(LEDS[colour]));const {part:_p,title:_t,...fields}=known||{};return match('led',ka,fields);}
   if(lib==='Reference_Voltage'||/^LM(4040|4041|385|336)/.test(name)){const v=/(\d+\.\d+)\s?V/.exec(about)||/-(\d\.\d)/.exec(name)||/-(\d\.\d)/.exec(value);return v?match('zener',ka,{value:Number(v[1])}):null;}
   if(/ZENER|\b(BZ[XVT]|1N47|1N52|MMSZ|MM3Z|MMBZ|DZ2)/.test(said)){const known=knownPart('zener',d.value,d.name);return match('zener',ka,volts>0?{value:volts}:known?{value:known.value}:{},{unread:!(volts>0||known)});}
   if(/\bTVS\b|SMAJ|SMBJ|P6KE|1\.5KE/.test(said)){const m=/(?:SM[ABC]J|P6KE|1\.5KE)(\d+(?:\.\d+)?)/.exec(said),v=m?Number(m[1])*(/SM[ABC]J/.test(m[0])?1.2:1):volts;return match('zener',ka,v>0?{value:v}:{},{unread:!(v>0)});}

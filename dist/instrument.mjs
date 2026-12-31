@@ -264,7 +264,7 @@ export class InstrumentView {
    return {trace:t,cells};
   }).filter(Boolean);
   if(!this.context.chips){host.innerHTML=rows.map(({trace:t,cells})=>`<span style="color:${t.color}"><b>${t.name}</b> · ${cells.map(c=>c.join(' ')).join(' · ')}</span>`).join('');return;}
-  const order=['En T1','En T2','Diferencia','RMS','pp','Media','f','Ciclo','tr','tf','THD'],heads={pp:'Pico a pico',f:'Frecuencia',Ciclo:'Ciclo útil',tr:'Subida',tf:'Bajada',...(marks?{'En T1':'T1 · '+format(marks.t1,'s'),'En T2':'T2 · '+format(marks.t2,'s'),Diferencia:'Δ '+format(marks.dt,'s')+(marks.inverse===null?'':' · '+format(marks.inverse,'Hz'))}:{})},columns=order.filter(k=>rows.some(r=>r.cells.some(c=>c[0]===k)));
+  const order=['En T1','En T2','Diferencia','RMS','pp','Media','f','Ciclo','tr','tf','THD'],heads={pp:'Pico a pico',f:'Frecuencia','Ciclo':'Ciclo útil',tr:'Subida',tf:'Bajada',...(marks?{'En T1':'T1 · '+format(marks.t1,'s'),'En T2':'T2 · '+format(marks.t2,'s'),'Diferencia':'Δ '+format(marks.dt,'s')+(marks.inverse===null?'':' · '+format(marks.inverse,'Hz'))}:{})},columns=order.filter(k=>rows.some(r=>r.cells.some(c=>c[0]===k)));
   host.innerHTML=`<table><thead><tr><th></th>${columns.map(k=>`<th>${heads[k]||k}</th>`).join('')}</tr></thead><tbody>${rows.map(({trace:t,cells})=>`<tr><th style="color:${t.color}">${t.key==='M'?'ƒ':t.name}</th>${columns.map(k=>`<td>${cells.find(c=>c[0]===k)?.[1]??'—'}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
  }
  realIndices(){return this.series.flatMap((s,i)=>s.synthetic?[]:[i]);}

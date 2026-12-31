@@ -27,7 +27,7 @@ export function deviceDetails(c,reading){const m=reading?.meta;if(!m||reading?.e
  if(m.dutyCycle!==undefined&&m.dutyCycle!==null)add('Ciclo de trabajo',(m.dutyCycle*100).toFixed(1)+' %');
  if(['stepper','stepper6'].includes(c.type)){add('Ángulo',m.angle.toFixed(1)+'°');add('Pasos',m.steps.toFixed(1));add('Velocidad',m.rpm,'rpm');}
  if(Number.isFinite(m.switchingFrequency))add('Frecuencia',m.switchingFrequency,'Hz');
- if(c.type==='encoder'){add('Posición',m.clicks.toFixed(m.clicks%1?2:0).replace('.',',')+' clics');add('Contactos',`A ${m.contactA?'cerrado':'abierto'} · B ${m.contactB?'cerrado':'abierto'}`);add('Pulsador',m.pressed?'Apretado':'Suelto');}
+ if(c.type==='encoder'){add('Posición',m.clicks.toLocaleString('es-AR',{useGrouping:false,minimumFractionDigits:m.clicks%1?2:0,maximumFractionDigits:2})+' clics');add('Contactos',`A ${m.contactA?'cerrado':'abierto'} · B ${m.contactB?'cerrado':'abierto'}`);add('Pulsador',m.pressed?'Apretado':'Suelto');}
  if(c.type==='mains')add('Corriente a tierra',m.earthCurrent,'A');
  if(c.type==='buckmodule'){add('FB',m.feedback,'V');if(m.limiting)add('Estado','Limitando la corriente');}
  if(m.oled)add('Pantalla',!m.oled.on?'Apagada: falta el comando 0xAF':!m.oled.pump?'Sin bomba de carga: falta 0x8D, 0x14':Math.round(m.lit*100)+' % de los puntos encendidos');
