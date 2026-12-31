@@ -14,15 +14,16 @@ export const pendingRestart=({wanted,active})=>wanted===active?'':wanted
 
 export class AppSettings{
  /** `ask` gives {wanted, active}, and with a boolean it changes what is wanted. `apply` receives whether the card can be used now. */
- constructor({document,modal,ask,apply,notify,desktop=false}){
-  Object.assign(this,{document,modal,ask,apply,notify,desktop});this.state={wanted:true,active:true};this.choices=0;
-  document.getElementById('dialog-content')?.addEventListener('change',e=>{if(e.target.id==='hardware-acceleration')return this.choose(e.target.checked);});
+ constructor({document,modal,ask,apply,notify,desktop=false,updates=null}){
+  Object.assign(this,{document,modal,ask,apply,notify,desktop,updates});this.state={wanted:true,active:true};this.choices=0;
+  document.getElementById('dialog-content')?.addEventListener('change',e=>{if(e.target.id==='hardware-acceleration')return this.choose(e.target.checked);if(e.target.id==='update-wanted')return this.updates?.choose(e.target.checked);});
+  if(updates)document.getElementById('dialog-content')?.addEventListener('click',e=>{if(e.target.id==='update-check')return updates.check();});
  }
  use(state){this.state=state;this.apply(state.wanted&&state.active);}
  async load(){try{this.use(await this.ask());}catch{/* It stays as it comes: with the card. */}}
  async open(){
-  await this.load();
-  this.modal('Ajustes',`<div class="app-settings"><label class="cable-check"><input id="hardware-acceleration" type="checkbox" aria-describedby="hardware-about" ${this.state.wanted?'checked':''}><span>Aceleración por hardware</span></label><p id="hardware-about">Usa la placa de video para ${this.desktop?'dibujar la ventana y ':''}calcular el campo de la pestaña Placa. ${this.desktop?'Desactivala si la ventana parpadea, queda en negro o se ve mal, o para comparar.':'Desactivala si ese mapa se ve mal, o para comparar.'} Sin ella, el mapa del campo tiene menos puntos. La simulación y el osciloscopio se calculan siempre con el procesador.</p><p id="hardware-pending" class="app-settings-pending" role="status"></p></div>`,'settings');
+  await this.load();await this.updates?.load();
+  this.modal('Ajustes',`<div class="app-settings"><label class="cable-check"><input id="hardware-acceleration" type="checkbox" aria-describedby="hardware-about" ${this.state.wanted?'checked':''}><span>Aceleración por hardware</span></label><p id="hardware-about">Usa la placa de video para ${this.desktop?'dibujar la ventana y ':''}calcular el campo de la pestaña Placa. ${this.desktop?'Desactivala si la ventana parpadea, queda en negro o se ve mal, o para comparar.':'Desactivala si ese mapa se ve mal, o para comparar.'} Sin ella, el mapa del campo tiene menos puntos. La simulación y el osciloscopio se calculan siempre con el procesador.</p><p id="hardware-pending" class="app-settings-pending" role="status"></p>${this.updates?.html()||''}</div>`,'settings');
   this.tell();
  }
  tell(){const el=this.document.getElementById('hardware-pending');if(!el)return;el.textContent=pendingRestart(this.state);el.hidden=!el.textContent;}

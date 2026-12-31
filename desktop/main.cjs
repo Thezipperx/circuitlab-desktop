@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, screen, session, shell } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { fileURLToPath, pathToFileURL } = require('node:url');
@@ -9,6 +9,7 @@ const { APP_URL, PROJECT_LIMIT, MIME_TYPES, CONTENT_SECURITY_POLICY, isAppURL,
 const { createAutomation } = require('./automation.cjs');
 const { serverFor, installedAt, clientsFor, keepHelper } = require('./assistant.cjs');
 const { revealWhenReady } = require('./reveal.cjs');
+const { createUpdates } = require('./updates.cjs');
 
 // --mcp: an assistant talks to CircuitLab Studio over stdin and stdout. The window process cannot
 // read a pipe on Windows, so the same executable starts again as plain Node with the same
@@ -34,6 +35,13 @@ app.setPath('userData', profileRoot);
 const preferencesPath = path.join(profileRoot, 'preferences.json');
 let preferences = {};
 try { const value = JSON.parse(require('node:fs').readFileSync(preferencesPath, 'utf8')); if (value && typeof value === 'object' && !Array.isArray(value)) preferences = value; } catch { /* None yet, or one that cannot be read: everything as it comes. */ }
+// Each change waits for the one before to be written, so that the last one is what stays.
+let choices = Promise.resolve();
+function prefer(change) {
+  const answer = choices.then(async () => { const next = { ...preferences, ...change }; await atomicWrite(preferencesPath, JSON.stringify(next)); preferences = next; });
+  choices = answer.catch(() => {});
+  return answer;
+}
 const accelerationWanted = () => preferences.hardwareAcceleration !== false;
 const accelerationActive = accelerationWanted();
 if (!accelerationActive) app.disableHardwareAcceleration();
@@ -272,20 +280,18 @@ function installIPC() {
     await atomicWrite(target, content);
     return { path: target, name: path.basename(target) };
   }));
-  // With a boolean it changes what is wanted, from the next start on; `active` is how this window was opened. Each choice waits
-  // for the one before to be written, so that the last one is what stays.
-  let choices = Promise.resolve();
-  handle('circuitlab:hardware-acceleration', value => {
-    const answer = choices.then(async () => {
-      if (typeof value === 'boolean') {
-        const next = { ...preferences, hardwareAcceleration: value };
-        await atomicWrite(preferencesPath, JSON.stringify(next));
-        preferences = next;
-      }
-      return { wanted: accelerationWanted(), active: accelerationActive };
-    });
-    choices = answer.catch(() => {});
-    return answer;
+  // With a boolean it changes what is wanted, from the next start on; `active` is how this window was opened.
+  handle('circuitlab:hardware-acceleration', async value => {
+    if (typeof value === 'boolean') await prefer({ hardwareAcceleration: value }); else await choices;
+    return { wanted: accelerationWanted(), active: accelerationActive };
+  });
+  // A newer version of the program: whether to look for one, and what is known of the last one.
+  handle('circuitlab:updates', async value => {
+    if (typeof value === 'boolean') return updates.choose(value);
+    if (value === 'check') return updates.check();
+    if (value === 'skip') return updates.skip();
+    if (value === 'open') updates.open();
+    return updates.state();
   });
   handle('circuitlab:assistant-setup', assistantSetup);
   handle('circuitlab:assistant-allow', async allowed => {
@@ -489,7 +495,15 @@ async function start() {
   if (smokePath) void runSmoke();
   else if (pendingKicad || pendingProject) rendererReady.then(() => mainWindow?.webContents.send('circuitlab:command', pendingKicad ? 'open-kicad-given' : 'open-given')).catch(() => {});
   if (automationScript || automationServer) void startAutomation();
+  // Never while something else is at the wheel: a test, a script or an assistant that opened it out of sight.
+  if (updatesFrom || app.isPackaged && !smokePath && !automationScript && !startHidden) rendererReady.then(() => setTimeout(() => void updates.start(), updatesFrom ? 0 : 8000).unref?.()).catch(() => {});
 }
+
+// A test may give the answer of GitHub from this same computer, and from nowhere else.
+const updatesFrom = /^http:\/\/127\.0\.0\.1:\d{2,5}\/?$/.test(process.env.CIRCUITLAB_UPDATES || '') ? process.env.CIRCUITLAB_UPDATES : undefined;
+const updates = createUpdates({ version: app.getVersion(), address: updatesFrom, fetch: (...asked) => net.fetch(...asked), read: () => preferences, write: prefer,
+  open: url => { void shell.openExternal(url).catch(() => {}); },
+  tell: state => { if (ready && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('circuitlab:updates', state); } });
 
 const newAutomation = () => createAutomation({ app, window: () => mainWindow, ready: () => rendererReady, readKicadBundle, readFile: readProjectFile, checkProject: validateProjectContent, atomicWrite, profileRoot,
   currentFile: { get: () => activePath, set: useFile }, quit: () => { allowClose = true; app.quit(); },

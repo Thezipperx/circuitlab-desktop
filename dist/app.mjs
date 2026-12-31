@@ -61,6 +61,7 @@ import {DamageNotice,damagedParts} from './damage-notice.mjs';
 import {terminalTag,terminalNames} from './terminals.mjs';
 import {AssistantView} from './assistant-ui.mjs';
 import {AppSettings,browserAcceleration} from './app-settings.mjs';
+import {UpdateNotice} from './updates.mjs';
 import {labelLayout,componentBounds,localBounds} from './labels.mjs';
 import {Studio} from './studio.mjs';
 import {AnalysisPanel} from './analysis-panel.mjs';
@@ -407,7 +408,8 @@ const boardLink=new BoardLink(),pickBoard=()=>globalThis.circuitlabDesktop?.open
 const boardPanel=new BoardPanel({host:dock.pane('board'),link:boardLink,project:()=>project,board:()=>project.host?null:boards.copper(project.id),place:()=>documents.current+' '+project.id,revision:()=>revision,put:copper=>{boards.put(project.id,{...boards.of(project.id),copper});persist();},apply:wires=>{if(pointer)endPointer();snapshot();project.wires=wires;changed();},result:()=>result,options:()=>({...engineSettings(),faults:$('faults-toggle').checked,initialState:result?.state||null}),choose:pickBoard,notify:toast,log:text=>globalThis.circuitlabStudio?.logMessage('info',text),focus:ids=>globalThis.circuitlabStudio?.flag(ids),download});
 globalThis.circuitlabBoard=boardPanel;boardPanel.offer=shown=>dock.offer('board',shown);
 // Changing it draws again the field that is on screen, made the other way.
-const appSettings=globalThis.circuitlabSettings=new AppSettings({document,modal,notify:toast,desktop:!!globalThis.circuitlabDesktop,ask:globalThis.circuitlabDesktop?.hardwareAcceleration||browserAcceleration(),
+const updateNotice=globalThis.circuitlabDesktop?.updates?new UpdateNotice({document,ask:globalThis.circuitlabDesktop.updates,on:globalThis.circuitlabDesktop.onUpdates,notify:toast}):null;
+const appSettings=globalThis.circuitlabSettings=new AppSettings({document,modal,notify:toast,updates:updateNotice,desktop:!!globalThis.circuitlabDesktop,ask:globalThis.circuitlabDesktop?.hardwareAcceleration||browserAcceleration(),
  apply:enabled=>{if(boardPanel.gpu.enabled===enabled)return;boardPanel.gpu.enabled=enabled;if(boardPanel.picture&&boardPanel.visible())boardPanel.recompute();}});
 void appSettings.load();
 // A chosen time, calculated whole, with what is moved meanwhile.

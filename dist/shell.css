@@ -386,6 +386,15 @@ html:root body .board-scale i{display:block;position:static;width:100%;height:7p
 .plot-stems{stroke-width:1.6;stroke-linecap:butt}
 .board-window .analysis-fields>label.cable-check{flex-direction:row;align-items:center;gap:7px;font-size:12px}.board-window .cable-check input{flex:none;margin:0}
 
+.update-notice{position:absolute;left:12px;bottom:12px;z-index:7;display:flex;align-items:center;gap:8px;max-width:calc(100% - 24px);padding:7px 7px 7px 13px;background:var(--ui-surface);border:1px solid var(--ui-border-strong);border-radius:9px;box-shadow:var(--ui-sh2);color:var(--ui-ink);font-size:12.5px}
+.update-notice[hidden]{display:none}
+html:root body .update-notice .dialog-action{height:28px;margin:0;font-size:12px}
+html:root body .update-notice .update-close{width:26px;height:26px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--ui-sub);font-size:17px;line-height:1}
+html:root body .update-notice .update-close:hover{background:var(--ui-field);color:var(--ui-ink)}
+.app-settings hr{border:0;border-top:1px solid var(--ui-border);margin:14px 0}
+.app-settings .update-row{display:flex;align-items:center;gap:12px;margin-top:8px}
+.app-settings .update-row span{font-size:12px;color:var(--ui-sub)}
+
 /* ───────── Piezas dañadas ───────── */
 .damage-notice{--damage:#c0392b;position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:6;display:flex;align-items:center;gap:9px;width:max-content;max-width:calc(100% - 24px);padding:5px 5px 5px 11px;background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:9px;box-shadow:var(--ui-sh2);color:var(--ui-ink);font-size:12.5px;animation:damage-enter .18s ease-out}
 [data-theme=dark] .damage-notice{--damage:#f0857a;border-color:var(--ui-border-strong)}
