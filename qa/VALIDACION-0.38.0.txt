@@ -3,7 +3,7 @@
 > En Linux x64 (Ubuntu 24.04), Node 24.24 y ngspice 42: 1685 pruebas, 1664 pasan, 0 fallan, 21 omitidas (20 de KiCad, que se corrieron en Windows).
 > node qa/azar/eficiencia-ejemplos.mjs: 392 circuitos, 0 fallas; el más lento, 65 s, y el de más memoria, 282 MB.
 > node qa/automation/asistente.mjs, con el programa empaquetado: sin fallas en Windows y en Linux.
-> node qa/interfaz/primera-guia.mjs: la primera guía, hecha con el mouse y el teclado, en 1440×900 y en 1040×680, en los dos idiomas. qa/idioma/ventana.mjs: las cinco guías y los 22 temas, con el programa empaquetado.
+> node qa/interfaz/primera-guia.mjs: la primera guía, hecha con el mouse y el teclado, en castellano a 1440×900 y en inglés a 1040×680. qa/idioma/ventana.mjs: las cinco guías y los 22 temas, con el programa empaquetado.
 
 ✔ Gear-2 conserva la energía de un RLC de alto Q mucho mejor que Euler (543.2857ms)
 ✔ La integración de segundo orden converge con pendiente dos (129.1019ms)
