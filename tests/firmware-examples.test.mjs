@@ -17,7 +17,7 @@ const run=(id,more={})=>{
 const near=(value,wanted,e)=>assert.ok(Math.abs(value-wanted)<=Math.abs(wanted)*e,`${value} y no ${wanted}`);
 test('cada uno se guarda, se abre y no tiene terminales sueltos',()=>{
  for(const {id}of firmwareExamples){const p=loadExample(id);assert.equal(examples.find(e=>e.id===id).category,'Microcontroladores');assert.deepEqual(checkCircuit(p),[],id);const back=validateProject(JSON.parse(JSON.stringify(p))),u=back.components.find(c=>c.firmware);assert.equal(u.language,p.components.find(c=>c.firmware).language);assert.deepEqual(normalizeSimulation(p.simulation).steps,p.simulation.steps);}
- const page=helpContent('chip');for(const [,id]of page.matchAll(/data-help-example="([^"]+)"/g))assert.ok(examples.some(e=>e.id===id),id);assert.match(page,/ESP-IDF/);
+ const page=helpContent('chip');for(const [,id]of page.matchAll(/data-help-do="example" data-value="([^"]+)"/g))assert.ok(examples.some(e=>e.id===id),id);assert.match(page,/ESP-IDF/);
 });
 test('hacen lo que dicen',()=>{
  // The duty follows the potentiometer: 65 % of 12 V, once the converter has read it.

@@ -140,5 +140,5 @@ test('los valores chicos de una acción se muestran con todas sus cifras',()=>{
 test('Ctrl+D, Ctrl+Y y Ctrl+S funcionan con Bloq Mayús, y la ayuda nombra Por tiempo',()=>{
  for(const caps of [false,true]){const x=editor(),key=k=>caps?k.toUpperCase():k,before=x.ctx.project.components.length,done=[];x.ctx.selected=x.ctx.project.components.find(c=>c.type==='resistor').id;x.ctx.saveProject=()=>done.push('save');x.ctx.duplicateSelected=()=>done.push('duplicate');x.get('redo-btn').onclick=()=>done.push('redo');
   for(const k of ['d','y','s'])x.key(key(k),{ctrlKey:true});assert.deepEqual(done,['duplicate','redo','save']);assert.equal(x.ctx.project.components.length,before);x.key('S',{ctrlKey:true,shiftKey:true});assert.equal(done.length,3);}
- assert.doesNotMatch(helpContent('editor'),/Captura única/);assert.match(helpContent('editor'),/permite elegir Por tiempo/);
+ assert.doesNotMatch(helpContent('run'),/Captura única/);assert.match(helpContent('run'),/<dt>Por tiempo<\/dt>/);
 });

@@ -1,4 +1,5 @@
 import {ScopeBar} from './scope-bar.mjs';
+import {icon} from './icons.mjs';
 // Bottom panel of the workspace. Instruments and results live here as tabs, next
 // to the schematic instead of on top of it, and share one resizable height.
 const panes=[['scope','Osciloscopio'],['timed','Por tiempo'],['analysis','Análisis'],['advice','Componentes reales'],['board','Placa'],['protocol','Protocolo'],['readings','Mediciones'],['problems','Problemas'],['log','Registro']];
@@ -24,6 +25,8 @@ export class Dock{
   this.nav=document.createElement('nav');this.nav.className='dock-tabs';this.nav.setAttribute('role','tablist');this.nav.setAttribute('aria-label','Panel inferior');
   this.nav.innerHTML=panes.map(([id,name])=>`<button type="button" role="tab" data-pane="${id}" aria-selected="${id==='scope'}">${name}<b hidden></b></button>`).join('');
   heading.prepend(this.nav);
+  // Each tab has its page of the help.
+  this.ask=document.createElement('button');this.ask.type='button';this.ask.id='dock-help';this.ask.title='Cómo se usa esta pestaña';this.ask.setAttribute('aria-label',this.ask.title);this.ask.innerHTML=icon('help');this.ask.addEventListener('click',()=>this.onHelp?.(this.active));scopeWindow.controls.prepend(this.ask);
   this.nav.addEventListener('click',e=>{const b=e.target.closest('[data-pane]');if(b)this.show(b.dataset.pane);});
   // In a narrow window the tabs do not all fit: the wheel goes through them, and the edge with more of them fades.
   this.nav.addEventListener('wheel',e=>{if(e.deltaX||this.nav.scrollWidth<=this.nav.clientWidth)return;this.nav.scrollLeft+=e.deltaY;e.preventDefault();},{passive:false});

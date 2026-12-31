@@ -1,5 +1,5 @@
-// Abre cada ejemplo en la ventana en inglés y busca textos que hayan quedado en castellano, en cada ficha de Propiedades y en cada
-// panel. Uso: node qa/idioma/ventana.mjs [desde] [hasta]. Con APP=<ejecutable> recorre el programa empaquetado.
+// Abre cada ejemplo en la ventana en inglés y busca textos que hayan quedado en castellano, en cada ficha de Propiedades, en cada
+// panel, en la ayuda y en las guías. Uso: node qa/idioma/ventana.mjs [desde] [hasta]. Con APP=<ejecutable> recorre el programa empaquetado.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,5 +29,13 @@ try{
   }
  }
  for(const pane of ['timed','analysis','advice','board','protocol','readings','problems','log']){await page(`document.querySelector('[data-pane="${pane}"]').click()`);await wait(150);await look('panel '+pane);}
+ // La ayuda, tema por tema, y las guías de punta a punta, con «Hacelo por mí» donde haya algo que hacer.
+ for(const id of await page("import('./help.mjs').then(m=>m.topicList)")){await page(`globalThis.circuitlabStudio.guide.help('${id}')`);await wait(80);await look('ayuda '+id);}
+ await page("document.getElementById('dialog').close()");
+ for(const id of await page("import('./guides.mjs').then(m=>m.guides.map(g=>g.id))")){
+  await page(`globalThis.circuitlabStudio.guide.start('${id}')`);let left=60;
+  for(;left&&await page("!!document.getElementById('guide-card')");left--){await wait(500);await look('guía '+id);await page("(()=>{const c=document.getElementById('guide-card');(c?.querySelector('[data-guide=solve]')||c?.querySelector('[data-guide=next]'))?.click();})()");await wait(900);}
+  if(!left)throw Error('La guía '+id+' no termina.');
+ }
  console.log(`${ids.length} ejemplos y ${tabs} fichas: ${found.size} textos en castellano.`);if(found.size)process.exitCode=1;
-}finally{child.kill();await wait(800);fs.rmSync(profile,{recursive:true,force:true,maxRetries:5});}
+}finally{child.kill();await wait(800);fs.rmSync(profile,{recursive:true,force:true,maxRetries:20,retryDelay:300});}
