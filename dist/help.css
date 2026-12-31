@@ -128,3 +128,5 @@ html:root body #welcome .welcome-main:hover{border-color:var(--ui-accent);backgr
 html:root body #dock-help{display:grid;place-items:center}@container scope-window (max-width:700px){html:root body #dock-help{display:none}}
 /* Con poca altura, la bienvenida deja solo lo que se toca. */
 @media(max-height:800px){#welcome{bottom:12px;padding:13px 14px 11px}#welcome>p:not(.welcome-foot){display:none}#welcome h2{margin-bottom:10px}html:root body #welcome .welcome-main{min-height:44px;margin-bottom:6px;padding:5px 11px}html:root body #welcome .welcome-close{top:8px;right:8px}#welcome .welcome-foot{margin-top:8px}}
+/* Los dos van abajo a la izquierda: el aviso de versión le deja el lugar. */
+.welcoming .update-notice{top:12px;bottom:auto}
