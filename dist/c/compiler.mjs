@@ -1,7 +1,7 @@
 // C, second part: from the tokens to the instructions of the machine in machine.mjs. Types are known while reading, so each
 // expression becomes a small tree with its type and its constants already worked out, and each statement is written at once.
 import {fail} from './tokens.mjs';
-import {Types,CLASS,classOf,compute,convert,holds,isInt,isNumber,isPointer,isScalar,isWide,nameOf,same,wrap} from './types.mjs';
+import {Types,CLASS,classOf,compute,convert,holds,isInt,isNumber,isPointer,isScalar,isWide,nameOf,same,wrap,trimmed} from './types.mjs';
 import {OP,kindOf} from './machine.mjs';
 
 const LEVELS={'*':10,'/':10,'%':10,'+':9,'-':9,'<<':8,'>>':8,'<':7,'>':7,'<=':7,'>=':7,'==':6,'!=':6,'&':5,'^':4,'|':3,'&&':2,'||':1};
@@ -75,7 +75,7 @@ export class Compiler{
   for(const f of list){
    if(f.type.size===null&&f.type.k!=='a')fail(`El campo «${f.name}» tiene un tipo incompleto`,this.peek());const align=packed?1:T.align(f.type),bytes=f.type.size??0;if(s.union)at=0;
    if(f.width!==undefined){
-    const unit=align*8,whole=bytes*8;if(f.width>whole)fail(`El campo «${f.name}» tiene más bits que su tipo`,this.peek());if(f.width===0){at=up(at,T.align(f.type)*8);continue;}
+    const unit=align*8,whole=bytes*8;if(f.width>whole)fail(`El campo «${f.name}» tiene más bits que su tipo`,this.peek());if(f.width===0){at=up(at,T.align(f.type)*8);size=Math.max(size,at);continue;}
     if(!packed&&T.aligned&&Math.ceil((at%unit+f.width)/unit)>whole/unit)at=up(at,unit);
     const off=Math.floor(at/unit)*align;let kind=kindOf(f.type);if(packed||!T.aligned){const need=at-off*8+f.width,k=[1,2,4,8].find(k=>need<=k*8);if(!k)fail(`El campo «${f.name}» queda partido en más de 8 bytes`,this.peek());kind=kindOf({k:'i',size:k,u:true});}
     if(f.name)fields.push({name:f.name,type:f.type,kind,off,bit:at-off*8,width:f.width});at+=f.width;most=Math.max(most,align);size=Math.max(size,at);continue;
@@ -135,7 +135,9 @@ export class Compiler{
  /** An array stands for the place of its first element, and a function for where it is. */
  decay(e){
   if(e.type.k==='a'){const type=this.types.pointer(e.type.of);return e.op==='str'?this.num(this.text(e.v),type,e.at):{...this.address(e),type};}
-  if(e.type.k==='fn')return e.op==='fn'?{op:'num',v:this.functionAt(e.fn),type:this.types.pointer(e.type),at:e.at,fn:e.fn}:{...this.address(e),type:this.types.pointer(e.type)};return e;
+  if(e.type.k==='fn')return e.op==='fn'?{op:'num',v:this.functionAt(e.fn),type:this.types.pointer(e.type),at:e.at,fn:e.fn}:{...this.address(e),type:this.types.pointer(e.type)};
+  if(e.op==='.'&&e.field.width!==undefined){const type=this.types.field(e.type,e.field.width);if(type.bits||!same(type,this.types.promote(e.type)))return {op:isWide(type)===isWide(e.type)?'as':'cast',of:e,type,at:e.at};}
+  return e;
  }
  functionAt(f){f.used??=f.at;f.pointed=true;return this.target.functions.at+f.index*this.target.functions.step;}
  /** The place of something, as a value. */
@@ -155,8 +157,11 @@ export class Compiler{
   if(e.type.k==='v')fail('Una función que no devuelve nada no sirve como valor',e.at);if(!isScalar(type))fail(`No se puede convertir a ${nameOf(type)}`,e.at);
   if(isPointer(type)&&e.type.k==='f'||isPointer(e.type)&&type.k==='f')fail('Un puntero no se convierte a decimal, ni al revés',e.at);
   if(!explicit&&isPointer(type)&&isInt(e.type)&&!(e.op==='num'&&!Number(e.v)))this.warn('Se usa un número como puntero sin convertirlo',e.at);
-  const from=classOf(e.type),to=classOf(type);if(e.op==='num')return {...e,v:convert(e.v,from,to),type,...(isPointer(type)?{}:{fn:undefined})};return from===to?{...e,type}:{op:'cast',of:e,type,at:e.at};
+  const from=classOf(e.type),to=classOf(type);if(e.op==='num'){const v=convert(e.v,from,to);return {...e,v:type.bits?trimmed(v,type):v,type,...(isPointer(type)?{}:{fn:undefined})};}const out=from===to?{...e,type}:{op:'cast',of:e,type,at:e.at};
+  return type.bits&&!(e.type.bits===type.bits&&e.type.u===type.u)?this.trim(out):out;
  }
+ // A type of a bit field has fewer bits than the place where it is worked out.
+ trim(e){return e.type.bits?{op:'trim',of:e,to:e.type,type:e.type,at:e.at}:e;}
  warn(text,at){const line=at?.line??1;if(!at?.header&&this.warnings.length<20&&!this.warnings.some(w=>w.line===line&&w.text===text))this.warnings.push({text,line});}
  constant(e){e=this.decay(e);if(e.op!=='num')fail('Acá hace falta un valor constante',e.at);return e.v;}
  truth(e){e=this.decay(e);if(!isScalar(e.type))fail(`${nameOf(e.type)} no se puede usar como condición`,e.at);return e;}
@@ -175,19 +180,19 @@ export class Compiler{
   const shifts=o==='<<'||o==='>>',type=shifts?T.promote(a.type):T.common(a.type,b.type);a=this.cast(a,type);b=this.cast(b,shifts?T.int:type);
   if(b.op==='num'&&(o==='/'||o==='%')&&!Number(b.v)&&isInt(type))this.warn('División por cero',at);
   if(a.op==='num'&&b.op==='num'&&!((o==='/'||o==='%')&&!Number(b.v)&&isInt(type))){if(shifts&&!isWide(type)&&Number(b.v)>=type.size*8)this.warn(`El desplazamiento de ${b.v} es mayor que los ${type.size*8} bits de ${nameOf(type)}`,at);return this.num(compute(o,a.v,b.v,classOf(type)),type,at);}
-  return {op:'bin',o,a,b,type,at};
+  const out={op:'bin',o,a,b,type,at};return type.bits&&['+','-','*','<<'].includes(o)?this.trim(out):out;
  }
  unary(o,e,at){
   e=this.decay(e);if(o==='!'){this.truth(e);return e.op==='num'?this.int(+!holds(e.v),at):{op:'!',of:e,type:this.types.int,at};}
   if(!isNumber(e.type)||o==='~'&&!isInt(e.type))fail(`${o} no sirve con ${nameOf(e.type)}`,at);const type=this.types.promote(e.type);e=this.cast(e,type);if(o==='+')return e;const c=classOf(type);
-  if(e.op==='num')return this.num(o==='-'?wrap(-e.v,c):wrap(~e.v,c),type,at);return {op:'neg',o,of:e,type,at};
+  if(e.op==='num')return this.num(o==='-'?wrap(-e.v,c):wrap(~e.v,c),type,at);return this.trim({op:'neg',o,of:e,type,at});
  }
  assign(o,a,b,at){
   if(!this.stands(a))fail('A la izquierda de = hace falta una variable',at);if(a.type.k==='a')fail('Un arreglo no se puede copiar con =',at);if(a.type.constant)fail(`«${this.said(a)}» es constante: no se puede cambiar`,at);
   if(a.type.k==='s'){if(o)fail(`${o}= no sirve con estructuras`,at);if(!same(a.type,this.decay(b).type))fail(`No se puede asignar ${nameOf(b.type)} a ${nameOf(a.type)}`,at);return {op:'=',a,b,type:a.type,at};}
   if(!o)return {op:'=',a,b:this.cast(b,a.type,false),type:a.type,at};
   b=this.decay(b);if(isPointer(a.type)){if(o!=='+'&&o!=='-'||!isInt(b.type))fail(`${o}= no sirve con un puntero`,at);const by=this.binary('*',this.cast(b,this.types.int),this.int(a.type.to.size||1,at),at);return {op:'op=',o,a,b:this.cast(by,this.types.uint),work:a.type,type:a.type,at};}
-  const shifts=o==='<<'||o==='>>',work=shifts?this.types.promote(a.type):this.types.common(a.type,b.type);if('% & | ^ << >>'.split(' ').includes(o)&&(!isInt(a.type)||!isInt(b.type)))fail(`${o}= solo sirve con enteros`,at);return {op:'op=',o,a,b:this.cast(b,shifts?this.types.int:work),work,type:a.type,at};
+  const shifts=o==='<<'||o==='>>',held=this.decay(a).type,work=shifts?this.types.promote(held):this.types.common(held,b.type);if('% & | ^ << >>'.split(' ').includes(o)&&(!isInt(a.type)||!isInt(b.type)))fail(`${o}= solo sirve con enteros`,at);return {op:'op=',o,a,b:this.cast(b,shifts?this.types.int:work),work,type:a.type,at};
  }
  said(e){return e.op==='var'?e.sym.name:e.op==='.'?e.field.name:e.op==='*'?'*':'eso';}
  step(e,by,post,at){if(!this.stands(e)||!isScalar(e.type))fail('++ y -- necesitan una variable',at);if(e.type.constant)fail(`«${this.said(e)}» es constante: no se puede cambiar`,at);return {op:'step',of:e,by:by*(isPointer(e.type)?e.type.to.size||1:1),post,type:e.type,at};}
@@ -393,6 +398,7 @@ export class Compiler{
   if(e.at?.line&&!e.at.header)this.line=e.at.line;
   switch(e.op){
    case 'num':this.push(e.v);return;case 'lea':this.emit(OP.LEA,e.off);return;case 'late':{const i=this.emit(OP.PUSH,0);this.late.push(()=>{this.a[i]=e.sym.at+e.by;});return;}case 'plus':this.value(e.of);this.emit(OP.PLUS,e.by,classOf(e.type));return;case 'as':this.value(e.of);return;
+   case 'trim':{const c=classOf(e.to),{bits,u,size}=e.to,by=v=>({op:'num',v:size===8?BigInt(v):v});this.value(e.of);if(u){const all=(1n<<BigInt(bits))-1n,mask=size===8?all:Number(all);this.push(mask);this.arithmetic('&',c,by(mask));}else for(const o of ['<<','>>']){this.push(size*8-bits);this.arithmetic(o,c,{op:'num',v:size*8-bits});}return;}
    case 'made':this.start(e.of.off,e.of.type,e.of.list,e.at);this.emit(OP.LEA,e.of.off);return;
    case 'var':case '*':case 'str':case 'lit':
     if(e.type.k==='s'){this.value(this.address(e));return;}if(e.type.k==='a'||e.type.k==='fn'){this.value(this.decay(e));return;}this.load(this.place(e),e.type);return;
@@ -445,7 +451,7 @@ export class Compiler{
   if(q.mode===STACK)this.emit(OP.DUP);this.load(q,a.type);if(own!==c)this.emit(OP.CAST,own,c);this.value(b);this.arithmetic(o,c,b);this.narrow=old;if(own!==c)this.emit(OP.CAST,c,own);this.store(q,a.type,keep);
  }
  stepped(e,keep){
-  const {of,by,post}=e;if(of.op==='.'&&of.field.width!==undefined){const work=this.types.common(of.type,this.types.int);this.compound({a:of,b:this.cast(this.int(by,e.at),work),o:'+',work},keep&&post?'old':keep);return;}
+  const {of,by,post}=e;if(of.op==='.'&&of.field.width!==undefined){const work=this.types.common(this.decay(of).type,this.types.int);this.compound({a:of,b:this.cast(this.int(by,e.at),work),o:'+',work},keep&&post?'old':keep);return;}
   this.value(this.address(of));this.emit(OP.INC,by,kindOf(of.type)|(keep?16:0)|(post?32:0)|(of.type.bool?64:0),{volatile:of.type.volatile,local:this.address(of).op==='lea'});
  }
  called(e){

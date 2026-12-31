@@ -5,7 +5,7 @@ import {compileForAvr} from '../dist/avr/c.mjs';import {compileForEsp} from '../
 const file=n=>fs.readFileSync(new URL('./c-programs/'+n,import.meta.url),'utf8').replaceAll('\r','');
 const onAvr=(source,board='arduino',most=3e7)=>{const {machine}=compileForAvr(source,board,{}),s=machine.start({watch:machine.units.ports.map(()=>0)});while(s.cycle<most&&!s.error&&!/fin\r?\n$/.test(s.text))machine.run(s,s.cycle+200000);return s;};
 const onEsp=(source,board='esp32',time=60)=>{const {machine}=compileForEsp(source,board),s=machine.start({watch:machine.units.ports.map(()=>0)});let text='';const {units}=machine,send=units.send;units.send=function(s,n,b){if(n===0)text+=String.fromCharCode(...b);send.call(this,s,n,b);};while(s.cycle<time*160e6&&!s.error&&s.tasks.some(t=>t&&t.state!=='idle'))machine.run(s,s.cycle+1.6e6);s.all=text.replaceAll('\r','');return s;};
-for(const name of ['language','fields','numbers','decimals','rules']){
+for(const name of ['language','fields','bitfields','numbers','decimals','rules']){
  test(`C en AVR, como avr-gcc: ${name}`,()=>assert.equal(onAvr(file(`avr-${name}.c`),/numbers|decimals/.test(name)?'arduinomega':'arduino').text.replaceAll('\r',''),file(`avr-${name}.txt`)));
  test(`C en 32 bits, como gcc: ${name}`,()=>assert.equal(onEsp(file(`esp-${name}.c`)).all,file(`esp-${name}.txt`)));
 }

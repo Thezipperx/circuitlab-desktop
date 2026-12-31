@@ -58,6 +58,10 @@ export const isText=type=>type==='string'||type==='cstring';
 const BYTES={bool:1,byte:1,char:1,uint8_t:1,int8_t:1,uint16_t:2,int16_t:2,uint32_t:4,int32_t:4,float:4,double:8,int64_t:8,uint64_t:8};
 export const bytesOf=(type,board)=>{const t=numericType(type,board),avr=boardSpecs[board].avr;return t==='cstring'?avr?2:4:t==='string'?avr?6:16:BYTES[t]??(avr?2:4);};
 
+// What sizeof gives, and what the functions of the core do.
+const SIZE='unsigned_int',isEspRegister=q=>q.at>65535||q.wide===undefined;
+const answers={millis:'uint32_t',micros:'uint32_t',pulseIn:'uint32_t',bit:'uint32_t',analogReadMilliVolts:'uint32_t',map:'long',random:'long',lround:'long',atoi:'long',strtol:'long',highByte:'uint8_t',lowByte:'uint8_t','EEPROM.read':'uint8_t',makeWord:'uint16_t',strlen:SIZE,String:'string',digitalRead:'int',analogRead:'int',isnan:'int',isinf:'int',isfinite:'int',toupper:'int',tolower:'int','Serial.read':'int','Serial.peek':'int','Serial.available':'int',strcmp:'int',strncmp:'int',...Object.fromEntries('atof floor ceil sqrt pow sin cos tan log log2 log10 exp asin acos atan atan2 sinh cosh tanh cbrt hypot trunc fmod radians degrees'.split(' ').map(n=>[n,'double'])),...Object.fromEntries('isDigit isAlpha isAlphaNumeric isSpace isUpperCase isLowerCase isPunct isPrintable isHexadecimalDigit'.split(' ').map(n=>[n,'int']))};
+
 // ---- Tree to instructions ---------------------------------------------------------------------------
 const number=(v,line,type='int')=>({kind:'literal',v,type,line}),variable=(name,line)=>({kind:'var',name,line});
 export function compileAst(ast,board,extraApis={},chip=null,modules=[]){
@@ -68,6 +72,8 @@ export function compileAst(ast,board,extraApis={},chip=null,modules=[]){
  // The loose variables of a structure, with the names that they take after the name of the whole.
  const leaves=(struct,prefix='')=>structs[struct].flatMap(f=>f.struct?leaves(f.struct,`${prefix}${f.name}.`).map(q=>({...q,dims:[...f.dims,...q.dims]})):[{...f,name:prefix+f.name}]);
  const member=(e,field)=>e.kind==='address'?member(e.of,field):e.kind==='var'||e.kind==='index'?{...e,name:`${e.name}.${field}`}:fail('Se esperaba el nombre de una estructura',e.line);
+ // The types of the global variables: the functions come before them.
+ const globalTypes=new Map();for(const s of ast.globals)for(const d of s.decls||[])if(d.struct)for(const q of leaves(d.struct))globalTypes.set(`${d.name}.${q.name}`,{type:q.type,many:d.dims.length+q.dims.length>0});else globalTypes.set(d.name,{type:d.type,many:d.dims.length>0,init:d.init});
  const globalShapes=new Map();for(const s of ast.globals)for(const d of s.decls||[])if(d.struct)globalShapes.set(d.name,d);
  let shapes=[globalShapes];
  // The structure that a name stands for, if it does: p, or line.start inside another one.
@@ -125,14 +131,14 @@ export function compileAst(ast,board,extraApis={},chip=null,modules=[]){
  }
 
  for(const [name,f]of [...Object.entries(ast.functions),['__init',{params:[],type:'void',body:{kind:'block',body:ast.globals,line:1}}]]){
-  const code=[],loops=[],top=name==='__init',names=[new Map(f.params.flatMap(q=>q.struct?leaves(q.struct).map(leaf=>[`${q.name}.${leaf.name}`,{constant:q.constant,pointer:q.array||leaf.dims.length>0}]):[[q.name,{constant:q.constant,pointer:q.array}]]))];let level=0,hidden=0;shapes=[globalShapes];
+  const code=[],loops=[],top=name==='__init',names=[new Map(f.params.flatMap(q=>q.struct?leaves(q.struct).map(leaf=>[`${q.name}.${leaf.name}`,{constant:q.constant,pointer:q.array||leaf.dims.length>0,type:leaf.type,many:q.array||leaf.dims.length>0}]):[[q.name,{constant:q.constant,pointer:q.array,type:q.type,many:q.array}]]))];let level=0,hidden=0;shapes=[globalShapes];
   const emit=(op,data={},line=1)=>(code.push({op,...data,...(data.type?{type:numericType(data.type,board,op==='push'?data.v:null)}:{}),line}),code.length-1),patch=(i,to)=>code[i].to=to;
   const enter=line=>{emit('enter',{},line);level++;shapes.push(new Map());names.push(new Map());},leave=line=>{emit('leave',{},line);level--;shapes.pop();names.pop();};
   const see=(name,write,line)=>{
    if(f.library)return;for(let i=names.length-1;i>=0;i--)if(names[i].has(name))return check(names[i].get(name),name,write,line);
    if(top)check(known(name),name,write,line);else waiting.push({name,write,line});
   };
-  const put=d=>{const scope=top&&level===1?globalNames:names.at(-1);if(scope.has(d.name)&&!f.library)fail(`Variable duplicada: ${d.name}`,d.line);scope.set(d.name,{constant:d.constant});};
+  const put=d=>{const scope=top&&level===1?globalNames:names.at(-1);if(scope.has(d.name)&&!f.library)fail(`Variable duplicada: ${d.name}`,d.line);scope.set(d.name,{constant:d.constant,type:d.type==='auto'?typeOf(d.init):d.type,many:!!d.dims?.length});};
   const push=(v,line,type='int')=>emit('push',{v,type},line);
   function ref(e,write=false){
    if(e.kind==='address')return ref(e.of,write);if(registerOf(e))fail(`${e.name} es un registro: se usa por su nombre, sin & ni como argumento por referencia`,e.line);
@@ -191,6 +197,40 @@ export function compileAst(ast,board,extraApis={},chip=null,modules=[]){
    emit(changes?'textset':'text',{method:e.name,count:e.args.length},e.line);
   }
 
+  // ---- The type of an expression, before it runs: null when it is not known ----
+  const own_=name=>{for(let i=names.length-1;i>=0;i--)if(names[i].has(name))return names[i].get(name);return globalTypes.get(name)??null;};
+  const promoted=type=>type&&!isText(type)?['byte','char','bool','uint8_t','int8_t','int16_t'].includes(type)||!spec.avr&&type==='uint16_t'?numericType('int',board):type:null;
+  const arithmetic=(a,b)=>{const both=[promoted(a),promoted(b)];return both.includes(null)?null:['double','float','uint64_t','int64_t','uint32_t','int32_t','uint16_t'].find(t=>both.includes(t))||numericType('int',board);};
+  /** The type that the two sides of ? : take: the same one stays as it is, and two numbers meet as in a sum. */
+  const meeting=(a,b)=>a===null||b===null?null:a===b?a:isText(a)&&isText(b)?'string':isText(a)||isText(b)?null:arithmetic(a,b);
+  function typeOf(e){
+   const type=whole(e);return type&&type!=='auto'&&type!=='void'?numericType(type,board,e.kind==='literal'?e.v:null):null;
+  }
+  function whole(e){
+   if(!e)return null;
+   switch(e.kind){
+    case 'literal':case 'cast':return e.type;case 'sizeof':return SIZE;case 'assign':return e.left.kind==='walk'?null:whole(e.left);case 'sequence':return whole(e.items.at(-1));
+    case 'var':case 'index':{
+     const register=registerOf(e);if(register)return isEspRegister(register)?null:register.wide?'uint16_t':'uint8_t';if(chip&&Object.hasOwn(chip.constants,e.name))return Math.abs(chip.constants[e.name])>32767?'uint32_t':'int';
+     const known=own_(e.name);if(known){if(known.type==='auto')return known.init&&e.kind==='var'?whole(known.init):null;if(known.type==='cstring'&&e.kind==='index')return known.many?'cstring':'char';return !!known.many===(e.kind==='index')||isText(known.type)&&e.kind==='var'?known.type:known.type==='string'&&e.kind==='index'?'char':null;}
+     const v=e.kind==='var'&&Object.hasOwn(given,e.name)?given[e.name]:null;return typeof v!=='number'?null:!Number.isInteger(v)?'float':v>=2**31?'uint32_t':spec.avr&&v>32767&&v<65536&&e.name[0]==='U'?'uint16_t':numericType('int',board,v);
+    }
+    case 'unary':return e.op==='!'?'int':/^(\+\+|--)$/.test(e.op)?whole(e.arg):promoted(typeOf(e.arg));
+    case 'binary':{
+     if(/^(&&|\|\||[=!<>]=?)$/.test(e.op)&&!/^=$/.test(e.op))return 'int';const a=typeOf(e.left);if(e.op==='<<'||e.op==='>>')return promoted(a);const b=typeOf(e.right);
+     return e.op==='+'&&(a==='string'||b==='string')?'string':arithmetic(a,b);
+    }
+    case 'conditional':return meeting(typeOf(e.yes),typeOf(e.no));
+    case 'method':return textReaders[e.name]?.[2]??null;
+    case 'call':{
+     const c=resolve(e);if(c.kind!=='call')return whole(c);const f=own(c.name);if(f)return f.type;const q=c.name.replace(/^(?:Serial\d?|__uart)\./,'Serial.');
+     if(/^(min|max)$/.test(q))return arithmetic(typeOf(c.args[0]),typeOf(c.args[1]));if(/^(abs|constrain)$/.test(q))return typeOf(c.args[0]);if(q==='sq')return promoted(typeOf(c.args[0]));if(q==='round')return spec.avr?'long':'double';
+     return Object.hasOwn(answers,q)?answers[q]:null;
+    }
+   }
+   return null;
+  }
+
   // ---- Expressions: each one leaves its value on the stack ----
   function assign(e){
    if(e.left.kind==='walk'){const {at,step}=e.left,move=()=>{expr(step);emit('pop',{},e.line);};if(!step.post)move();assign({...e,left:at});if(step.post)move();return;}
@@ -208,18 +248,18 @@ export function compileAst(ast,board,extraApis={},chip=null,modules=[]){
   }
   function sizeOf(e){
    const l=e.line,sum=list=>{list.forEach((part,i)=>{part();if(i)emit('binary',{operator:'+'},l);});};
-   if(e.type){if(e.struct)push(leaves(e.struct).reduce((n,q)=>n+bytesOf(q.type,board)*q.dims.reduce((m,d)=>m*(d?.kind==='literal'?d.v:1),1),0),l);else push(e.pointer?spec.avr?2:4:bytesOf(e.type,board),l);return;}
+   if(e.type){if(e.struct)push(leaves(e.struct).reduce((n,q)=>n+bytesOf(q.type,board)*q.dims.reduce((m,d)=>m*(d?.kind==='literal'?d.v:1),1),0),l,SIZE);else push(e.pointer?spec.avr?2:4:bytesOf(e.type,board),l,SIZE);return;}
    const of=e.of,shape=shaped(of);
    if(shape)sum(leaves(shape.struct).map(q=>()=>sizeOf({of:member(of,q.name),line:l})));
    else if(lvalue(of)){see(of.name,false,l);emit('sizeof',{name:of.name,indexed:of.kind==='var'?0:of.second?2:1},l);}
-   else if(of.kind==='literal'&&typeof of.v==='string')push(of.v.length+1,l);
-   else if(of.kind==='literal'||of.kind==='cast')push(bytesOf(of.type,board),l);
+   else if(of.kind==='literal'&&typeof of.v==='string')push(of.v.length+1,l,SIZE);
+   else if(of.kind==='literal'||of.kind==='cast')push(bytesOf(of.type,board),l,SIZE);
    else fail('sizeof necesita un tipo o una variable',l);
   }
   function expr(e){
    const l=e.line;
    switch(e.kind){
-    case 'literal':emit('push',{v:e.v,type:e.type},l);break;
+    case 'literal':emit('push',{v:e.type==='char'&&typeof e.v==='number'?spec.avr?e.v<<24>>24:e.v&255:e.v,type:e.type},l);break;
     case 'var':case 'index':if(registerOf(e)){emit('getreg',registerOf(e),l);break;}if(chip&&e.kind==='var'&&Object.hasOwn(chip.constants,e.name)){push(chip.constants[e.name],l,Math.abs(chip.constants[e.name])>32767?'uint32_t':'int');break;}if(shaped(e)&&!(e.kind==='index'&&e.second))fail(`${e.name} es una estructura: usá uno de sus campos`,l);ref(e);emit('get',{},l);break;
     case 'address':expr(e.of);break;
     case 'walk':{const move=()=>{expr(e.step);emit('pop',{},l);};if(!e.step.post)move();expr(e.at);if(e.step.post)move();break;}
@@ -233,7 +273,11 @@ export function compileAst(ast,board,extraApis={},chip=null,modules=[]){
     case 'binary':
      if(e.op==='&&'||e.op==='||'){expr(e.left);emit('bool',{},l);emit('dup',{},l);const j=emit(e.op==='&&'?'jfalse':'jtrue',{},l);emit('pop',{},l);expr(e.right);emit('bool',{},l);patch(j,code.length);}
      else{expr(e.left);expr(e.right);emit('binary',{operator:e.op,...(chip&&settled(e)?{free:true}:{})},l);}break;
-    case 'conditional':{expr(e.condition);const j=emit('jfalse',{},l);expr(e.yes);const end=emit('jump',{},l);patch(j,code.length);expr(e.no);patch(end,code.length);break;}
+    case 'conditional':{
+     // The type is that of both sides, whichever is chosen: (f ? 1 : 2.5)/2 is a division with decimals.
+     const [yes,no]=[typeOf(e.yes),typeOf(e.no)],both=meeting(yes,no),side=(q,type)=>{expr(q);if(both&&type!==both)emit('cast',{type:both},l);};
+     expr(e.condition);const j=emit('jfalse',{},l);side(e.yes,yes);const end=emit('jump',{},l);patch(j,code.length);side(e.no,no);patch(end,code.length);break;
+    }
     case 'call':call(e);break;
     case 'method':method(e);break;
     default:fail('Expresión no compatible',l);

@@ -6,7 +6,7 @@ import {beginPort,endPort,sendBytes,receive,quietPorts,finished} from './serial-
 import {fail} from './sketch-parser.mjs';
 import {allApis,portCall,takesFunction,constantsFor,looseConstants,numericType,bytesOf} from './sketch-compiler.mjs';
 import {espRegisters} from './sketch-registers.mjs';
-import {textOf,untilZero,putText,toInteger,toDecimal,inBase,textReaders,textWriters,format,fixedWidth,decimals} from './sketch-text.mjs';
+import {useBoard,letter,textOf,untilZero,putText,toInteger,toDecimal,inBase,textReaders,textWriters,format,fixedWidth,decimals} from './sketch-text.mjs';
 export {compileSketch,validateSketchLibraries} from './sketch-compiler.mjs';
 const MAX_ELEMENTS=4096,MAX_CELLS=16384,MAX_TEXT=8192,MAX_INPUT=8192;
 
@@ -29,13 +29,15 @@ export function cast(value,type){
  switch(type){
   case 'byte':case 'uint8_t':return (value%256+256)%256;
   case 'uint16_t':return (value%65536+65536)%65536;case 'uint32_t':return value>>>0;
-  case 'char':case 'int8_t':return value<<24>>24;case 'short':case 'int16_t':return value<<16>>16;
+  case 'char':return letter(value);case 'int8_t':return value<<24>>24;case 'short':case 'int16_t':return value<<16>>16;
   case 'int64_t':return value;case 'uint64_t':return value<0?value+2**64:value;
  }
  return value|0;
 }
+// How the letters of a text enter an array of a type.
+const into=type=>type==='char'?undefined:code=>cast(code,type);
 export function initial(compiled,env){
- const b=boardSpecs[compiled.board],globals=Object.fromEntries(Object.entries(constantsFor(b)).map(([name,value])=>{const type=numericType(Number.isInteger(value)?'int':'double',compiled.board);return [name,{value:cast(value,type),type,constant:true}];}));
+ const b=boardSpecs[compiled.board];useBoard(b);const globals=Object.fromEntries(Object.entries(constantsFor(b)).map(([name,value])=>{const type=numericType(Number.isInteger(value)?'int':'double',compiled.board);return [name,{value:cast(value,type),type,constant:true}];}));
  return {identity:compiled.identity,board:compiled.board,time:0,sleepUntil:null,frames:[{fn:'__init',pc:0,scopes:[{}],base:0}],stack:[],globals,phase:'init',pins:Object.fromEntries(b.gpios.map(p=>[p,{mode:'INPUT',digital:0,pwm:null,tone:null}])),ledc:{},channels:{},serialOutput:'',serialQueue:[],serialInputConsumed:'',error:null,halted:false,steps:0,budgetExhausted:false,...(env.eeprom?{eeprom:{...env.eeprom}}:{})};
 }
 // They stay out of the state of the program, which is copied on every step.
@@ -96,7 +98,7 @@ function readRef(state,r){
   else if(!v.columns&&Array.isArray(v.value)&&r.index>=0&&r.index<v.value.length&&Number.isInteger(r.index))return scalar(v.value[r.index],v.type);
  }
  const t=target(state,r),{d,at}=t;
- if(!Array.isArray(d.value))return at===null?scalar(d.value,d.type):scalar(at<d.value.length?d.value.charCodeAt(at)<<24>>24:0,'char');
+ if(!Array.isArray(d.value))return at===null?scalar(d.value,d.type):scalar(at<d.value.length?letter(d.value.charCodeAt(at)):0,'char');
  if(!wholeOf(t))return scalar(d.value[at],d.type);
  // An array of char reads as the text that it holds.
  if(/^(char|byte|u?int8_t)$/.test(d.type)){const from=at??0;return {value:untilZero(t.columns&&t.row?d.value.slice(0,from+t.columns):d.value,from),type:'cstring',buffer:true};}
@@ -225,7 +227,7 @@ function softApi(name,args,a,s,env,board,{voltage,output,pin}){
   return scalar(cast(mathNames[name](...a),numericType('double',board)),numericType('double',board));
  }
  if(Object.hasOwn(charKinds,name))return give(charKinds[name].test(String.fromCharCode(a[0]&255))?1:0);
- const store=(i,value,room)=>{const {d,offset,list}=arrayOf(s,args[i],name);if(list)putText(list,offset,value,room);else d.value=value;return value;};
+ const store=(i,value,room)=>{const {d,offset,list}=arrayOf(s,args[i],name);if(list)putText(list,offset,value,room,into(d.type));else d.value=value;return value;};
  const kept=i=>{const q=arrayOf(s,args[i],name,true);return q.list?untilZero(q.list,q.offset):String(q.d.value??'');};
  const written=(from,values)=>{try{return format(from,values,{avr:!!b.avr,notice:t=>noticeIn(s,t)});}catch(e){fail(e.message);}};
  switch(name){
@@ -325,7 +327,7 @@ if(q.mode==='OUTPUT'&&q.digital!==d&&!q.pwm&&!q.tone){if(q.changed===s.time){s.s
  type=name==='round'&&b.avr?'long':'double';break;
  case 'tone':{const pin=p();output(pin);if(!Number.isFinite(a[1])||a[1]<=0||a[1]>1e7)fail('Frecuencia de tono inválida');if(a.length===3&&(!Number.isFinite(a[2])||a[2]<0||a[2]>86400000))fail('Duración de tono inválida');s.pins[pin].pwm=null;delete s.pins[pin].dac;s.pins[pin].digital=0;s.pins[pin].tone={frequency:a[1],started:s.time,until:a.length===3?s.time+a[2]/1000:null};break;}case 'noTone':{const q=s.pins[p()];q.tone=null;q.digital=0;break;}
  case 'ledcSetup':if(!Number.isInteger(a[0])||a[0]<0||a[0]>15||a[1]<=0||a[1]>1e7||!Number.isInteger(a[2])||a[2]<1||a[2]>16)fail('Configuración LEDC inválida');s.channels[a[0]]={frequency:a[1],bits:a[2],pin:s.channels[a[0]]?.pin??null};v=a[1];type='double';break;case 'ledcAttach':{const pin=p();output(pin);if(a[1]<=0||a[1]>1e7||!Number.isInteger(a[2])||a[2]<1||a[2]>16)fail('Configuración LEDC inválida');s.ledc[pin]={frequency:a[1],bits:a[2]};v=1;break;}case 'ledcAttachPin':{const pin=p();output(pin);const c=s.channels[a[1]];if(!c)fail('Canal LEDC no configurado');c.pin=pin;s.ledc[pin]={frequency:c.frequency,bits:c.bits,channel:a[1]};break;}case 'ledcWrite':{const [pin,config]=ledcOf(s,a[0]);if(!config)fail('LEDC requiere ledcAttach o ledcSetup/ledcAttachPin');output(pin);s.pins[pin].pwm={duty:Math.max(0,Math.min(2**config.bits-1,a[1]))/(2**config.bits-1),frequency:config.frequency};s.pins[pin].tone=null;delete s.pins[pin].dac;v=1;break;}case 'ledcWriteTone':{const [pin,config]=ledcOf(s,a[0]);if(!config||a[1]<0||a[1]>1e7)fail('LEDC tono no configurado o inválido');output(pin);s.pins[pin].tone=null;delete s.pins[pin].dac;s.pins[pin].digital=0;s.pins[pin].pwm=a[1]?{frequency:a[1],duty:.5}:null;v=a[1];type='double';break;}case 'dacWrite':{const pin=p();if(!b.dacPins.includes(pin))fail(`GPIO${pin} no tiene DAC`);output(pin);s.pins[pin].pwm=null;s.pins[pin].tone=null;s.pins[pin].dac=Math.round(Math.max(0,Math.min(255,a[1])))/255;break;}
- case 'isnan':v=Number.isNaN(a[0])?1:0;break;case 'bitRead':v=cast(a[0],'uint32_t')>>>a[1]&1;break;case 'bit':v=2**a[0];type='uint32_t';break;case 'highByte':v=a[0]>>8&255;type='uint8_t';break;case 'lowByte':v=a[0]&255;type='uint8_t';break;
+ case 'isnan':v=Number.isNaN(a[0])?1:0;break;case 'bitRead':if(isFloat(args[0])){v=cast(a[0],'uint32_t')>>>a[1]&1;break;}return binary('&',binary('>>',args[0],args[1],board),scalar(1,numericType('int',board)),board);case 'bit':v=2**a[0];type='uint32_t';break;case 'highByte':v=a[0]>>8&255;type='uint8_t';break;case 'lowByte':v=a[0]&255;type='uint8_t';break;
  case 'randomSeed':s.random=Math.abs(Math.trunc(a[0]))%2147483647||1;break;case 'random':{s.random=(s.random||1)*48271%2147483647;const low=a.length>1?a[0]:0,high=a.at(-1);v=high>low?low+s.random%(high-low):low;type='int32_t';break;}
  case 'digitalPinToInterrupt':{const pin=p();v=b.interrupts?b.interrupts.indexOf(pin):pin;break;}
  case 'attachInterrupt':{const pin=b.interrupts?b.interrupts[a[0]]:a[0];if(pin===undefined||!b.gpios.includes(pin))fail('Ese pin no tiene interrupción externa');if(typeof a[1]!=='string')fail('attachInterrupt necesita el nombre de una función');if(![0,1,2,3].includes(a[2]))fail('Modo de interrupción inválido: usá LOW, CHANGE, FALLING o RISING');s.watch={...s.watch,[pin]:{fn:a[1],mode:a[2],last:voltage(pin)>=.5*b.voltage}};break;}
@@ -389,12 +391,12 @@ function arrayFrom(ins,values,size,columns){
  if(!ins.two){
   const word=values.length===1&&isWord(values[0])?num(values[0]):null;if(size===0)size=word===null?values.length:word.length+1;
   if(!Number.isInteger(size)||size<1||size>MAX_ELEMENTS||(word===null?values.length:word.length)>size)wrong();
-  const list=new Array(size).fill(zero);if(word!==null)putText(list,0,word);else values.forEach((v,i)=>list[i]=cast(v,ins.type));return list;
+  const list=new Array(size).fill(zero);if(word!==null)putText(list,0,word,undefined,into(ins.type));else values.forEach((v,i)=>list[i]=cast(v,ins.type));return list;
  }
  const rows=ins.rows,most=rows?rows.length:Math.ceil(values.length/(columns||1));if(size===0)size=most;
  if(!Number.isInteger(columns)||columns<1||!Number.isInteger(size)||size<1||size*columns>MAX_ELEMENTS||most>size)wrong();
  const list=new Array(size*columns).fill(zero);let k=0;
- if(rows)rows.forEach((n,row)=>{for(let j=0;j<n;j++){const v=values[k++];if(isWord(v)&&n===1){if(num(v).length>columns)wrong();putText(list,row*columns,num(v),columns);}else{if(j>=columns)wrong();list[row*columns+j]=cast(v,ins.type);}}});
+ if(rows)rows.forEach((n,row)=>{for(let j=0;j<n;j++){const v=values[k++];if(isWord(v)&&n===1){if(num(v).length>columns)wrong();putText(list,row*columns,num(v),columns,into(ins.type));}else{if(j>=columns)wrong();list[row*columns+j]=cast(v,ins.type);}}});
  else values.forEach((v,i)=>list[i]=cast(v,ins.type));
  return list;
 }
@@ -479,7 +481,7 @@ export function interpreter(compiled,s,env,call=api){
    case 'text':{
     const args=popMany(ins.count),object=pop(),x=num(object);if(typeof x!=='string')fail(`${ins.method}() necesita un String`);
     const reader=textReaders[ins.method];
-    if(reader)stack.push(scalar(cast(reader[3](x,args,(to,text,room)=>{const q=arrayOf(s,to,ins.method);if(!q.list)fail(`${ins.method}: se esperaba un array`);putText(q.list,q.offset,text,room);quiet=false;}),numericType(reader[2],board)),numericType(reader[2],board)));
+    if(reader)stack.push(scalar(cast(reader[3](x,args,(to,text,room)=>{const q=arrayOf(s,to,ins.method);if(!q.list)fail(`${ins.method}: se esperaba un array`);putText(q.list,q.offset,text,room,into(q.d.type));quiet=false;}),numericType(reader[2],board)),numericType(reader[2],board)));
     else stack.push(scalar(textWriters[ins.method][2](x,args),'string'));break;
    }
    case 'textset':{
@@ -541,7 +543,7 @@ function pinCall(name,args,s,env,board){
 /** Advance deterministic bytecode to time in seconds. Prior state is never mutated. */
 export function advanceSketch(compiled,prior=null,env={}){
  const until=env.time??0;if(!Number.isFinite(until)||until<0)fail('Tiempo de simulación inválido');
- const same=prior&&prior.identity===compiled.identity;
+ useBoard(boardSpecs[compiled.board]);const same=prior&&prior.identity===compiled.identity;
  // Asleep, with nothing that wakes it before nor anything to note down: the state is the same one.
  const read=(pin,mode)=>{const v=typeof env.voltages==='function'?env.voltages(pin):env.voltages?.[pin];return v===undefined?mode==='INPUT_PULLUP':v>=.5*boardSpecs[compiled.board].voltage;};
  if(same&&(env.serialInput===undefined||String(env.serialInput)===prior.serialInputConsumed)&&undisturbed(prior,until,pin=>read(pin,prior.pins[pin].mode)))return prior;
