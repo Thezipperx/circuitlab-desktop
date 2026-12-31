@@ -49,9 +49,10 @@ export function importNetlist(text,name='Netlist importada'){
  const celsius=simulation.temperature??27,options=commands.filter(c=>/^options?$|^opt$/.test(c.name)).flatMap(c=>c.words),nominal=params=>params?.tnom??(asked=>asked===undefined?27:deck.number(asked))(options.findLast(w=>w.key==='tnom')?.value),ownHeat=e=>e.pairs.has('temp')?e.number(e.pairs.get('temp')):e.pairs.has('dtemp')?celsius+e.number(e.pairs.get('dtemp')):celsius,apart=e=>{if(Math.abs(ownHeat(e)-celsius)>.5)note(`${e.ref}: tiene una temperatura propia de ${Number(ownHeat(e).toPrecision(6))} °C, y acá todo el circuito está a la misma.`);};
  /** The coefficients of a part, in its line or in its model, and the temperature at which its value is the one that it says. */
  const slopesOf=(e,kinds)=>{
-  const model=e.plain.slice(2).map(w=>e.model(w)).find(m=>m&&kinds.test(m.kind))?.params||{},own=key=>e.pairs.has(key)?e.number(e.pairs.get(key)):model[key];
+  // What its line says goes before what its model does, TC as well as TC1.
+  const model=e.plain.slice(2).map(w=>e.model(w)).find(m=>m&&kinds.test(m.kind))?.params||{},own=key=>e.pairs.has(key)?e.number(e.pairs.get(key)):undefined;
   // TC=a b gives both at once.
-  const at=e.words.findIndex(w=>w.key==='tc'),beside=at<0?undefined:e.words[at+1];return {first:own('tc1')??own('tc')??0,second:own('tc2')??(typeof beside==='string'&&isNumber(beside)?e.number(beside):0),from:nominal(model)};
+  const at=e.words.findIndex(w=>w.key==='tc'),beside=at<0?undefined:e.words[at+1];return {first:own('tc1')??own('tc')??model.tc1??model.tc??0,second:own('tc2')??(typeof beside==='string'&&isNumber(beside)?e.number(beside):undefined)??model.tc2??0,from:nominal(model)};
  };
  /** A resistor here has its value at 27 °C and changes in a straight line: the one that goes through what the netlist says. */
  const resistorOf=(e,value)=>{
@@ -101,14 +102,17 @@ export function importNetlist(text,name='Netlist importada'){
  const following=(e,type,wanted,out,value,ref=e.ref)=>{const {ends:control,claim}=sense(e,wanted),item=add(ref,type,[...control,...out],{value});claim(item);return item;};
  /** V(a), V(a,b) and I(Vx) in a formula become v1 and v2. */
  function behaviour(e,given){
-  let formula=given.trim().replace(/^\{(.*)\}$|^'(.*)'$/s,(_,a,b)=>a??b);const nodes=[],signal=key=>{if(key==='0')return '0';let i=nodes.indexOf(key);if(i<0)i=nodes.push(key)-1;return 'v'+(i+1);},currents=new Map();
+  let formula=given.trim().replace(/^\{(.*)\}$|^'(.*)'$/s,(_,a,b)=>a??b);const nodes=[],signal=key=>{if(key==='0')return '0';let i=nodes.indexOf(key);if(i<0)i=nodes.push(key)-1;return '__s'+(i+1);},currents=new Map();
   formula=formula.replace(/\bi\s*\(\s*([^\s(),]+)\s*\)/gi,(_,wanted)=>{const low=wanted.toLowerCase();if(!currents.has(low)){const out=between(e.ref);following(e,'ccvs',wanted,[out,'0'],1,e.ref+'_I');currents.set(low,out);}return signal(currents.get(low));});
   formula=formula.replace(/\bv\s*\(\s*([^\s(),]+)\s*(?:,\s*([^\s(),]+)\s*)?\)/gi,(_,a,b)=>b===undefined?signal(e.net(a)):`(${signal(e.net(a))}-${signal(e.net(b))})`);
   if(nodes.length>2)throw Error('su fórmula usa más de dos tensiones.');
   const {formula:plain,names,known:has,param}=e.formula(formula);let out=plain.replace(/(?<![&|])([&|])(?![&|])/g,'$1$1').replace(/<>/g,'!=');
-  for(const word of names)if(!['v1','v2','time','pi','e'].includes(word)){if(!has(word))throw Error(`no se entiende «${word}» en su fórmula.`);out=out.replace(new RegExp(`(?<![\\w.])${word}(?!\\w|\\s*\\()`,'g'),`(${param(word)})`);}
-  // Only now: a parameter may be called T.
-  out=out.replace(/\btime\b/g,'t');return {formula:out,inputs:nodes};
+  // The voltages have a name of their own until the end: a parameter may be called v1, as well as t. Here e is always the number.
+  for(const word of names)if(!['__s1','__s2','time','pi','e'].includes(word)){if(!has(word))throw Error(`no se entiende «${word}» en su fórmula.`);out=out.replace(new RegExp(`(?<![\\w.])${word}(?!\\w|\\s*\\()`,'g'),`(${param(word)})`);}
+  out=out.replace(/\btime\b/g,'t').replace(/__s([12])/g,'v$1');
+  // A source that changes with the temperature has here what it is worth at the one of the circuit.
+  const {first,second,from}=slopesOf(e,/^$/);if(first||second){const d=ownHeat(e)-from,part=1+first*d+second*d*d;note(`${e.ref}: tiene el valor que le corresponde a ${Number(ownHeat(e).toPrecision(6))} °C, y acá no cambia con la temperatura.`);if(part!==1)out=`(${out})*${Number(part.toPrecision(15))}`;}
+  return {formula:out,inputs:nodes};
  }
  const byFormula=(e,given,current)=>{const out=ends(e,2),{formula:plain,inputs}=behaviour(e,given),many=current?times(e):1,formula=many===1?plain:`(${plain})*${many}`;voltages.set(e.key,formulaSource(e.ref,formula,out,{current,inputs}));};
  /** The linear sources of several controls are as many sources: currents side by side, voltages one after the other. */
@@ -169,7 +173,7 @@ export function importNetlist(text,name='Netlist importada'){
    const others=elements.filter(o=>o.kind==='K'&&o!==e&&o.plain.length===3&&o.plain.slice(0,2).some(n=>names.includes(o.same(n))));if(others.length){const all=[...new Set([...names,...others.flatMap(o=>o.plain.slice(0,2).map(o.same))])];if(names.length!==2||all.length!==3||others.length!==2||others.some(o=>o.number(o.plain[2])!==k))throw Error('solo se pueden acoplar dos o tres bobinas, con el mismo acoplamiento entre todas.');names=all;for(const o of others)joined.add(o);}
    const coils=names.map(n=>made.get('coil:'+n));if(coils.length<2||coils.some(c=>!c))throw Error('no están todas las bobinas que acopla.');if(coils.length>3)throw Error('acopla más de tres bobinas.');if(!(k>0))throw Error('su acoplamiento tiene que ser mayor que cero.');
    const [one,...rest]=coils,first=one.c.value,most=coils.length===3?.99999:.999999;for(const c of coils){items.splice(items.indexOf(c),1);taken.splice(taken.indexOf(c.c),1);made.forEach((v,key)=>{if(v===c)made.delete(key);});}
-   add(e.ref,coils.length===3?'transformer2':'transformer',coils.flatMap(c=>c.keys),{value:Math.sqrt(first/rest[0].c.value),...(rest[1]?{ratio2:Math.sqrt(first/rest[1].c.value)}:{}),primaryInductance:first,coupling:Math.min(most,k),windingResistance:1e-6});
+   add(e.ref,coils.length===3?'transformer2':'transformer',coils.flatMap(c=>c.keys),{value:Math.sqrt(first/rest[0].c.value),...(rest[1]?{ratio2:Math.sqrt(first/rest[1].c.value)}:{}),primaryInductance:first,coupling:Math.min(most,k),windingResistance:1e-6,...Object.fromEntries(['primaryIc','secondaryIc','secondaryIc2'].flatMap((key,i)=>coils[i]?.c.ic?[[key,coils[i].c.ic]]:[]))});
    if(k>most)note(`${e.ref}: su acoplamiento de ${k} quedó en ${most}.`);
   },
  };

@@ -209,6 +209,8 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  if(!resume)for(const c of cs)if(Number.isFinite(c.ic)&&c.ic!==0&&['capacitor','electrolytic','inductor'].includes(c.type))history[c.id]=c.type==='inductor'&&c.coreSaturation>0?fluxOf(c.ic,c.coreSaturation):c.ic;
  const outputDt=duration/steps;if(!(outputDt>0))throw Error('Paso temporal fuera de rango.');
  if(mode==='transient'&&!resume)initialClockLevels(cs,top,devices,startTime);
+ // The current that each winding starts with.
+ if(!resume&&mode==='transient')for(const c of cs)if(['transformer','transformer2'].includes(c.type)&&(c.primaryIc||c.secondaryIc||c.secondaryIc2))devices[c.id]=c.type==='transformer'?{primaryCurrent:c.primaryIc||0,secondaryCurrent:c.secondaryIc||0}:{currents:[c.primaryIc||0,c.secondaryIc||0,c.secondaryIc2||0]};
  const savedGrid=resume?initialState.timeGrid:null,grid=savedGrid?.dt===outputDt&&Number.isFinite(savedGrid.origin)&&Number.isSafeInteger(savedGrid.ticks)&&savedGrid.ticks>=0&&Math.abs(savedGrid.origin+savedGrid.ticks*outputDt-startTime)<=4*Number.EPSILON*Math.max(1,Math.abs(startTime))?savedGrid:{origin:startTime,dt:outputDt,ticks:0},sampleTime=i=>grid.origin+(grid.ticks+i)*outputDt;
  const maxIterations=120+cs.filter(c=>gateTypes.includes(c.type)||byType[c.type].model==='dynamic').length;
  const isStrip=c=>wsReceivers.has(c.type),busy=cs.filter(c=>c.type==='wscontroller'||isStrip(c)),hasController=busy.some(c=>c.type==='wscontroller'),hasBus=cs.some(c=>busTypes.includes(c.type)),boards=cs.filter(c=>boardSpecs[c.type]);

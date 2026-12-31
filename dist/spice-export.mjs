@@ -105,7 +105,7 @@ export function netlist(drawn){
   S(c,id,[cp,cn,a,b]){const band=c.hysteresis??.2;return [`${id} ${a} ${b} ${cp} ${cn} ${model('S_'+c.value,`SW(VT=${c.value} VH=${num(band/2)} RON=${c.onResistance??.01} ROFF=${c.offResistance??1e7})`)}`];},
   K(c,id,at,s){
    const first=c.primaryInductance,ratios=c.type==='transformer'?[c.value]:[c.value,c.ratio2],out=[],coils=[];
-   [1,...ratios].forEach((ratio,i)=>{const coil=s.element('L','_'+(i+1)),middle=s.node('_'+(i+1));coils.push(coil);out.push(`${coil} ${at[2*i]} ${middle} ${num(first/ratio**2)}`,`${s.element('R','_'+(i+1))} ${middle} ${at[2*i+1]} ${c.windingResistance}`);});
+   [1,...ratios].forEach((ratio,i)=>{const coil=s.element('L','_'+(i+1)),middle=s.node('_'+(i+1));coils.push(coil);out.push(`${coil} ${at[2*i]} ${middle} ${num(first/ratio**2)}${[c.primaryIc,c.secondaryIc,c.secondaryIc2][i]?` IC=${[c.primaryIc,c.secondaryIc,c.secondaryIc2][i]}`:''}`,`${s.element('R','_'+(i+1))} ${middle} ${at[2*i+1]} ${c.windingResistance}`);});
    // Two by two: not every program takes three coils in a line.
    coils.forEach((a,i)=>coils.slice(i+1).forEach((b,j)=>out.push(`${i||j?s.element('K','_'+(i+j+1)):id} ${a} ${b} ${c.coupling}`)));return out;
   },
