@@ -22,7 +22,7 @@ import {LAW,setLaw,setCharge,diodeInto,chargedInto,saturatedCurrent,fluxOf,bjtEv
 export const voltageTypes=['dc','battery','ac','pulse','clock','logic','ammeter','funcgen','pwl',...gateTypes,'opamp','comparator'];
 // Basic devices are worked out below. Avoid allocating extended-model contexts and dispatching unrelated
 // builders for them.
-export const basicTypes=new Set([...voltageTypes,'resistor','ldr','thermistor','fuse','lamp','pot','switch','button','capacitor','electrolytic','inductor','current','diode','schottky','led','zener','npn','pnp','nmos','pmos','voltmeter','ground','probe','netlabel','note','kicadpart','emi']);
+export const basicTypes=new Set([...voltageTypes,'block','resistor','ldr','thermistor','fuse','lamp','pot','switch','button','capacitor','electrolytic','inductor','current','diode','schottky','led','zener','npn','pnp','nmos','pmos','voltmeter','ground','probe','netlabel','note','kicadpart','emi']);
 // Keeps a net held only by parts with no model from floating.
 const OPEN_PART=1e-9;
 // How a stamp enters the equations, and what changes a conductance from one step to the next.
@@ -32,8 +32,8 @@ const IDEAL_BODY=10; // the body diode of an ideal MOSFET, in siemens: as its ch
 const FIXED=0,CABLE=1,CAPACITOR=2,COIL=3,NOISE=4;
 const HOLD=1e6; // what keeps a capacitor at its first voltage while the rest of the circuit settles, in siemens
 // How a part is read.
-const IDLE=0,RESISTANCE=1,SWITCH=2,SUPPLY=3,SOURCE=4,CAPACITY=5,WINDING=6,RECTIFIER=7,REGULATOR=8,LOGIC=9,GATE=10,DIVIDER=11,BIPOLAR=12,CHANNEL=13,OUTSIDE=14,CHIP=15; // up to REGULATOR, one current from the first terminal to the second
-const readAs=new Map(Object.entries({resistor:RESISTANCE,ldr:RESISTANCE,thermistor:RESISTANCE,fuse:RESISTANCE,lamp:RESISTANCE,switch:SWITCH,button:SWITCH,current:SOURCE,logic:LOGIC,capacitor:CAPACITY,electrolytic:CAPACITY,inductor:WINDING,diode:RECTIFIER,schottky:RECTIFIER,led:RECTIFIER,zener:REGULATOR,pot:DIVIDER,npn:BIPOLAR,pnp:BIPOLAR,nmos:CHANNEL,pmos:CHANNEL,emi:OUTSIDE,opamp:GATE,comparator:GATE}));
+const IDLE=0,RESISTANCE=1,SWITCH=2,SUPPLY=3,SOURCE=4,CAPACITY=5,WINDING=6,RECTIFIER=7,REGULATOR=8,LOGIC=9,GATE=10,DIVIDER=11,BIPOLAR=12,CHANNEL=13,OUTSIDE=14,CHIP=15,BLOCK=16; // up to REGULATOR, one current from the first terminal to the second
+const readAs=new Map(Object.entries({resistor:RESISTANCE,ldr:RESISTANCE,thermistor:RESISTANCE,fuse:RESISTANCE,lamp:RESISTANCE,switch:SWITCH,button:SWITCH,current:SOURCE,logic:LOGIC,capacitor:CAPACITY,electrolytic:CAPACITY,inductor:WINDING,diode:RECTIFIER,schottky:RECTIFIER,led:RECTIFIER,zener:REGULATOR,pot:DIVIDER,npn:BIPOLAR,pnp:BIPOLAR,nmos:CHANNEL,pmos:CHANNEL,emi:OUTSIDE,block:BLOCK,opamp:GATE,comparator:GATE}));
 for(const type of gateTypes)readAs.set(type,GATE);
 for(const type of voltageTypes)if(!readAs.has(type))readAs.set(type,SUPPLY);
 /** How much of a potentiometer is on the side of its first terminal. */
@@ -92,6 +92,8 @@ export class FlatCircuit{
   this.watching=true;this.looks=this.moves=0; // whether that is worth it, and what tells
   // What each part measured.
   this.flowAt=new Int32Array(n);let pins=0;for(let i=0;i<n;i++){this.flowAt[i]=pins;pins+=parts[i].ix.length;}
+  // What goes into each terminal of a block is what its parts take there; those of an inner block go first.
+  const placeOf=new Map(parts.map((p,i)=>[p.c.id,i]));this.blocks=parts.filter(p=>p.c.taps).map(part=>({part,depth:part.c.id.split('/').length,members:parts.flatMap((p,i)=>p.c.within===part.c.id?[i]:[]),taps:Int32Array.from(part.c.taps.flatMap(([id,terminal,port])=>[this.flowAt[placeOf.get(id)]+terminal,port]))})).sort((a,b)=>b.depth-a.depth);
   this.flows=new Float64Array(pins);this.volts=new Float64Array(n);this.amps=new Float64Array(n);this.watts=new Float64Array(n);this.back=new Float64Array(n);
   this.wear=new Wear(parts.map(p=>p.c),limits,faults);
   // The answers in the equations as they are now, and whether these still say what was put in them.
@@ -513,7 +515,7 @@ export class FlatCircuit{
   const {parts,reads,first,second,third,flowAt,flows,volts,amps,watts,back,wear,charges,charge,unknown,laws,physical,dc,dt}=this,{alpha,beta}=charges,count=parts.length;
   this.look(x);wear.begin(dc?0:dt,this.restarted);
   for(let i=0;i<count;i++){
-   const how=reads[i];
+   const how=reads[i];if(how===BLOCK)continue;
    if(how===CHIP){this.readChip(parts[i],x);continue;}
    if(this.broken(i)){this.readBroken(parts[i],x);continue;}
    const p=first[i],n=second[i],z=third[i],at=flowAt[i],v=x[p]-x[n],k=charge[i];let I=0,voltage=v,power=0;
@@ -561,7 +563,12 @@ export class FlatCircuit{
    amps[i]=I;volts[i]=voltage;watts[i]=power;wear.advance(i,voltage,I,power,power,I,voltage<0?-voltage:0);
   }
   if(this.faults)this.watchFailures();
-  this.readParasitics(x);
+  this.readParasitics(x);for(const block of this.blocks)this.readBlock(block,x);
+ }
+ readBlock({part,members,taps},x){
+  const {flows,watts}=this,{ix,index:i}=part,at=this.flowAt[i];let sum=0,power=0;for(let k=0;k<ix.length;k++)flows[at+k]=0;
+  for(let k=0;k<taps.length;k+=2){const I=flows[taps[k]];flows[at+taps[k+1]]+=I;sum+=I;}for(const m of members)power+=watts[m];
+  const voltage=ix.length>1?x[ix[0]]-x[ix[1]]:ix.length?x[ix[0]]:0,I=ix.length?flows[at]:0;this.volts[i]=voltage;this.amps[i]=I;this.watts[i]=power;this.back[i]=-sum;this.wear.advance(i,voltage,I,power,0,0,0);
  }
  // The current of a diode, with the one that its charge takes or gives, and the charge for the next step.
  junctionCurrent(i,v){
@@ -638,6 +645,7 @@ export class FlatCircuit{
  reading(part){
   const {ix,index:i,extended,model}=part,at=this.flowAt[i],meta=model?model.meta:{},own={voltage:this.volts[i],current:this.amps[i],power:this.watts[i],node:this.reads[i]===OUTSIDE?this.volts[i]:this.previous[this.first[i]],pinVoltages:pinsAt(ix,this.previous),terminalCurrents:Array.from(this.flows.subarray(at,at+ix.length)),referenceCurrent:this.back[i]};
   const reading=extended?{...meta,meta,...own}:own;reading.effect=this.wear.effect(i,meta.brightness||0);
+  if(this.reads[i]===BLOCK)for(const m of this.blocks.find(b=>b.part===part).members){const e=this.reading(this.parts[m]).effect;if(e.failed)reading.effect={...reading.effect,failed:true,cause:`${this.parts[m].c.ref}: ${e.cause||e.reason||''}`,reason:`${this.parts[m].c.ref}: ${e.reason||e.cause||''}`};}
   // Where it is now, and where it would end with the power that it had on average.
   const h=this.hot.length?this.hot.find(h=>h.part===part):null;if(h)Object.assign(reading,{temperature:this.temperature+h.rise,settledTemperature:this.temperature+(h.span>0?h.energy/h.span*h.each:h.rise)});
   return reading;

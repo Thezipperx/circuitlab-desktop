@@ -23,7 +23,7 @@ import {clockOf,compileProgram,imageOf,languageOf,languageOfFile,languages,langu
 import {writeHex} from './avr/hex.mjs';
 import {listing} from './avr/disassembler.mjs';
 import {chipOf} from './avr/chips.mjs';
-import {buildProject,describeParts,addParts,connectPins,disconnectPins,removeParts,movePart,renamePart,setFields,setVariables,editable,defaults,describeType,searchTypes,netNames,netLabels,longPrograms} from './circuit-builder.mjs';
+import {buildProject,describeParts,addParts,connectPins,disconnectPins,removeParts,movePart,renamePart,setFields,setVariables,defineBlocks,describeBlocks,editable,defaults,describeType,searchTypes,netNames,netLabels,longPrograms} from './circuit-builder.mjs';
 import {lawInputs} from './parts.mjs';
 import {fidelityLevels,levelOf} from './fidelity.mjs';
 const FIDELITY=['accuracy','heating','typical','cables'];
@@ -32,6 +32,8 @@ import {findSignals,listSignals,valueAt,report,tidy} from './signal-report.mjs';
 import {materialGroups,materialsCSV} from './materials.mjs';
 import {PROTOCOLS,LINES,DECODER,normalizeDecoder,decode,decodedRows,textOfLane} from './protocols.mjs';
 import {findBuses} from './bus-finder.mjs';
+import {blocksIn,isBlock} from './blocks.mjs';
+import {makeBlock,openBlock,enterBlock,leaveBlock,trailOf,holdsItself,wholeOf} from './block-edits.mjs';
 import {VARIABLE_TARGET,solveVariables,variablesOf,usedBy} from './variables.mjs';
 import {choiceSignal,signalValues} from './net-ui.mjs';
 
@@ -64,8 +66,8 @@ define('app.info',{summary:'Estado: proyecto abierto, cantidad de partes, últim
 define('project.new',{summary:'Empieza un circuito vacío. El que estaba abierto queda en Proyectos.',ui:'Archivo → Nuevo circuito',params:{name:'nombre · opcional'},
  run:({name}={})=>{page().load(validateProject({version:1,id:crypto.randomUUID(),name:String(name||'Circuito sin título').slice(0,100),description:'',components:[],wires:[]}));return {project:current().name};}});
 define('project.build',{summary:'Arma y dibuja un circuito a partir de sus partes y de la red de cada terminal. Ubica las partes y traza los cables solo.',ui:null,gap:'La interfaz arma el circuito a mano, pieza por pieza.',
- params:{name:'nombre',parts:'[{ref, type, value, pins, part?, sheet?, …}]. pins: la red de cada terminal, como lista en orden (["IN","OUT"]) o por nombre ({"B":"X","C":"VCC"}). GND es la tierra; una red que empieza con _ no lleva etiqueta. value acepta 4700 o "4k7". part pone un modelo comercial y sheet reparte en hojas. elements y terminals, como los da project.describe, arman una pieza con sus propios elementos internos, por ejemplo un shunt de cuatro terminales. Los tipos y sus terminales están en library.search',description:'texto · opcional',simulation:'{duration, steps, …} · opcional',variables:'{nombre: valor} · opcional, como en project.variables. En las partes se usan entre llaves: value:"{2*Rload}"'},
- run:({name,parts,description,simulation,variables}={})=>{const {project,byName}=buildProject({name,parts,description,simulation,variables});page().load(project);return built(byName);}});
+ params:{name:'nombre',parts:'[{ref, type, value, pins, part?, sheet?, …}]. pins: la red de cada terminal, como lista en orden (["IN","OUT"]) o por nombre ({"B":"X","C":"VCC"}). GND es la tierra; una red que empieza con _ no lleva etiqueta. value acepta 4700 o "4k7". part pone un modelo comercial y sheet reparte en hojas. elements y terminals, como los da project.describe, arman una pieza con sus propios elementos internos, por ejemplo un shunt de cuatro terminales. Los tipos y sus terminales están en library.search',description:'texto · opcional',simulation:'{duration, steps, …} · opcional',variables:'{nombre: valor} · opcional, como en project.variables. En las partes se usan entre llaves: value:"{2*Rload}"',blocks:'{nombre: {parts, terminals, variables?}} · opcional: componentes propios que se usan en parts con type "block" y block:"nombre". terminals es la lista de redes de adentro que salen, o {red: "izquierda" | "derecha" | "arriba" | "abajo"}; values:{R:"2k"} cambia sus variables en una copia'},
+ run:({name,parts,description,simulation,variables,blocks}={})=>{const {project,byName}=buildProject({name,parts,description,simulation,variables,blocks,known:shelf()});page().load(project);return built(byName);}});
 /** What was drawn, and what a person would see in the Problems tab. */
 function built(byName=[]){
  const p=current(),nets=listSignals(p).nets.filter(n=>!n.includes('.')),issues=checkCircuit(p).filter(i=>i.level!=='info').map(i=>i.message);
@@ -77,7 +79,7 @@ define('project.describe',{summary:'El circuito abierto en palabras: cada parte 
   flag(programs,'programs');const p=current(),all=partsOf(p),within=s=>all.filter(c=>c.x>=s.x&&c.x<=s.x+s.w&&c.y>=s.y&&c.y<=s.y+s.h),page=sheet===undefined?null:p.pages[sheetAt(p,sheet)],entire=!list(refs,'refs')&&!page;if(refs)for(const r of refs)byRef(p,r);
   const wanted=refs||page&&within(page).map(c=>c.ref),cables=p.wires.filter(w=>w.cable).length,sheets=entire&&p.pages?.length>1?p.pages.map(s=>({name:s.name,parts:within(s).length})):null,skip=sheets&&all.length>LONG;
   const long=programs||skip?[]:longPrograms(p).filter(b=>!wanted||wanted.includes(b.ref));
-  return {name:p.name,...(p.description&&entire?{description:p.description}:{}),...(p.variables?.length&&entire?{variables:Object.fromEntries(p.variables.map(v=>[v.name,v.text]))}:{}),...(cables?{realCables:cables}:{}),...(page?{sheet:page.name}:{}),...(sheets?{sheets}:{}),...(skip?{note:`Son ${all.length} partes: pedí una hoja con sheet, o partes con refs.`}:{parts:describeParts(p,wanted||undefined,{programs}),...(long.length?{note:`No va el programa de ${long.map(b=>`${b.ref} (${b.lines} ${b.lines===1?'línea':'líneas'})`).join(', ')}, por largo: pedilo con programs:true o con firmware.get.`}:{})})};
+  return {name:p.name,...(p.description&&entire?{description:p.description}:{}),...(p.variables?.length&&entire?{variables:Object.fromEntries(p.variables.map(v=>[v.name,v.text]))}:{}),...(p.host?{inside:trailOf(p).join(' › ')}:{}),...(p.components.some(isBlock)?{blocks:describeBlocks(p)}:{}),...(cables?{realCables:cables}:{}),...(page?{sheet:page.name}:{}),...(sheets?{sheets}:{}),...(skip?{note:`Son ${all.length} partes: pedí una hoja con sheet, o partes con refs.`}:{parts:describeParts(p,wanted||undefined,{programs}),...(long.length?{note:`No va el programa de ${long.map(b=>`${b.ref} (${b.lines} ${b.lines===1?'línea':'líneas'})`).join(', ')}, por largo: pedilo con programs:true o con firmware.get.`}:{})})};
  }});
 define('project.get',{summary:'Devuelve el circuito abierto en el formato JSON de CircuitLab Studio, con el dibujo. Es largo: para leer el circuito conviene project.describe.',ui:'Exportar → Archivo',run:()=>JSON.parse(JSON.stringify(page().document?.()??current()))});
 define('project.load',{summary:'Abre un circuito en el formato JSON de CircuitLab Studio, por ejemplo uno armado por un programa.',ui:'Archivo → Abrir',params:{project:'{version:1, id, name, components, wires}'},
@@ -126,8 +128,8 @@ define('schematic.set',{summary:'Cambia valores de una parte, su pieza comercial
  }});
 /** Puts the circuit that an edit gives in the place of the current one, as one step of the history. */
 function change(edit,view){const {project,...rest}=edit(current());if(project!==current())page().replace(project,view);return rest;}
-define('schematic.add',{summary:'Agrega partes al circuito abierto, junto a lo que conectan, y traza sus cables. Se puede deshacer.',ui:'Panel Componentes y herramienta Conectar',params:{parts:'como en project.build. En pins, una red puede ser un nombre o un terminal que ya está, como "R1.2". Con at:[x,y] se fija el lugar; type "note" con text agrega una nota'},
- run:({parts}={})=>{const {refs}=change(p=>addParts(p,parts),{show:true});return {added:refs,...problems()};}});
+define('schematic.add',{summary:'Agrega partes al circuito abierto, junto a lo que conectan, y traza sus cables. Se puede deshacer.',ui:'Panel Componentes y herramienta Conectar',params:{parts:'como en project.build. En pins, una red puede ser un nombre o un terminal que ya está, como "R1.2". Con at:[x,y] se fija el lugar; type "note" con text agrega una nota',blocks:'componentes propios nuevos, como en project.build · opcional'},
+ run:({parts,blocks}={})=>{const {refs}=change(p=>{const known=[...blocksIn(wholeOf(p).components).values(),...shelf()],all=[...(blocks===undefined?[]:defineBlocks(blocks,known)),...known];if(all.some(b=>(parts||[]).some(s=>s?.type==='block'&&s.block===b.name)&&holdsItself(p,b)))fail('Un bloque no puede ir adentro de sí mismo.');return addParts(p,parts,all);},{show:true});return {added:refs,...problems()};}});
 define('schematic.connect',{summary:'Une terminales con un cable, o con una red si se da net. Se puede deshacer.',ui:'Herramienta Conectar (W)',params:{pins:'lista de terminales, como ["R1.2","U1.OUT"]',net:'nombre de red o terminal · opcional'},
  run:({pins,net}={})=>{const r=change(p=>connectPins(p,list(pins,'pins')||fail('Falta pins.'),net));return {net:r.net,...(r.alsoCalled?{alsoCalled:r.alsoCalled}:{}),...(r.already?{already:true}:{}),...problems()};}});
 define('schematic.disconnect',{summary:'Suelta terminales de su red; lo demás de la red sigue unido. Se puede deshacer.',ui:'Eliminar un cable (Supr)',params:{pins:'lista de terminales, como ["R1.2"]'},
@@ -138,6 +140,21 @@ define('schematic.move',{summary:'Mueve o gira una parte con sus cables. Se pued
  run:({ref,...to}={})=>{change(p=>movePart(p,ref,to));const c=current().components.find(c=>c.ref===ref);return {ref,x:c.x,y:c.y,rotation:c.rotation,...(c.mirror?{mirror:true}:{})};}});
 define('schematic.rename',{summary:'Cambia la referencia de una parte. Se puede deshacer.',ui:'Panel Propiedades → Referencia',params:{ref:'referencia',to:'referencia nueva'},
  run:({ref,to}={})=>{change(p=>renamePart(p,ref,to));return {ref:to};}});
+const shelf=()=>page().blocks?.shelf?.()||[],blockOf=ref=>{const c=byRef(current(),ref);return isBlock(c)?c:fail(`${ref} no es un bloque.`);};
+define('blocks.list',{summary:'Bloques del circuito, con lo que tienen adentro, y los guardados en Mis bloques. Los dos se usan en schematic.add y project.build con type "block" y block:"nombre".',ui:'Componentes → Mis bloques',
+ run:()=>({project:describeBlocks(wholeOf(current())),saved:shelf().map(b=>({name:b.name,terminals:b.ports.map(p=>p.name),...(b.variables?{variables:Object.fromEntries(b.variables.map(v=>[v.name,v.text]))}:{})}))})});
+define('blocks.make',{summary:'Convierte partes del circuito en un bloque: un componente propio, con lo que las une al resto como terminales. Se puede deshacer.',ui:'Seleccionar y Convertir en bloque (Ctrl+G)',params:{refs:'lista de referencias',name:'nombre del bloque',terminals:'{nombre dado: nombre nuevo} para cambiar los de sus terminales · opcional',save:'true lo guarda también en Mis bloques · opcional'},
+ run:({refs,name,terminals,save}={})=>{
+  flag(save,'save');const p=current(),ids=new Set((list(refs,'refs')||fail('Falta refs.')).map(r=>byRef(p,r).id));let made=makeBlock(p,ids,{name});
+  if(terminals!==undefined){if(!terminals||typeof terminals!=='object')fail('terminals debe ser {nombre dado: nombre nuevo}.');const wrong=Object.keys(terminals).filter(t=>!made.inside.ports.some(q=>q.name===t));if(wrong.length)fail(`El bloque no tiene el terminal ${wrong[0]}. Tiene: ${made.inside.ports.map(q=>q.name).join(', ')}.`);made=makeBlock(p,ids,{name,ports:made.inside.ports.map(q=>({name:terminals[q.name]??q.name,side:q.side}))});}
+  page().replace(made.project,{show:true});if(save)page().blocks?.keep?.(made.inside);const c=current().components.find(q=>q.id===made.id);return {ref:c.ref,block:made.inside.name,terminals:made.inside.ports.map(q=>q.name),...problems()};
+ }});
+define('blocks.open',{summary:'Abre un bloque por dentro: desde ahí, los comandos trabajan sobre su circuito, y lo que se cambie vale para todas sus copias. Para volver, blocks.close.',ui:'Doble clic en un bloque',params:{ref:'referencia del bloque'},
+ run:({ref}={})=>{page().enter(enterBlock(current(),blockOf(ref).id));return {inside:trailOf(current()).join(' › ')};}});
+define('blocks.close',{summary:'Vuelve del bloque abierto al circuito que lo tiene.',ui:'Volver al circuito',
+ run:()=>{const p=current();if(!p.host)fail('No hay ningún bloque abierto.');page().enter(leaveBlock(p),p.host.block);return {project:current().name,...problems()};}});
+define('blocks.apart',{summary:'Desarma un bloque: sus partes vuelven al esquema, unidas a lo mismo. Se puede deshacer.',ui:'Desarmar, en Propiedades del bloque',params:{ref:'referencia del bloque'},
+ run:({ref}={})=>{const {project,ids}=openBlock(current(),blockOf(ref).id);page().replace(project,{show:true});return {parts:current().components.filter(c=>ids.has(c.id)&&!drawing.has(c.type)).map(c=>c.ref),...problems()};}});
 const problems=()=>{const p=current();if(!p.components.length)return {};const found=checkCircuit(p).filter(i=>i.level!=='info').map(i=>i.message);return found.length?{problems:found.slice(0,8)}:{};};
 define('schematic.netlist',{summary:'Redes del esquema con los terminales que une cada una.',ui:'Resaltar una red con un clic en su cable',params:{refs:'solo redes que tocan estas partes · opcional',limit:'cantidad máxima de redes · opcional'},
  run:({refs,limit=100000}={})=>{

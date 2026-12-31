@@ -14,7 +14,7 @@ import {writeSource} from './spice-waves.mjs';
 
 const letters={R:['resistor','ldr','thermistor','fuse','lamp','switch','button','pot'],C:['capacitor','electrolytic'],L:['inductor'],V:['dc','battery','logic','ac','pulse','clock','ammeter','funcgen','pwl'],I:['current','isource'],D:['diode','schottky','led','zener'],Q:['npn','pnp'],M:['nmos','pmos'],J:['jfet','pjfet'],X:['opamp'],E:['vcvs'],G:['vccs'],H:['ccvs'],F:['cccs'],B:['bsource'],S:['vswitch'],K:['transformer','transformer2']};
 const letterOf=new Map(Object.entries(letters).flatMap(([letter,types])=>types.map(type=>[type,letter])));
-const CURVED=['diode','schottky','led','zener','npn','pnp','nmos','pmos'],silent=['ground','probe','voltmeter','netlabel','note'],plain=text=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const CURVED=['diode','schottky','led','zener','npn','pnp','nmos','pmos'],silent=['ground','probe','voltmeter','netlabel','note','block'],plain=text=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 /** Names that SPICE does not confuse, which makes no difference between capital and small letters. */
 class Names{
  constructor(busy=[]){this.used=new Set(busy.map(n=>n.toLowerCase()));}
@@ -37,8 +37,9 @@ function identifiers(components){
 /** How each net is called: by its label, or with a number. */
 function nodeNames(project,top){
  const names=new Names(['0','gnd']),said=new Map([[-1,'0']]),take=(node,text)=>{const name=plain(String(text)).replace(/[^A-Za-z0-9_+\-.]/g,'_');if(node>=0&&!said.has(node)&&/[A-Za-z0-9]/.test(name))said.set(node,names.claim(/^gnd$/i.test(name)?name+'_1':name));};
- for(const c of project.components)if(c.type==='netlabel')take(top.cp[c.id][0],c.net||c.ref);
+ for(const c of project.components)if(c.type==='netlabel'&&!c.within)take(top.cp[c.id][0],c.net||c.ref);
  for(const c of project.components)for(const [i,net]of Object.entries(c.netPins||{}))if(net&&!/^_/.test(net))take(top.cp[c.id][i],net);
+ for(const c of project.components)if(c.type==='netlabel'&&c.within)take(top.cp[c.id][0],c.ref);
  top.nodes.forEach((_,node)=>{if(!said.has(node))said.set(node,names.claim(String(node+1)));});
  return {node:n=>said.get(n),names};
 }

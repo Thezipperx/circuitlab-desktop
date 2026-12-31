@@ -2,6 +2,7 @@
 import {format,byType} from './catalog.mjs';
 import {ratingDefaults} from './ratings.mjs';
 import {realPart} from './part-data.mjs';
+import {boughtParts} from './blocks.mjs';
 const drawingOnly=new Set(['ground','netlabel','note','probe','emi']);
 const natural=(a,b)=>a.localeCompare(b,'es',{numeric:true});
 const list=values=>values.filter(Boolean).join(' · ');
@@ -34,7 +35,7 @@ function value(c){
  return format(c.value,c.unit);
 }
 /** The parts of a circuit that can be bought, one by one and in order. */
-export const materials=project=>project.components.filter(c=>!drawingOnly.has(c.type)).sort((a,b)=>natural(a.ref,b.ref));
+export const materials=project=>boughtParts(project).components.filter(c=>!drawingOnly.has(c.type)).sort((a,b)=>natural(a.ref,b.ref));
 /** Equal parts together: {name, value, refs}. */
 export function materialGroups(project){
  const groups=new Map();

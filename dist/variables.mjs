@@ -22,7 +22,7 @@ export function valueOf(text,values={}){
  const names=Object.keys(values);let run;try{run=compileExpression(plain(said),names);}catch(error){throw Error(error.message.replace(/ Disponibles: \.$/,'').replace(/^Variable desconocida: (\w+)\..*$/s,(_,n)=>`No hay una variable ${n}.${names.length?' Hay: '+names.slice(0,12).join(', ')+(names.length>12?'…':'')+'.':''}`));}
  const out=run(values);if(!Number.isFinite(out))throw Error('La fórmula no da un número.');return Number(out.toPrecision(15));
 }
-const usesOf=text=>{const names=String(text).match(/[A-Za-z_]\w*/g)||[];return new Set(names);};
+export const usesOf=text=>{const names=String(text).match(/[A-Za-z_]\w*/g)||[];return new Set(names);};
 /** {values, errors}: each variable with its number, whatever the order in which they were written, or with what is wrong with it. */
 export function solveVariables(list=[]){
  const by=new Map(list.map(v=>[v.name,v])),values={},errors={},busy=new Set();
@@ -98,5 +98,5 @@ export function normalizeVariables(input){
  return out;
 }
 export function normalizeFormulas(input){
- if(!input||typeof input!=='object'||Array.isArray(input))return null;const out=Object.fromEntries(Object.entries(input).filter(([k,v])=>/^[A-Za-z][A-Za-z0-9]{0,40}$/.test(k)&&typeof v==='string'&&v.trim()&&v.length<=2000).slice(0,60));return Object.keys(out).length?out:null;
+ if(!input||typeof input!=='object'||Array.isArray(input))return null;const out=Object.fromEntries(Object.entries(input).filter(([k,v])=>/^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(k)&&typeof v==='string'&&v.trim()&&v.length<=2000).slice(0,60));return Object.keys(out).length?out:null;
 }

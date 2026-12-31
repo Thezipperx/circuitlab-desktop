@@ -9,6 +9,7 @@ import {validateProperty} from './project.mjs';
 import {simulate,topology} from './engine.mjs';
 import {withCables} from './cables.mjs';
 import {withFidelity} from './fidelity.mjs';
+import {argumentsOf} from './blocks.mjs';
 import {LinearSolver,solveComplex} from './solver.mjs';
 import {resistanceAt} from './controls.mjs';
 import {ratingsOf} from './ratings.mjs';
@@ -31,7 +32,7 @@ const notSweepable=new Set(['ground','probe','netlabel','note','wattmeter','bsou
 export function sweepTargets(project){
  const values=variablesOf(project),targets=[{component:TEMPERATURE_TARGET,property:'temperature',label:'Temperatura del circuito',value:27,unit:'°C'},...(project.variables||[]).filter(v=>Object.hasOwn(values,v.name)).map(v=>({component:VARIABLE_TARGET,property:v.name,label:'Variable '+v.name,value:values[v.name],unit:''}))];
  for(const c of project.components){
-  if(notSweepable.has(c.type))continue;
+  if(notSweepable.has(c.type))continue;if(c.type==='block'){for(const {key,name,value}of argumentsOf(c))targets.push({component:c.id,property:key,label:c.ref+' · '+name,value,unit:''});continue;}
   for(const [property,label] of Object.entries(sweepProperties))if(Number.isFinite(c[property])&&!(property==='value'&&byType[c.type]?.model==='symbol'))targets.push({component:c.id,property,label:c.ref+' · '+label,value:c[property],unit:property==='value'?String(c.unit||'').split(' ')[0]:property==='frequency'?'Hz':''});
  }
  return targets;

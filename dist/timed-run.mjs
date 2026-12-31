@@ -19,7 +19,7 @@ const RAMP=100;
 
 // ---- what can be changed ----
 const sides={switch:['Abierta','Cerrada'],button:['Suelto','Apretado'],logic:['0 (bajo)','1 (alto)'],limitswitch:['En reposo','Accionado']};
-const still=new Set(['ground','probe','netlabel','note','wattmeter','voltmeter','ammeter','ohmmeter','bsource','pwl','kicadpart']);
+const still=new Set(['ground','probe','netlabel','note','wattmeter','voltmeter','ammeter','ohmmeter','bsource','pwl','kicadpart','block']);
 const others={frequency:['Frecuencia','Hz'],offset:['Nivel continuo','V'],duty:['Ciclo de trabajo','%'],illumination:['Iluminación','lx'],temperature:['Temperatura','°C']};
 const plainUnit=unit=>/^(Ω|V|A|F|H|Hz|W|s)(?: |$)/.exec(unit||'')?.[1]||'';
 /** The properties of a part that may change while it is simulated, what is usually moved by hand first. */

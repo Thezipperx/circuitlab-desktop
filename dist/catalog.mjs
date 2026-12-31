@@ -37,6 +37,8 @@ for(const c of catalog){if(c.type==='thermistor'){c.name='Termistor NTC';c.tempe
 export const byType=Object.assign(Object.create(null),Object.fromEntries(catalog.map(c=>[c.type,c])));
 // Parts imported from KiCad with no model here: known to the editor, not to the library.
 byType.kicadpart={type:'kicadpart',name:'Componente KiCad',category:'Otros',symbol:'box',value:0,unit:'',prefix:'U',model:'symbol'};
+// A part made with a piece of a circuit: what it is comes inside of it. See blocks.mjs.
+byType.block={type:'block',name:'Bloque',category:'Bloques',symbol:'box',value:0,unit:'',prefix:'X',model:'linear'};
 export const gateTypes=['and','or','not','nand','nor','xor','xnor','buffer'];
 function drawnPins(c){let p;if(c.art?.pins)p=c.art.pins;else if(c.type==='kicadpart'){const list=c.pinList||[],half=Math.ceil(list.length/2);p=list.map((_,i)=>i<half?[-60,(i-Math.floor(half/2))*20]:[60,(i-half-Math.floor((list.length-half)/2))*20]);}else if(Object.hasOwn(extraPins,c.type))p=extraPins[c.type].map(p=>[p.x,p.y]);else if(['ground','probe'].includes(c.type))p=[[0,-30]];else if(['npn','pnp','nmos','pmos'].includes(c.type))p=[[0,-50],[-50,0],[0,50]];else if(['opamp','comparator'].includes(c.type))p=[[-50,-20],[-50,20],[50,0]];else if(gateTypes.includes(c.type))p=['not','buffer'].includes(c.type)?[[-50,0],[50,0]]:[[-50,-20],[-50,20],[50,0]];else if(c.type==='pot')p=[[-50,0],[50,0],[0,40]];else p=[[-50,0],[50,0]];if(c.mirror)p=p.map(([x,y])=>[-x,y]);let a=(c.rotation||0)*Math.PI/180;return p.map(([x,y])=>({x:c.x+Math.round(x*Math.cos(a)-y*Math.sin(a)),y:c.y+Math.round(x*Math.sin(a)+y*Math.cos(a))}));}
 // Terminals with no place on the sheet, such as a chip's supply pins kept in another unit of its

@@ -5,7 +5,9 @@ import {terminalNames} from './terminals.mjs';
 import {withFidelity} from './fidelity.mjs';
 const on=(p,a,b)=>(a.x===b.x&&p.x===a.x&&p.y>=Math.min(a.y,b.y)&&p.y<=Math.max(a.y,b.y))||(a.y===b.y&&p.y===a.y&&p.x>=Math.min(a.x,b.x)&&p.x<=Math.max(a.x,b.x));
 const views=new WeakMap();
-const geometrySignature=project=>JSON.stringify([project.components.map(c=>[c.id,c.type,c.x,c.y,c.rotation||0,c.ref,c.net||'',c.netPins]),project.wires.map(w=>[w.id,!!w.cable,w.points.map(p=>[p.x,p.y])])]);
+// Two blocks with the same inside share the object: its number stands for all that it holds.
+const insides=new WeakMap();let lastInside=0;const insideMark=c=>{if(!c.inside)return undefined;if(!insides.has(c.inside))insides.set(c.inside,++lastInside);return insides.get(c.inside);};
+const geometrySignature=project=>JSON.stringify([project.components.map(c=>[c.id,c.type,c.x,c.y,c.rotation||0,c.ref,c.net||'',c.netPins,insideMark(c)]),project.wires.map(w=>[w.id,!!w.cable,w.points.map(p=>[p.x,p.y])])]);
 function displayTopology(project){
  if(project.components.length)return topology(project);
  // The editor may contain only wires. An isolated, temporary reference lets the
@@ -51,10 +53,18 @@ function compatibleTopology(view,result){
  // Wire-only nodes have no terminal identity, so their root coordinates must still match.
  return expected.nodes.every((root,i)=>covered.has(i)||root===actual.nodes[i]);
 }
+const remapped=new WeakMap();
+/** The nets of the inside of a block, in a result of the whole circuit: each one has the number of what its terminals are joined to. */
+function insideView(drawn,result){
+ const known=remapped.get(result.topology);if(known?.drawn===drawn)return known.view;
+ const {cp}=result.topology,number=new Map();for(const [id,nodes]of Object.entries(drawn.top.cp))nodes.forEach((n,i)=>{const at=cp[id]?.[i];if(at!==undefined&&!number.has(n))number.set(n,at);});if(!drawn.top.reference?.automatic)number.set(-1,-1);
+ const at=n=>n===undefined?undefined:number.get(n)??null,view={...drawn,top:{...drawn.top,nodes:result.topology.nodes,cp},wireNodes:new Map([...drawn.wireNodes].map(([id,n])=>[id,at(n)])),terminals:new Map([...drawn.terminals].map(([id,p])=>[id,{...p,node:at(p.node)}]))};
+ remapped.set(result.topology,{drawn,view});return view;
+}
 /** The nets of the drawing with the numbers that they have in a result, or null when it is of another circuit. A simulation that
  * takes every wire as a real cable, or none, splits or joins nets that the drawing does not. */
 export function resultView(project,result){
- const drawn=netView(project);if(!drawn||!result)return null;if(compatibleTopology(drawn,result))return drawn;
+ const drawn=netView(project);if(!drawn||!result)return null;if(result.topology?.within!==undefined)return insideView(drawn,result);if(compatibleTopology(drawn,result))return drawn;
  const known=views.get(project),others=known.others??={};
  for(const cables of ['ideal','all']){const view=others[cables]??=netView(withFidelity(project,{cables}));if(view&&compatibleTopology(view,result))return view;}
  return null;

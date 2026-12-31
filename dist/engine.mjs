@@ -162,13 +162,13 @@ function iterationDamping(parts,x,candidate){
  return damping;
 }
 // Drawing aids and parts with no model do not add work to the solver.
-export function simulatedCount(components){let grounds=0;return components.filter(c=>!['note','netlabel','kicadpart'].includes(c.type)&&(c.type!=='ground'||!grounds++)).length;}
+export function simulatedCount(components){let grounds=0;return components.filter(c=>!['note','netlabel','kicadpart','block'].includes(c.type)&&(c.type!=='ground'||!grounds++)).length;}
 // A schematic brought from KiCad may hold hundreds of nets between parts with no model. They
 // stay out of the equations and have no reading.
 function activeNodes(components,whole){
  const plain=x=>{const out=new Array(whole.nodes.length);for(let i=0;i<out.length;i++)out[i]=x[i];return out;};
- if(!components.some(c=>c.type==='kicadpart'))return {top:whole,expand:plain,active:null};
- const used=new Set(components.flatMap(c=>['kicadpart','netlabel','note','ground'].includes(c.type)?[]:whole.cp[c.id]));used.delete(-1);
+ // Nor does a wire that hangs from nothing.
+ const foreign=components.some(c=>c.type==='kicadpart'),used=new Set(components.flatMap(c=>foreign&&['kicadpart','netlabel','note','ground'].includes(c.type)?[]:whole.cp[c.id]));used.delete(-1);
  if(used.size===whole.nodes.length)return {top:whole,expand:plain,active:null};
  const kept=[...used].sort((a,b)=>a-b),position=new Map(kept.map((node,i)=>[node,i]));
  return {active:kept,top:{...whole,nodes:kept.map(n=>whole.nodes[n]),cp:Object.fromEntries(Object.entries(whole.cp).map(([id,list])=>[id,list.map(n=>position.get(n)??-1)]))},expand:x=>{const all=Array(whole.nodes.length).fill(null);kept.forEach((node,i)=>{all[node]=x[i];});return all;}};
@@ -573,15 +573,18 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  return {series:captured,readings,wireEffects,topology:whole,warnings:[...notices(),...hot],mode,duration,steps,startTime,integration,semiconductors,solverStats:{factorizations:linear.factorizations,reuses:linear.reuses,substeps},...(floatingNodes.size?{floatingNodes:[...floatingNodes]}:{}),...(linearize?{linearization:{matrix,...(islands?{islands}:{}),...(own.length?{own:rows}:{}),size,nodes:N,cp:top.cp,solution:solution.slice(),sources:vs.map(c=>c.id),physical,temperature,shunt:gshunt}}:{}),...(compactCapture?{historyPointLimit:Math.max(2000,Math.min(96000,Math.floor(450000/Math.max(1,cs.length,N))))}:{}),...(resolutionWarning?{resolutionWarning}:{}),...(protocolMode?{protocol:{internalSteps:protocolSteps,capturedEvents,captureLimited,limit:protocolLimit,reactiveStep:protocolReactive?50e-9:null}}:{}),
   state:ending,...(long?{notices:notices(),overloads,unevents:captureLimited,unedged:edges>edgeLimit}:{})};
 }
+/** What a check finds inside of a block. Its reference comes from outside, and its terminals are joined there. */
+const insideIssues=c=>checkCircuit({components:c.inside.components,wires:c.inside.wires}).filter(i=>!/^Sin GND|vacío/.test(i.message));
 export function checkCircuit(p){
  const issues=[];if(!p.components.length)return [{level:'error',message:'El esquema está vacío.'}];if(!p.components.some(c=>c.type==='ground'))issues.push({level:'warning',message:'Sin GND: se usará una referencia matemática automática de 0 V.'});
  const segments=segmentIndex(p.wires),holders=new Map();for(const c of p.components)for(const q of pins(c)){const k=pinKey(q);if(!holders.has(k))holders.set(k,new Set());holders.get(k).add(c.id);}
  const connected=(c,pt)=>{if(pt.key!==undefined||holders.get(pinKey(pt)).size>1)return true;let found=false;segments.touching(pt,()=>{found=true;});return found;};
  const foreign=p.components.filter(c=>c.type==='kicadpart'&&!c.inert);if(foreign.length)issues.push({level:'info',message:`${foreign.length===1?'1 parte importada no tiene':foreign.length+' partes importadas no tienen'} modelo de simulación: ${foreign.slice(0,8).map(c=>c.ref).join(', ')}${foreign.length>8?'…':''}`});
- for(const c of p.components){if(c.type!=='kicadpart'&&byType[c.type].model==='symbol')issues.push({level:'warning',message:c.ref+': símbolo sin modelo de simulación.'});const ps=pins(c),board=boardSpecs[c.type];
+ for(const c of p.components){if(c.type!=='kicadpart'&&byType[c.type].model==='symbol')issues.push({level:'warning',message:c.ref+': símbolo sin modelo de simulación.'});const ps=pins(c),board=boardSpecs[c.type],named=i=>c.type==='block'?c.inside.ports[i].name:i+1;
   // GPIOs, pulled-up RESET/EN and alternate board supply pins are optional.
   // Each MCU must still have one supply and one return physically connected.
   const required=board?[board.powerPins,board.groundPins].filter(group=>!group.some(i=>connected(c,ps[i]))).map(group=>group[0]):wsReceivers.has(c.type)?[0,1,2]:c.type==='rgbstrip'?[0,...([1,2,3].some(i=>connected(c,ps[i]))?[]:[1])]:ps.map((_,i)=>i);
-  for(const i of required){if(['probe','emi'].includes(c.type)||c.ncPins?.includes(i))continue;if(!connected(c,ps[i]))issues.push({level:'warning',message:c.ref+': terminal '+(i+1)+' sin conectar.'});}
+  for(const i of required){if(['probe','emi'].includes(c.type)||c.ncPins?.includes(i))continue;if(!connected(c,ps[i]))issues.push({level:'warning',message:c.ref+': terminal '+named(i)+' sin conectar.'});}
+  if(c.type==='block')for(const issue of insideIssues(c))issues.push({...issue,message:`${c.ref}: por dentro, ${issue.message}`});
  }return issues;
 }

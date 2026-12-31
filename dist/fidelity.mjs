@@ -1,6 +1,7 @@
 // How close to reality a simulation gets. Nothing here changes the drawing: a level says which of the defects of real parts
 // are taken into account, and how carefully each step is taken.
 import {idealWires} from './cables.mjs';
+import {withBlocks} from './blocks.mjs';
 
 /** How much shorter than usual the error of a step has to be. */
 export const ACCURACY={normal:1,fine:.1,finest:.01};
@@ -47,7 +48,7 @@ const made=new WeakMap();
 export function withFidelity(project,{typical=false,cables='drawn'}={},kept=false){
  if(!['ideal','drawn','all'].includes(cables))throw Error('Tratamiento de cables desconocido.');
  if(!typical&&cables==='drawn')return project;const key=(typical?'t':'')+cables,known=kept?made.get(project):null;if(known?.key===key)return known.result;
- let result=cables==='ideal'?idealWires(project):project;
+ const whole=withBlocks(project,{cables});let result=cables==='ideal'?idealWires(whole):whole;
  if(typical)result={...result,components:result.components.map(typicalPart)};
  if(cables==='all')result={...result,wires:result.wires.map(w=>w.cable?w:{...w,cable:shortCable})};
  if(kept)made.set(project,{key,result});return result;
