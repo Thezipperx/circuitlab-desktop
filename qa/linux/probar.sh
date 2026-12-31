@@ -31,8 +31,11 @@ assistant() { # nombre, orden…
   timeout 240 node qa/automation/asistente.mjs ${MODO:-} --salida="$out/asistente-$name" --perfil="$(mktemp -d)" -- "$@" || fail "el asistente con $name"
 }
 files() { # nombre, orden…
-  local name=$1; shift; note "archivos con $name"
-  timeout 240 node qa/linux/archivos.mjs "$out/archivos-$name" ${MODO:-} -- "$@" || fail "abrir y guardar archivos con $name"
+  local name=$1 language; shift
+  for language in es en; do
+    note "archivos con $name, en $language"
+    timeout 240 node qa/linux/archivos.mjs "$out/archivos-$name-$language" ${MODO:-} --idioma=$language -- "$@" || fail "abrir y guardar archivos con $name, en $language"
+  done
 }
 # Un asistente que es él mismo un AppImage, como Cursor: sus variables llegan al servidor, que no tiene que abrirlo a él.
 from_another() {

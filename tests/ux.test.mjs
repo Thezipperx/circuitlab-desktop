@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {FieldEdits} from '../dist/field-edits.mjs';
+import {fieldValue} from '../dist/variables-ui.mjs';
 import {catalog,makeComponent,pins,parseValue,format} from '../dist/catalog.mjs';
 import {simulate} from '../dist/engine.mjs';
 import {loadExample} from '../dist/examples.mjs';
@@ -106,6 +107,6 @@ test('Referencia automática usa REF y un terminal inexistente se identifica com
 
 test('Todo valor editable del catálogo muestra texto aceptado por el parser, sin sufijos de leyenda',()=>{
  const source=readFileSync(new URL('../dist/app.mjs',import.meta.url),'utf8').split(/\r?\n/).find(l=>l.startsWith('function propertyInput('));
- const ctx=vm.createContext({project:{id:'field-project'},selected:'field-component',fieldEdits:new FieldEdits(),format,esc:String});vm.runInContext(source,ctx);
+ const ctx=vm.createContext({project:{id:'field-project',components:[]},selected:'field-component',fieldValue,fieldEdits:new FieldEdits(),format,esc:String});vm.runInContext(source,ctx);
  for(const c of catalog){ctx.component=c;const markup=vm.runInContext("propertyInput('property','value','Valor',component.value,component.unit)",ctx),text=markup.match(/ value="([^"]*)"/)[1];near(parseValue(text),c.value,Math.max(1e-9,Math.abs(c.value)*1e-4));}
 });

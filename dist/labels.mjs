@@ -1,5 +1,6 @@
 import {resistance} from './controls.mjs';
 import {pins,format} from './catalog.mjs';
+import {partTitle} from './parts.mjs';
 import {symbolBounds,textWidth} from './symbol-layout.mjs';
 import {cableLabels} from './cables.mjs';
 import {frameBoxes} from './art.mjs';
@@ -11,11 +12,12 @@ export function localBounds(c,scale=1){
 }
 export function componentBounds(c,scale=1){const local=symbolBounds(c,scale),b=c.mirror?{...local,x:-local.x-local.w}:local,angle=(c.rotation||0)*Math.PI/180,co=Math.cos(angle),si=Math.sin(angle),corners=[[b.x,b.y],[b.x+b.w,b.y],[b.x,b.y+b.h],[b.x+b.w,b.y+b.h]].map(([x,y])=>({x:c.x+x*co-y*si,y:c.y+x*si+y*co})),ps=[...corners,...pins(c)],xs=ps.map(p=>p.x),ys=ps.map(p=>p.y),x=Math.min(...xs),y=Math.min(...ys);return {x,y,w:Math.max(...xs)-x,h:Math.max(...ys)-y};}
 function annotationLines(c,r){
+ if(c.type==='block')return r?.effect?.failed?['DAÑADO']:[];
  if(c.art)return r&&Number.isFinite(r.voltage)&&!['ground','netlabel'].includes(c.type)?[format(Math.abs(r.voltage)<1e-9?0:r.voltage,'V')]:[];
  const lines=[c.ref,c.type==='ground'?'GND':['npn','pnp'].includes(c.type)?'β = '+format(c.value):['switch','button'].includes(c.type)?c.value?'Cerrado':'Abierto':format(c.value,c.unit)];
  if(['opamp','opampsupply','comparator','inamp'].includes(c.type))lines[1]='A = '+format(c.value);
  if(c.type==='netlabel')lines[1]=c.net||'';
- if(c.part)lines[1]=c.part;
+ if(c.part)lines[1]=partTitle(c);else if(c.formulas?.value!==undefined&&lines[1])lines[1]=(c.formulas.value.length>14?c.formulas.value.slice(0,13)+'…':c.formulas.value)+' = '+lines[1].replace(/^[βA] = /,'');
  if(c.type==='bsource')lines[1]=String(c.expression).slice(0,18);
  if(c.type==='pwl')lines[1]='PWL';
  if(c.type==='rgbstrip')lines[1]=`${c.ledCount??12} LED · ${Number(((c.ledCount??12)/60).toFixed(3))} m`;

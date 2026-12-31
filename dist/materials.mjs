@@ -2,6 +2,8 @@
 import {format,byType} from './catalog.mjs';
 import {ratingDefaults} from './ratings.mjs';
 import {realPart} from './part-data.mjs';
+import {partTitle} from './parts.mjs';
+import {boughtParts} from './blocks.mjs';
 const drawingOnly=new Set(['ground','netlabel','note','probe','emi']);
 const natural=(a,b)=>a.localeCompare(b,'es',{numeric:true});
 const list=values=>values.filter(Boolean).join(' · ');
@@ -34,19 +36,19 @@ function value(c){
  return format(c.value,c.unit);
 }
 /** The parts of a circuit that can be bought, one by one and in order. */
-export const materials=project=>project.components.filter(c=>!drawingOnly.has(c.type)).sort((a,b)=>natural(a.ref,b.ref));
+export const materials=project=>boughtParts(project).components.filter(c=>!drawingOnly.has(c.type)).sort((a,b)=>natural(a.ref,b.ref));
 /** Equal parts together: {name, value, refs}. */
 export function materialGroups(project){
  const groups=new Map();
  for(const c of materials(project)){
-  const row={name:list([c.part,c.name]),value:c.part&&figures(c.part)||list([value(c),limits(c),accuracy(c)]),refs:[]},key=JSON.stringify([c.type,row.name,row.value,c.part?0:c.value]);
+  const row={name:list([partTitle(c),c.name]),value:c.part&&figures(c.part)||list([value(c),limits(c),accuracy(c)]),refs:[]},key=JSON.stringify([c.type,row.name,row.value,c.part?0:c.value]);
   if(!groups.has(key))groups.set(key,row);groups.get(key).refs.push(c.ref);
  }
  return [...groups.values()];
 }
 export function materialsCSV(project){
  const quote=v=>'"'+String(v).replaceAll('"','""')+'"';
- return ['Referencia,Componente,Modelo,Valor,Unidad,Características',...materials(project).map(c=>[c.ref,c.name,c.part||'',c.value,c.unit,c.part&&figures(c.part)||list([limits(c),accuracy(c)])].map(quote).join(','))].join('\n');
+ return ['Referencia,Componente,Modelo,Valor,Unidad,Características',...materials(project).map(c=>[c.ref,c.name,partTitle(c),c.value,c.unit,c.part&&figures(c.part)||list([limits(c),accuracy(c)])].map(quote).join(','))].join('\n');
 }
 /** The list cut in pages. A row that does not fit in a line takes the room of the lines it needs. */
 export function materialPages(project,{room=172}={}){

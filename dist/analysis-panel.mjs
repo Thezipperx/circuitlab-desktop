@@ -5,17 +5,18 @@ import {availableOutputs,realTopology,stimulusSources,sweepTargets} from './anal
 import {format,parseValue} from './catalog.mjs';
 import {AnalysisPool,cores,threadsFor} from './parallel.mjs';
 import {ProgressEstimate,remainingText} from './run-progress.mjs';
+import {ROLES,percent,rowsOf,withLoads} from './efficiency.mjs';
 
 const groups=[
  ['Frecuencia',[['ac','Respuesta en frecuencia (Bode)'],['noise','Ruido']]],
  ['Continua',[['op','Punto de operación'],['dc','Barrido DC'],['thevenin','Thévenin / Norton']]],
- ['Tiempo',[['fourier','Fourier y THD']]],
+ ['Tiempo',[['efficiency','Eficiencia y pérdidas'],['fourier','Fourier y THD']]],
  ['Variación',[['parameter','Paramétrico'],['montecarlo','Monte Carlo'],['sensitivity','Sensibilidad y peor caso']]],
 ];
-const hints={ac:'Magnitud y fase alrededor del punto de operación.',noise:'Densidad de ruido en la salida y referida a la entrada.',op:'Tensiones y corrientes en reposo.',dc:'Curva de transferencia o familia de curvas.',thevenin:'Equivalente visto entre dos nodos.',fourier:'Armónicos sobre períodos completos de la señal asentada.',parameter:'Compará varios valores de un parámetro.',montecarlo:'Efecto de las tolerancias sobre la respuesta.',sensitivity:'Qué componente pesa más y el extremo si todos se desvían.'};
+const hints={efficiency:'Cuánta potencia entra, cuánta llega a la carga y en qué partes se pierde.',ac:'Magnitud y fase alrededor del punto de operación.',noise:'Densidad de ruido en la salida y referida a la entrada.',op:'Tensiones y corrientes en reposo.',dc:'Curva de transferencia o familia de curvas.',thevenin:'Equivalente visto entre dos nodos.',fourier:'Armónicos sobre períodos completos de la señal asentada.',parameter:'Compará varios valores de un parámetro.',montecarlo:'Efecto de las tolerancias sobre la respuesta.',sensitivity:'Qué componente pesa más y el extremo si todos se desvían.'};
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const number=(text,label)=>{try{return parseValue(text);}catch{throw Error(label+': valor inválido.');}};
-const defaults={start:'10',stop:'1M',points:'200',dcStart:'0',dcStop:'10',dcPoints:'101',values:'1k, 2,2k, 4,7k, 10k',duration:'5m',steps:'400',runs:'50',tolR:'5',tolC:'10',tolL:'10',harmonics:'9',measure:'dc',frequency:'1k',fundamental:'1k'};
+const defaults={start:'10',stop:'1M',points:'200',dcStart:'0',dcStop:'10',dcPoints:'101',values:'1k, 2,2k, 4,7k, 10k',duration:'5m',steps:'400',runs:'50',tolR:'5',tolC:'10',tolL:'10',harmonics:'9',measure:'dc',frequency:'1k',fundamental:'1k',effStart:'1',effStop:'100',effPoints:'8',patience:'15'};
 
 const THREADS='circuitlab-threads',stored=()=>{try{return localStorage.getItem(THREADS)||'';}catch{return '';}};
 /** The sources that an analysis can move: neither a square one nor a clock has a small signal of its own. */
@@ -38,11 +39,12 @@ export class AnalysisPanel{
   this.formElement.addEventListener('input',e=>{if(e.target.name&&e.target.name!=='analysisType')this.form[e.target.name]=e.target.type==='checkbox'?e.target.checked:e.target.value;});
   this.formElement.addEventListener('change',e=>{
    if(e.target.name==='analysisType'){this.select(e.target.value);return;}
-   if(e.target.dataset.rerender!==undefined){this.form[e.target.name]=e.target.value;this.renderForm();}
+   if(e.target.dataset.rerender!==undefined){this.form[e.target.name]=e.target.value;if(e.target.name==='against'&&e.target.value){const v=this.target(e.target.value).value;if(v)Object.assign(this.form,{effStart:format(v/5,''),effStop:format(v*5,'')});}this.renderForm();}
    if(e.target.dataset.output!==undefined)this.storeOutputs();
    if(e.target.name==='threads')try{localStorage.setItem(THREADS,e.target.value);}catch{}
   });
-  this.formElement.addEventListener('click',e=>{const a=e.target.closest('[data-action]');if(!a)return;if(a.dataset.action==='csv')this.exportCSV();if(a.dataset.action==='svg')this.exportSVG();if(a.dataset.action==='cancel')this.cancel();});
+  this.formElement.addEventListener('click',e=>{const a=e.target.closest('[data-action]');if(!a)return;if(a.dataset.action==='csv')this.exportCSV();if(a.dataset.action==='svg')this.exportSVG();if(a.dataset.action==='cancel')this.cancel();if(a.dataset.action==='own-load'){this.loads=null;if(this.result?.parts)this.result=withLoads(this.result,null);this.renderForm();if(this.result)this.renderResult();}});
+  this.element.querySelector('.analysis-html').addEventListener('click',e=>{const b=e.target.closest('[data-role]');if(b)this.toggleLoad(b.dataset.role);});
  }
  open(tab){this.showPane(tab);if(tab&&tab!==this.tab)this.select(tab);else this.shown();}
  // The circuit may have changed while the tab was hidden.
@@ -50,7 +52,7 @@ export class AnalysisPanel{
  /** The circuit was edited, or another one was opened. Of another one, neither the result nor the chosen signals
   * mean anything; of the same one, only the lists of the form may have changed. */
  refresh(id){
-  if(this.owner!==id){this.owner=id;this.cancel();this.result=this.selected=null;this.renderIdle();}
+  if(this.owner!==id){this.owner=id;this.cancel();this.result=this.selected=this.loads=null;this.renderIdle();}
   clearTimeout(this.pending);this.pending=setTimeout(()=>{
    if(!this.element.checkVisibility())return;
    const fields=()=>this.formElement.querySelector('.analysis-fields'),top=fields()?.scrollTop||0,active=this.formElement.contains(document.activeElement)?document.activeElement.name:'';
@@ -102,6 +104,7 @@ export class AnalysisPanel{
   if(!this.form.nodePositive||!net.some(n=>n[0]===this.form.nodePositive)){this.form.nodePositive=net[0]?.[0]||'';this.form.nodeNegative='';this.form.exclude='';this.theveninDefaults(p);}
   // What was taken out of the circuit cannot stay chosen: the list would show another thing.
   if(this.form.secondTarget&&!targets.some(t=>t[0]===this.form.secondTarget))this.form.secondTarget='';
+  if(this.form.against&&!targets.some(t=>t[0]===this.form.against))this.form.against='';if(this.loads&&!this.loads.every(id=>p.components.some(c=>c.id===id)||id.includes('/')))this.loads=null;
   if(this.form.nodeNegative&&!net.some(n=>n[0]===this.form.nodeNegative))this.form.nodeNegative='';
   if(this.form.exclude&&!p.components.some(c=>c.id===this.form.exclude))this.form.exclude='';
   const tone=sources.find(c=>c.id===this.form.source)?.frequency;
@@ -114,12 +117,13 @@ export class AnalysisPanel{
    case 'parameter':body=`${this.selectField('target','Parámetro',targets)}${this.field('values','Valores','Separados por punto y coma, o por coma y espacio')}${this.subAnalysis()}${this.outputsField()}${this.threadsField()}`;break;
    case 'montecarlo':body=`${this.field('runs','Corridas')}<div class="analysis-triple">${this.field('tolR','R ±%')}${this.field('tolC','C ±%')}${this.field('tolL','L ±%')}</div>${this.selectField('distribution','Distribución',[['gaussian','Gaussiana (3σ = tolerancia)'],['uniform','Uniforme']])}${this.subAnalysis()}${this.outputsField()}${this.threadsField()}`;break;
    case 'sensitivity':body=`${this.selectField('measure','Medir',[['dc','Valor de continua'],['ac','Ganancia a una frecuencia']],{rerender:true})}${this.form.measure==='ac'?`${this.selectField('source','Estímulo',stimulus)}${this.field('frequency','Frecuencia (Hz)')}`:''}${this.outputsField(false)}${this.threadsField()}`;break;
+   case 'efficiency':body=`${this.selectField('against','Comparar',[['','Ninguna: un solo punto'],...targets],{rerender:true})}${this.form.against?`<div class="analysis-pair">${this.field('effStart','Desde')}${this.field('effStop','Hasta')}</div>${this.field('effPoints','Puntos')}`:''}${this.field('patience',this.form.against?'Tiempo de cálculo de cada punto (s)':'Tiempo de cálculo (s)','Con más tiempo, un circuito grande se sigue más')}${this.form.against?this.threadsField():''}<p class="analysis-note">El circuito se sigue hasta que cada ciclo es igual al anterior. ${this.loads?`Carga: <span translate="no">${esc(this.loads.map(id=>p.components.find(c=>c.id===id)?.ref).filter(Boolean).join(', ')||'ninguna')}</span>. <button type="button" class="link" data-action="own-load">Elegirla sola</button>`:'La carga se elige sola, y se puede cambiar en la tabla.'}</p>`;break;
    case 'fourier':body=`<div class="analysis-pair">${this.field('fundamental','Fundamental (Hz)')}${this.field('harmonics','Armónicos')}</div>${this.outputsField(false)}`;break;
    case 'thevenin':body=`${this.selectField('nodePositive','Nodo positivo',net)}${this.selectField('nodeNegative','Nodo negativo',[['','Referencia (0 V)'],...net])}${this.selectField('exclude','Retirar carga',[['','Ninguna'],...p.components.filter(c=>!['ground','netlabel','probe','note'].includes(c.type)).map(c=>[c.id,c.ref+' · '+c.name])])}<p class="analysis-note">Con semiconductores, RTH es el valor de pequeña señal en ese punto.</p>`;break;
    default:body='<p class="analysis-note">Capacitores abiertos e inductores en corto.</p>';
   }
   const choices=groups.map(([label,items])=>`<optgroup label="${label}">${items.map(([id,name])=>`<option value="${id}" ${id===this.tab?'selected':''}>${esc(name)}</option>`).join('')}</optgroup>`).join('');
-  this.formElement.innerHTML=`<label class="analysis-kind">Análisis<select name="analysisType" aria-label="Tipo de análisis">${choices}</select><small>${esc(hints[this.tab])}</small></label><div class="analysis-fields">${body}</div><div class="analysis-actions"><button type="submit" class="analysis-run">${this.running?'Calculando…':'Calcular'}</button>${this.running?'<button type="button" data-action="cancel">Cancelar</button>':''}<button type="button" data-action="csv" ${this.exportable()?'':'disabled'}>CSV</button><button type="button" data-action="svg" ${this.exportable()?'':'disabled'}>SVG</button></div>`;
+  this.formElement.innerHTML=`<label class="analysis-kind">Análisis<select name="analysisType" aria-label="Tipo de análisis">${choices}</select><small>${esc(hints[this.tab])}</small></label><div class="analysis-fields">${body}</div><div class="analysis-actions"><button type="submit" class="analysis-run">${this.running?'Calculando…':'Calcular'}</button>${this.running?'<button type="button" data-action="cancel">Cancelar</button>':''}<button type="button" data-action="csv" ${this.sheet()?'':'disabled'}>CSV</button><button type="button" data-action="svg" ${this.exportable()?'':'disabled'}>SVG</button></div>`;
  }
  // Start from the two ends of the component the example marks as its load.
  theveninDefaults(p){
@@ -133,6 +137,7 @@ export class AnalysisPanel{
   if(a&&(b||cp[load.id][1]<0))this.form.exclude=load.id;
  }
  exportable(){return !!this.result?.panels;}
+ sheet(){return this.exportable()||!!this.result?.table;}
  target(value){const [component,property]=String(value).split('|'),t=sweepTargets(this.project()).find(x=>x.component===component&&x.property===property);if(!t)throw Error('Elegí un parámetro.');return t;}
  anchor(value){if(!value)return null;const [component,terminal]=value.split('|');return {component,terminal:Number(terminal)};}
  analysisRequest(){
@@ -150,6 +155,7 @@ export class AnalysisPanel{
    case 'parameter':{const values=String(f.values).split(/;|,\s+/).map(v=>v.trim()).filter(Boolean).map(v=>number(v,'Valores'));return {type:'parameter',target:this.target(f.target),values,analysis:this.analysisRequest(),outputs:this.outputs(),simulation};}
    case 'montecarlo':return {type:'montecarlo',runs:Math.round(number(f.runs,'Corridas')),tolerances:{resistor:number(f.tolR,'R')/100,capacitor:number(f.tolC,'C')/100,inductor:number(f.tolL,'L')/100},distribution:f.distribution||'gaussian',seed:1+Math.floor(Math.random()*1e6),analysis:this.analysisRequest(),outputs:this.outputs(),simulation};
    case 'sensitivity':return {type:'sensitivity',output:this.outputs()[0],measure:f.measure||'dc',frequency:number(f.frequency,'Frecuencia'),source:f.source,simulation};
+   case 'efficiency':{const patience=number(f.patience,'Tiempo de cálculo'),more={patience,...(this.loads?{loads:this.loads}:{})};if(!(patience>=1&&patience<=3600))throw Error('Tiempo de cálculo: usá entre 1 y 3600 segundos.');if(!f.against)return {type:'efficiency',simulation,...more};const from=number(f.effStart,'Desde'),to=number(f.effStop,'Hasta'),count=Math.round(number(f.effPoints,'Puntos'));if(!(count>=2&&count<=40))throw Error('Puntos: usá entre 2 y 40.');if(from===to)throw Error('Desde y Hasta tienen que ser distintos.');const apart=from>0&&to>0&&Math.max(from,to)/Math.min(from,to)>=20;return {type:'efficiency',target:this.target(f.against),values:Array.from({length:count},(_,k)=>Number((apart?from*(to/from)**(k/(count-1)):from+(to-from)*k/(count-1)).toPrecision(6))),simulation,...more};}
    case 'fourier':return {type:'fourier',output:this.outputs()[0],fundamental:number(f.fundamental,'Fundamental'),harmonics:Math.max(2,Math.min(30,Math.round(number(f.harmonics,'Armónicos')))),simulation};
    case 'thevenin':return {type:'thevenin',positive:this.anchor(f.nodePositive),negative:this.anchor(f.nodeNegative),exclude:f.exclude||null,simulation};
    default:return {type:'op',simulation};
@@ -165,7 +171,7 @@ export class AnalysisPanel{
  start(request){
   this.cancel();const own=this.current=Symbol(),estimate=new ProgressEstimate();
   this.running=true;this.result=null;this.renderForm();this.renderBusy();
-  return this.pool.run(this.project(),request,{onProgress:state=>{if(this.current===own){estimate.add(state.done/state.count,performance.now());this.renderProgress(state,estimate.remaining());}}}).then(result=>{
+  return this.pool.run(this.project(),request,{onProgress:state=>{if(this.current!==own)return;if(state.time!==undefined){this.renderReached(state.time);return;}estimate.add(state.done/state.count,performance.now());this.renderProgress(state,estimate.remaining());}}).then(result=>{
    if(this.current===own){this.finish();this.result=result;this.renderForm();this.renderResult();}return result;
   },error=>{
    // Whoever cut it already left the tab as it has to be.
@@ -177,6 +183,7 @@ export class AnalysisPanel{
   this.tab=r.type;this.result=null;put('source',r.source);put('target',target(r.target));put('runs',r.runs);put('fundamental',r.fundamental);put('harmonics',r.harmonics);put('frequency',r.frequency);put('measure',r.measure);
   if(r.type==='dc'){put('dcStart',r.start);put('dcStop',r.stop);put('dcPoints',r.points);put('dcScale',r.scale);f.secondTarget=target(r.second)||'';put('secondStart',r.second?.start);put('secondStop',r.second?.stop);put('secondPoints',r.second?.points);}else{put('start',r.start);put('stop',r.stop);put('points',r.points);}
   if(r.type==='montecarlo'){const {tolerances:t={resistor:.05,capacitor:.1,inductor:.1}}=r,share=v=>String(Number((100*(v>0?v:0)).toPrecision(6)));Object.assign(f,{tolR:share(t.resistor),tolC:share(t.capacitor),tolL:share(t.inductor),distribution:r.distribution==='uniform'?'uniform':'gaussian'});}
+  if(r.type==='efficiency'){put('patience',r.patience??15);f.against=target(r.target)||'';this.loads=r.loads||null;if(r.values){put('effStart',Math.min(...r.values));put('effStop',Math.max(...r.values));put('effPoints',r.values.length);}return;}
   if(r.values)f.values=r.values.join('; ');if(r.analysis){f.subType=r.analysis.type;put('duration',r.analysis.duration);put('steps',r.analysis.steps);put('start',r.analysis.start);put('stop',r.analysis.stop);}
   const same=o=>o&&all.find(q=>q.kind===o.kind&&(o.kind==='node'?q.node===o.node:q.component===o.component));if(r.type==='thevenin'){const a=same(r.positive),b=same(r.negative);if(a)f.nodePositive=a.component+'|'+a.terminal;f.nodeNegative=b?b.component+'|'+b.terminal:'';f.exclude=r.exclude||'';}
   const chosen=(r.outputs||[]).map(same).filter(Boolean);if(chosen.length)this.selected=chosen.map(key);
@@ -187,6 +194,8 @@ export class AnalysisPanel{
  show(which){const parts=this.parts();for(const [name,el]of Object.entries(parts))el.hidden=!which.includes(name);return parts;}
  renderIdle(){const {empty}=this.show(['empty']);empty.innerHTML=`<p>${esc(hints[this.tab])}</p><span>Configurá el análisis y presioná Calcular.</span>`;}
  renderBusy(){const {empty}=this.show(['empty']);empty.innerHTML='<p>Calculando…</p><span>Podés seguir editando mientras tanto.</span>';}
+ /** How far a single long calculation is. */
+ renderReached(time){const text=this.parts().empty.querySelector('span');if(text)text.textContent=`Van ${format(time,'s')} del circuito. Podés seguir editando mientras tanto.`;}
  renderProgress({done,count,threads},left){
   const text=this.parts().empty.querySelector('span');if(text)text.innerHTML=`<progress max="${count}" value="${done}" aria-label="Avance"></progress>${esc([`${done} de ${count}`,threads>1?`${threads} núcleos`:'',remainingText(left)].filter(Boolean).join(' · '))}`;
  }
@@ -196,11 +205,20 @@ export class AnalysisPanel{
   const r=this.result,warnings=r.warnings||[];
   if(r.type==='op')return this.renderOperatingPoint(r,warnings);
   if(r.type==='thevenin')return this.renderThevenin(r,warnings);
+  if(r.type==='efficiency'&&r.parts)return this.renderEfficiency(r,warnings);
   const list=[...(r.panels?['plot']:[]),...(r.table?['html']:[]),...(r.metrics?.length?['metrics']:[]),...(warnings.length?['warnings']:[])],parts=this.show(list);
   if(r.panels)this.plot.setData(r);
   if(r.table)parts.html.innerHTML=this.table(r.table);
   parts.html.classList.toggle('analysis-side',!!r.panels&&!!r.table);
   parts.metrics.innerHTML=(r.metrics||[]).map(m=>`<div><span>${esc(m.label)}</span><b>${esc(m.value)}</b></div>`).join('');
+  parts.warnings.innerHTML=warnings.slice(0,4).map(w=>`<p>${esc(w)}</p>`).join('');
+ }
+ /** What a part is for in the balance: the load, or one that only gets hot. */
+ toggleLoad(id){const r=this.result;if(!r?.parts)return;this.loads=r.loads.includes(id)?r.loads.filter(o=>o!==id):[...r.loads,id];this.result=withLoads(r,this.loads);this.renderForm();this.renderResult();}
+ renderEfficiency(r,warnings){
+  const parts=this.show(['html','metrics',...(warnings.length?['warnings']:[])]),rows=rowsOf(r),most=Math.max(...rows.filter(q=>q.role==='loss').map(q=>q.share),1e-12),power=v=>v===undefined?'':esc(format(v,'W'));parts.html.classList.remove('analysis-side');
+  parts.html.innerHTML=`<table class="analysis-grid efficiency"><thead><tr><th>Componente</th><th>Papel</th><th>Potencia</th><th>De la entrada</th><th class="bar">Pérdidas</th><th>Conduciendo</th><th>Al conmutar</th></tr></thead><tbody>${rows.map(q=>`<tr class="${q.role}"><td title="${esc(q.name||'')}" translate="no">${esc(q.ref)}</td><td>${q.role==='source'?ROLES.source:`<button type="button" class="link" data-role="${esc(q.id)}" title="${q.role==='load'?'Contarla como pérdida':'Contarla como carga'}">${ROLES[q.role]}</button>`}</td><td>${power(Math.abs(q.power))}</td><td>${esc(percent(q.share))}</td><td class="bar">${q.role==='loss'?`<i style="width:${Math.max(1,Math.round(100*q.share/most))}%"></i>`:''}</td><td>${power(q.conduction)}</td><td>${power(q.switching)}</td></tr>`).join('')}</tbody></table>`;
+  parts.metrics.innerHTML=r.metrics.map(m=>`<div><span>${esc(m.label)}</span><b>${esc(m.value)}</b></div>`).join('');
   parts.warnings.innerHTML=warnings.slice(0,4).map(w=>`<p>${esc(w)}</p>`).join('');
  }
  renderOperatingPoint(r,warnings){
@@ -215,6 +233,10 @@ export class AnalysisPanel{
   parts.html.innerHTML=`<div class="analysis-cards"><div><span>Tensión de Thévenin</span><b>${esc(format(r.voltage,'V'))}</b></div><div><span>Resistencia de Thévenin</span><b>${open?'∞ (circuito abierto)':esc(format(r.resistance,'Ω'))}</b></div><div><span>Corriente de Norton</span><b>${open?'0 A':esc(format(r.norton,'A'))}</b></div><div><span>Potencia máxima transferible</span><b>${open?'0 W':esc(format(r.maximumPower,'W'))}</b><small>Con carga igual a RTH</small></div></div>`;
   parts.warnings.innerHTML=warnings.slice(0,4).map(w=>`<p>${esc(w)}</p>`).join('');
  }
- exportCSV(){if(this.result?.panels)this.download(resultCSV(this.result),'analisis.csv','text/csv');}
+ exportCSV(){
+  const r=this.result;if(r?.panels)return this.download(resultCSV(r),'analisis.csv','text/csv');if(!r?.table)return;const cell=v=>'"'+String(v).replaceAll('"','""')+'"';
+  // The powers go as plain numbers, for a spreadsheet to work with them.
+  const rows=r.type==='efficiency'?[['Componente','Papel','Potencia (W)','De la entrada (%)','Conduciendo (W)','Al conmutar (W)'],...rowsOf(r).map(q=>[q.ref,ROLES[q.role],Math.abs(q.power),100*q.share,q.conduction??'',q.switching??''])]:[r.table.head,...r.table.rows];this.download(rows.map(row=>row.map(cell).join(',')).join('\n'),r.type==='efficiency'?'eficiencia.csv':'analisis.csv','text/csv');
+ }
  exportSVG(){if(this.result?.panels)this.download(this.plot.exportSVG(),'analisis.svg','image/svg+xml');}
 }

@@ -8,13 +8,13 @@ import {withFidelity} from './fidelity.mjs';
 import {normalizeSimulation} from './settings.mjs';
 import {ratingsOf} from './ratings.mjs';
 import {share} from './flat-circuit.mjs';
-import {diodeFamilies,gainAt,breakdownSlope,junctionAt,forwardLaw,channelLaw} from './semiconductors.mjs';
+import {diodeFamilies,gainAt,breakdownSlope,junctionAt,forwardLaw,channelLaw,hasBody,BODY} from './semiconductors.mjs';
 import {parseExpression} from './expression.mjs';
 import {writeSource} from './spice-waves.mjs';
 
 const letters={R:['resistor','ldr','thermistor','fuse','lamp','switch','button','pot'],C:['capacitor','electrolytic'],L:['inductor'],V:['dc','battery','logic','ac','pulse','clock','ammeter','funcgen','pwl'],I:['current','isource'],D:['diode','schottky','led','zener'],Q:['npn','pnp'],M:['nmos','pmos'],J:['jfet','pjfet'],X:['opamp'],E:['vcvs'],G:['vccs'],H:['ccvs'],F:['cccs'],B:['bsource'],S:['vswitch'],K:['transformer','transformer2']};
 const letterOf=new Map(Object.entries(letters).flatMap(([letter,types])=>types.map(type=>[type,letter])));
-const CURVED=['diode','schottky','led','zener','npn','pnp','nmos','pmos'],silent=['ground','probe','voltmeter','netlabel','note'],plain=text=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const CURVED=['diode','schottky','led','zener','npn','pnp','nmos','pmos'],silent=['ground','probe','voltmeter','netlabel','note','block'],plain=text=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 /** Names that SPICE does not confuse, which makes no difference between capital and small letters. */
 class Names{
  constructor(busy=[]){this.used=new Set(busy.map(n=>n.toLowerCase()));}
@@ -37,8 +37,9 @@ function identifiers(components){
 /** How each net is called: by its label, or with a number. */
 function nodeNames(project,top){
  const names=new Names(['0','gnd']),said=new Map([[-1,'0']]),take=(node,text)=>{const name=plain(String(text)).replace(/[^A-Za-z0-9_+\-.]/g,'_');if(node>=0&&!said.has(node)&&/[A-Za-z0-9]/.test(name))said.set(node,names.claim(/^gnd$/i.test(name)?name+'_1':name));};
- for(const c of project.components)if(c.type==='netlabel')take(top.cp[c.id][0],c.net||c.ref);
+ for(const c of project.components)if(c.type==='netlabel'&&!c.within)take(top.cp[c.id][0],c.net||c.ref);
  for(const c of project.components)for(const [i,net]of Object.entries(c.netPins||{}))if(net&&!/^_/.test(net))take(top.cp[c.id][i],net);
+ for(const c of project.components)if(c.type==='netlabel'&&c.within)take(top.cp[c.id][0],c.ref);
  top.nodes.forEach((_,node)=>{if(!said.has(node))said.set(node,names.claim(String(node+1)));});
  return {node:n=>said.get(n),names};
 }
@@ -61,6 +62,7 @@ export const spiceNodes=project=>{const whole=calculated(project),top=topology(w
 export function netlist(drawn){
  const settings=normalizeSimulation(drawn.simulation),celsius=settings.temperature,project=calculated(drawn,settings),top=topology(project),{ids,names,order:sorted}=identifiers(project.components),{node,names:nodes}=nodeNames(project,top),sim=settings,time=sim.duration;
  const lines=['* '+project.name.replace(/[\r\n]/g,' '),'* CircuitLab Studio'],models=new Names(),written=new Map(),missing=[],has=types=>project.components.some(c=>types.includes(c.type));
+ for(const v of project.variables||[])lines.push(`* ${v.name} = ${v.text}`.replace(/\s+/g,' '));
  if(settings.semiconductors==='ideal'&&has(CURVED))lines.push('* El simulador los calcula como ideales, y acá los semiconductores van con sus curvas');
  if(settings.heating&&has(CURVED))lines.push(`* Lo que se calientan los semiconductores no se exporta: van todos a ${celsius} °C`);
  if(celsius!==27&&has(['nmos','pmos']))lines.push(`* El umbral y la transconductancia de cada MOSFET son los de ${celsius} °C, y TEMP=27 evita que se corrijan otra vez`);
@@ -90,9 +92,11 @@ export function netlist(drawn){
   // XTB moves both gains with the temperature, and in the simulator the one of the other way round stays at 1.
   Q:(c,id,[col,base,emitter])=>[`${id} ${col} ${base} ${emitter} ${model('Q_'+(c.part||c.type+'_'+c.value),`${c.type.toUpperCase()}(BF=${c.value}${celsius===27?'':' BR='+num(1/gainAt(1,celsius))} XTB=1.5 IS=${c.saturationCurrent??1e-14} VAF=${c.earlyVoltage??100}${c.cje?' CJE='+c.cje:''}${c.cjc?' CJC='+c.cjc:''}${c.transitTime?' TF='+c.transitTime:''}${c.reverseTransitTime?' TR='+c.reverseTransitTime:''})`)}`],
   // The capacitances of the gate are for the whole transistor: in SPICE they are for each metre of its width.
-  M(c,id,[drain,gate,from]){
-   const {threshold,transconductance}=channelLaw(c,celsius);
-   return [`${id} ${drain} ${gate} ${from} ${from} ${model('M_'+(c.part||c.type+'_'+c.value),`${c.type.toUpperCase()}(LEVEL=1 VTO=${num(c.type==='pmos'?-threshold:threshold)} KP=${num(transconductance)} LAMBDA=${c.lambda??.01}${c.cgs?' CGSO='+c.cgs:''}${c.cgd?' CGDO='+c.cgd:''})`)} W=1 L=1${celsius===27?'':' TEMP=27'}`];
+  // SPICE puts the body diode in the transistor itself, and only knows its saturation current. One with more data, or at another
+  // temperature than that of the TEMP=27 of its line, goes apart.
+  M(c,id,[drain,gate,from],s){
+   const {threshold,transconductance}=channelLaw(c,celsius),body=hasBody(c),apart=body&&(celsius!==27||c.bodyIdeality>0||c.bodyResistance>0||c.bodyTransit>0),is=c.bodySaturation>0?c.bodySaturation:BODY.saturation,p=c.type==='pmos';
+   return [...(apart?[`${s.element('D','_BODY')} ${p?drain:from} ${p?from:drain} ${model('DB_'+(c.part||c.type+'_'+c.value),`D(IS=${num(is)} N=${c.bodyIdeality>0?c.bodyIdeality:BODY.ideality} RS=${c.bodyResistance>0?c.bodyResistance:BODY.resistance}${c.bodyTransit>0?' TT='+c.bodyTransit:''})`)}`]:[]),`${id} ${drain} ${gate} ${from} ${from} ${model('M_'+(c.part||c.type+'_'+c.value),`${c.type.toUpperCase()}(LEVEL=1 VTO=${num(c.type==='pmos'?-threshold:threshold)} KP=${num(transconductance)} LAMBDA=${c.lambda??.01}${c.cgs?' CGSO='+c.cgs:''}${c.cgd?' CGDO='+c.cgd:''}${!body||apart?' IS=0':c.bodySaturation>0?' IS='+num(c.bodySaturation):''})`)} W=1 L=1${celsius===27?'':' TEMP=27'}`];
   },
   J(c,id,[drain,gate,from]){const cut=c.type==='jfet'?c.value:-c.value;return [`${id} ${drain} ${gate} ${from} ${model('J_'+(c.part||c.type+'_'+c.value),`${c.type==='jfet'?'NJF':'PJF'}(VTO=${cut} BETA=${num((c.idss??.005)/(cut*cut))})`)}`];},
   E:(c,id,[cp,cn,p,n])=>[`${id} ${p} ${n} ${cp} ${cn} ${c.value}`],
@@ -103,7 +107,7 @@ export function netlist(drawn){
   S(c,id,[cp,cn,a,b]){const band=c.hysteresis??.2;return [`${id} ${a} ${b} ${cp} ${cn} ${model('S_'+c.value,`SW(VT=${c.value} VH=${num(band/2)} RON=${c.onResistance??.01} ROFF=${c.offResistance??1e7})`)}`];},
   K(c,id,at,s){
    const first=c.primaryInductance,ratios=c.type==='transformer'?[c.value]:[c.value,c.ratio2],out=[],coils=[];
-   [1,...ratios].forEach((ratio,i)=>{const coil=s.element('L','_'+(i+1)),middle=s.node('_'+(i+1));coils.push(coil);out.push(`${coil} ${at[2*i]} ${middle} ${num(first/ratio**2)}`,`${s.element('R','_'+(i+1))} ${middle} ${at[2*i+1]} ${c.windingResistance}`);});
+   [1,...ratios].forEach((ratio,i)=>{const coil=s.element('L','_'+(i+1)),middle=s.node('_'+(i+1));coils.push(coil);out.push(`${coil} ${at[2*i]} ${middle} ${num(first/ratio**2)}${[c.primaryIc,c.secondaryIc,c.secondaryIc2][i]?` IC=${[c.primaryIc,c.secondaryIc,c.secondaryIc2][i]}`:''}`,`${s.element('R','_'+(i+1))} ${middle} ${at[2*i+1]} ${c.windingResistance}`);});
    // Two by two: not every program takes three coils in a line.
    coils.forEach((a,i)=>coils.slice(i+1).forEach((b,j)=>out.push(`${i||j?s.element('K','_'+(i+j+1)):id} ${a} ${b} ${c.coupling}`)));return out;
   },

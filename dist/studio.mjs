@@ -1,4 +1,7 @@
 import {icon} from './icons.mjs';
+import {guides} from './guides.mjs';
+import {topicList} from './help.mjs';
+import {topics} from './help-topics.mjs';
 import {changeable} from './timed-run.mjs';
 import {materialPages} from './materials.mjs';
 // Editor layer on top of the schematic: group selection, context menu, command
@@ -15,6 +18,9 @@ import {applyPart,partsFor} from './parts.mjs';
 import {importNetlist} from './spice-import.mjs';
 import {netlist,leftOut} from './spice-export.mjs';
 import {GRID} from './geometry.mjs';
+import {followVariables} from './variables.mjs';
+import {validateProperty} from './project.mjs';
+import {isBlock,outerId} from './blocks.mjs';
 
 const $=id=>document.getElementById(id);
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -24,16 +30,11 @@ const reading=(value,unit,floor=1e-9)=>format(Math.abs(value)<floor?0:value,unit
 const inField=e=>!!e.target?.matches?.('input,select,textarea,[contenteditable="true"]');
 const stop=e=>{e.preventDefault();e.stopImmediatePropagation();};
 
-export const shortcuts=[
- ['Ctrl + K','Buscar comandos, componentes y ejemplos'],['Espacio','Simular o pausar'],['V · W · M · H','Seleccionar, conectar, medir, mover lienzo'],['R · X','Rotar, espejar'],['Ctrl + Mayús + A','Panel de análisis'],
- ['Arrastrar en el fondo','Selección por área (hacia la izquierda: todo lo que toque)'],['Shift + clic','Sumar o quitar de la selección'],['Ctrl + A','Seleccionar todo'],['Ctrl + C · X · V · D','Copiar, cortar, pegar, duplicar'],
- ['Flechas','Mover la selección una cuadrícula'],['Supr','Eliminar'],['Ctrl + Z · Y','Deshacer, rehacer'],['/','Buscar en la biblioteca'],['Rueda · botón central','Zoom, mover lienzo'],['Clic derecho','Menú del elemento'],['?','Esta lista'],
-];
 
 export function rankCommands(items,query,limit=40){
  const tokens=searchable(query).trim().split(/\s+/).filter(Boolean);
  if(!tokens.length)return items.filter(i=>i.group==='Acciones').slice(0,limit);
- const order={'En el circuito':0,Acciones:1,Componentes:2,Ejemplos:3},scored=[];
+ const order={'En el circuito':0,'Acciones':1,'Componentes':2,'Ejemplos':3,'Ayuda':4},scored=[];
  for(const item of items){
   const text=searchable(item.label+' '+(item.keywords||''));
   if(!tokens.every(t=>text.includes(t)))continue;
@@ -86,7 +87,7 @@ export class Studio{
   host.querySelector('.part-field')?.remove();
   if(!parts.length||!host.querySelector('.property-tabs'))return;
   const label=document.createElement('label');label.className='part-field';
-  label.innerHTML=`Modelo<select data-part aria-label="Modelo comercial"><option value="">Genérico</option>${parts.map(p=>`<option value="${esc(p.part)}" ${p.part===c.part?'selected':''}>${esc(p.part)}</option>`).join('')}</select>`;
+  label.innerHTML=`Modelo<select data-part aria-label="Modelo comercial"><option value="">Genérico</option>${parts.map(p=>`<option value="${esc(p.part)}" ${p.part===c.part?'selected':''}>${esc(p.title||p.part)}</option>`).join('')}</select>`;
   host.querySelector('.property-tabs').before(label);
  }
  // ---- selection ----
@@ -105,7 +106,7 @@ export class Studio{
  mirrorSelection(){const ids=this.items();if(!ids.size)return this.api.toast('Seleccioná un componente para espejarlo.');try{this.apply(mirrorGroup(this.api.project(),ids),this.group.size?this.group:[]);}catch(error){this.api.toast(error.message);}}
  alignSelection(mode){try{this.apply(mode==='x'||mode==='y'?distributeItems(this.api.project(),this.group,mode):alignItems(this.api.project(),this.group,mode));}catch(error){this.api.toast(error.message);}}
  copySelection(){const ids=this.items();if(!ids.size)return false;this.clip=copyItems(this.api.project(),ids);const paste=$('paste-btn');if(paste)paste.disabled=false;this.api.toast(ids.size+' elementos copiados · Ctrl+V para pegar');return true;}
- pasteSelection(at=null){if(!this.clip)return;const {project,ids}=pasteItems(this.api.project(),this.clip,at);this.apply(project,ids);}
+ pasteSelection(at=null){if(!this.clip)return;const {project,ids}=pasteItems(this.api.project(),this.clip,at),here=new Set(ids);for(const c of project.components)if(here.has(c.id))followVariables(project,c,validateProperty);this.apply(project,ids);}
  duplicateSelection(){if(this.copySelectionQuietly())this.pasteSelection();}
  copySelectionQuietly(){const ids=this.items();if(!ids.size)return false;this.clip=copyItems(this.api.project(),ids);const paste=$('paste-btn');if(paste)paste.disabled=false;return true;}
  nudge(dx,dy){const ids=this.items();if(!ids.size)return;try{this.apply(translate(this.api.project(),ids,dx,dy),this.group.size?this.group:[]);}catch(error){this.api.toast(error.message);}}
@@ -186,15 +187,15 @@ export class Studio{
   this.drawSelection();this.paintVoltages();this.renderGroupInspector();this.decorateInspector();this.refreshTip();this.scheduleProblems();
   const select=$('category-select');if(select)select.value=this.api.category();
   const project=this.api.project();
-  this.empty.hidden=project.components.length>0||project.wires.length>0;
+  this.empty.hidden=project.components.length>0||project.wires.length>0||!!this.guide?.open();if(this.welcomeCard&&project.id!==this.welcomeCard.dataset.project)this.closeWelcome();
   const chip=$('engine-chip');if(chip)chip.textContent=this.api.engineLabel();
  }
  renderGroupInspector(){
   if(this.group.size<2)return;
   const project=this.api.project(),count=project.components.filter(c=>this.group.has(c.id)).length,wires=this.group.size-count;
-  $('properties').innerHTML=`<div class="group-panel"><div class="selected-card"><div><strong>${this.group.size} elementos</strong><span>${count} componentes · ${wires} cables</span></div></div><div class="align-grid" aria-label="Alinear">${[['left','alignLeft','Alinear a la izquierda'],['center','alignCenter','Centrar en horizontal'],['right','alignRight','Alinear a la derecha'],['top','alignTop','Alinear arriba'],['middle','alignMiddle','Centrar en vertical'],['bottom','alignBottom','Alinear abajo']].map(([mode,name,title])=>`<button data-align="${mode}" title="${title}" aria-label="${title}">${icon(name)}</button>`).join('')}</div><div class="group-actions"><button class="dialog-action" data-align="x">Distribuir ↔</button><button class="dialog-action" data-align="y">Distribuir ↕</button><button class="dialog-action" data-group="rotate">Rotar 90°</button><button class="dialog-action" data-group="mirror">Espejar</button><button class="dialog-action" data-group="duplicate">Duplicar</button><button class="dialog-action" data-group="delete">Eliminar</button></div></div>`;
+  $('properties').innerHTML=`<div class="group-panel"><div class="selected-card"><div><strong>${this.group.size} elementos</strong><span>${count} componentes · ${wires} cables</span></div></div><div class="align-grid" aria-label="Alinear">${[['left','alignLeft','Alinear a la izquierda'],['center','alignCenter','Centrar en horizontal'],['right','alignRight','Alinear a la derecha'],['top','alignTop','Alinear arriba'],['middle','alignMiddle','Centrar en vertical'],['bottom','alignBottom','Alinear abajo']].map(([mode,name,title])=>`<button data-align="${mode}" title="${title}" aria-label="${title}">${icon(name)}</button>`).join('')}</div><div class="group-actions"><button class="dialog-action" data-align="x">Distribuir ↔</button><button class="dialog-action" data-align="y">Distribuir ↕</button><button class="dialog-action" data-group="rotate">Rotar 90°</button><button class="dialog-action" data-group="mirror">Espejar</button><button class="dialog-action" data-group="duplicate">Duplicar</button><button class="dialog-action" data-group="delete">Eliminar</button><button class="dialog-action wide" data-group="block">Convertir en bloque…</button></div></div>`;
   // Its buttons are of this drawing and go away with it: the panel keeps what it does with a single element.
-  $('properties').querySelector('.group-panel').addEventListener('click',e=>{const b=e.target.closest('[data-group],[data-align]');if(!b)return;e.stopPropagation();if(b.dataset.align)return this.alignSelection(b.dataset.align);const action=b.dataset.group;if(action==='rotate')this.rotateSelection();if(action==='mirror')this.mirrorSelection();if(action==='duplicate')this.duplicateSelection();if(action==='delete')this.removeSelection();});
+  $('properties').querySelector('.group-panel').addEventListener('click',e=>{const b=e.target.closest('[data-group],[data-align]');if(!b)return;e.stopPropagation();if(b.dataset.align)return this.alignSelection(b.dataset.align);const action=b.dataset.group;if(action==='rotate')this.rotateSelection();if(action==='mirror')this.mirrorSelection();if(action==='duplicate')this.duplicateSelection();if(action==='delete')this.removeSelection();if(action==='block')globalThis.circuitlabBlocks?.ask();});
  }
  setVoltageColors(enabled){this.voltageColors=enabled;try{localStorage.setItem('circuitlab-voltage-colors',String(enabled));}catch{}const toggle=$('voltage-colors-toggle');if(toggle)toggle.checked=enabled;this.api.render();}
  voltageScale(result){
@@ -267,10 +268,11 @@ export class Studio{
   if(id&&!groupTarget){this.clearGroup();api.select(id);api.render();}
   const items=[];
   if(this.group.size>1&&(groupTarget||!id)){
-   items.push({label:'Rotar selección',key:'R',run:()=>this.rotateSelection()},{label:'Espejar selección',key:'X',run:()=>this.mirrorSelection()},{label:'Duplicar selección',key:'Ctrl+D',run:()=>this.duplicateSelection()},{label:'Copiar selección',key:'Ctrl+C',run:()=>this.copySelection()},{separator:true},{label:'Eliminar selección',key:'Supr',danger:true,run:()=>this.removeSelection()});
+   items.push({label:'Rotar selección',key:'R',run:()=>this.rotateSelection()},{label:'Espejar selección',key:'X',run:()=>this.mirrorSelection()},{label:'Duplicar selección',key:'Ctrl+D',run:()=>this.duplicateSelection()},{label:'Copiar selección',key:'Ctrl+C',run:()=>this.copySelection()},{label:'Convertir en bloque…',key:'Ctrl+G',run:()=>globalThis.circuitlabBlocks?.ask()},{separator:true},{label:'Eliminar selección',key:'Supr',danger:true,run:()=>this.removeSelection()});
   }else if(part){
-   const c=api.project().components.find(item=>item.id===id),sweepable=Number.isFinite(c?.value)&&!['ground','netlabel','probe','voltmeter','ammeter','ohmmeter'].includes(c.type);
+   const c=api.project().components.find(item=>item.id===id),sweepable=Number.isFinite(c?.value)&&!['ground','netlabel','probe','voltmeter','ammeter','ohmmeter','block'].includes(c.type);
    items.push({label:'Propiedades',run:()=>api.openProperties()},{label:'Rotar',key:'R',run:click('rotate-btn')},{label:'Espejar',key:'X',run:()=>this.mirrorSelection()},{label:'Duplicar',key:'Ctrl+D',run:click('duplicate-btn')},{label:'Copiar',key:'Ctrl+C',run:click('copy-btn')},{separator:true},{label:'Medir en canal A',run:()=>api.measure('A',id,'voltage')},{label:'Medir en canal B',run:()=>api.measure('B',id,'voltage')},{label:'Corriente en canal B',run:()=>api.measure('B',id,'current')});
+   if(isBlock(c))items.unshift({label:'Abrir por dentro',run:()=>globalThis.circuitlabBlocks?.open(id)},{label:'Desarmar el bloque',run:()=>globalThis.circuitlabBlocks?.apart(id)},{separator:true});else if(!['ground','netlabel','note'].includes(c?.type))items.push({label:'Convertir en bloque…',key:'Ctrl+G',run:()=>globalThis.circuitlabBlocks?.ask()});
    if(sweepable)items.push({label:'Barrer este valor…',run:()=>api.sweep(id)});
    if(api.schedule&&changeable(c).length)items.push({label:'Programar un cambio…',run:()=>api.schedule(id)});
    items.push({separator:true},{label:'Eliminar',key:'Supr',danger:true,run:click('delete-btn')});
@@ -303,6 +305,7 @@ export class Studio{
    if(ctrl&&key==='v'&&this.clip){stop(e);this.pasteSelection(this.lastPoint);return;}
    if(!ctrl&&e.key===' '){stop(e);$('simulate-btn').click();return;}
    if(!ctrl&&e.key==='?'){stop(e);this.showShortcuts();return;}
+   if(ctrl&&key==='g'){stop(e);const c=!this.group.size&&this.api.project().components.find(q=>q.id===this.api.selected());if(isBlock(c)&&e.shiftKey)globalThis.circuitlabBlocks?.apart();else globalThis.circuitlabBlocks?.ask();return;}
    if(!ctrl&&key==='x'&&(this.group.size||this.api.selected())){stop(e);this.mirrorSelection();return;}
    if(!ctrl&&key.startsWith('arrow')&&(this.group.size||this.api.selected())&&!e.target.closest?.('[data-knob]')){stop(e);const step=e.shiftKey?GRID*5:GRID;this.nudge(key==='arrowleft'?-step:key==='arrowright'?step:0,key==='arrowup'?-step:key==='arrowdown'?step:0);return;}
    if(this.group.size<2)return;
@@ -325,28 +328,32 @@ export class Studio{
   $('dialog-content').addEventListener('click',e=>{const b=e.target.closest('[data-locate]');if(b){$('dialog').close();this.flag(b.dataset.locate.split(','));return;}if(e.target.closest('#export-pdf')){$('dialog').close();this.exportSheet();}if(e.target.closest('#import-spice')){$('dialog').close();this.importSpice();}});
  }
  showReview(){
-  const issues=designReview(this.api.project(),{automaticReference:this.api.automaticReference(),readings:this.api.result()?.readings||null}),icon={error:'✕',warning:'△',info:'ⓘ'};
-  this.api.modal('Verificación del esquema',issues.length?issues.map(i=>`<div class="issue ${i.level}"><span>${icon[i.level]||'△'}</span><span class="issue-text">${esc(i.message)}</span>${i.components?.length?`<button class="dialog-action" data-locate="${esc(i.components.join(','))}">Ubicar</button>`:''}</div>`).join(''):'<div class="help-text">✓ Sin problemas: conexiones completas, sin cortocircuitos ni nodos sin referencia.<p class="muted">Revisa conectividad, lazos de fuentes, LED sin limitación y polaridad cuando hay una simulación reciente.</p></div>');
+  const issues=designReview(this.api.project(),{automaticReference:this.api.automaticReference(),readings:this.api.result()?.readings||null}),sign=level=>icon(['error','info'].includes(level)?level:'warning');
+  this.api.modal('Verificación del esquema',issues.length?issues.map(i=>`<div class="issue ${i.level}">${sign(i.level)}<span class="issue-text">${esc(i.message)}</span>${i.components?.length?`<button class="dialog-action" data-locate="${esc(i.components.join(','))}">Ubicar</button>`:''}</div>`).join(''):'<div class="all-good">'+icon('check')+'<b>Sin problemas: conexiones completas, sin cortocircuitos ni nodos sin referencia.</b><p class="muted">Revisa conectividad, lazos de fuentes, LED sin limitación y polaridad cuando hay una simulación reciente.</p></div>');
  }
  // Selects and centres components, for rule checks and simulation errors.
  flag(ids){
+  // What happens inside of a block is shown on it.
+  if(!this.api.project().host)ids=[...new Set(ids.map(outerId))];
   const known=ids.filter(id=>this.api.project().components.some(c=>c.id===id));
   if(!known.length)return;
   if(known.length===1){this.group.clear();this.api.select(known[0]);}else{this.group=new Set(known);this.api.select(null);}
   this.api.center(known);this.api.render();
  }
- showShortcuts(){this.api.modal('Atajos de teclado',`<table class="dialog-table shortcuts"><tbody>${shortcuts.map(([key,text])=>`<tr><td><kbd>${esc(key)}</kbd></td><td>${esc(text)}</td></tr>`).join('')}</tbody></table>`);}
+ showShortcuts(){this.guide?.help('keys');}
  // ---- command palette ----
  commands(){
   const click=id=>()=>$(id).click(),api=this.api,action=(label,run,key='',keywords='')=>({group:'Acciones',label,run,key,keywords});
   return [
    action('Simular o pausar',click('simulate-btn'),'Espacio','run iniciar'),action('Abrir osciloscopio',click('scope-window-open'),'','scope señales'),
-   action('Análisis: respuesta en frecuencia',()=>api.openAnalysis('ac'),'','bode ac filtro ganancia fase'),action('Análisis: ruido',()=>api.openAnalysis('noise'),'','noise densidad'),action('Análisis: Fourier y THD',()=>api.openAnalysis('fourier'),'','armonicos distorsion'),action('Análisis: sensibilidad y peor caso',()=>api.openAnalysis('sensitivity'),'','tolerancia worst case'),action('Análisis: barrido DC',()=>api.openAnalysis('dc'),'','curva transferencia iv'),action('Análisis: paramétrico',()=>api.openAnalysis('parameter'),'','step valores'),action('Análisis: Monte Carlo',()=>api.openAnalysis('montecarlo'),'','tolerancia'),action('Análisis: Thévenin',()=>api.openAnalysis('thevenin'),'','norton equivalente'),action('Análisis: punto de operación',()=>api.openAnalysis('op'),'','polarización tensiones'),
+   action('Análisis: respuesta en frecuencia',()=>api.openAnalysis('ac'),'','bode ac filtro ganancia fase'),action('Análisis: eficiencia y pérdidas',()=>api.openAnalysis('efficiency'),'','rendimiento potencia calor convertidor fuente conmutada consumo'),action('Análisis: ruido',()=>api.openAnalysis('noise'),'','noise densidad'),action('Análisis: Fourier y THD',()=>api.openAnalysis('fourier'),'','armonicos distorsion'),action('Análisis: sensibilidad y peor caso',()=>api.openAnalysis('sensitivity'),'','tolerancia worst case'),action('Análisis: barrido DC',()=>api.openAnalysis('dc'),'','curva transferencia iv'),action('Análisis: paramétrico',()=>api.openAnalysis('parameter'),'','step valores'),action('Análisis: Monte Carlo',()=>api.openAnalysis('montecarlo'),'','tolerancia'),action('Análisis: Thévenin',()=>api.openAnalysis('thevenin'),'','norton equivalente'),action('Análisis: punto de operación',()=>api.openAnalysis('op'),'','polarización tensiones'),
+   action('Leer un protocolo: UART, I²C o SPI',()=>$('protocol-open').click(),'','serie serial uart i2c spi bus decodificar decoder analizador lógico bytes'),
    action('Recomendar componentes reales',()=>globalThis.circuitlabDock?.show('advice'),'','comprar piezas transistor diodo sugerencias materiales'),action('Usar cables reales en todo el circuito',()=>globalThis.circuitlabCables?.({length:1,section:.5,kind:0,fast:0}),'','resistencia caída largo sección'),action('Usar cables ideales en todo el circuito',()=>globalThis.circuitlabCables?.(null),'','sin resistencia'),action('Verificar esquema',click('erc-btn'),'','erc reglas errores'),action('Ejemplos',click('examples-btn')),action('Proyectos',click('projects-btn'),'','abrir importar'),action('Exportar circuito',click('export-btn'),'','svg json spice netlist'),action('Lista de materiales',click('bom-btn'),'','bom'),
    action('Exportar plano en PDF',()=>this.exportSheet(),'','imprimir informe lámina print'),action('Abrir esquema de KiCad…',()=>globalThis.circuitlabKicad?.open(),'','kicad importar kicad_sch'),action('Importar netlist SPICE…',()=>this.importSpice(),'','cir sp abrir'),action('Copiar netlist SPICE',()=>this.copyNetlist(),'','cir exportar'),action('Renumerar referencias',()=>this.renumberAll(),'','ordenar designadores'),action('Encuadrar esquema',click('fit-btn'),'','zoom'),action('Mostrar u ocultar cuadrícula',click('grid-btn')),action('Cambiar tema claro/oscuro',click('theme-toggle'),'','dark'),action((this.voltageColors?'Ocultar':'Mostrar')+' colores de tensión en cables',()=>this.setVoltageColors(!this.voltageColors),'','voltaje'),
-   action('Seleccionar todo',()=>this.setGroup(allItems(api.project())),'Ctrl+A'),...(globalThis.circuitlabAssistant?[action('Conectar un asistente…',()=>globalThis.circuitlabAssistant.open(),'','claude codex mcp inteligencia artificial automatizar')]:[]),action('Ajustes…',()=>globalThis.circuitlabSettings?.open(),'','preferencias configuración aceleración por hardware placa de video gpu'),action('Atajos de teclado',()=>this.showShortcuts(),'?','ayuda teclas'),action('Ayuda',click('help-btn')),
+   action('Convertir la selección en bloque…',()=>globalThis.circuitlabBlocks?.ask(),'Ctrl+G','subcircuito componente propio reutilizar agrupar'),action('Mis bloques',()=>{$('collection').value='blocks';$('collection').onchange();},'','biblioteca propia componentes guardados'),...(api.project().host?[action('Volver al circuito',()=>globalThis.circuitlabBlocks?.leave(),'','salir del bloque')]:[]),action('Variables del proyecto',()=>{this.clearGroup();api.select(null);api.openProperties();$('properties').querySelector('[data-new-name]')?.focus();},'','parámetros param constantes fórmula nombre valor compartido'),action('Seleccionar todo',()=>this.setGroup(allItems(api.project())),'Ctrl+A'),...(globalThis.circuitlabAssistant?[action('Conectar un asistente…',()=>globalThis.circuitlabAssistant.open(),'','claude codex mcp inteligencia artificial automatizar')]:[]),action('Ajustes…',()=>globalThis.circuitlabSettings?.open(),'','preferencias configuración aceleración por hardware placa de video gpu'),action('Atajos de teclado',()=>this.showShortcuts(),'?','ayuda teclas'),action('Ayuda',click('help-btn')),
    ...api.project().components.filter(c=>!['ground','note'].includes(c.type)).map(c=>({group:'En el circuito',label:'Ir a '+c.ref+' · '+c.name,keywords:(c.part||'')+' '+c.ref,run:()=>this.flag([c.id])})),
    ...catalog.map(c=>({group:'Componentes',label:'Colocar '+c.name,keywords:[c.type,c.category,c.symbol].join(' '),type:c.type,run:()=>api.place(c.type)})),
+   ...guides.map(g=>({group:'Ayuda',label:'Guía: '+g.title,keywords:'ayuda tutorial paso a paso aprender '+g.about,run:()=>this.guide?.start(g.id)})),...topicList.map(id=>({group:'Ayuda',label:'Ayuda: '+topics[id].title,keywords:'como se usa '+topics[id].words,run:()=>this.guide?.help(id)})),
    ...allExamples.map(e=>({group:'Ejemplos',label:e.name,keywords:'ejemplo circuito '+e.category+' '+e.description,run:()=>e.large?openExample(e.id).then(p=>api.loadProject(p)).catch(error=>api.toast(error.message)):api.openExample(e.id)})),
   ];
  }
@@ -376,12 +383,12 @@ export class Studio{
  scheduleProblems(){clearTimeout(this.problemTimer);this.problemTimer=setTimeout(()=>this.refreshProblems(),350);}
  refreshProblems(){
   const dock=globalThis.circuitlabDock;if(!dock)return;
-  let issues=[];try{issues=designReview(this.api.project(),{automaticReference:this.api.automaticReference(),readings:this.api.result()?.readings||null});}catch{}
+  let issues=[];const drawn=this.api.project().components.length>0;if(drawn)try{issues=designReview(this.api.project(),{automaticReference:this.api.automaticReference(),readings:this.api.result()?.readings||null});}catch{}
   const errors=issues.filter(i=>i.level==='error').length,warnings=issues.filter(i=>i.level==='warning').length;
   dock.badge('problems',errors+warnings,errors?'error':warnings?'warning':'');
   const pane=dock.pane('problems');
   if(dock.active!=='problems'&&pane.childElementCount)return;
-  pane.innerHTML=issues.length?issues.map(i=>`<button type="button" class="dock-row ${i.level}" data-locate-problem="${esc((i.components||[]).join(','))}"><i></i><span>${esc(i.message)}</span></button>`).join(''):'<p class="dock-empty">Sin problemas en el esquema.</p>';
+  pane.innerHTML=issues.length?issues.map(i=>`<button type="button" class="dock-row ${i.level}" data-locate-problem="${esc((i.components||[]).join(','))}"><i></i><span>${esc(i.message)}</span></button>`).join(''):`<p class="dock-empty">${drawn?'Sin problemas en el esquema.':'Acá aparece lo que haya para corregir en el circuito.'}</p>`;
   pane.onclick=e=>{const b=e.target.closest('[data-locate-problem]');if(b?.dataset.locateProblem)this.flag(b.dataset.locateProblem.split(','));};
  }
  logMessage(level,text){
@@ -444,9 +451,23 @@ export class Studio{
    if(e.clientX>=box.left&&e.clientX<=box.right&&e.clientY>=box.top&&e.clientY<=box.bottom)this.api.dropAt(e);else this.api.cancelPlacing();
   });
  }
+ // ---- the first steps ----
  bindEmptyState(){
-  this.empty.innerHTML='<h2>Empezá tu circuito</h2><p>Arrastrá un componente desde la biblioteca, o partí de una plantilla.</p><div><button data-empty="palette"><kbd>Ctrl K</kbd> Buscar</button><button data-empty="lab-rc-bode">Filtro RC</button><button data-empty="divider">Divisor</button><button data-empty="lab-ce-amp">Amplificador</button><button data-empty="lab-opamp-inverting">Op-amp</button><button data-empty="examples">Todos los ejemplos</button></div>';
-  this.empty.addEventListener('click',e=>{const b=e.target.closest('[data-empty]');if(!b)return;const action=b.dataset.empty;if(action==='palette')this.openPalette('');else if(action==='examples')$('examples-btn').click();else this.api.openExample(action);});
+  this.empty.addEventListener('click',e=>{const b=e.target.closest('[data-empty]');if(!b)return;const action=b.dataset.empty;if(action==='palette')$('search').focus();else if(action==='examples')$('examples-btn').click();else if(action==='guides')this.guide.help('start');else if(action==='guide')this.guide.start('first');else this.api.openExample(action);});
  }
+ /** What an empty sheet offers. After the first guide, the others take its place. */
+ welcome(){
+  const known=this.guide.record.done.has('first'),card=(action,name,title,text)=>`<button type="button" data-empty="${action}"><span class="start-icon">${icon(name)}</span><b>${title}</b><span>${text}</span></button>`;
+  this.empty.innerHTML=`<h2>Empezá tu circuito</h2><p>Arrastrá una pieza desde Componentes, o elegí por dónde empezar.</p><div class="start-cards">${known?card('guides','help','Guías','Medir, analizar, programar'):card('guide','led','Tu primer circuito','Guía paso a paso · 3 min')}${card('palette','search','Buscar una pieza','Por nombre o por número')}${card('examples','folder','Ver ejemplos',`${allExamples.length} circuitos para simular`)}</div><p class="start-from"><span>O partí de</span>${[['lab-rc-bode','Filtro RC'],['divider','Divisor'],['lab-ce-amp','Amplificador'],['lab-opamp-inverting','Op-amp']].map(([id,name])=>`<button type="button" class="link" data-empty="${id}">${name}</button>`).join('')}</p>`;
+  const p=this.api.project();this.empty.hidden=p.components.length>0||p.wires.length>0||this.guide.open();if(this.guide.open())this.closeWelcome(false);
+ }
+ /** The first time there is a circuit on the screen already: a card beside it says how to begin, without getting in the way. */
+ offerWelcome(first){
+  this.welcome();if(!first||this.guide.record.welcomed)return;const room=()=>{if(this.welcomeCard)this.api.beside(332);};this.welcomeRoom=new ResizeObserver(room);setTimeout(()=>this.welcomeRoom?.observe($('canvas-wrap')),60);const e=this.welcomeCard=document.createElement('section');e.id='welcome';e.setAttribute('aria-label','Bienvenida');e.dataset.project=this.api.project().id;
+  e.innerHTML=`<button type="button" class="welcome-close" data-welcome="close" aria-label="Cerrar la bienvenida">${icon('close')}</button><h2>Te damos la bienvenida</h2><p>Este es un circuito de ejemplo: tocá <b>Simular</b> y mirá qué pasa. O empezá por una guía, que te acompaña sobre esta misma ventana.</p><button type="button" class="welcome-main" data-welcome="first">${icon('led')}<span><b>Tu primer circuito</b><small>Prender un LED, desde cero · 3 min</small></span></button><button type="button" class="welcome-main" data-welcome="window">${icon('panels')}<span><b>Recorrer paneles y herramientas</b><small>Para qué sirve cada zona · 1 min</small></span></button><p class="welcome-foot">Las guías quedan en <button type="button" class="link" data-welcome="help">Ayuda</button></p>`;
+  e.addEventListener('click',ev=>{const b=ev.target.closest('[data-welcome]');if(!b)return;const what=b.dataset.welcome;this.closeWelcome();if(what==='help')this.guide.help('start');else if(what!=='close')this.guide.start(what);});
+  $('canvas-wrap').append(e);$('canvas-wrap').classList.add('welcoming');
+ }
+ closeWelcome(seen=true){if(!this.welcomeCard)return;const same=this.welcomeCard.dataset.project===this.api.project().id;this.welcomeRoom?.disconnect();this.welcomeRoom=null;this.welcomeCard.remove();this.welcomeCard=null;$('canvas-wrap').classList.remove('welcoming');if(seen)this.guide.record.welcome();if(same)this.api.beside(0);}
 }
 export const paletteTypes=()=>catalog.filter(c=>byType[c.type]).length;

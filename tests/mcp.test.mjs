@@ -56,7 +56,7 @@ test('las herramientas arman, simulan, miran y corren listas de pasos',async()=>
   const built=a.value(await a.call('circuitlab_build',{name:'Divisor',parts:[{ref:'V1',type:'dc',value:10,pins:['IN','GND']},{ref:'R1',type:'resistor',value:'1k',pins:['IN','OUT']},{ref:'R2',type:'resistor',value:'3k',pins:['OUT','GND']}]}));assert.deepEqual([built.project,built.parts,built.problems],['Divisor',3,[]]);
   const dc=a.value(await a.call('circuitlab_simulate',{mode:'dc',signals:['V(OUT)']}));assert.ok(Math.abs(dc.signals[0].value-7.5)<1e-6);
   const shot=(await a.call('circuitlab_capture',{})).result.content;assert.deepEqual([shot[0].type,shot[0].mimeType,shot[1].text],['image','image/png','2 × 1']);
-  const commands=(await a.call('circuitlab_commands',{})).result.content[0].text;assert.ok(commands.length<9000);for(const {name}of (await d.ask('/commands')).result)assert.ok(commands.includes(name+'('),name);
+  const commands=(await a.call('circuitlab_commands',{})).result.content[0].text;assert.ok(commands.length<10000);for(const {name}of (await d.ask('/commands')).result)assert.ok(commands.includes(name+'('),name);
   const detail=a.value(await a.call('circuitlab_commands',{prefix:'simulation.run'}));assert.deepEqual(detail.map(c=>c.name),['simulation.run']);assert.ok(detail[0].params.duration);
   const batch=await a.call('circuitlab_batch',{commands:[{command:'schematic.set',args:{ref:'R1',values:{value:1500}}},{command:'nada'},{command:'app.info'}]});assert.equal(batch.result.isError,true);assert.deepEqual([a.value(batch).count,a.value(batch).notRun,a.value(batch).failed[0].index],[2,1,1]);
   // Paths are written from the folder of the assistant, and the window needs them whole.

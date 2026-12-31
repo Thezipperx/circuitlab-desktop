@@ -1,6 +1,7 @@
 // How close to reality a simulation gets. Nothing here changes the drawing: a level says which of the defects of real parts
 // are taken into account, and how carefully each step is taken.
 import {idealWires} from './cables.mjs';
+import {withBlocks} from './blocks.mjs';
 
 /** How much shorter than usual the error of a step has to be. */
 export const ACCURACY={normal:1,fine:.1,finest:.01};
@@ -22,7 +23,7 @@ const usual={
  zener:()=>({junctionCapacitance:1e-10,transitTime:2e-8}),
  led:()=>({junctionCapacitance:3e-11,transitTime:1e-8}),
  npn:()=>({cje:1e-11,cjc:5e-12,transitTime:4e-10,reverseTransitTime:3e-7}),
- nmos:c=>(c.transconductance??.1)<1?{cgs:5e-11,cgd:1e-11}:{cgs:1.5e-9,cgd:2e-10},
+ nmos:c=>(c.transconductance??.1)<1?{cgs:5e-11,cgd:1e-11,bodyTransit:5e-9}:{cgs:1.5e-9,cgd:2e-10,bodyTransit:2e-8},
  comparator:()=>({delay:3e-7}),
  opamp:()=>({slewRate:5e5}),
  capacitor:c=>({esr:some(c.value,[1e-8,.1],[1e-6,.03],[Infinity,.01])}),
@@ -47,7 +48,7 @@ const made=new WeakMap();
 export function withFidelity(project,{typical=false,cables='drawn'}={},kept=false){
  if(!['ideal','drawn','all'].includes(cables))throw Error('Tratamiento de cables desconocido.');
  if(!typical&&cables==='drawn')return project;const key=(typical?'t':'')+cables,known=kept?made.get(project):null;if(known?.key===key)return known.result;
- let result=cables==='ideal'?idealWires(project):project;
+ const whole=withBlocks(project,{cables});let result=cables==='ideal'?idealWires(whole):whole;
  if(typical)result={...result,components:result.components.map(typicalPart)};
  if(cables==='all')result={...result,wires:result.wires.map(w=>w.cable?w:{...w,cable:shortCable})};
  if(kept)made.set(project,{key,result});return result;

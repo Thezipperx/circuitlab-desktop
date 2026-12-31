@@ -54,6 +54,6 @@ test('a loop that only waits does not spend its instructions, and misses nothing
 });
 test('pins chosen with setRX and setTX, and reading up to a mark',()=>{
  const r=run([board('pico','U1',{12:'A'},`void setup() { Serial1.setTX(12); Serial1.setRX(13); Serial1.begin(38400); delay(1); Serial1.print("AB;CDE"); }\nvoid loop() {}`),
-  board('pico','U2',{9:'A'},`uint8_t b[8];\nvoid setup() { Serial2.setRX(9); Serial2.setTX(8); Serial2.begin(38400); Serial2.setTimeout(5); int n = Serial2.readBytesUntil(';', b, 8); Serial.print(n); Serial.write(b, n); char next = Serial2.peek(); if (next < 0) { delay(1); next = Serial2.peek(); } Serial.print(next); n = Serial2.readBytes(b, 8); Serial.print(n); }\nvoid loop() {}`)]);
+  board('pico','U2',{9:'A'},`uint8_t b[8];\nvoid setup() { Serial2.setRX(9); Serial2.setTX(8); Serial2.begin(38400); Serial2.setTimeout(5); int n = Serial2.readBytesUntil(';', b, 8); Serial.print(n); Serial.write(b, n); int next = Serial2.peek(); if (next < 0) { delay(1); next = Serial2.peek(); } Serial.print((char)next); n = Serial2.readBytes(b, 8); Serial.print(n); }\nvoid loop() {}`)]);
  assert.equal(text(r,'U2'),'2ABC3');
 });

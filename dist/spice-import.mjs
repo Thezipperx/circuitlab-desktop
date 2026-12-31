@@ -10,13 +10,14 @@ import {setFields} from './circuit-builder.mjs';
 import {readDeck,isNumber,plainFormula} from './spice-deck.mjs';
 import {readSource,sourceParts,timesWave} from './spice-waves.mjs';
 import {OPAMP} from './spice-export.mjs';
+import {variableName,valueOf,MOST_VARIABLES} from './variables.mjs';
 import {BOLTZMANN_OVER_CHARGE,channelAt,gainAt,junctionAt,saturationAt,thermalVoltage} from './semiconductors.mjs';
 export {spiceNumber} from './spice-deck.mjs';
 
 // What each model gives to a part, and what it says that has an effect and is not calculated here.
 const DIODE={is:'saturationCurrent',n:'ideality',rs:'seriesResistance',cjo:'junctionCapacitance',cj0:'junctionCapacitance',cj:'junctionCapacitance',tt:'transitTime'};
 const BIPOLAR={bf:'value',is:'saturationCurrent',vaf:'earlyVoltage',va:'earlyVoltage',cje:'cje',cjc:'cjc',tf:'transitTime',tr:'reverseTransitTime'};
-const ASIDE={D:['ikf','isr','nbv'],Q:['rb','rc','re','ikf','ise','nf','nr','isc','ikr','itf'],M:['rd','rs','rg','gamma','theta','cbd','cbs','tox','vmax','rds','cjo','is'],J:['rd','rs','cgs','cgd','lambda','b']};
+const ASIDE={D:['ikf','isr','nbv'],Q:['rb','rc','re','ikf','ise','nf','nr','isc','ikr','itf'],M:['rd','rs','rg','gamma','theta','cbd','cbs','tox','vmax','rds','cjo'],J:['rd','rs','cgs','cgd','lambda','b']};
 const NAMED={D:['diode','schottky','zener'],Q:['npn','pnp','darlington'],M:['nmos','pmos'],J:['jfet','pjfet']};
 // How SPICE takes the threshold and the transconductance of a MOSFET from the temperature of its data to its own.
 const gapAt=k=>1.16-7.02e-4*k*k/(k+1108),bendAt=k=>gapAt(k)-1.1150877*k/300.15-3*BOLTZMANN_OVER_CHARGE*k*Math.log(k/300.15);
@@ -49,9 +50,10 @@ export function importNetlist(text,name='Netlist importada'){
  const celsius=simulation.temperature??27,options=commands.filter(c=>/^options?$|^opt$/.test(c.name)).flatMap(c=>c.words),nominal=params=>params?.tnom??(asked=>asked===undefined?27:deck.number(asked))(options.findLast(w=>w.key==='tnom')?.value),ownHeat=e=>e.pairs.has('temp')?e.number(e.pairs.get('temp')):e.pairs.has('dtemp')?celsius+e.number(e.pairs.get('dtemp')):celsius,apart=e=>{if(Math.abs(ownHeat(e)-celsius)>.5)note(`${e.ref}: tiene una temperatura propia de ${Number(ownHeat(e).toPrecision(6))} °C, y acá todo el circuito está a la misma.`);};
  /** The coefficients of a part, in its line or in its model, and the temperature at which its value is the one that it says. */
  const slopesOf=(e,kinds)=>{
-  const model=e.plain.slice(2).map(w=>e.model(w)).find(m=>m&&kinds.test(m.kind))?.params||{},own=key=>e.pairs.has(key)?e.number(e.pairs.get(key)):model[key];
+  // What its line says goes before what its model does, TC as well as TC1.
+  const model=e.plain.slice(2).map(w=>e.model(w)).find(m=>m&&kinds.test(m.kind))?.params||{},own=key=>e.pairs.has(key)?e.number(e.pairs.get(key)):undefined;
   // TC=a b gives both at once.
-  const at=e.words.findIndex(w=>w.key==='tc'),beside=at<0?undefined:e.words[at+1];return {first:own('tc1')??own('tc')??0,second:own('tc2')??(typeof beside==='string'&&isNumber(beside)?e.number(beside):0),from:nominal(model)};
+  const at=e.words.findIndex(w=>w.key==='tc'),beside=at<0?undefined:e.words[at+1];return {first:own('tc1')??own('tc')??model.tc1??model.tc??0,second:own('tc2')??(typeof beside==='string'&&isNumber(beside)?e.number(beside):undefined)??model.tc2??0,from:nominal(model)};
  };
  /** A resistor here has its value at 27 °C and changes in a straight line: the one that goes through what the netlist says. */
  const resistorOf=(e,value)=>{
@@ -101,14 +103,17 @@ export function importNetlist(text,name='Netlist importada'){
  const following=(e,type,wanted,out,value,ref=e.ref)=>{const {ends:control,claim}=sense(e,wanted),item=add(ref,type,[...control,...out],{value});claim(item);return item;};
  /** V(a), V(a,b) and I(Vx) in a formula become v1 and v2. */
  function behaviour(e,given){
-  let formula=given.trim().replace(/^\{(.*)\}$|^'(.*)'$/s,(_,a,b)=>a??b);const nodes=[],signal=key=>{if(key==='0')return '0';let i=nodes.indexOf(key);if(i<0)i=nodes.push(key)-1;return 'v'+(i+1);},currents=new Map();
+  let formula=given.trim().replace(/^\{(.*)\}$|^'(.*)'$/s,(_,a,b)=>a??b);const nodes=[],signal=key=>{if(key==='0')return '0';let i=nodes.indexOf(key);if(i<0)i=nodes.push(key)-1;return '__s'+(i+1);},currents=new Map();
   formula=formula.replace(/\bi\s*\(\s*([^\s(),]+)\s*\)/gi,(_,wanted)=>{const low=wanted.toLowerCase();if(!currents.has(low)){const out=between(e.ref);following(e,'ccvs',wanted,[out,'0'],1,e.ref+'_I');currents.set(low,out);}return signal(currents.get(low));});
   formula=formula.replace(/\bv\s*\(\s*([^\s(),]+)\s*(?:,\s*([^\s(),]+)\s*)?\)/gi,(_,a,b)=>b===undefined?signal(e.net(a)):`(${signal(e.net(a))}-${signal(e.net(b))})`);
   if(nodes.length>2)throw Error('su fórmula usa más de dos tensiones.');
   const {formula:plain,names,known:has,param}=e.formula(formula);let out=plain.replace(/(?<![&|])([&|])(?![&|])/g,'$1$1').replace(/<>/g,'!=');
-  for(const word of names)if(!['v1','v2','time','pi','e'].includes(word)){if(!has(word))throw Error(`no se entiende «${word}» en su fórmula.`);out=out.replace(new RegExp(`(?<![\\w.])${word}(?!\\w|\\s*\\()`,'g'),`(${param(word)})`);}
-  // Only now: a parameter may be called T.
-  out=out.replace(/\btime\b/g,'t');return {formula:out,inputs:nodes};
+  // The voltages have a name of their own until the end: a parameter may be called v1, as well as t. Here e is always the number.
+  for(const word of names)if(!['__s1','__s2','time','pi','e'].includes(word)){if(!has(word))throw Error(`no se entiende «${word}» en su fórmula.`);out=out.replace(new RegExp(`(?<![\\w.])${word}(?!\\w|\\s*\\()`,'g'),`(${param(word)})`);}
+  out=out.replace(/\btime\b/g,'t').replace(/__s([12])/g,'v$1');
+  // A source that changes with the temperature has here what it is worth at the one of the circuit.
+  const {first,second,from}=slopesOf(e,/^$/);if(first||second){const d=ownHeat(e)-from,part=1+first*d+second*d*d;note(`${e.ref}: tiene el valor que le corresponde a ${Number(ownHeat(e).toPrecision(6))} °C, y acá no cambia con la temperatura.`);if(part!==1)out=`(${out})*${Number(part.toPrecision(15))}`;}
+  return {formula:out,inputs:nodes};
  }
  const byFormula=(e,given,current)=>{const out=ends(e,2),{formula:plain,inputs}=behaviour(e,given),many=current?times(e):1,formula=many===1?plain:`(${plain})*${many}`;voltages.set(e.key,formulaSource(e.ref,formula,out,{current,inputs}));};
  /** The linear sources of several controls are as many sources: currents side by side, voltages one after the other. */
@@ -120,6 +125,13 @@ export function importNetlist(text,name='Netlist importada'){
   let from=p;for(let i=0;i<steps;i++){const to=current||i===steps-1?n:between(e.ref),ref=i?`${e.ref}_${i+1}`:e.ref,ends_=current?[p,n]:[from,to];if(i<used_.length)build(used_[i],ends_,ref);else add(ref,current?'current':'dc',ends_,{value:factors[0]});from=to;}
  }
  const switched=(e,model,control,out)=>{const {params,kind}=model,both=params.von!==undefined&&params.voff!==undefined,middle=both?(params.von+params.voff)/2:params.vt??params.it??0,half=both?(params.von-params.voff)/2:params.vh??params.ih??0;if(both&&half<0)throw Error('se cierra al bajar la tensión, y eso no se puede importar.');if(!/^(V?SW|I?CSW|ISWITCH)/.test(kind))throw Error(`su modelo ${model.name} no es de un interruptor.`);add(e.ref,'vswitch',[...control,...out],{value:middle,hysteresis:2*Math.abs(half),onResistance:Math.max(1e-6,params.ron??1),offResistance:Math.min(1e12,params.roff??1e12)});};
+
+ /** The diode between the body and the drain of a MOSFET. With the body on another net it does not join the source to the drain, and
+  * without a saturation current it is not there. */
+ const bodyOf=(e,p,power,many)=>{
+  const at=e.plain.findIndex((w,i)=>i>=3&&e.model(w)),away=at>3&&e.net(e.plain[3])!==e.net(e.plain[2]);if(away||p.is===0)return {bodyDiode:1};
+  const n=power&&p.n>0?p.n:1,is=cold(p.is??1e-14,p,n)*many;return {...(Math.abs(is/1e-14-1)>1e-9?{bodySaturation:tidy(is)}:{}),...(n!==1?{bodyIdeality:n}:{}),...(power&&p.rb>0?{bodyResistance:tidy(p.rb/many)}:{}),...(power&&p.tt>0?{bodyTransit:p.tt}:{})};
+ };
 
  const readers={
   R(e){const value=sized(e,'r','resistance')*scale(e)/times(e);if(value===0){add(e.ref,'resistor',ends(e,2),{value:1e-6});return;}if(value<0)throw Error('una resistencia negativa no se puede importar.');apart(e);add(e.ref,'resistor',ends(e,2),resistorOf(e,value));},
@@ -140,7 +152,7 @@ export function importNetlist(text,name='Netlist importada'){
     const channel=power?p.pchan?'pmos':'nmos':kind.toLowerCase(),size=key=>e.pairs.has(key)?e.number(e.pairs.get(key)):p[key]||1e-4,w=power?1:size('w'),l=power?1:size('l'),cgs=power?p.cgs:p.cgso*w,cgd=power?p.cgdmax??p.cgdmin:p.cgdo*w;
     // One at the temperature of its data does not change with that of the circuit: what it has is what it has to have there.
     const from=nominal(p),here=ownHeat(e),still=Math.abs(here-from)<.5,moved=channelAt({threshold:1,transconductance:1},celsius),given={vto:p.vto??p.vt0??0,kp:p.kp??(power?1:2e-5)},want=channelOf({...given,phi:p.phi,power},channel==='nmos'?1:-1,still?from:here,from);if(!still){apart(e);if(given.vto)fitted(e,given.vto,want.vto/moved.threshold);}
-    return {type:channel,fields:{value:tidy(want.vto/moved.threshold),transconductance:tidy(want.kp*w/l*many/moved.transconductance),lambda:p.lambda??0,...(cgs>0?{cgs:cgs*many}:{}),...(cgd>0?{cgd:cgd*many}:{})}};
+    return {type:channel,fields:{value:tidy(want.vto/moved.threshold),transconductance:tidy(want.kp*w/l*many/moved.transconductance),lambda:p.lambda??0,...(cgs>0?{cgs:cgs*many}:{}),...(cgd>0?{cgd:cgd*many}:{}),...bodyOf(e,p,power,many)}};
    });
   },
   J(e){semiconductor(e,3,(p,kind,many)=>{if(!/^[NP]JF$/.test(kind))throw Error('su modelo no es de un JFET.');const cut=p.vto??p.vt0??-2;if(!cut)throw Error('su tensión de corte es cero.');apart(e);return {type:kind==='NJF'?'jfet':'pjfet',fields:{value:kind==='NJF'?cut:-cut,idss:(p.beta??1e-4)*cut*cut*many}};});},
@@ -162,7 +174,7 @@ export function importNetlist(text,name='Netlist importada'){
    const others=elements.filter(o=>o.kind==='K'&&o!==e&&o.plain.length===3&&o.plain.slice(0,2).some(n=>names.includes(o.same(n))));if(others.length){const all=[...new Set([...names,...others.flatMap(o=>o.plain.slice(0,2).map(o.same))])];if(names.length!==2||all.length!==3||others.length!==2||others.some(o=>o.number(o.plain[2])!==k))throw Error('solo se pueden acoplar dos o tres bobinas, con el mismo acoplamiento entre todas.');names=all;for(const o of others)joined.add(o);}
    const coils=names.map(n=>made.get('coil:'+n));if(coils.length<2||coils.some(c=>!c))throw Error('no están todas las bobinas que acopla.');if(coils.length>3)throw Error('acopla más de tres bobinas.');if(!(k>0))throw Error('su acoplamiento tiene que ser mayor que cero.');
    const [one,...rest]=coils,first=one.c.value,most=coils.length===3?.99999:.999999;for(const c of coils){items.splice(items.indexOf(c),1);taken.splice(taken.indexOf(c.c),1);made.forEach((v,key)=>{if(v===c)made.delete(key);});}
-   add(e.ref,coils.length===3?'transformer2':'transformer',coils.flatMap(c=>c.keys),{value:Math.sqrt(first/rest[0].c.value),...(rest[1]?{ratio2:Math.sqrt(first/rest[1].c.value)}:{}),primaryInductance:first,coupling:Math.min(most,k),windingResistance:1e-6});
+   add(e.ref,coils.length===3?'transformer2':'transformer',coils.flatMap(c=>c.keys),{value:Math.sqrt(first/rest[0].c.value),...(rest[1]?{ratio2:Math.sqrt(first/rest[1].c.value)}:{}),primaryInductance:first,coupling:Math.min(most,k),windingResistance:1e-6,...Object.fromEntries(['primaryIc','secondaryIc','secondaryIc2'].flatMap((key,i)=>coils[i]?.c.ic?[[key,coils[i].c.ic]]:[]))});
    if(k>most)note(`${e.ref}: su acoplamiento de ${k} quedó en ${most}.`);
   },
  };
@@ -184,7 +196,30 @@ export function importNetlist(text,name='Netlist importada'){
  const drawn=drawParts(items,{terminalName:(c,i)=>terminalNames(c)[i]}),components=[...items.map(i=>i.c),...drawn.components];
  if(!components.some(c=>c.type==='ground')){const c=makeComponent('ground',-100,100,components);components.push(c);}
  const project={version:1,id:crypto.randomUUID(),name,description:'Importado de una netlist SPICE.',components,wires:drawn.wires.map(({points})=>({id:crypto.randomUUID(),points})),simulation};
+ const variables=variablesFrom(text,deck,items);if(variables.length)project.variables=variables;
  return {project,skipped,notes,labels:drawn.components.filter(c=>c.type==='netlabel').length};
+}
+const VALUED={R:['resistor',['r','resistance']],C:['capacitor',['c','capacitance']],L:['inductor',['l','inductance']],V:['dc',['dc']],I:['current',['dc']]};
+/** The .param of the netlist as variables of the project, and the parts that took their value from them following them. What
+ * would not be worth the same here, as in a part with a multiplier, keeps its number. */
+function variablesFrom(text,deck,items){
+ const list=[],values={},shown=new Map(),near=(a,b)=>Math.abs(a-b)<=1e-9*Math.max(Math.abs(a),Math.abs(b)),named=formula=>formula.replace(/(?<![\w.])[a-z_]\w*/g,word=>shown.get(word)??word);
+ for(const {name}of deck.params){const written=new RegExp(`\\b(${name})\\s*=`,'i').exec(text)?.[1]??name;try{shown.set(name,variableName(written,[...shown.values()]));}catch{}}
+ // They may be in any order: each one is written with the others when that gives the same number.
+ for(const {name,worth}of deck.params)if(shown.has(name))try{values[shown.get(name)]=worth();}catch{shown.delete(name);}
+ for(const {name,said}of deck.params){
+  if(!shown.has(name)||list.length>=MOST_VARIABLES)continue;const own=shown.get(name),value=values[own],bare=said.trim().replace(/^[{'"](.*)[}'"]$/s,'$1');
+  const formula=[bare,named(plainFormula(said))].find(t=>{try{return t.length<=300&&near(valueOf(t,values),value);}catch{return false;}});list.push({name:own,text:formula??String(value)});
+ }
+ const known=new Set(list.map(v=>v.name));if(!known.size)return [];
+ for(const e of deck.elements){
+  const [type,keys]=VALUED[e.kind]||[],c=type&&e.key===e.ref.toLowerCase()&&items.find(i=>i.c.ref===e.ref&&i.c.type===type)?.c;if(!c)continue;
+  for(const word of [...keys.map(k=>e.pairs.get(k)),...e.plain.slice(2)]){
+   if(word===undefined||!/^[{'"]/.test(word)&&!shown.has(word.toLowerCase()))continue;const formula=named(plainFormula(word));if(![...formula.matchAll(/[A-Za-z_]\w*/g)].some(m=>known.has(m[0])))continue;
+   try{if(near(valueOf(formula,values),c.value)){c.formulas={value:formula};c.value=valueOf(formula,values);break;}}catch{}
+  }
+ }
+ return list;
 }
 /** The analysis that the netlist asks for is the one that the circuit opens with. */
 export function timesOf(commands,deck,note){

@@ -12,12 +12,17 @@ export class Types{
  array(of,n){return {k:'a',of,n,size:n===null?null:n*of.size};}
  align(t){if(!this.aligned)return 1;return t.k==='a'?this.align(t.of):t.k==='s'?t.align||1:t.k==='v'?1:Math.min(t.size,8);}
  promote(t){return t.k!=='i'||t.rank>=3?t:t.size<this.sizes.int||!t.u?this.int:this.uint;}
+ /** The type with which a bit field of `width` bits takes part in an operation: one that fits in an int is an int, whatever its
+  * type says, and a longer one works with its own bits, as in gcc. */
+ field(t,width){const own=t.size*8,int=this.sizes.int*8;return t.k!=='i'||width===own?this.promote(t):width<int?this.int:width===int?t.u?this.uint:this.int:{...t,bits:width};}
  /** The type in which two operands meet. */
  common(a,b){
-  if(a.k==='f'||b.k==='f')return a.k==='f'&&(b.k!=='f'||a.size>=b.size)?a:b;const x=this.promote(a),y=this.promote(b);if(x.u===y.u)return x.rank>=y.rank?x:y;
+  if(a.k==='f'||b.k==='f')return a.k==='f'&&(b.k!=='f'||a.size>=b.size)?a:b;const x=this.promote(a),y=this.promote(b);if(x.bits||y.bits){const p=x.bits??x.size*8,q=y.bits??y.size*8;return p!==q?p>q?x:y:x.u?x:y;}if(x.u===y.u)return x.rank>=y.rank?x:y;
   const [u,s]=x.u?[x,y]:[y,x];if(u.rank>=s.rank)return u;if(s.size>u.size)return s;return s.rank===5?this.ullong:s.rank===4?this.ulong:this.uint;
  }
 }
+/** A value of a bit field that is longer than an int, brought to its bits. */
+export const trimmed=(v,{bits,u,size})=>{const w=u?BigInt.asUintN(bits,BigInt(v)):BigInt.asIntN(bits,BigInt(v));return size===8?w:Number(w);};
 export const isInt=t=>t.k==='i',isNumber=t=>t.k==='i'||t.k==='f',isPointer=t=>t.k==='p',isScalar=t=>t.k==='i'||t.k==='f'||t.k==='p',isWide=t=>t.k==='i'&&t.size===8;
 export const same=(a,b)=>a===b||a.k===b.k&&(a.k==='i'?a.size===b.size&&a.u===b.u&&!!a.bool===!!b.bool:a.k==='f'?a.size===b.size:a.k==='p'?same(a.to,b.to):a.k==='a'?same(a.of,b.of)&&(a.n===b.n||a.n===null||b.n===null):a.k==='s'?a.tag===b.tag:a.k==='fn'?same(a.ret,b.ret)&&a.params.length===b.params.length:true);
 /** How the machine keeps a value of a type: the same number is in the operand of its instructions. */

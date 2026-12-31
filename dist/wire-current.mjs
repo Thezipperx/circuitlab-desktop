@@ -9,7 +9,8 @@ const on=(p,a,b)=>(a.x===b.x&&p.x===a.x&&p.y>=Math.min(a.y,b.y)&&p.y<=Math.max(a
  * route; true geometric loops remain unknown, and their attached branches can still be calculated by KCL. */
 class WireGraph{
  constructor(drawn,aggregate){
-  const project=withCables(drawn),points=new Map(),physical=new Set(),adj=new Map(),edges=[];let reference=null;
+  // The parts of a block are not on the drawing: what they take goes into its terminals. Its hidden labels say which of these are one net.
+  const whole=withCables(drawn),project={...whole,components:whole.components.filter(c=>!c.within||c.type==='netlabel'||c.type==='ground')},points=new Map(),physical=new Set(),adj=new Map(),edges=[];let reference=null;
   this.terminals=project.components.map(c=>({id:c.id,implicit:gateTypes.includes(c.type)||['opamp','comparator'].includes(c.type),pins:pins(c).map(p=>{const k=key(p);if(k!=='reference:'&&p.key===undefined)points.set(k,p);return k;})}));
   for(const w of project.wires)for(const p of w.points)points.set(key(p),p);
   // Only points on the line of a segment can split it.
@@ -82,7 +83,7 @@ export const wireGraph=drawn=>new WireGraph(drawn,false);
 const visualGraphs=new WeakMap();
 export function wireFlows(drawn,readings={}, {aggregate=false}={}){
  if(!aggregate)return new WireGraph(drawn,false).flows(readings);
- const signature=JSON.stringify([withCables(drawn).components.map(c=>[c.id,c.type,c.x,c.y,c.rotation,c.mirror,c.net,c.netPins]),drawn.wires.map(w=>[w.id,w.points,!!w.cable])]);let known=visualGraphs.get(drawn);
+ const signature=JSON.stringify([withCables(drawn).components.map(c=>[c.id,c.type,c.x,c.y,c.rotation,c.mirror,c.net,c.netPins,c.within&&c.ends]),drawn.wires.map(w=>[w.id,w.points,!!w.cable])]);let known=visualGraphs.get(drawn);
  if(known?.signature!==signature)visualGraphs.set(drawn,known={signature,graph:new WireGraph(drawn,true)});
  return known.graph.flows(readings);
 }

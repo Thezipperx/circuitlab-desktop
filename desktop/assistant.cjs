@@ -1,4 +1,6 @@
 'use strict';
+
+const { say } = require('./speech.cjs');
 // What an assistant needs to know to start the MCP server of this copy of CircuitLab Studio. It depends on how the
 // program is installed: an AppImage and the portable run from a folder that is gone when they close, so there is
 // nothing inside of them that a configuration can point at.
@@ -34,11 +36,11 @@ function clientsFor({ command, args, env }, platform) {
   const line = [command, ...args].map(text => quoted(text, platform)).join(' '), pairs = Object.entries(env), entry = { command, args, ...(pairs.length ? { env } : {}) }, json = value => JSON.stringify(value, null, 2);
   const set = option => pairs.map(([key, value]) => ` ${option} ${quoted(key + '=' + value, platform)}`).join('');
   return [
-    { id: 'claude-code', name: 'Claude Code', where: 'Corré esto en una terminal:', text: `claude mcp add circuitlab --scope user${set('-e')} -- ${line}` },
-    { id: 'claude', name: 'Claude (escritorio)', where: platform === 'linux' ? 'En Configuración → Desarrollador → Editar configuración:' : 'En Configuración → Desarrollador → Editar configuración, archivo claude_desktop_config.json:', text: json({ mcpServers: { circuitlab: entry } }) },
-    { id: 'codex', name: 'Codex', where: 'Corré esto en una terminal:', text: `codex mcp add circuitlab${set('--env')} -- ${line}` },
-    { id: 'vscode', name: 'VS Code', where: 'En el archivo .vscode/mcp.json de tu carpeta:', text: json({ servers: { circuitlab: { type: 'stdio', ...entry } } }) },
-    { id: 'otro', name: 'Otro', where: 'La mayoría de los asistentes toma esta configuración de servidores MCP:', text: json({ mcpServers: { circuitlab: entry } }) },
+    { id: 'claude-code', name: 'Claude Code', where: say('Corré esto en una terminal:'), text: `claude mcp add circuitlab --scope user${set('-e')} -- ${line}` },
+    { id: 'claude', name: say('Claude (escritorio)'), where: platform === 'linux' ? say('En Configuración → Desarrollador → Editar configuración:') : say('En Configuración → Desarrollador → Editar configuración, archivo claude_desktop_config.json:'), text: json({ mcpServers: { circuitlab: entry } }) },
+    { id: 'codex', name: 'Codex', where: say('Corré esto en una terminal:'), text: `codex mcp add circuitlab${set('--env')} -- ${line}` },
+    { id: 'vscode', name: 'VS Code', where: say('En el archivo .vscode/mcp.json de tu carpeta:'), text: json({ servers: { circuitlab: { type: 'stdio', ...entry } } }) },
+    { id: 'otro', name: say('Otro'), where: say('La mayoría de los asistentes toma esta configuración de servidores MCP:'), text: json({ mcpServers: { circuitlab: entry } }) },
   ];
 }
 

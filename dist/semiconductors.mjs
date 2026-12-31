@@ -180,6 +180,11 @@ export const reverseLaw=(c,rs=.5,temperature=27)=>diodeParameters({forwardVoltag
 /** The numbers of a bipolar transistor and of a MOSFET at a temperature. */
 export const bipolarLaw=(c,temperature=27)=>({betaForward:gainAt(c.value,temperature),saturation:saturationAt(c.saturationCurrent??1e-14,temperature),betaReverse:c.reverseBeta??1,early:c.earlyVoltage??100,vt:thermalVoltage(temperature)});
 export const channelLaw=(c,temperature=27)=>channelAt({threshold:Math.abs(c.value),transconductance:c.transconductance??.1,lambda:c.lambda??.01},temperature);
+/** The diode that every MOSFET has inside, from its source to its drain: with the channel closed, it is what lets a current go
+ * backwards. Without numbers of its own it is the one that SPICE gives to any MOSFET: 0.71 V at 10 mA, and some 0.9 V at 10 A. */
+export const BODY={saturation:1e-14,ideality:1,resistance:1e-3,drop:.7};
+export const hasBody=c=>c.bodyDiode!==1;
+export const bodyLaw=(c,temperature=27)=>diodeParameters({forwardVoltage:BODY.drop,saturationCurrent:c.bodySaturation>0?c.bodySaturation:BODY.saturation,ideality:c.bodyIdeality>0?c.bodyIdeality:BODY.ideality,seriesResistance:c.bodyResistance>0?c.bodyResistance:BODY.resistance,temperature});
 
 // Reference point of each diode family. The catalog value stays the forward
 // voltage at this current, so existing parameters keep their meaning.

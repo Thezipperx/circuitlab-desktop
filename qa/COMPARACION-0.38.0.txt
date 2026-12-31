@@ -1,0 +1,23 @@
+> CircuitLab Studio 0.38.0 contra la 0.37.2 (d22607a)
+> node qa/compare-engine.mjs <copia de la 0.37.2> k/4
+
+different: component-nmosdep dc: series, readings, wireEffects, state
+different: component-nmosdep transient: series, readings, wireEffects, solverStats, state
+different: component-nmosdep resumed: series, readings, wireEffects, solverStats, state
+different: component-oled transient: state
+different: component-oled resumed: state
+277 of 282 exact-output comparisons passed across 94 examples (DC, transient and resumed state). 0 compared an expected error.
+282 of 282 exact-output comparisons passed across 94 examples (DC, transient and resumed state). 1 compared an expected error.
+different: component-gatedriver transient: series, readings, wireEffects, solverStats, state
+different: component-gatedriver resumed: series, readings, wireEffects, state
+different: fw-esp-tasks transient: series, readings, state
+different: fw-esp-tasks resumed: series, readings, state
+278 of 282 exact-output comparisons passed across 94 examples (DC, transient and resumed state). 0 compared an expected error.
+different: component-uc3842 transient: series, readings, solverStats, state
+different: component-uc3842 resumed: series, readings, wireEffects, solverStats, state
+280 of 282 exact-output comparisons passed across 94 examples (DC, transient and resumed state). 0 compared an expected error.
+
+1117 de 1128 idénticas. Las 11 restantes son las correcciones de esta versión: component-nmosdep, component-gatedriver y component-uc3842 tienen MOSFET, que ahora conducen al revés por su diodo de cuerpo; fw-esp-tasks usa cuentas de C cuyo tipo se corrigió; y component-oled da las mismas tensiones y corrientes, con otro estado interno del programa.
+
+> La copia en inglés contra el programa: node qa/idioma/copia.mjs en <carpeta>; node <carpeta>/qa/compare-engine.mjs . k/4 --no-text
+1128 de 1128 idénticas, sin contar los textos.

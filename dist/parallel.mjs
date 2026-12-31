@@ -14,7 +14,7 @@ export const threadsFor=chosen=>{const n=Math.trunc(Number(chosen));return n>=1?
 
 export class AnalysisPool{
  constructor({create,limit=cores}){this.create=create;this.limit=limit;this.free=[];this.task=null;this.last=0;}
- /** Calculates an analysis. `onProgress` hears how many pieces are done, of how many, and on how many threads. */
+ /** Calculates an analysis. `onProgress` hears how many pieces are done, of how many, and on how many threads; or, of a single one, up to which `time` of the circuit it is. */
  run(project,request,{onProgress=()=>{}}={}){
   this.cancel();
   return new Promise((resolve,reject)=>{
@@ -37,7 +37,7 @@ export class AnalysisPool{
   thread.postMessage({id:task.id,kind:'pieces',from,to,...(first?{project:task.project,request:task.request}:{})});
  }
  heard(task,thread,data){
-  if(!task.plan){if(data.error)this.fail(task,data.error,data.components);else this.end(task,data.result);return;}
+  if(!task.plan){if(data.time!==undefined)task.onProgress({time:data.time});else if(data.error)this.fail(task,data.error,data.components);else this.end(task,data.result);return;}
   data.values.forEach((value,i)=>{task.results[data.from+i]=value;});task.done+=data.values.length;task.spent+=data.spent;
   // On one thread the error would be that of the first piece that fails: those before it are waited for.
   if(data.error){const at=data.from+data.values.length;if(!task.failed||at<task.failed.at)task.failed={at,error:data.error,components:data.components};}

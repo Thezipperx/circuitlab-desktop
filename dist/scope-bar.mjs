@@ -1,3 +1,4 @@
+import {icon} from './icons.mjs';
 import {format} from './catalog.mjs';
 import {scaleSteps} from './instrument.mjs';
 // The controls of the oscilloscope around its plot. Above, what is being measured, with a button for each
@@ -95,7 +96,8 @@ export class ScopeBar{
   if(again)(e.querySelector(again)||e.querySelector('.scope-search')).focus({preventScroll:true});
  }
  update({traces,project,scales={},vertical={},moved=false,reference=null,keeps=false}){
-  const html=traces.map(t=>{const {name,detail}=channelTitle(t,project),key=t.key==='M'?'M':t.name,own=this.get('scope-view').value==='time'?vertical[key]:null;return `<button type="button" class="scope-chip ${key.toLowerCase()} ${t.available===false?'missing':''}${own?.active&&traces.length>1?' active':''}" data-chip="${key}" aria-haspopup="true" title="${esc(t.key==='M'?'Operación entre canales':(t.label||name)+(own?` · ${format(own.div,own.unit)}/div`:'')+' · clic para cambiarla')}"><b>${key==='M'?'ƒ':key}</b><span>${esc(t.key==='M'?t.label:name)}</span>${detail?`<small>${esc(detail)}</small>`:''}${own?`<em>${esc(format(own.div,own.unit))}<u>/div</u>${own.coupling==='ac'?' ~':''}</em>`:''}</button>`;}).join('')+(this.free()?`<button type="button" class="scope-add" data-add title="Agregar otra señal">+<span> Señal</span></button>`:'')+this.reference(reference,keeps&&this.get('scope-view').value==='time');
+  // An empty sheet has nothing to be missing.
+  const html=(project?.components.length===0?[]:traces).map(t=>{const {name,detail}=channelTitle(t,project),key=t.key==='M'?'M':t.name,own=this.get('scope-view').value==='time'?vertical[key]:null;return `<button type="button" class="scope-chip ${key.toLowerCase()} ${t.available===false?'missing':''}${own?.active&&traces.length>1?' active':''}" data-chip="${key}" aria-haspopup="true" title="${esc(t.key==='M'?'Operación entre canales':(t.label||name)+(own?` · ${format(own.div,own.unit)}/div`:'')+' · clic para cambiarla')}"><b>${key==='M'?'ƒ':key}</b><span>${esc(t.key==='M'?t.label:name)}</span>${detail?`<small>${esc(detail)}</small>`:''}${own?`<em>${esc(format(own.div,own.unit))}<u>/div</u>${own.coupling==='ac'?' ~':''}</em>`:''}</button>`;}).join('')+(this.free()?`<button type="button" class="scope-add" data-add title="Agregar otra señal">${icon('plus')}<span>Señal</span></button>`:'')+this.reference(reference,keeps&&this.get('scope-view').value==='time');
   if(html!==this.drawn){
    const held=this.document.activeElement?.dataset?.chip;this.drawn=html;this.chips.innerHTML=html;
    for(const b of this.chips.querySelectorAll('[data-chip]'))b.setAttribute('aria-expanded',String(this.open===b.dataset.chip));if(held)this.chip(held)?.focus();
@@ -116,8 +118,8 @@ export class ScopeBar{
  }
  /** The wave that is kept in the background, with what had another value then, and the button that keeps one. */
  reference(own,time){
-  if(!time)return '';if(!own)return '<button type="button" class="scope-add" data-ref="keep" title="Guarda la onda elegida, punteada en el fondo, para compararla con lo que cambies">+ Ref</button>';
-  const note=own.changes.slice(0,2).join(', ')+(own.changes.length>2?'…':'');return `<button type="button" class="scope-chip scope-ref" data-ref="drop" title="${esc(`Referencia de ${own.name}${own.changes.length?', con '+own.changes.join(', '):', igual que ahora'} · clic para quitarla`)}"><b>REF ${esc(own.name)}</b>${note?`<span>${esc(note)}</span>`:''}<em>✕</em></button>`;
+  if(!time)return '';if(!own)return '<button type="button" class="scope-add" data-ref="keep" title="Guarda la onda elegida, punteada en el fondo, para compararla con lo que cambies">'+icon('plus')+'<span>Ref</span></button>';
+  const note=own.changes.slice(0,2).join(', ')+(own.changes.length>2?'…':'');return `<button type="button" class="scope-chip scope-ref" data-ref="drop" title="${esc(`Referencia de ${own.name}${own.changes.length?', con '+own.changes.join(', '):', igual que ahora'} · clic para quitarla`)}"><b>REF ${esc(own.name)}</b>${note?`<span>${esc(note)}</span>`:''}${icon('close')}</button>`;
  }
  /** The scale and the coupling of the chosen channel. */
  knobs(vertical){

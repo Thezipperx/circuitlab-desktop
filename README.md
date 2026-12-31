@@ -1,6 +1,17 @@
-# CircuitLab Studio 0.37.2
+# CircuitLab Studio 0.38.0
 
-Aplicación de escritorio para Windows y Linux de 64 bits para dibujar y simular circuitos analógicos, digitales y de potencia, que también abre esquemas de KiCad: 326 componentes con partes comerciales, recomendación de piezas reales según lo que mide cada circuito, con su velocidad y sus fallas, su curva y su temperatura, cuatro niveles de fidelidad, cables con largo y sección o como pistas de placa, ruido externo, osciloscopio de cuatro canales, análisis AC, ruido, Fourier, barridos, Monte Carlo y peor caso, 376 ejemplos, programación de Arduino, ESP32, ESP8266, Raspberry Pi Pico y STM32 con sketches, de los AVR y los ESP32 también en C, en ensamblador y con ESP-IDF, y de la Pico en C con su SDK, con PIO y DMA, con interrupciones, puerto serie, SPI, I2C y 1-Wire, pantallas LCD y OLED, tiras WS2811/WS2812 y electromecánica. Un asistente como Claude o Codex puede armar, simular y medir circuitos en su ventana. Novedades: [MEJORAS-0.37.md](MEJORAS-0.37.md); lo que trajo la 0.36: [MEJORAS-0.36.md](MEJORAS-0.36.md); la 0.35 y sus límites: [MEJORAS-0.35.md](MEJORAS-0.35.md).
+Aplicación de escritorio para Windows y Linux de 64 bits para dibujar y simular circuitos analógicos, digitales y de potencia, que también abre esquemas de KiCad: 326 componentes con partes comerciales, recomendación de piezas reales según lo que mide cada circuito, con su velocidad y sus fallas, su curva y su temperatura, cuatro niveles de fidelidad, cables con largo y sección o como pistas de placa, ruido externo, osciloscopio de cuatro canales que lee UART, I²C y SPI, análisis AC, ruido, Fourier, eficiencia, barridos, Monte Carlo y peor caso, bloques propios y variables, 376 ejemplos, programación de Arduino, ESP32, ESP8266, Raspberry Pi Pico y STM32 con sketches, de los AVR y los ESP32 también en C, en ensamblador y con ESP-IDF, y de la Pico en C con su SDK, con PIO y DMA, con interrupciones, puerto serie, SPI, I2C y 1-Wire, pantallas LCD y OLED, tiras WS2811/WS2812 y electromecánica. Un asistente como Claude o Codex puede armar, simular y medir circuitos en su ventana. Novedades: [MEJORAS-0.38.md](MEJORAS-0.38.md); lo que trajo la 0.37: [MEJORAS-0.37.md](MEJORAS-0.37.md); la 0.36: [MEJORAS-0.36.md](MEJORAS-0.36.md); la 0.35 y sus límites: [MEJORAS-0.35.md](MEJORAS-0.35.md).
+
+## Lo nuevo de la 0.38
+
+- **Bloques propios:** una parte del circuito pasa a ser un componente con sus terminales, que se copia, se abre por dentro y se guarda para otros proyectos.
+- **Variables del proyecto:** `{Rload}` en el campo de cada parte que lo use, y se barren por su nombre.
+- **Protocolo:** los bytes de UART, I²C y SPI, sobre las ondas y en una lista.
+- **Eficiencia y pérdidas:** cuánta potencia llega a la carga y en qué partes se va el resto.
+- **Guías paso a paso:** la primera arma un circuito y prende un LED en tres minutos, sobre la ventana de verdad. Están en **Ayuda** (F1), junto con los temas y su buscador.
+- **Inglés:** la interfaz, la ayuda y los ejemplos, en Ajustes. *The interface is also in English: choose it in Settings (Ver → Ajustes).*
+
+El detalle y las correcciones están en [MEJORAS-0.38.md](MEJORAS-0.38.md).
 
 ## Circuitos grandes de ejemplo
 
@@ -10,16 +21,16 @@ En **Ejemplos → Circuitos grandes** hay dieciséis proyectos completos, con su
 
 En Windows:
 
-- **Instalador:** `release/CircuitLab-Studio-0.37.2-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
-- **Sin instalación:** `release/CircuitLab-Studio-0.37.2-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
+- **Instalador:** `release/CircuitLab-Studio-0.38.0-Instalador-x64.exe`. Permite elegir carpeta y crea accesos directos.
+- **Sin instalación:** `release/CircuitLab-Studio-0.38.0-Portable-x64.exe`. Abrir con doble clic; la primera apertura puede tardar mientras extrae el motor.
 
 En Linux:
 
-- **Ubuntu, Debian y derivadas:** `sudo apt install ./CircuitLab-Studio-0.37.2-Linux-amd64.deb`. Queda en el menú de aplicaciones y abre los archivos `.circuitlab`. Con los paquetes recomendados desactivados, instalá también `xdg-desktop-portal-gtk` si tu escritorio no trae un portal de archivos: sin él, Enter y el doble clic no sirven en los diálogos de abrir y guardar.
-- **Cualquier distribución:** `chmod +x CircuitLab-Studio-0.37.2-Linux-x86_64.AppImage` y abrirlo. No se instala.
+- **Ubuntu, Debian y derivadas:** `sudo apt install ./CircuitLab-Studio-0.38.0-Linux-amd64.deb`. Queda en el menú de aplicaciones y abre los archivos `.circuitlab`. Con los paquetes recomendados desactivados, instalá también `xdg-desktop-portal-gtk` si tu escritorio no trae un portal de archivos: sin él, Enter y el doble clic no sirven en los diálogos de abrir y guardar.
+- **Cualquier distribución:** `chmod +x CircuitLab-Studio-0.38.0-Linux-x86_64.AppImage` y abrirlo. No se instala.
 - **Nix, con flakes:** `nix run github:Thezipperx/circuitlab-desktop` lo abre y `nix profile install github:Thezipperx/circuitlab-desktop` lo instala.
 
-Todas las variantes incluyen todo lo necesario: no requieren Node.js, terminal, navegador ni un servidor en ejecución. Diseñar y simular funciona sin conexión. Consultar índices de placas o importar una biblioteca desde una URL sí requiere Internet. 
+Todas las variantes incluyen todo lo necesario: no requieren Node.js, terminal, navegador ni un servidor en ejecución. Diseñar y simular funciona sin conexión. Consultar índices de placas o importar una biblioteca desde una URL sí requiere Internet. Una vez por día la aplicación instalada le pregunta a GitHub si hay una versión más nueva: no envía ningún dato, no descarga nada y se apaga en Ajustes. 
 
 Los ejecutables son compilaciones locales sin certificado de firma digital. Las variantes sin instalación guardan las preferencias y copias locales en el perfil del usuario; no transportan esos datos dentro del archivo.
 
@@ -62,12 +73,17 @@ En las mediciones de la primera edición de escritorio, el motor fue **1,17–1,
 
 ## Validación
 
-Versión 0.37.2, en Linux x64 con Node.js 24.24 y ngspice 42:
+Versión 0.38.0:
 
-- **Pruebas:** 1558 en total, 0 fallas. Las 21 que necesitan KiCad se corrieron aparte, con KiCad 10.0.9. Incluyen comparaciones con ngspice. Resultado: [qa/VALIDACION-0.37.2.txt](qa/VALIDACION-0.37.2.txt).
-- **Comparación del motor con la 0.37.1:** 1128 de 1128 comparaciones exactas en los 376 ejemplos, con DC, transitorio y continuación. Resultado: [qa/COMPARACION-0.37.2.txt](qa/COMPARACION-0.37.2.txt).
+- **Pruebas:** 1685 en total. En Windows x64, con Node.js 24.19, ngspice 47 y KiCad 10, pasan 1682 y ninguna falla. En Linux x64, con Node.js 24.24 y ngspice 42, pasan 1664 y ninguna falla. Las demás se omiten: son de cosas que solo tiene el otro sistema, o necesitan KiCad. Resultado: [qa/VALIDACION-0.38.0.txt](qa/VALIDACION-0.38.0.txt).
+- **Comparación del motor con la 0.37.2:** 1117 de 1128 comparaciones exactas en los 376 ejemplos, con DC, transitorio y continuación. Las otras once son las correcciones de esta versión. La copia en inglés da los mismos números en las 1128. Resultado: [qa/COMPARACION-0.38.0.txt](qa/COMPARACION-0.38.0.txt).
+- **Al azar:** programas de C, sketches y bloques hechos al azar, contra gcc, avr-g++ y la simulación sin el bloque, y las pérdidas de tres fuentes contra ngspice. Se repiten con los guiones de `qa/azar/`.
 
 Registros de la primera edición de escritorio (0.16), que no describen la versión actual: [495 pruebas](qa/VALIDACION-desktop-final.txt), [327 comparaciones exactas con la 0.15.5 en los 109 ejemplos de entonces](qa/RENDIMIENTO.md) y [rendimiento](qa/PERFORMANCE-desktop.json).
+
+## Idiomas
+
+El programa se escribe en castellano, y `desktop/languages/en.json` lo traduce al inglés cuando la ventana pide cada archivo. `node qa/idioma/textos.mjs en --todo` dice qué textos faltan, y una prueba exige que no falte ninguno.
 
 ## Desarrollo
 

@@ -1,5 +1,21 @@
-// "4k7", "2u2" and "0R22" put the prefix where the decimal point goes.
-export function parseValue(str){const m=String(str).trim().replace('μ','µ').replace(/^(\d+)([GMkKmuµnpRr])(\d+)\s*(?=[ΩVAFH]?$)/,(_,a,p,b)=>`${a}.${b}${/r/i.test(p)?'':p}`).match(/^([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?)\s*(meg|[GMkmuµnp])?\s*(?:Ω|ohm|V|A|F|H|Hz|s|W|K|lx)?$/i);if(!m)throw Error('Valor inválido. Ejemplos: 1000, 4,7k, 100n, 10u.');const scale={G:1e9,g:1e9,M:1e6,meg:1e6,k:1e3,m:1e-3,u:1e-6,'µ':1e-6,n:1e-9,p:1e-12};const prefix=m[2],factor=prefix?(scale[prefix]??scale[prefix.toLowerCase()]):1;if(factor===undefined)throw Error('Prefijo desconocido.');const v=Number(m[1].replace(',','.'))*factor;if(!Number.isFinite(v))throw Error('El valor debe ser finito.');return v;}
+const SCALE={G:1e9,g:1e9,M:1e6,meg:1e6,k:1e3,m:1e-3,u:1e-6,'µ':1e-6,n:1e-9,p:1e-12},PREFIX='meg|[GMkmuµnp]',UNIT='Ω|ohmios?|ohms?|R|V(?: ?(?:DC|CC))?|A|F|H|Hz|s|seg|W|K|lx|°C';
+const PLAIN=new RegExp(`^([+-]?(?:\\d+(?:[.,]\\d*)?|[.,]\\d+)(?:e[+-]?\\d+)?)\\s*(${PREFIX})?\\s*(?:${UNIT})?$`,'i'),MIDDLE=new RegExp(`^([+-]?\\d+)(${PREFIX}|R)(\\d+)\\s*(?:${UNIT.replace('|K|','|')})?$`,'i');
+// In a sheet in English a comma separates thousands, and in one in Spanish it is where the decimals begin.
+let thousands=false;
+export const useComma=(means='decimal')=>{thousands=means==='thousands';};
+/** A quantity as it is written in a schematic: 4,7k, 100n, 10 kΩ, 4k7 or 3V3, with the prefix or the unit where the point goes, R47 and
+ * 220R. What a percentage is worth depends on who asks: `percent` is 'share' for 50 % = 0.5 and 'points' for 5 % = 5. */
+export function parseValue(str,{percent=null}={}){
+ let text=String(str).trim().replaceAll('μ','µ').replaceAll('\u2126','Ω').replaceAll('−','-').replaceAll('º','°').replace(/[\u00a0\u202f\u2009]/g,' ');
+ const wrong=()=>Error('Valor inválido. Ejemplos: 1000, 4,7k, 100n, 10u.'),out=v=>{if(!Number.isFinite(v))throw Error('El valor debe ser finito.');return v;};
+ if(thousands)text=text.replace(/^[+-]?\d{1,3}(?:,\d{3})+(?![\d,])/,digits=>digits.replaceAll(',',''));
+ if(/%$/.test(text)){const v=percent&&/^([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+))\s*%$/.exec(text);if(!v)throw percent?wrong():Error('Acá no va un porcentaje.');return out(Number(v[1].replace(',','.'))/(percent==='share'?100:1));}
+ const peak=/^([+-]?\d+(?:[.,]\d+)?)\s*(k|m)?V\s?(?:AC|CA|rms|ef)\.?$/i.exec(text);
+ if(peak)throw Error(`Las fuentes llevan el valor de pico: ${peak[1]} ${peak[2]||''}V eficaces son ${String(Number((Number(peak[1].replace(',','.'))*Math.SQRT2).toPrecision(4))).replace('.',thousands?'.':',')} ${peak[2]||''}V.`);
+ const turned=/^([+-]?)(\d*)[Rr](\d+)$/.exec(text)||/^([+-]?)(\d+)[VvAa](\d+)$/.exec(text);if(turned)return out(Number(`${turned[1]}${turned[2]||0}.${turned[3]}`));
+ const middle=MIDDLE.exec(text),m=middle?[,`${middle[1]}.${middle[3]}`,/^r$/i.test(middle[2])?undefined:middle[2]]:PLAIN.exec(text);if(!m)throw wrong();
+ const prefix=m[2];const v=Number(m[1].replace(',','.'));return out(prefix?Number((v*(SCALE[prefix]??SCALE[prefix.toLowerCase()])).toPrecision(15)):v);
+}
 
 // Copies plain data, as the state of a model is. Several times faster than structuredClone,
 // which runs once per part and time step.

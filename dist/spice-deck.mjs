@@ -17,9 +17,10 @@ export function spiceNumber(text,{value=false,atto=false}={}){
 }
 export const isNumber=(text,options)=>{try{spiceNumber(text,options);return true;}catch{return false;}};
 
-// The rest of a line after ; or $ is a comment. The versions of CircuitLab Studio before 0.34.4 put a ; between the points
+// The rest of a line after ; or $ is a comment, with or without a space after it. PSpice calls some nodes $N_0001 and $G_DGND, and
+// those stay. The versions of CircuitLab Studio before 0.34.4 put a ; between the points
 // of a PWL source, inside its parentheses.
-const uncommented=raw=>{const cut=/;|\s\$(?:\s|$)|\s\/\//.exec(raw);if(!cut)return raw;const before=raw.slice(0,cut.index);return cut[0]===';'&&/\bpwl\s*\([^)]*$/i.test(before)&&raw.indexOf(')',cut.index)>0?raw.replaceAll(';',' '):before;};
+const uncommented=raw=>{const cut=/;|\s\$(?![NG]_\w)|\s\/\//i.exec(raw);if(!cut)return raw;const before=raw.slice(0,cut.index);return cut[0]===';'&&/\bpwl\s*\([^)]*$/i.test(before)&&raw.indexOf(')',cut.index)>0?raw.replaceAll(';',' '):before;};
 /** Lines with their continuations joined and without comments. The first one is the title of the netlist. */
 function logicalLines(text){
  const lines=[],[title='',...rest]=String(text).split(/\r\n|\r|\n/);
@@ -55,24 +56,30 @@ export function fromTheLeft(text){
 export const plainFormula=text=>fromTheLeft(bare(text).toLowerCase().replace(LITERAL,(_,digits,prefix)=>String(scaled(digits,prefix))));
 const namesIn=formula=>[...new Set([...formula.matchAll(/(?<![\w.])[a-z_]\w*(?!\w|\s*\()/g)].map(m=>m[0]))];
 
-const block=(outer,nodes=[])=>({outer,nodes,lines:[],starts:[],params:new Map(),models:new Map(),subckts:new Map()});
+const block=(outer,nodes=[],branch=false)=>({outer,nodes,branch,lines:[],starts:[],params:new Map(),models:new Map(),subckts:new Map(),commands:[]});
+// How many of the first words of an element are nodes.
+const NODES={R:2,C:2,L:2,V:2,I:2,D:2,B:2,E:4,G:4,F:2,H:2,Q:3,J:3,M:4,S:4,W:2,T:4};
 const LIMIT=5000;
 
 /** {title, elements, skipped, notes, commands, starts}. `starts` are the voltages of .ic, each one with the net that it is about. Each element knows its name, its words and how to read them where it is.
  * The subcircuits named in `whole` are not opened: they come as elements X. */
 export function readDeck(text,{whole=[]}={}){
  const {title,lines}=logicalLines(text),main=block(null),globals=new Set(),commands=[],skipped=[],notes=[],note=said=>{if(!notes.includes(said))notes.push(said);};
- let here=main,interactive=false;
+ let here=main,interactive=false;const choices=[];
  for(const line of lines){
   const word=line.split(/[\s(]/,1)[0].toLowerCase(),rest=line.slice(word.length).trim();
   if(interactive){if(word==='.endc')interactive=false;continue;}
   if(word==='.control'){interactive=true;note('El bloque .control trae órdenes para el programa, no partes: no se importó.');}
+  // Each side of an .if is kept apart: which one counts is known when the parameters are.
+  else if(word==='.if'){const item={choose:[]},inner=block(here,[],true);item.choose.push({test:rest,inner});here.lines.push(item);choices.push({item,outer:here});here=inner;}
+  else if((word==='.elseif'||word==='.elif'||word==='.else')&&choices.length){const {item,outer}=choices.at(-1),also=word==='.else'?/^if\b(.*)$/i.exec(rest)?.[1]:rest,inner=block(outer,[],true);item.choose.push({test:also===undefined?null:also,inner});here=inner;}
+  else if(word==='.endif'&&choices.length)here=choices.pop().outer;
   else if(word==='.subckt'){
    const list=wordsOf(rest),plain=list.filter(w=>typeof w==='string'&&!/^params:?$/i.test(w)),inner=block(here,plain.slice(1));if(!plain.length)continue;
    for(const w of list)if(typeof w!=='string')inner.params.set(w.key,w.value);here.subckts.set(plain[0].toLowerCase(),inner);here=inner;
   }
-  else if(word==='.ends'){if(here.outer)here=here.outer;}
-  else if(word==='.end'){if(here===main)break;}
+  else if(word==='.ends'){while(here.branch&&choices.length)here=choices.pop().outer;if(here.outer)here=here.outer;}
+  else if(word==='.end'){if(here===main||here.branch)break;}
   else if(word==='.model'){const [name]=wordsOf(rest);if(typeof name==='string')here.models.set(name.toLowerCase(),rest);}
   else if(word==='.param'||word==='.params')for(const [name,value]of assignments(rest))here.params.set(name,value);
   else if(word==='.global')for(const name of wordsOf(rest))globals.add(String(name).toLowerCase());
@@ -80,7 +87,7 @@ export function readDeck(text,{whole=[]}={}){
   else if(word==='.func')note(`No se importó la función «${rest.slice(0,60)}».`);
   // What a net starts with, said inside of a subcircuit, is about the net of that name there, in each of its copies.
   else if(word==='.ic')for(const [,node,value]of rest.matchAll(/v\s*\(\s*([^\s()]+)\s*\)\s*=\s*(\{[^{}]*\}|'[^']*'|"[^"]*"|[^\s,]+)/gi))here.starts.push([node,value]);
-  else if(word[0]==='.')commands.push({name:word.slice(1),words:wordsOf(rest),text:rest});
+  else if(word[0]==='.')(here.branch?here.commands:commands).push({name:word.slice(1),words:wordsOf(rest),text:rest});
   else here.lines.push(line);
  }
 
@@ -112,15 +119,36 @@ export function readDeck(text,{whole=[]}={}){
   return {name:own,kind:(from?.kind||String(kind)).toUpperCase(),params:{...from?.params,...params}};
  }
 
+ // ---- .if, .elseif and .else: only one side counts ----
+ /** The side whose condition holds, or null if none does or a condition cannot be worked out. */
+ function chosen({choose},scope){
+  for(const {test,inner}of choose){
+   if(test===null)return inner;let holds;try{holds=worked(test.trim().replace(/(?<![&|])([&|])(?![&|])/g,'$1$1').replace(/<>/g,'!='),scope);}catch(error){note(`No se pudo calcular la condición «.if ${test.slice(0,60)}»: ${error.message} No se importó ninguna de sus ramas.`);return null;}
+   if(holds)return inner;
+  }
+  return null;
+ }
+ // In the main circuit, what the chosen side defines counts for the whole netlist, as if the rest were not there.
+ const settle=lines=>lines.flatMap(line=>{
+  if(typeof line==='string')return [line];const inner=chosen(line,scopeOf(main,null));if(!inner)return [];
+  for(const what of ['params','models','subckts'])for(const [name,value]of inner[what]){main[what].set(name,value);if(what==='subckts')value.outer=main;}commands.push(...inner.commands);main.starts.push(...inner.starts);return settle(inner.lines);
+ });
+ main.lines=settle(main.lines);
+
  // ---- the circuit, with its subcircuits opened ----
+ // SPICE takes gnd! as any other net. Where there is no node 0, as in what a program for chips writes, it is the reference.
+ const words=main.lines.map(line=>{const list=wordsOf(line).filter(w=>typeof w==='string'),kind=String(list[0])[0].toUpperCase();return kind==='X'?list.slice(1,-1):list.slice(1,1+(NODES[kind]??2));}).flat().map(w=>w.toLowerCase()),global=words.includes('gnd!')&&!words.some(w=>w==='0'||w==='gnd');
+ if(global)note('La red gnd! quedó como tierra, porque la netlist no tiene nodo 0.');
  // Inside, the key of a net or of an element is its path, x1.m, as SPICE calls it: no name of the outside is written like that.
  const elements=[],starts=[],shown=new Map(),within=new Set(),seen=(key,name)=>{if(!shown.has(key))shown.set(key,name);return key;};
  // Several copies of a subcircuit side by side are as many of each part that has a current of its own.
  const COPIED='RCLDQMJIGFB';
  function open(scope,prefix,path,ports,depth,copies=1,given=0){
-  const net=name=>{const low=String(name).toLowerCase();if(low==='0'||low==='gnd'||low==='gnd!')return '0';if(ports.has(low))return ports.get(low);if(!path||globals.has(low))return seen(low,name);within.add(path+low);return seen(path+low,prefix+name);};
-  for(const line of scope.block.lines){
-   const [name,...words]=wordsOf(line);if(typeof name!=='string')continue;const ref=prefix+name,plain=words.filter(w=>typeof w==='string'),pairs=new Map(words.filter(w=>typeof w!=='string').map(w=>[w.key,w.value])),kind=name[0].toUpperCase();
+  // The side of an .if inside of a subcircuit goes by the parameters of each copy.
+  const taken=(list,from)=>list.flatMap(line=>{if(typeof line==='string')return [[line,from]];const inner=chosen(line,from);if(!inner)return [];const at=scopeOf(inner,from);commands.push(...inner.commands);inside.push(...inner.starts.map(s=>[...s,at]));return taken(inner.lines,at);}),inside=[];
+  const net=name=>{const low=String(name).toLowerCase();if(low==='0'||low==='gnd'||global&&low==='gnd!')return '0';if(ports.has(low))return ports.get(low);if(!path||globals.has(low))return seen(low,name);within.add(path+low);return seen(path+low,prefix+name);};
+  for(const [line,scope_]of taken(scope.block.lines,scope)){
+   const scope=scope_,[name,...words]=wordsOf(line);if(typeof name!=='string')continue;const ref=prefix+name,plain=words.filter(w=>typeof w==='string'),pairs=new Map(words.filter(w=>typeof w!=='string').map(w=>[w.key,w.value])),kind=name[0].toUpperCase();
    if(elements.length>=LIMIT)throw Error(`La netlist abre más de ${LIMIT} partes: es demasiado grande para dibujarla.`);
    if(kind!=='X'||plain.some(w=>whole.includes(w.toUpperCase()))){
     if(copies!==1&&COPIED.includes(kind)){const own=pairs.has('m')?number(pairs.get('m'),scope):1;if(given+pairs.has('m')>1)note('Hay multiplicadores M dentro de otros: acá se multiplican entre sí, y ngspice usa solo el de más afuera.');pairs.set('m',String(own*copies));}
@@ -131,8 +159,8 @@ export function readDeck(text,{whole=[]}={}){
    if(depth>=20)throw Error(`El subcircuito ${wanted} se incluye a sí mismo.`);
    try{open(scopeOf(at.found,at.scope,new Map([...pairs].map(([key,value])=>[key,number(value,scope)]))),ref+'_',path+name.toLowerCase()+'.',new Map(at.found.nodes.map((node,i)=>[node.toLowerCase(),net(list[i])])),depth+1,...(pairs.has('m')&&!at.found.params.has('m')?[copies*number(pairs.get('m'),scope),given+1]:[copies,given]));}catch(error){if(/demasiado|a sí mismo/.test(error.message))throw error;skipped.push(ref);note(`${ref}: ${error.message}`);}
   }
-  for(const [node,value]of scope.block.starts)try{starts.push({name:prefix+node,key:net(node),volts:number(value,scope)});}catch(error){note(`No se pudo leer con qué empieza V(${prefix+node}): ${error.message}`);}
+  for(const [node,value,at=scope]of [...scope.block.starts,...inside])try{starts.push({name:prefix+node,key:net(node),volts:number(value,at)});}catch(error){note(`No se pudo leer con qué empieza V(${prefix+node}): ${error.message}`);}
  }
  const top=scopeOf(main,null);open(top,'','',new Map(),0);
- return {title,elements,skipped,notes,commands,starts,library:[...main.subckts.keys()],netText:key=>shown.get(key)??key,inside:key=>within.has(key),number:word=>number(word,top)};
+ return {title,elements,skipped,notes,commands,starts,library:[...main.subckts.keys()],netText:key=>shown.get(key)??key,inside:key=>within.has(key),number:word=>number(word,top),params:[...main.params].map(([name,said])=>({name,said,worth:()=>param(top,name)}))};
 }

@@ -107,6 +107,11 @@ export const readingAt=(row,id)=>row instanceof PackedRow?row.readings[id]:Objec
 
 /** The rows of a packed piece, for whoever goes over them. */
 export const rowsOf=packed=>{const piece=new Piece(packed);return Array.from({length:packed.rows},(_,r)=>new PackedRow(piece,r));};
+/** What some parts measure along a packed piece, by the number of the row: for whoever goes over all of them, without an object for each. */
+export function columnsOf(packed,ids){
+ const piece=new Piece(packed),{nodes,starts,pinNodes}=piece,count=piece.ids.length,places=new Map(piece.ids.map((id,part)=>[id,part])),read=(column,row)=>{const v=piece.value(column,row);return v===v?v:0;};
+ return ids.map(id=>{const part=places.get(id),start=starts[part];return {current:row=>read(nodes+CURRENT*count+part,row),energy:row=>read(nodes+ENERGY*count+part,row),flow:(k,row)=>read(nodes+SCALARS*count+start+k,row),pin:(k,row)=>{const node=pinNodes[start+k];return node<0?0:read(node,row);}};});
+}
 /** The current that goes into a terminal of a part all along a capture, without making an object for each row. */
 export function flowOf(series,id,terminal){
  const out=new Float32Array(series.length);let piece=null,column=-1;

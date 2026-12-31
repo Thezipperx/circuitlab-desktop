@@ -17,22 +17,23 @@ import {Moment,NOTHING} from './device-core.mjs';
 import {copyData,sameData} from './values.mjs';
 import {sourceLevel} from './sources.mjs';
 import {disturbance} from './interference.mjs';
-import {LAW,setLaw,setCharge,diodeInto,chargedInto,saturatedCurrent,fluxOf,bjtEvaluate,mosEvaluate,junctionLimit,criticalVoltage,forwardLaw,reverseLaw,bipolarLaw,channelLaw} from './semiconductors.mjs';
+import {LAW,setLaw,setCharge,diodeInto,chargedInto,saturatedCurrent,fluxOf,bjtEvaluate,mosEvaluate,junctionLimit,criticalVoltage,forwardLaw,reverseLaw,bipolarLaw,channelLaw,bodyLaw,hasBody,BODY} from './semiconductors.mjs';
 
 export const voltageTypes=['dc','battery','ac','pulse','clock','logic','ammeter','funcgen','pwl',...gateTypes,'opamp','comparator'];
 // Basic devices are worked out below. Avoid allocating extended-model contexts and dispatching unrelated
 // builders for them.
-export const basicTypes=new Set([...voltageTypes,'resistor','ldr','thermistor','fuse','lamp','pot','switch','button','capacitor','electrolytic','inductor','current','diode','schottky','led','zener','npn','pnp','nmos','pmos','voltmeter','ground','probe','netlabel','note','kicadpart','emi']);
+export const basicTypes=new Set([...voltageTypes,'block','resistor','ldr','thermistor','fuse','lamp','pot','switch','button','capacitor','electrolytic','inductor','current','diode','schottky','led','zener','npn','pnp','nmos','pmos','voltmeter','ground','probe','netlabel','note','kicadpart','emi']);
 // Keeps a net held only by parts with no model from floating.
 const OPEN_PART=1e-9;
 // How a stamp enters the equations, and what changes a conductance from one step to the next.
 const CONDUCT=1,CURRENT=2,CORE=3,DIODE=4,ZENER=5,BJT=6,MOS=7,MODEL=8,BROKEN=9;
 const OPEN=0,AMPLIFYING=1,CLOSED=2; // an ideal transistor
+const IDEAL_BODY=10; // the body diode of an ideal MOSFET, in siemens: as its channel at most
 const FIXED=0,CABLE=1,CAPACITOR=2,COIL=3,NOISE=4;
 const HOLD=1e6; // what keeps a capacitor at its first voltage while the rest of the circuit settles, in siemens
 // How a part is read.
-const IDLE=0,RESISTANCE=1,SWITCH=2,SUPPLY=3,SOURCE=4,CAPACITY=5,WINDING=6,RECTIFIER=7,REGULATOR=8,LOGIC=9,GATE=10,DIVIDER=11,BIPOLAR=12,CHANNEL=13,OUTSIDE=14,CHIP=15; // up to REGULATOR, one current from the first terminal to the second
-const readAs=new Map(Object.entries({resistor:RESISTANCE,ldr:RESISTANCE,thermistor:RESISTANCE,fuse:RESISTANCE,lamp:RESISTANCE,switch:SWITCH,button:SWITCH,current:SOURCE,logic:LOGIC,capacitor:CAPACITY,electrolytic:CAPACITY,inductor:WINDING,diode:RECTIFIER,schottky:RECTIFIER,led:RECTIFIER,zener:REGULATOR,pot:DIVIDER,npn:BIPOLAR,pnp:BIPOLAR,nmos:CHANNEL,pmos:CHANNEL,emi:OUTSIDE,opamp:GATE,comparator:GATE}));
+const IDLE=0,RESISTANCE=1,SWITCH=2,SUPPLY=3,SOURCE=4,CAPACITY=5,WINDING=6,RECTIFIER=7,REGULATOR=8,LOGIC=9,GATE=10,DIVIDER=11,BIPOLAR=12,CHANNEL=13,OUTSIDE=14,CHIP=15,BLOCK=16; // up to REGULATOR, one current from the first terminal to the second
+const readAs=new Map(Object.entries({resistor:RESISTANCE,ldr:RESISTANCE,thermistor:RESISTANCE,fuse:RESISTANCE,lamp:RESISTANCE,switch:SWITCH,button:SWITCH,current:SOURCE,logic:LOGIC,capacitor:CAPACITY,electrolytic:CAPACITY,inductor:WINDING,diode:RECTIFIER,schottky:RECTIFIER,led:RECTIFIER,zener:REGULATOR,pot:DIVIDER,npn:BIPOLAR,pnp:BIPOLAR,nmos:CHANNEL,pmos:CHANNEL,emi:OUTSIDE,block:BLOCK,opamp:GATE,comparator:GATE}));
 for(const type of gateTypes)readAs.set(type,GATE);
 for(const type of voltageTypes)if(!readAs.has(type))readAs.set(type,SUPPLY);
 /** How much of a potentiometer is on the side of its first terminal. */
@@ -64,7 +65,7 @@ export class FlatCircuit{
   this.reads=Uint8Array.from(parts,p=>p.extended?CHIP:readAs.get(p.c.type)??IDLE);
   // What each part keeps from one step to the next.
   const ids=[],keep=id=>ids.push(id)-1,none=-1;
-  this.charge=list(p=>['capacitor','electrolytic','inductor'].includes(p.c.type)?keep(p.c.id):p.delay?keep(p.c.id+'#d'):p.transit&&['diode','schottky','led','zener'].includes(p.c.type)?keep(p.c.id+'#q'):none);
+  this.charge=list(p=>['capacitor','electrolytic','inductor'].includes(p.c.type)?keep(p.c.id):p.delay?keep(p.c.id+'#d'):p.transit&&(['diode','schottky','led','zener'].includes(p.c.type)||p.body)?keep(p.c.id+'#q'):none);
   this.forward=list(p=>p.stores&&p.c.transitTime>0?keep(p.c.id+'#f'):none);this.reverse=list(p=>p.stores&&p.c.reverseTransitTime>0?keep(p.c.id+'#r'):none);
   // Constant junction capacitances of the commercial part models.
   this.parasitics=parts.filter(p=>p.c.type==='crystal').map(p=>({id:p.c.id+'#c0',part:p,a:0,b:1,value:p.c.parallelCapacitance??3e-12})).concat(physical?parts.flatMap(p=>{const {c}=p,cap=(suffix,a,b,value)=>value>0?[{id:c.id+'#'+suffix,part:p,a,b,value}]:[];if(['diode','schottky','led','zener'].includes(c.type))return cap('j',0,1,c.junctionCapacitance);if(['npn','pnp'].includes(c.type))return [...cap('be',1,2,c.cje),...cap('bc',1,0,c.cjc)];if(['nmos','pmos'].includes(c.type))return [...cap('gs',1,2,c.cgs),...cap('gd',1,0,c.cgd)];return [];}):[]);
@@ -73,7 +74,7 @@ export class FlatCircuit{
   this.charges=new Charges(ids,integration,adaptive,tolerance);
   // The laws of the junctions: a zener has one for each direction.
   this.laws=new Float64Array(2*LAW*n);this.known=new Map();
-  this.charged=parts.filter(p=>p.transit&&this.charge[p.index]>=0&&[RECTIFIER,REGULATOR].includes(this.reads[p.index]));
+  this.charged=parts.filter(p=>p.transit&&this.charge[p.index]>=0&&[RECTIFIER,REGULATOR,CHANNEL].includes(this.reads[p.index]));
   for(const part of parts){
    const {c}=part;part.sign=c.type==='pnp'||c.type==='pmos'?-1:1;part.slots=null;part.vbe=.6;part.vbc=0;this.setLaws(part,temperature);
   }
@@ -91,6 +92,8 @@ export class FlatCircuit{
   this.watching=true;this.looks=this.moves=0; // whether that is worth it, and what tells
   // What each part measured.
   this.flowAt=new Int32Array(n);let pins=0;for(let i=0;i<n;i++){this.flowAt[i]=pins;pins+=parts[i].ix.length;}
+  // What goes into each terminal of a block is what its parts take there; those of an inner block go first.
+  const placeOf=new Map(parts.map((p,i)=>[p.c.id,i]));this.blocks=parts.filter(p=>p.c.taps).map(part=>({part,depth:part.c.id.split('/').length,members:parts.flatMap((p,i)=>p.c.within===part.c.id?[i]:[]),taps:Int32Array.from(part.c.taps.flatMap(([id,terminal,port])=>[this.flowAt[placeOf.get(id)]+terminal,port]))})).sort((a,b)=>b.depth-a.depth);
   this.flows=new Float64Array(pins);this.volts=new Float64Array(n);this.amps=new Float64Array(n);this.watts=new Float64Array(n);this.back=new Float64Array(n);
   this.wear=new Wear(parts.map(p=>p.c),limits,faults);
   // The answers in the equations as they are now, and whether these still say what was put in them.
@@ -103,7 +106,7 @@ export class FlatCircuit{
   const {c,index,onResistance}=part,{laws,known}=this;
   const lawOf=work=>{const id=(work===reverseLaw?'r|':'f|')+c.type+'|'+c.value+'|'+onResistance+'|'+(c.saturationCurrent||0)+'|'+(c.ideality||0)+'|'+(c.seriesResistance||0)+'|'+celsius;let law=known.get(id);if(!law){if(known.size>4096)known.clear();known.set(id,law=work(c,onResistance,celsius));}return law;};
   if(['npn','pnp'].includes(c.type)){part.law=bipolarLaw(c,celsius);part.critical=criticalVoltage(part.law.saturation,part.law.vt);}
-  else if(['nmos','pmos'].includes(c.type))part.law=channelLaw(c,celsius);
+  else if(['nmos','pmos'].includes(c.type)){part.law=channelLaw(c,celsius);if(part.body&&this.physical)setLaw(laws,2*LAW*index,bodyLaw(c,celsius));}
   else if(!this.physical)return;
   else if(['diode','schottky','led'].includes(c.type))setLaw(laws,2*LAW*index,lawOf(forwardLaw));
   else if(c.type==='zener'){setLaw(laws,2*LAW*index,lawOf(forwardLaw));setLaw(laws,2*LAW*index+LAW,lawOf(reverseLaw));}
@@ -450,10 +453,21 @@ export class FlatCircuit{
   if(this.physical){
    let q=part.slots;if(q===null)q=part.slots=Int32Array.of(linear.slot(p,n),linear.slot(p,z),linear.slot(p,p),linear.slot(z,n),linear.slot(z,z),linear.slot(z,p));
    const vgs=s*(x[n]-x[z]),vds=s*(x[p]-x[z]),e=mosEvaluate(vgs,vds,law),gm=e.dVgs,gds=e.dVds,J=s*(e.current-gm*vgs-gds*vds);
-   V[q[0]]+=gm;V[q[1]]+=-gm-gds;V[q[2]]+=gds;V[q[3]]-=gm;V[q[4]]+=gm+gds;V[q[5]]-=gds;b[p]-=J;b[z]+=J;return;
+   V[q[0]]+=gm;V[q[1]]+=-gm-gds;V[q[2]]+=gds;V[q[3]]-=gm;V[q[4]]+=gm+gds;V[q[5]]-=gds;b[p]-=J;b[z]+=J;
+   // Its body diode goes the other way, beside the channel.
+   if(this.bodyAt(part,-vds)){const G=out[1],I=s*(out[0]+G*vds);V[q[1]]-=G;V[q[2]]+=G;V[q[4]]+=G;V[q[5]]-=G;b[p]+=I;b[z]-=I;}
+   return;
   }
   const vgs=x[n]-x[z],vds=x[p]-x[z],over=s*vgs-Math.abs(c.value),G=over>0?Math.min(10,over*.1):1e-10,gm=over>0&&over<100?s*.1*vds:0,J=-gm*vgs;
   this.conduct(p,z,G);V[linear.slot(p,n)]+=gm;V[linear.slot(p,z)]-=gm;V[linear.slot(z,n)]-=gm;V[linear.slot(z,z)]+=gm;b[p]-=J;b[z]+=J;
+  if(part.body&&-s*vds>BODY.drop){const I=s*BODY.drop*IDEAL_BODY;this.conduct(p,z,IDEAL_BODY);b[p]-=I;b[z]+=I;}
+ }
+ // The body diode of a MOSFET with `v` from its source to its drain, in N channel. While it blocks, only its charge counts.
+ // Returns whether it says something, and leaves it in `out`.
+ bodyAt(part,v){
+  if(!part.body)return false;const {laws,charge,dc}=this,{index}=part;
+  if(charge[index]>=0&&!dc){chargedInto(out,laws,2*LAW*index,v);return true;}
+  if(!(v>0))return false;diodeInto(out,laws,2*LAW*index,v);return true;
  }
  // A comparator does not answer at once: its decision walks from one end to the other and the output changes at
  // the middle, `delay` after the inputs cross. A shorter pulse does not get through.
@@ -501,7 +515,7 @@ export class FlatCircuit{
   const {parts,reads,first,second,third,flowAt,flows,volts,amps,watts,back,wear,charges,charge,unknown,laws,physical,dc,dt}=this,{alpha,beta}=charges,count=parts.length;
   this.look(x);wear.begin(dc?0:dt,this.restarted);
   for(let i=0;i<count;i++){
-   const how=reads[i];
+   const how=reads[i];if(how===BLOCK)continue;
    if(how===CHIP){this.readChip(parts[i],x);continue;}
    if(this.broken(i)){this.readBroken(parts[i],x);continue;}
    const p=first[i],n=second[i],z=third[i],at=flowAt[i],v=x[p]-x[n],k=charge[i];let I=0,voltage=v,power=0;
@@ -534,8 +548,12 @@ export class FlatCircuit{
     }
     case DIVIDER:{const {c}=parts[i];I=(x[p]-x[z])/(c.value*share(c));const other=(x[n]-x[z])/(c.value*(1-share(c)));flows[at]=I;flows[at+1]=other;flows[at+2]=-I-other;power=(x[p]-x[z])*I+(x[n]-x[z])*other;break;}
     case CHANNEL:{
-     const {c,sign:s,law}=parts[i];voltage=x[p]-x[z];
-     if(physical)I=s*mosEvaluate(s*(x[n]-x[z]),s*(x[p]-x[z]),law).current;else{const over=s*(x[n]-x[z])-Math.abs(c.value);I=(x[p]-x[z])*(over>0?Math.min(10,over*.1):1e-10);}
+     const part=parts[i],{c,sign:s,law}=part;voltage=x[p]-x[z];
+     if(physical){
+      I=s*mosEvaluate(s*(x[n]-x[z]),s*(x[p]-x[z]),law).current;
+      if(this.bodyAt(part,-s*voltage)){I-=s*out[0];if(k>=0&&!dc)charges.accept(k,out[2],Math.min(1,part.transit/dt));}
+      if(k>=0&&dc)charges.rest(k,-s*voltage>0?out[0]:0);
+     }else{const over=s*(x[n]-x[z])-Math.abs(c.value);I=(x[p]-x[z])*(over>0?Math.min(10,over*.1):1e-10);if(part.body&&-s*voltage>BODY.drop)I+=(voltage+s*BODY.drop)*IDEAL_BODY;}
      power=voltage*I;flows[at]=I;flows[at+1]=0;flows[at+2]=-I;break;
     }
     case BIPOLAR:I=this.readBipolar(parts[i],x);voltage=x[p]-x[z];power=(x[p]-x[z])*flows[at]+(x[n]-x[z])*flows[at+1];break;
@@ -545,7 +563,12 @@ export class FlatCircuit{
    amps[i]=I;volts[i]=voltage;watts[i]=power;wear.advance(i,voltage,I,power,power,I,voltage<0?-voltage:0);
   }
   if(this.faults)this.watchFailures();
-  this.readParasitics(x);
+  this.readParasitics(x);for(const block of this.blocks)this.readBlock(block,x);
+ }
+ readBlock({part,members,taps},x){
+  const {flows,watts}=this,{ix,index:i}=part,at=this.flowAt[i];let sum=0,power=0;for(let k=0;k<ix.length;k++)flows[at+k]=0;
+  for(let k=0;k<taps.length;k+=2){const I=flows[taps[k]];flows[at+taps[k+1]]+=I;sum+=I;}for(const m of members)power+=watts[m];
+  const voltage=ix.length>1?x[ix[0]]-x[ix[1]]:ix.length?x[ix[0]]:0,I=ix.length?flows[at]:0;this.volts[i]=voltage;this.amps[i]=I;this.watts[i]=power;this.back[i]=-sum;this.wear.advance(i,voltage,I,power,0,0,0);
  }
  // The current of a diode, with the one that its charge takes or gives, and the charge for the next step.
  junctionCurrent(i,v){
@@ -622,6 +645,7 @@ export class FlatCircuit{
  reading(part){
   const {ix,index:i,extended,model}=part,at=this.flowAt[i],meta=model?model.meta:{},own={voltage:this.volts[i],current:this.amps[i],power:this.watts[i],node:this.reads[i]===OUTSIDE?this.volts[i]:this.previous[this.first[i]],pinVoltages:pinsAt(ix,this.previous),terminalCurrents:Array.from(this.flows.subarray(at,at+ix.length)),referenceCurrent:this.back[i]};
   const reading=extended?{...meta,meta,...own}:own;reading.effect=this.wear.effect(i,meta.brightness||0);
+  if(this.reads[i]===BLOCK)for(const m of this.blocks.find(b=>b.part===part).members){const e=this.reading(this.parts[m]).effect;if(e.failed)reading.effect={...reading.effect,failed:true,cause:`${this.parts[m].c.ref}: ${e.cause||e.reason||''}`,reason:`${this.parts[m].c.ref}: ${e.reason||e.cause||''}`};}
   // Where it is now, and where it would end with the power that it had on average.
   const h=this.hot.length?this.hot.find(h=>h.part===part):null;if(h)Object.assign(reading,{temperature:this.temperature+h.rise,settledTemperature:this.temperature+(h.span>0?h.energy/h.span*h.each:h.rise)});
   return reading;

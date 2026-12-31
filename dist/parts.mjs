@@ -5,7 +5,8 @@
 // TF of the power transistors comes from their transition frequency, 1/(2π·fT).
 const diode=(part,value,saturationCurrent,ideality,seriesResistance,junctionCapacitance,transitTime=0)=>({part,value,saturationCurrent,ideality,seriesResistance,junctionCapacitance,transitTime});
 const bjt=(part,value,saturationCurrent,earlyVoltage,cje,cjc,transitTime,reverseTransitTime)=>({part,value,saturationCurrent,earlyVoltage,cje,cjc,transitTime,reverseTransitTime});
-const mos=(part,value,transconductance,lambda,cgs,cgd)=>({part,value,transconductance,lambda,cgs,cgd});
+// What the body diode keeps while it conducts is the charge that its datasheet gives for its recovery, over the current of that test.
+const mos=(part,value,transconductance,lambda,cgs,cgd,bodyTransit)=>({part,value,transconductance,lambda,cgs,cgd,...(bodyTransit?{bodyTransit}:{})});
 const opamp=(part,value,rail,gbw,slewRate)=>({part,value,rail,gbw,slewRate});
 const supplied=(part,value,gbw,slewRate,highHeadroom,lowHeadroom,quiescentCurrent)=>({part,value,gbw,slewRate,highHeadroom,lowHeadroom,quiescentCurrent});
 
@@ -13,11 +14,11 @@ export const partLibrary={
  diode:[diode('1N4148',.72,2.52e-9,1.752,.568,4e-12,2e-8),diode('1N4007',.85,7.6e-9,1.9,.042,2.5e-11,4.93e-6),diode('1N5408',.9,1.2e-8,1.8,.02,1e-10,4.93e-6),diode('BAV99',.72,2.5e-9,1.75,.6,1.5e-12,2e-8)],
  schottky:[diode('1N5819',.34,3.2e-8,1.04,.05,1.1e-10),diode('BAT54',.32,2e-7,1.05,1.5,1e-11),diode('SS34',.4,1e-6,1.1,.03,3e-10)],
  zener:[{part:'1N4733A',value:5.1},{part:'1N4728A',value:3.3},{part:'1N4742A',value:12},{part:'BZX55C15',value:15}],
- led:[{part:'LED rojo 5 mm',value:1.9,ratings:{color:'#ff3b30'}},{part:'LED verde 5 mm',value:2.1,ratings:{color:'#34c759'}},{part:'LED amarillo 5 mm',value:2,ratings:{color:'#ffcc00'}},{part:'LED azul 5 mm',value:3,ratings:{color:'#2f7bff'}},{part:'LED blanco 5 mm',value:3.1,ratings:{color:'#f4f6ff'}}],
+ led:[{part:'LED rojo 5 mm',title:'LED rojo de 5 mm',value:1.9,ratings:{color:'#ff3b30'}},{part:'LED verde 5 mm',title:'LED verde de 5 mm',value:2.1,ratings:{color:'#34c759'}},{part:'LED amarillo 5 mm',title:'LED amarillo de 5 mm',value:2,ratings:{color:'#ffcc00'}},{part:'LED azul 5 mm',title:'LED azul de 5 mm',value:3,ratings:{color:'#2f7bff'}},{part:'LED blanco 5 mm',title:'LED blanco de 5 mm',value:3.1,ratings:{color:'#f4f6ff'}}],
  npn:[bjt('2N2222A',200,1.4e-14,74,2.2e-11,7.3e-12,4e-10,4.4e-7),bjt('2N3904',220,6.7e-15,74,4.5e-12,3.6e-12,3e-10,3.9e-7),bjt('BC547B',290,1.8e-14,63,1.1e-11,4.8e-12,4e-10,7.6e-7),bjt('BC337',270,4e-14,90,3e-11,1.2e-11,6e-10,7.6e-7),bjt('TIP31C',80,6e-13,100,1.8e-10,8e-11,2e-8,3.26e-6),bjt('BD139',120,2.5e-13,100,1.2e-10,2.5e-11,8.4e-10,5e-7),{...bjt('BCP56-16',160,8e-14,100,1.1e-10,1e-11,1.2e-9,5e-7),ratings:{maxVoltage:80,maxCurrent:1,maxPower:1.5}},{...bjt('TIP3055',45,9.7e-13,50,5.7e-10,2.8e-10,6.4e-8,1e-6),ratings:{maxVoltage:60,maxCurrent:15,maxPower:90}}],
  pnp:[bjt('2N2907A',230,6.5e-14,116,2e-11,1.5e-11,5e-10,1.7e-7),bjt('2N3906',180,1.4e-14,18,4.5e-12,4.5e-12,4e-10,4.7e-7),bjt('BC557B',290,1e-14,52,1.2e-11,6e-12,6e-10,7.6e-7),bjt('TIP32C',80,6e-13,100,1.8e-10,8e-11,2e-8,1.47e-6),bjt('BD140',120,2.5e-13,80,1.2e-10,3e-11,1e-9,5e-7),{...bjt('TIP2955',45,9.7e-13,50,5.7e-10,2.8e-10,6.4e-8,1e-6),ratings:{maxVoltage:60,maxCurrent:15,maxPower:90}}],
- nmos:[mos('2N7000',2.1,.32,.01,6e-11,1.5e-11),mos('BS170',2.1,.25,.01,6e-11,1.2e-11),mos('IRLZ44N',1.8,18,.01,2.4e-9,3e-10),mos('IRF540N',3.5,12,.008,1.8e-9,2.5e-10),mos('IRFZ44N',3,14,.008,1.5e-9,2.4e-10)],
- pmos:[mos('BS250',-2.3,.25,.01,6e-11,1.5e-11),mos('IRF9540N',-3.2,6,.008,1.2e-9,3e-10),mos('IRF4905',-3,10,.008,3.4e-9,5e-10)],
+ nmos:[mos('2N7000',2.1,.32,.01,6e-11,1.5e-11),mos('BS170',2.1,.25,.01,6e-11,1.2e-11),mos('IRLZ44N',1.8,18,.01,2.4e-9,3e-10,8.4e-9),mos('IRF540N',3.5,12,.008,1.8e-9,2.5e-10,3.2e-8),mos('IRFZ44N',3,14,.008,1.5e-9,2.4e-10,6.8e-9)],
+ pmos:[mos('BS250',-2.3,.25,.01,6e-11,1.5e-11),mos('IRF9540N',-3.2,6,.008,1.2e-9,3e-10,7.5e-8),mos('IRF4905',-3,10,.008,3.4e-9,5e-10,6e-9)],
  opamp:[opamp('LM358',100000,13.5,1e6,3e5),opamp('LM741',200000,13,1e6,5e5),opamp('TL072',200000,13.5,3e6,1.3e7),opamp('NE5532',100000,13,1e7,9e6),opamp('OPA2134',1e6,13,8e6,2e7),opamp('LM324',100000,13.5,1.2e6,5e5),opamp('OP07',4e5,13,6e5,3e5),opamp('LM6171',3e4,13.3,1e8,3.6e9)],
  // Swing limits: how close the output gets to V+ and V− with a light load.
  opampsupply:[supplied('LM358',1e5,1e6,3e5,1.5,.02,5e-4),supplied('LM324',1e5,1.2e6,5e5,1.5,.02,3e-4),supplied('LM741',2e5,1e6,5e5,1,1.5,1.7e-3),supplied('TL072',2e5,3e6,1.3e7,1.5,1.5,1.4e-3),supplied('NE5532',1e5,1e7,9e6,1.5,1.5,4e-3),supplied('OPA2134',1e6,8e6,2e7,1.2,.5,4e-3),supplied('MCP6001',4e5,1e6,6e5,.025,.025,1e-4),supplied('RC4558',2e5,3e6,1.7e6,1,1.5,1.8e-3),supplied('OP07',4e5,6e5,3e5,2,2,2.7e-3),supplied('LM6171',3e4,1e8,3.6e9,1.7,1.7,2.5e-3)],
@@ -33,6 +34,8 @@ export const partLibrary={
  regulator:[{part:'LM7805',value:5,dropout:2},{part:'LM7809',value:9,dropout:2},{part:'LM7812',value:12,dropout:2},{part:'LM7815',value:15,dropout:2},{part:'AMS1117-3.3',value:3.3,dropout:1.1},{part:'LM2940-5',value:5,dropout:.5}],
 };
 export const partsFor=type=>partLibrary[type]||[];
+/** A model as it is read. Files keep its name, which is the same in every language. */
+export const partTitle=c=>c.part&&findPart(c.type,c.part)?.title||c.part||'';
 // A part named by its value, such as "4k7" or "100n;50V", loses that name when the value
 // changes; a commercial model or a manufacturer number keeps it.
 export function valueChanged(component){
@@ -42,13 +45,13 @@ export function valueChanged(component){
 export const findPart=(type,part)=>partsFor(type).find(item=>item.part===part)||null;
 // What makes a part slow, or less than ideal. A generic component has none of it, so choosing another part
 // starts from there.
-export const slowFields=['junctionCapacitance','cje','cjc','transitTime','reverseTransitTime','cgs','cgd','delay','storageTime','tailTime','responseTime'];
+export const slowFields=['junctionCapacitance','cje','cjc','transitTime','reverseTransitTime','cgs','cgd','bodyTransit','delay','storageTime','tailTime','responseTime'];
 // Numeric parameters a part may set, for import validation.
-export const partFields=['saturationCurrent','ideality','seriesResistance','slewRate','esr','coreSaturation','windingResistance','tolerance','shield','icHeld',...slowFields];
+export const partFields=['saturationCurrent','ideality','seriesResistance','slewRate','esr','coreSaturation','windingResistance','tolerance','shield','icHeld','bodyDiode','bodySaturation','bodyIdeality','bodyResistance',...slowFields];
 /** How a coil is closed, and what part of its energy stays outside of it: that is the field that comes out of it. */
 export const coilShields=[['Sin dato: semiblindado',.05],['Abierto, sin blindaje',.35],['Blindado',.01],['Toroidal',.003]];
 /** What can be set by hand to make a component as real as it is wanted; zero, or nothing, is the ideal one. */
-const charge=[['transitTime','Tiempo de tránsito: carga que guarda al conducir (s, 0 = corta al instante)','s']],esr=[['esr','Resistencia serie, ESR (Ω, 0 = ideal)','Ω']],gate=[['cgs','Capacidad puerta–fuente (F)','F'],['cgd','Capacidad puerta–drenador (F)','F']],base=[['transitTime','Tiempo de tránsito directo (s, 0 = ideal)','s'],['reverseTransitTime','Tiempo de tránsito inverso: demora en cortar (s, 0 = ideal)','s']];
+const charge=[['transitTime','Tiempo de tránsito: carga que guarda al conducir (s, 0 = corta al instante)','s']],esr=[['esr','Resistencia serie, ESR (Ω, 0 = ideal)','Ω']],gate=[['cgs','Capacidad puerta–fuente (F)','F'],['cgd','Capacidad puerta–drenador (F)','F'],['bodyDiode','Diodo de cuerpo, de la fuente al drenador','',['Con diodo de cuerpo, como todo MOSFET suelto','Sin diodo de cuerpo']],['bodyTransit','Recuperación del diodo de cuerpo: carga que guarda al conducir (s, 0 = corta al instante)','s']],base=[['transitTime','Tiempo de tránsito directo (s, 0 = ideal)','s'],['reverseTransitTime','Tiempo de tránsito inverso: demora en cortar (s, 0 = ideal)','s']];
 const wait=[['delay','Retardo al empezar (s)','s']];
 const core=[['shield','Núcleo: el campo que sale de la bobina','',coilShields.map(([name])=>name)]];
 const kept=[['icHeld','Al empezar desde el punto de operación','',['Con la carga que resulte','Con su tensión inicial']]];
@@ -56,12 +59,12 @@ const spread=[['tolerance','Tolerancia (%, 0 = la que diga el análisis)','']];
 export const realInputs={resistor:[['temperatureCoefficient','Coeficiente de temperatura (ppm/°C)',''],...spread],pot:spread,ac:wait,pulse:wait,clock:wait,funcgen:wait,isource:wait,pwl:wait,diode:charge,schottky:charge,zener:charge,npn:base,pnp:base,nmos:gate,pmos:gate,capacitor:[...esr,...kept,...spread],electrolytic:[...esr,...kept,...spread],inductor:[...spread,['windingResistance','Resistencia del bobinado (Ω, 0 = ideal)','Ω'],['coreSaturation','Corriente en que satura el núcleo (A, 0 = no satura)','A'],...core],transformer:core,comparator:[['delay','Retardo (s, 0 = al instante)','s']],opamp:[['slewRate','Velocidad de respuesta (V/s, 0 = sin límite)','']]};
 /** What else says how a part behaves. Nobody has to write it: a commercial model or a netlist brings it, and without it the part
  * is the usual one for its value. */
-const junction=[['saturationCurrent','Corriente de saturación (A)','A'],['ideality','Factor de idealidad',''],['seriesResistance','Resistencia serie (Ω)','Ω'],['junctionCapacitance','Capacidad de la juntura (F)','F']],bipolar=[['cje','Capacidad base–emisor (F)','F'],['cjc','Capacidad base–colector (F)','F']],resting=[['dcValue','Valor en el punto de operación',''],],charged=[['ic','Tensión inicial (V)','V'],['icLevel','Tensión inicial del segundo terminal respecto de GND, cuando empieza con la suya (V)','V']];
-export const lawInputs={diode:junction,schottky:junction,zener:junction,led:junction,npn:bipolar,pnp:bipolar,capacitor:charged,electrolytic:charged,inductor:[['ic','Corriente inicial (A)','A']],...Object.fromEntries(['ac','pulse','clock','funcgen','isource','pwl','bsource'].map(type=>[type,resting]))};
+const junction=[['saturationCurrent','Corriente de saturación (A)','A'],['ideality','Factor de idealidad',''],['seriesResistance','Resistencia serie (Ω)','Ω'],['junctionCapacitance','Capacidad de la juntura (F)','F']],bipolar=[['cje','Capacidad base–emisor (F)','F'],['cjc','Capacidad base–colector (F)','F']],body=[['bodySaturation','Corriente de saturación del diodo de cuerpo (A)','A'],['bodyIdeality','Factor de idealidad del diodo de cuerpo',''],['bodyResistance','Resistencia serie del diodo de cuerpo (Ω)','Ω']],resting=[['dcValue','Valor en el punto de operación',''],],charged=[['ic','Tensión inicial (V)','V'],['icLevel','Tensión inicial del segundo terminal respecto de GND, cuando empieza con la suya (V)','V']];
+export const lawInputs={diode:junction,schottky:junction,zener:junction,led:junction,npn:bipolar,pnp:bipolar,nmos:body,pmos:body,capacitor:charged,electrolytic:charged,inductor:[['ic','Corriente inicial (A)','A']],...Object.fromEntries(['ac','pulse','clock','funcgen','isource','pwl','bsource'].map(type=>[type,resting]))};
 export function withoutPart(component){const {part:_old,...rest}=component;for(const key of slowFields)delete rest[key];return rest;}
 export function applyPart(component,name){
  const part=findPart(component.type,name);
  if(!part)return withoutPart(component);
- const {part:label,ratings,...fields}=part;
+ const {part:label,title:_title,ratings,...fields}=part;
  return {...withoutPart(component),...fields,part:label,...(ratings?{ratings:{...component.ratings,...ratings}}:{})};
 }

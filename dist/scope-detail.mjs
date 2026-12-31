@@ -5,7 +5,7 @@ import {TimedJob} from './timed-run.mjs';
 const KEPT=60,ENOUGH=500,STEPS=3000,WAIT=250;
 /** What the engine needs to go on as it did: everything but how long, how fine and from where. The scale of time of the screen
  * says nothing of the circuit: what was kept before turning its knob is still good. */
-const engineOf=({mode,duration,steps,initialState,displaySpan,free,lagging,capped,resolutionWarning,asked,frequency,adjusted,limited,requestedSpan,timePerDiv,spectral,...engine})=>engine;
+const engineOf=({mode,duration,steps,initialState,displaySpan,free,lagging,capped,resolutionWarning,asked,frequency,adjusted,limited,requestedSpan,timePerDiv,spectral,follow,...engine})=>engine;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export class ScopeDetail{
  constructor({makeWorker,onReady=()=>{},wait=(run,ms)=>setTimeout(run,ms),cancel=id=>clearTimeout(id)}){Object.assign(this,{makeWorker,onReady,wait,cancel});this.moments=[];this.worker=null;this.id=0;this.stop();}

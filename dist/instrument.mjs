@@ -3,6 +3,8 @@ import {settingValue} from './setting-inputs.mjs';
 import {format,parseValue,byType} from './catalog.mjs';
 import {scopeTraces,scopeChannels,channelNames,traceRanges,selectedTrace,digitalTrace} from './scope.mjs';
 import {channelRange,niceDivision,DIVISIONS} from './sampling.mjs';
+import {decode,frameTexts,normalizeDecoder} from './protocols.mjs';
+import {followed} from './trail.mjs';
 import {cursorReadings,interpolate,statistics,spectrum,pulseMetrics,harmonicDistortion} from './measurements.mjs';
 const $=id=>document.getElementById(id), clamp=v=>Math.max(0,Math.min(1,v)),tidy=(v,span)=>Math.abs(v)<span*1e-9?0:v;
 const text=(x,y,s,color='#c0c3ca',anchor='start',size=10)=>`<text x="${x}" y="${y}" fill="${color}" font-size="${size}" text-anchor="${anchor}">${s}</text>`;
@@ -18,7 +20,9 @@ export const timeSteps=decades(-9,0).filter(v=>v<=1),scaleSteps=decades(-6,3).fi
 export function nextStep(steps,current,direction){return direction<0?steps.findLast(v=>v<current*(1-1e-9)):steps.find(v=>v>current*(1+1e-9));}
 /** A window of time over a record: whole inside of it, or from its start if it is longer. */
 export function windowWithin(start,duration,from,to){return duration>=to-from?from:Math.max(from,Math.min(to-duration,start));}
-const GRAB=8;
+/** The room that a mark has until the next thing of its lane. */
+const beside=(frames,i)=>{const f=frames[i],other=frames[f.kind==='stop'?i-1:i+1];return other?Math.abs((f.kind==='stop'?other.end:other.start)-f.start)+(other.end-other.start):0;};
+const GRAB=8,LANE=18,escaped=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const setField=(id,value)=>{const el=$(id);el.value=String(value);if(el.dataset?.confirmedValue!==undefined)el.dataset.confirmedValue=el.value;};
 const edges=['rising','falling'];
 /** A level with the digits that it needs to stay where it was put: a wave of millivolts over some volts asks for more. */
@@ -150,6 +154,8 @@ export class InstrumentView {
   this.anchor={x:at.x,time,result:this.context.result};return time;
  }
  option(value){return [...$('time-div').options].find(o=>Math.abs(Number(o.value)-value)<=value*1e-9)?.value||'auto';}
+ /** A few words in the middle of the screen, over its axes. */
+ notice(words){const g=this.geom,x=g.left+g.width/2,y=g.top+g.height/2,w=words.length*6.2+26;return `<g class="scope-notice"><rect x="${x-w/2}" y="${y-13}" width="${w}" height="26" rx="6" fill="#16181c" stroke="#33363d"/>${text(x,y+4,words,'#b3b7bf','middle',11)}</g>`;}
  /** Cursors that were left out of the screen come back to it. */
  recoverCursors(){for(const [key,back]of [['time',[.25,.75]],['level',[.35,.65]]])if(this.positions[key].some(p=>!(p>=0&&p<=1)))this.positions[key]=back;}
  draw(context){context=this.steady(context);this.context=context;this.marks=null;const {result,project,liveMode}=context;if(this.view&&(liveMode||this.view.result!==result||$('scope-view').value!=='time'))this.view=null;const svg=$('scope'),W=Math.max(240,svg.clientWidth||720),H=Math.max(70,svg.clientHeight||160);
@@ -158,7 +164,7 @@ export class InstrumentView {
   const mode=$('scope-view').value;$('scope-view').closest('.instrument-tabs').querySelector('.scope-menu').classList.toggle('fft-active',mode==='fft');$('cursor-mode').disabled=$('cursor-active').disabled=mode!=='time';
   svg.setAttribute('aria-label',mode==='xy'?'Gráfico XY de Lissajous':mode==='fft'?'Espectro de amplitud FFT':'Osciloscopio temporal con cursores');
   this.aside='';let out='',reading='';try{({out,reading}=mode==='xy'?this.xy():mode==='fft'?this.fft():this.time());}catch(err){out=text(W/2,H/2,err.message,'#e7ba66','middle');reading='';}
-  if(!result)out+=text(W/2,H/2-10,'Ejecutá la simulación','#989ca5','middle');
+  if(!result)out+=this.notice('Ejecutá la simulación');
   if(!data.compatible&&$('scope-math').value!=='none'){const missing=['A','B'].filter(name=>!data.traces.some(t=>t.name===name&&t.available!==false));reading=data.incompatibility==='expression'?'Expresión: '+data.expressionError[0].toLowerCase()+data.expressionError.slice(1):data.incompatibility==='unavailable'?`Operación no disponible: ${missing.length===1?'la señal '+missing[0]+' no está disponible':'las señales '+missing.join(' y ')+' no están disponibles'}.`:'Operación no disponible: A y B tienen unidades distintas.';}
   svg.innerHTML=out;const holes=data.traces.find(t=>t.missing)?.missing,note=(holes?`ƒ sin valor en ${holes} de ${this.realIndices().length} muestras`:'')||result?.resolutionWarning&&(liveMode&&this.context.chips?'Pocos puntos por ciclo: elegí un s/div menor.':result.resolutionWarning)||(result?.historyPartial?'Historial parcial: se conservan muestras consecutivas recientes sin alterar su frecuencia.':'')||(result?.protocol?.captureLimited||result?.whole&&result.unedged?(result.whole?'Acercate para ver todos los pulsos.':'Captura parcial: reducí s/div para ver todos los pulsos.'):'');const line=[reading,note].filter(Boolean).join(' · '),place=$('cursor-reading');place.textContent=line;place.title=[line,this.aside].filter(Boolean).join(' · '); // whole, when it does not fit
   // Beside many controls there is no room for the values under the pointer: then they go inside the screen.
@@ -199,6 +205,36 @@ export class InstrumentView {
   const {means}=math?this.whole(series):this.probes(series),slow=follows&&span<kept.span*.9,part=slow?Math.min(1,(to-kept.to)/kept.span):1,levels=slow?Object.fromEntries(Object.entries(means).map(([k,v])=>[k,kept.levels[k]===undefined?v:kept.levels[k]+(v-kept.levels[k])*part])):means;
   this[slot]={series,key,to,span:slow?kept.span:span,levels};return levels;
  }
+ /** What the bus on the channels says in all that is captured, or null if none is being read. Where the capture left out pulses, the
+  * stretch that is being looked at, which has them all, is the one that is read. */
+ decoded(){
+  const {project,result,record}=this.context||{},settings=normalizeDecoder(project?.simulation?.decoder);if(!settings||!result||result.mode==='dc'||this.context.blank)return null;
+  // The lines of a bus are followed apart, whole. Live, or with others chosen later, there is what the capture has.
+  const used=Object.values(settings.lines),ids=scopeChannels($).filter(c=>used.includes(c.name)),all=!record||record===result?followed(result,ids.map(c=>c.id)):null;
+  const partial=!all&&!!(result.protocol?.captureLimited||result.crowded||result.whole&&result.unedged),series=partial&&this.view?this.series:(record||result).series,key=JSON.stringify(settings)+this.signalsKey(),kept=this.read?.series===series&&this.read.key===key?this.read:null;if(kept)return kept.data;
+  if(all){const data=decode(settings,all.times,Object.fromEntries(ids.map((c,k)=>[c.name,all.values[k]])));data.format=settings.format;this.read={series,key,data};return data;}
+  const rows=series.filter(s=>!s.synthetic),{traces}=series.length?scopeTraces(series,scopeChannels($),'none',{project,result}):{traces:[]},real=series.flatMap((s,i)=>s.synthetic?[]:[i]);
+  const data=decode(settings,rows.map(s=>s.time),Object.fromEntries(traces.filter(t=>t.available!==false).map(t=>[t.name,real.map(i=>t.values[i])])));
+  if(partial)data.notes.push(this.view?'La captura no guardó todos los pulsos: se lee solo el tramo que estás viendo.':'La captura no guardó todos los pulsos y puede faltar algo: volvé a simular, y se guardan enteras las líneas que se leen.');
+  data.format=settings.format;this.read={series,key,data};return data;
+ }
+ /** The bytes over the waves, one lane for each line. A byte that is too narrow for its value is only a mark. */
+ lanes(data,{start,duration,left,width}){
+  const at=t=>left+(t-start)/duration*width,edge=v=>Math.max(left,Math.min(left+width,v));let out='';
+  data.lanes.forEach((lane,k)=>{
+   const y=5+k*LANE,color=this.traces.find(t=>t.name===lane.channel)?.color||'#8ab4f8';let solid=null;const bar=()=>{if(solid)out+=`<rect x="${solid[0].toFixed(1)}" y="${y+3}" width="${Math.max(1,solid[1]-solid[0]).toFixed(1)}" height="${LANE-9}" fill="${solid[2]?'#ff7b72':color}" opacity=".55"/>`;solid=null;};
+   out+=text(left-6,y+11,lane.name,color,'end',9.5);
+   for(const [i,f]of lane.frames.entries()){
+    if(f.end<start||f.start>start+duration)continue;const a=edge(at(f.start)),b=edge(at(f.end)),wide=b-a;
+    if(f.start===f.end){bar();const label=frameTexts(f,data.format)[0];out+=`<path d="M${a.toFixed(1)} ${y}v${LANE-3}" stroke="${f.kind==='stop'||f.kind==='release'?'#f2a65a':'#7ee2a8'}" stroke-width="1.4"/>`+(label&&width/duration*(beside(lane.frames,i)||duration)>16?text(a+(f.kind==='stop'?-3:3),y+11,label,'#aeb4be',f.kind==='stop'?'end':'start',9):'');continue;}
+    if(wide<5){if(solid&&a-solid[1]<2&&solid[2]===!!f.error)solid[1]=b;else{bar();solid=[a,b,!!f.error];}continue;}
+    bar();const say=frameTexts(f,data.format).find(t=>t.length*5.7+6<=wide),tone=f.error?'#ff7b72':f.kind==='address'?'#e7ba66':color;
+    out+=`<g class="scope-frame"><rect x="${(a+.5).toFixed(1)}" y="${y+.5}" width="${(wide-1).toFixed(1)}" height="${LANE-4}" rx="3" fill="${tone}" fill-opacity=".16" stroke="${tone}" stroke-width="1"/>${say?text((a+b)/2,y+11,escaped(say),'#e8ebf0','middle',9.5):''}<title>${escaped(frameTexts(f,data.format)[0])}</title></g>`;
+   }
+   bar();
+  });
+  return out;
+ }
  signalsKey(){return [...scopeChannels($).map(c=>c.name+c.id+c.quantity),$('scope-math').value,$('scope-expression')?.value].join('|');}
  /** The signals of a whole capture: their means, and what the automatic scales take into account. */
  whole(series){
@@ -234,7 +270,7 @@ export class InstrumentView {
    return {trace:t,cells};
   }).filter(Boolean);
   if(!this.context.chips){host.innerHTML=rows.map(({trace:t,cells})=>`<span style="color:${t.color}"><b>${t.name}</b> · ${cells.map(c=>c.join(' ')).join(' · ')}</span>`).join('');return;}
-  const order=['En T1','En T2','Diferencia','RMS','pp','Media','f','Ciclo','tr','tf','THD'],heads={pp:'Pico a pico',f:'Frecuencia',Ciclo:'Ciclo útil',tr:'Subida',tf:'Bajada',...(marks?{'En T1':'T1 · '+format(marks.t1,'s'),'En T2':'T2 · '+format(marks.t2,'s'),Diferencia:'Δ '+format(marks.dt,'s')+(marks.inverse===null?'':' · '+format(marks.inverse,'Hz'))}:{})},columns=order.filter(k=>rows.some(r=>r.cells.some(c=>c[0]===k)));
+  const order=['En T1','En T2','Diferencia','RMS','pp','Media','f','Ciclo','tr','tf','THD'],heads={pp:'Pico a pico',f:'Frecuencia','Ciclo':'Ciclo útil',tr:'Subida',tf:'Bajada',...(marks?{'En T1':'T1 · '+format(marks.t1,'s'),'En T2':'T2 · '+format(marks.t2,'s'),'Diferencia':'Δ '+format(marks.dt,'s')+(marks.inverse===null?'':' · '+format(marks.inverse,'Hz'))}:{})},columns=order.filter(k=>rows.some(r=>r.cells.some(c=>c[0]===k)));
   host.innerHTML=`<table><thead><tr><th></th>${columns.map(k=>`<th>${heads[k]||k}</th>`).join('')}</tr></thead><tbody>${rows.map(({trace:t,cells})=>`<tr><th style="color:${t.color}">${t.key==='M'?'ƒ':t.name}</th>${columns.map(k=>`<td>${cells.find(c=>c[0]===k)?.[1]??'—'}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
  }
  realIndices(){return this.series.flatMap((s,i)=>s.synthetic?[]:[i]);}
@@ -322,7 +358,9 @@ export class InstrumentView {
   const panels=$('scope-layout').value==='separate'?active.map(t=>[t]):[...new Set(active.map(t=>t.unit))].map(u=>active.filter(t=>t.unit===u));
   const selected=selectedTrace(this.traces,$('measure-channel').value),chips=!!this.context.chips,cursorMode=$('cursor-mode').value,leveled=cursorMode==='both'?chosen:selected,levelPanel=panels.findIndex(items=>items.includes(leveled)),named=!chips||panels.length>1,margins=chips?{heading:named?17:8,footing:16}:{},origin=this.view?this.view.origin:trigger.armed&&chips?trigger.time:chips&&(liveMode||result?.startTime>0)?start:0;this.scales={time:duration/10,...Object.fromEntries(active.toReversed().map(t=>[t.unit,ranges[t.key].voltsPerDiv]))};this.shown=Object.fromEntries(active.map(t=>[t.key,{unit:t.unit,div:ranges[t.key].voltsPerDiv,auto:!(this.positions.vertical?.[t.key]?.unit===t.unit&&typeof this.positions.vertical[t.key].scale==='number'),coupling:t.coupling||'dc',active:t===chosen}]));let out='';
   this.frame={start,duration,origin,left:58,width:this.W-76,ranges,panels:[],marks:[],trigger:null,moment:null,cursors:{time:['time','both'].includes(cursorMode),level:['level','both'].includes(cursorMode)&&!!leveled},levelPanel:null};
-  panels.forEach((items,index)=>{const main=items.includes(chosen)?chosen:items[0],range=ranges[main.key],mixed=items.some(t=>ranges[t.key].min!==range.min||ranges[t.key].max!==range.max),g=panelGeometry(this.W,this.H,panels.length,index,margins),compact=g.height<45;this.geom=g;
+  // The bytes of a bus take some room over the waves, unless there is nearly none.
+  const bus=result?this.decoded():null,room=bus?.lanes.length&&this.H>120+LANE*bus.lanes.length?LANE*bus.lanes.length+4:0;if(room)out+=this.lanes(bus,{start,duration,left:58,width:this.W-76});
+  panels.forEach((items,index)=>{const main=items.includes(chosen)?chosen:items[0],range=ranges[main.key],mixed=items.some(t=>ranges[t.key].min!==range.min||ranges[t.key].max!==range.max),g=panelGeometry(this.W,this.H-room,panels.length,index,margins);g.top+=room;const compact=g.height<45;this.geom=g;
    const at={keys:items.map(t=>t.key),g};this.frame.panels.push(at);if(index===levelPanel)this.frame.levelPanel=at;const dyOf=t=>{const r=ranges[t.key];return v=>g.top+g.height-(v-r.min)/(r.max-r.min)*g.height;};
    out+=this.axes({min:start-origin,max:start-origin+duration},range,{yunit:main.unit,ticks:chips&&index===panels.length-1,screen:chips,ycolor:mixed?main.color:undefined})+(!chips?text(this.W-18,g.top-(compact?3:7),format(range.voltsPerDiv,items[0].unit)+'/div','#c0c3ca','end',compact?9:10):'');
    out+=`<defs><clipPath id="scope-clip-${index}"><rect x="${g.left}" y="${g.top}" width="${g.width}" height="${g.height}"/></clipPath></defs>`;

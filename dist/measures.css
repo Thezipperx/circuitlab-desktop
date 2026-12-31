@@ -1,0 +1,247 @@
+/* CircuitLab Studio: las medidas de todos los controles. Se carga última. Acá se decide una sola vez cuánto miden un botón, un campo,
+   una lista y un ícono, y cómo se centra lo que tienen adentro; las demás hojas dan los colores y el lugar de cada cosa. */
+:root{
+ --control:28px;--control-small:24px;--control-large:32px;--field-inset:9px;
+ --arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='%23636a75' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 3.5 5 7l3.5-3.5'/%3E%3C/svg%3E");
+}
+:root[data-theme=dark],html:root body .instruments{--arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='%23a3a9b3' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 3.5 5 7l3.5-3.5'/%3E%3C/svg%3E")}
+/* Los instrumentos son oscuros en los dos temas: también sus casillas y sus barras. */
+html:root body .instruments{color-scheme:dark}
+html:root body input:is([type=checkbox],[type=radio],[type=range]){accent-color:var(--ui-accent)}
+
+/* ───────── Íconos ───────── */
+/* El dibujo ocupa el lugar de su letra, y el clic es siempre del botón. */
+html:root body :is(button,summary)>*{pointer-events:none}
+html:root body :is(button,summary)>svg:not(.chevron,.component-picture){flex:none;display:block}
+html:root body .chevron{flex:none;display:block;width:11px;height:11px;opacity:.75;stroke-width:1.9}
+/* Un dibujo trae aire a los lados y una letra no: con ícono, el botón deja un poco menos de ese lado. */
+html:root body .header :is(button.export,#help-btn):not(#\0){padding-left:7px}html:root body .toolbar-right :is(#erc-btn,#analysis-open,#scope-window-open){padding-left:6px}html:root body .timed-actions header button:not(#\0){padding-left:8px}
+
+/* ───────── Texto centrado ───────── */
+/* La letra del sistema se dibuja más cerca del borde de abajo que del de arriba. El recorte toma como alto el de la mayúscula, y así lo que
+   se centra es lo que se ve. En un botón con ícono, el texto va en su propio elemento. */
+html:root body :is(button,summary,.trim):not(.example-card,.advice-part,.advice-tip,.advice-refs,.dock-row,.component-card,.scope-chip,.link){text-box:trim-both cap alphabetic}
+html:root body :is(button,summary):not(.component-card,.example-card,.dock-row,.advice-part,.scope-chip)>span{margin:0;text-box:trim-both cap alphabetic}
+
+/* ───────── Listas ───────── */
+/* La flecha y la sangría del sistema cambian de una lista a otra: se dibujan acá, iguales a las de los campos. */
+html:root body select:not([multiple],[size],#\0){appearance:none;background-image:var(--arrow);background-repeat:no-repeat;background-position:right 8px center;background-size:10px 10px;padding:0 24px 1.5px var(--field-inset);text-overflow:ellipsis}
+html:root body input:is([type=text],[type=number],[type=search],:not([type])):not(#project-name,.search input,#\0){padding-bottom:1.5px;padding-left:var(--field-inset)}
+
+/* ───────── Cabecera ───────── */
+html:root body .header :is(.hud-actions .export,.hud-menu>summary,#simulate-btn,.header-actions button){align-items:center;justify-content:center;gap:6px;height:var(--control);min-height:0;margin:0;padding:0 10px;border-radius:5px;font-size:12px;line-height:16px}
+html:root body .header :is(button,summary) svg:not(.chevron){width:15px;height:15px}
+html:root body .header .header-actions :is(#theme-toggle,#help-btn){width:auto;min-width:var(--control);height:var(--control);border-color:transparent;background:transparent}
+html:root body .header .header-actions :is(#theme-toggle,#help-btn):hover{background:rgba(255,255,255,.09);border-color:transparent}
+html:root body .header .header-actions #theme-toggle{width:var(--control);padding:0}
+html:root body .header .header-actions #help-btn span{font-size:12px}
+html:root body .header #simulate-btn{min-width:92px;padding:0 13px 0 9px;gap:6px;font-weight:600}
+html:root body .header .header-actions #save-btn{margin-left:4px;padding:0 13px 0 11px;font-weight:600;box-shadow:none}
+html:root body .header .header-actions #palette-btn{justify-content:space-between;padding:0 6px 0 10px}
+html:root body .header .hud-menu>summary{padding-right:8px}
+html:root body kbd{display:inline-flex;align-items:center;justify-content:center;height:18px;padding:0 5px;line-height:1;text-box:trim-both cap alphabetic}
+
+html:root body .project-title span{text-box:trim-both cap alphabetic}
+
+/* ───────── Barra de herramientas ───────── */
+html:root body .toolbar :is(.tool,.toolbar-right button,.toolbar-right summary,.panel-toggles button){height:var(--control);min-height:0;border-radius:5px}
+html:root body .toolbar-right button{display:inline-flex}html:root body .toolbar-right :is(button,summary){align-items:center;justify-content:center;gap:6px;padding:0 9px;font:500 12px/16px var(--font)}
+html:root body .toolbar-right :is(button,summary) svg:not(.chevron){width:16px;height:16px}
+html:root body .toolbar-right :is(#grid-btn,#zoom-in,#zoom-out,#erc-btn){height:var(--control)}
+html:root body .toolbar-right :is(#grid-btn,#zoom-in,#zoom-out){width:var(--control);min-width:0;padding:0}
+html:root body .toolbar-right :is(#zoom-in,#zoom-out) svg{width:14px;height:14px}
+html:root body .toolbar-right #zoom-fit{min-width:46px;padding:0 4px;font-weight:500;font-variant-numeric:tabular-nums}
+html:root body .toolbar-right #erc-btn{border:0;font-weight:500;color:var(--ui-sub)}html:root body .toolbar-right #erc-btn:hover{color:var(--ui-ink);background:color-mix(in srgb,var(--ui-ink) 9%,transparent)}
+html:root body .toolbar .editor-menu>summary{display:inline-flex;border-color:transparent}
+html:root body .toolbar-right :is(#zoom-in,#zoom-out){gap:0}
+html:root body .toolbar :is(.toolbar-right,.tool-group)>i{height:18px;margin:0 6px}
+html:root body #labels-btn{font:600 13px/16px var(--font)}
+
+/* ───────── Biblioteca ───────── */
+html:root body .library{padding:10px 10px 0}
+html:root body .library .panel-heading{height:20px;margin:0 0 8px}
+html:root body .panel-heading h2,html:root body .section-title h2{text-box:trim-both cap alphabetic}
+html:root body .panel-heading .count{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:9px;font:600 10.5px/1 var(--font);text-box:trim-both cap alphabetic}
+html:root body .library .search{height:var(--control);margin:0 0 8px;padding:0 5px 0 9px;gap:7px;border-radius:6px;box-shadow:none}
+html:root body .library .search svg{flex:none;width:14px;height:14px}
+html:root body .library .search input{height:100%;padding:0 0 1.5px;font-size:12px}
+html:root body .library-filters{gap:8px;margin:0 0 10px}
+html:root body .library-filters select,html:root body #category-select{height:var(--control);border-radius:6px;font:500 12px var(--font)}
+html:root body .library-subheading{align-items:center;height:26px;padding:8px 0 0;font-size:10.5px}
+html:root body .component-list{margin:2px 0 0 -4px;padding:0 0 8px}
+
+/* ───────── Menús ───────── */
+#context-menu{padding:5px}
+#context-menu i{width:auto;margin:5px 9px}
+#context-menu button{height:var(--control);font-size:12px}
+#context-menu kbd{height:auto;padding:0}
+html:root body .hud-popover>button{display:flex;align-items:center;height:var(--control);padding:0 9px;border-radius:5px;font:400 12px var(--font)}
+html:root body .editor-menu .hud-popover{padding:5px}
+html:root body .simulation-panel .section-title{display:flex;align-items:center;height:26px;margin:0 0 12px}
+html:root body .hud-popover{resize:none}
+html:root body #simulation-menu>.hud-popover{width:330px}
+html:root body .simulation-panel .field{margin:0 0 12px;font:500 11.5px/15px var(--font)}
+html:root body .simulation-panel .field small{display:block;margin-top:5px;font-weight:400;font-size:11.5px;line-height:1.4;color:var(--ui-muted)}
+html:root body .simulation-panel .field :is(input,select){height:32px;margin-top:4px;border-radius:6px;font:400 12.5px var(--font)}
+html:root body .simulation-panel .two-fields{gap:12px}
+html:root body .simulation-panel .faults-control{display:flex;align-items:center;gap:8px;min-height:24px;margin:0;padding:0;font:400 12px/16px var(--font);color:var(--ui-sub)}
+html:root body .simulation-panel .faults-control input{flex:none;width:14px;height:14px;margin:0}
+html:root body .simulation-panel .faults-control+.field{margin-top:12px}
+html:root body #fine-settings{margin:0 0 14px;padding:0 11px;border-radius:7px}html:root body #fine-settings[open]{padding-bottom:9px}
+html:root body #fine-settings>summary{display:flex;align-items:center;justify-content:space-between;height:34px;margin:0;padding:0;border:0;background:none;box-shadow:none;font:500 12px/16px var(--font);text-box:normal}
+html:root body .popover-close{display:grid;place-items:center;width:26px;height:26px;padding:0;border-radius:6px;background:transparent;color:var(--ui-muted)}
+html:root body .popover-close:hover{background:var(--ui-field);color:var(--ui-ink)}
+html:root body .popover-close svg{width:16px;height:16px}
+#palette{resize:none}
+#palette-input{height:48px;padding:0 15px 1px}
+#palette-list button{min-height:30px;padding:0 9px}
+html:root body #palette-list button>span{text-box:normal;padding-bottom:1px}
+#palette footer{align-items:center;gap:18px;height:32px;padding:0 14px}#palette footer>span{display:inline-flex;align-items:center;gap:4px}#palette footer kbd{margin:0 1px 0 0}
+
+/* ───────── Diálogos ───────── */
+/* La cruz queda en línea con el borde derecho de lo que hay debajo. La esquina se sigue pudiendo arrastrar. */
+html:root body dialog{min-height:0}
+html:root body dialog::-webkit-resizer{background:none}
+html:root body .dialog-head{display:flex;align-items:center;justify-content:space-between;height:52px;padding:0 13px 0 20px}
+html:root body .dialog-head h2{font:600 16px/20px var(--font);letter-spacing:0;text-box:trim-both cap alphabetic}
+html:root body #dialog-close{display:grid;place-items:center;width:30px;height:30px;padding:0;border-radius:6px}
+html:root body #dialog-close svg{width:18px;height:18px}
+html:root body #dialog-content{padding:18px 20px 20px}
+html:root body #dialog-content>:first-child{margin-top:0}html:root body #dialog-content>:last-child{margin-bottom:0}
+html:root body .dialog-action{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:var(--control-large);padding:0 13px;border-radius:6px;font:500 12px/16px var(--font);box-shadow:none}
+html:root body .dialog-action svg{width:15px;height:15px;margin-left:-2px}
+html:root body .dialog-card{align-items:center;gap:14px;margin:0 0 10px;padding:14px 16px}
+html:root body .dialog-card b{display:block;font:600 13px/18px var(--font)}
+html:root body .dialog-card p{margin:3px 0 0;font-size:12px;line-height:17px;color:var(--ui-sub)}
+html:root body .dialog-card button{display:inline-flex;align-items:center;justify-content:center;height:30px;margin:0;padding:0 12px;border-radius:6px;font:600 12px/16px var(--font)}
+html:root body .dialog-card button:has(>svg:only-child){flex:none;width:30px;padding:0;background:transparent;color:var(--ui-muted)}
+html:root body .dialog-card button:has(>svg:only-child):hover{background:color-mix(in srgb,#dc2626 12%,transparent);color:#dc2626}
+html:root body .dialog-card button svg{width:15px;height:15px}
+html:root body .project-actions{gap:8px;margin:0}
+html:root body .project-actions+*,html:root body .project-actions~.muted{margin:12px 0 14px}
+html:root body .dialog-table th{font-weight:600;color:var(--ui-muted);font-size:11.5px}
+.all-good{display:grid;grid-template-columns:20px 1fr;gap:4px 8px;align-items:center;color:var(--ui-ink)}.all-good svg{color:#2a9d6a}.all-good b{font-weight:600}.all-good p{grid-column:2;margin:0}
+html:root body .issue>svg{flex:none}
+
+/* ───────── Programa ───────── */
+.firmware-toolbar{gap:12px}
+html:root body .firmware-toolbar .field{line-height:15px}html:root body .firmware-toolbar .field select:not(#\0){height:var(--control-large);margin-top:5px;border-radius:6px;font-size:12.5px}
+html:root body .firmware-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:var(--control-large);padding:0 13px 0 10px;border-radius:6px;font:500 12px/16px var(--font)}html:root body .firmware-actions button svg{width:15px;height:15px}
+.firmware-monitor h3{align-items:flex-end;min-height:0;height:52px;margin:0 0 10px;padding-bottom:3px;font-weight:600;line-height:16px}
+html:root body .firmware-clear{height:24px;margin:0 -8px -5px 0;padding:0 8px;border-radius:5px;font:500 11.5px var(--font)}
+.firmware-side{overflow:hidden auto;padding-right:0}
+.firmware-foot{align-items:center}.firmware-foot .firmware-diagnostic{padding-top:0}
+html:root body .firmware-files button{height:var(--control)}
+.firmware-managers details,.firmware-side>details{padding:0 11px;border:1px solid var(--ui-border);border-radius:7px}.firmware-managers details[open],.firmware-side>details[open]{padding-bottom:10px}
+.firmware-managers{gap:8px}.firmware-side :is(.firmware-managers details,.firmware-side>details)>summary,.firmware-side>details>summary,.firmware-managers details>summary{display:flex;align-items:center;gap:8px;height:34px;list-style:none;text-box:normal}
+.firmware-side summary::-webkit-details-marker{display:none}
+.firmware-side summary::before{content:'';flex:none;width:10px;height:10px;background:var(--arrow) center/contain no-repeat;transform:rotate(-90deg);transition:transform .12s}.firmware-side details[open]>summary::before{transform:none}
+
+/* ───────── Propiedades ───────── */
+html:root body .inspector{padding:10px}
+html:root body .inspector .panel-heading{height:20px;margin:0 0 8px}
+html:root body .selected-card{gap:11px;margin:0 0 6px;padding:7px 9px 7px 7px}
+html:root body .selected-card>div{min-width:0}
+html:root body .property-tabs{gap:0;margin:0 0 12px}
+html:root body .property-tabs button{height:32px;padding:0 12px;font-size:12px}
+html:root body .inspector .field{margin:0 0 10px;font-size:11.5px;line-height:15px}
+html:root body .workbench .inspector .field :is(input:not([type=checkbox],[type=range]),select){margin-top:4px;border-radius:6px}
+html:root body .value-tuning button,html:root body .variable button{display:grid;place-items:center;width:var(--control);height:var(--control);padding:0;border-radius:6px}
+html:root body :is(.value-tuning,.variable) button svg{width:14px;height:14px}
+html:root body .variable{grid-template-columns:minmax(0,2fr) minmax(0,3fr) var(--control)}
+html:root body .variable input{border-radius:6px}
+html:root body .model-context{margin:2px 0 10px;padding:10px 0 0;border:0;border-top:1px solid var(--ui-border);background:none}
+html:root body .model-context p{margin:3px 0 8px}
+html:root body :is(.model-example,.inspector-measure button){display:inline-flex;align-items:center;justify-content:center;height:26px;padding:0 10px;border-radius:6px;box-shadow:none}
+html:root body #properties>.muted:first-child,html:root body #properties>p:first-child{margin-top:4px}
+html:root body .quick-results{margin-top:14px;padding-top:14px;border-top:1px solid var(--ui-border)}
+html:root body .quick-results .section-title{margin:0 0 10px}
+html:root body .quick-results .muted{margin:0}
+
+/* ───────── Panel inferior ───────── */
+html:root body .dock-tabs button{border-radius:0}
+html:root body .scope-window .instrument-heading{padding:0 6px 0 2px}
+html:root body .scope-window #scope-status{display:inline-flex;align-items:center;height:18px;padding:0 7px;line-height:1;text-box:trim-both cap alphabetic}
+html:root body .scope-chip[data-chip]{align-items:baseline}
+html:root body .scope-ref{align-items:center}html:root body .scope-ref svg{width:12px;height:12px;color:var(--ui-muted)}
+html:root body .scope-add{display:inline-flex;align-items:center;gap:4px}html:root body .scope-add svg{width:12px;height:12px}
+html:root body .scope-main .scope-window-toolbar .scope-menu>summary{display:inline-flex;align-items:center;gap:6px}
+html:root body .scope-main .scope-window-toolbar :is(#quick-cursors,#quick-statistics,#scope-single,#quick-wheel,#quick-knobs,#scope-auto):not([hidden]){display:inline-block}
+html:root body .scope-main .scope-window-toolbar #scope-view#scope-view{padding:0 20px 1.5px 8px;background-image:var(--arrow);background-repeat:no-repeat;background-position:right 6px center;background-size:10px 10px}
+html:root body .scope-main .scope-settings :is(select,input:not([type=checkbox])):not(#\0){width:140px}html:root body .scope-main .scope-settings label.check{gap:8px}
+html:root body .scope-foot .scope-quick select:not(#\0){padding:0 16px 1.5px 5px;background-position:right 4px center;background-size:9px 9px}
+html:root body .scope-knobs button{display:inline-flex;align-items:center;justify-content:center;gap:4px}html:root body .scope-knobs button svg{width:11px;height:11px}
+/* Los formularios de cada pestaña, todos con las mismas medidas. */
+.analysis-body,.timed-panel{grid-template-columns:250px minmax(0,1fr)}.protocol-panel{grid-template-columns:250px minmax(0,1fr)}
+.analysis-kind{gap:5px;padding:12px;font:500 11.5px/15px var(--font);color:var(--ui-sub);text-transform:none;letter-spacing:0}
+.analysis-kind small{font-size:11.5px;line-height:1.4}
+.analysis-fields{gap:10px;padding:12px}
+.timed-form,.protocol-form{gap:10px;padding:12px}
+:is(.analysis-fields>label,.analysis-pair label,.analysis-triple label,.timed-form>label,.protocol-form label:not(.protocol-check)){gap:4px;font:500 11.5px/15px var(--font);color:var(--ui-sub)}
+.analysis-fields small{font-size:11px;line-height:1.35}
+.analysis-outputs legend{margin-bottom:4px;font:500 11.5px/15px var(--font)}
+html:root body :is(.analysis-kind select,.analysis-fields select,.analysis-fields input:not([type=checkbox],[type=radio]),.timed-panel input,.timed-panel select,.protocol-panel input:not([type=checkbox]),.protocol-panel select){height:var(--control);border:1px solid var(--ui-border-strong);border-radius:6px;background-color:var(--ui-field);font:400 12px var(--font)}
+html:root body .analysis-kind select{font-weight:600}
+html:root body .timed-form input{font-weight:600}
+html:root body :is(.analysis-kind,.analysis-fields,.timed-panel,.protocol-panel) :is(select,input):focus{border-color:var(--ui-accent)}
+.analysis-actions{padding:10px 12px}
+html:root body :is(.analysis-actions,.timed-panel,.protocol-panel) button:not(.link){display:inline-flex;align-items:center;justify-content:center;gap:5px;height:var(--control);border-radius:6px;font-size:12px;line-height:16px}
+html:root body :is(.analysis-actions,.timed-panel,.protocol-panel) button[hidden]{display:none}
+html:root body .timed-panel button svg{width:13px;height:13px}
+html:root body .timed-row button{color:var(--ui-muted)}
+.timed-actions header{height:44px;padding:0 12px}.timed-actions header b{font-weight:600;text-box:trim-both cap alphabetic}
+.protocol-panel .protocol-find{padding-block:0}
+.analysis-metrics{gap:6px 20px;padding:9px 14px}
+html:root body .advice-run{display:inline-flex;align-items:center;justify-content:center;height:var(--control);border-radius:6px;font-weight:500}
+.advice{grid-template-columns:250px minmax(0,1fr)}.advice aside{gap:8px;padding:12px}
+html:root body .advice-blocks{margin:0 0 4px}html:root body .advice-blocks button{display:inline;text-box:normal}
+:is(.timed-empty,.protocol-empty,.analysis-empty,.advice-idle){text-wrap:balance}
+
+/* ───────── Huecos que faltaban ───────── */
+html:root body .component-card:not(#\0){padding-right:8px}html:root body .library-item:is(:hover,:focus-within) .component-card:not(#\0){padding-right:58px}html:root body .library-item:has([data-favorite][aria-pressed=true]) .component-card:not(#\0){padding-right:34px}html:root body .library-item:has([data-favorite][aria-pressed=true]):is(:hover,:focus-within) .component-card:not(#\0){padding-right:58px}
+html:root body .card-actions button{display:grid;place-items:center;width:24px;padding:0}html:root body .card-actions button svg{width:15px;height:15px}
+html:root body .library .empty{display:grid;justify-items:center;gap:12px;padding:28px 10px;line-height:1.5}
+html:root body .value-tuning input[type=range]{flex:1;width:auto}
+html:root body .align-grid{gap:4px}html:root body .align-grid button{display:grid;place-items:center;height:var(--control)}html:root body .align-grid button svg{width:16px;height:16px}
+html:root body .group-actions{grid-template-columns:repeat(2,minmax(0,1fr))}html:root body .group-actions .wide{grid-column:1/-1}
+html:root body .model-context{margin-bottom:0}html:root body .model-context+.inspector-measure{margin:8px 0 14px}
+html:root body .network-card p{margin:4px 0 6px}html:root body .network-card .inspector-measure{margin:10px 0 0;font-family:var(--font)}html:root body .network-card button{margin:0}
+html:root body .app-settings .cable-check{align-items:center;margin:0 0 6px}html:root body .app-settings .cable-check input{margin:0}html:root body .app-settings .cable-check+p{margin:0}
+html:root body .scope-main .scope-body{gap:4px}
+html:root body .dock-empty{margin:0;padding-top:32px}html:root body .dock-pane[data-pane=log]:empty::before{padding-top:32px}
+
+/* ───────── Bloques ───────── */
+html:root body #dialog[data-kind=block]{width:min(500px,calc(100vw - 32px))}html:root body .block-form{max-width:none}
+html:root body .block-form :is(input:not([type=checkbox]),select){height:32px;min-height:0}html:root body .block-ports{padding:0}html:root body .block-form .check{margin:14px 0 0}html:root body .block-form .check input{margin:0}
+html:root body .block-trail svg{flex:none;width:13px;height:13px;color:var(--ui-muted)}html:root body .block-trail{gap:5px}html:root body .block-bar{height:44px;padding:0 7px 0 14px}html:root body .block-bar[hidden]{display:none}
+html:root body.block-open #toast{margin-top:54px}
+
+/* ───────── Osciloscopio en su ventana ───────── */
+html:root body .instruments.scope-window.scope-floating{border-color:var(--ui-border-strong);box-shadow:0 14px 40px #0006}
+html:root body .instruments.scope-window.scope-floating .instrument-heading{border-radius:10px 10px 0 0}html:root body .instruments.scope-window.scope-floating.scope-minimized .instrument-heading{border-radius:10px;border-bottom:0}
+html:root body .scope-window.scope-floating .dock-pane{border-radius:0 0 10px 10px}
+
+/* ───────── Hojas del esquema ───────── */
+html:root body .page-tabs{padding:3px}
+html:root body .page-tabs button{display:block;max-width:190px;text-align:center}
+
+/* ───────── Ejemplos ───────── */
+html:root body .examples-filters{top:-18px;margin:-18px -20px 16px;padding:18px 20px 14px}
+html:root body .examples-filters input{height:34px;border-radius:7px}
+html:root body .example-tabs button{line-height:16px}html:root body .example-tabs i{text-box:trim-both cap alphabetic}
+html:root body .simulation-panel .two-fields:has(#initial-conditions){grid-template-columns:minmax(0,1fr) 98px}
+
+/* ───────── Medir ───────── */
+html:root body .measure-hud{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border-color:var(--ui-border-strong);border-radius:8px;font-size:12px}html:root body .measure-hud[hidden]{display:none}
+html:root body .measure-hud select{flex:none;width:auto;height:26px;border:1px solid var(--ui-border-strong);border-radius:6px;font-size:12px}
+html:root body .measure-hud strong{font-weight:600}
+html:root body .scope-foot .scope-quick label>span{text-box:trim-both cap alphabetic}
+html:root body .inspector>*{flex:none}
+html:root body .part-field{gap:4px;margin:0 0 6px;font:500 11.5px/15px var(--font);color:var(--ui-sub)}html:root body .part-field select{border-radius:6px;border-color:var(--ui-border-strong)}
+html:root body .dock-row{border-radius:0}html:root body .issue:last-child{border-bottom:0}
+html:root body .update-notice .update-close{display:grid;place-items:center;width:28px;height:28px}html:root body .update-notice span:empty{display:none}
+@media(max-width:1280px){html:root body .header .header-actions #palette-btn{justify-content:center;padding:0 8px}}
+/* ───────── Barra de estado ───────── */
+/* Con un asistente y poco ancho, la cantidad de piezas deja su lugar a lo que cambia mientras se trabaja. */
+html:root body .statusbar{gap:12px}html:root body .statusbar>*{flex:0 1 auto;white-space:nowrap}
+@media(max-width:1180px){#assistant-chip:not([hidden])~#counts{display:none}}

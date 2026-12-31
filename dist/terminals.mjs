@@ -16,6 +16,7 @@ for(const type of gateTypes)drawn[type]=['not','buffer'].includes(type)?['A','Y'
 
 /** One name for each terminal, in their order. A part from KiCad keeps the names of its own symbol. */
 export function terminalNames(c){
+ if(c.type==='block')return (c.inside?.ports||[]).map(p=>p.name);
  if(c.type==='kicadpart')return (c.pinList||[]).map((number,i)=>c.pinNames?.[i]||number);
  // One that lists its elements has the terminals of its own symbol. An isolator always begins with its two supplies.
  if(c.elements&&c.padList?.length)return c.type==='digiso'?c.padList.map((number,i)=>i<6?extraPins.digiso[i].name:number):c.padList.slice();

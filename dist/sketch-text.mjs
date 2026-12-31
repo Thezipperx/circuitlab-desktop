@@ -12,11 +12,16 @@ export function textOf(v){
  if(v?.type==='float'||v?.type==='double')return decimals(x,2);
  return String(x);
 }
+/** Whether the char of the board that is running has a sign: in an AVR it goes from −128 to 127, and in the chips of 32 bits, from 0
+ * to 255. There `char c = Serial.read(); if (c == -1)` is never true. */
+let signs=true;
+export const useBoard=({avr})=>{signs=!!avr;};
+export const letter=code=>signs?code<<24>>24:code&255;
 export const untilZero=(list,from=0)=>{let out='';for(let i=from;i<list.length&&list[i]!==0;i++)out+=String.fromCharCode(list[i]&255);return out;};
 /** Copies a text into an array of char, with its final zero, without going past `room` places. */
-export function putText(list,from,text,room=Infinity){
+export function putText(list,from,text,room=Infinity,fit=letter){
  const free=Math.min(list.length-from,room);if(free<=0)return;
- const n=Math.min(text.length,free-1);for(let i=0;i<n;i++)list[from+i]=text.charCodeAt(i)<<24>>24;list[from+n]=0;
+ const n=Math.min(text.length,free-1);for(let i=0;i<n;i++)list[from+i]=fit(text.charCodeAt(i));list[from+n]=0;
 }
 export const toInteger=text=>{const m=/^\s*[+-]?\d+/.exec(text);return m?Math.max(-2147483648,Math.min(2147483647,parseInt(m[0],10))):0;};
 export const toDecimal=text=>{const m=/^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(text);return m?Number(m[0]):0;};

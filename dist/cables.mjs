@@ -2,6 +2,7 @@
 // calculation it becomes its resistance and, when asked, the inductance and the capacitance that matter
 // to fast edges. The drawing does not change; what replaces the wire exists only inside the simulator.
 import {pins} from './catalog.mjs';
+import {withBlocks} from './blocks.mjs';
 export const cableKinds=['Hilo suelto','Par trenzado','Cable blindado','Pista de placa'];
 /** A track of a printed board is one more kind of cable: its section is its width by the thickness of the copper. */
 export const TRACK=3,MIL=.0254; // mm
@@ -56,8 +57,9 @@ export function validateCable(cable){
 export const idealWires=project=>project.wires.some(w=>w.cable)?{...project,wires:project.wires.map(({cable,...w})=>w)}:project;
 const between=(p,a,b)=>a.x===b.x?p.x===a.x&&p.y>=Math.min(a.y,b.y)&&p.y<=Math.max(a.y,b.y):p.y===a.y&&p.x>=Math.min(a.x,b.x)&&p.x<=Math.max(a.x,b.x);
 const none={maxPower:0,maxCurrent:0,maxVoltage:0}; // a cable gets hot, but it has its own check
-/** The project that is calculated: each real cable gives way to the parts that stand for it. */
+/** The project that is calculated: each block opens, and each real cable gives way to the parts that stand for it. */
 export function withCables(project){
+ project=withBlocks(project);
  const real=project.wires.filter(w=>w.cable);if(!real.length)return project;
  const wires=project.wires.filter(w=>!w.cable),hidden=[],terminals=project.components.flatMap(c=>pins(c).filter(p=>p.key===undefined));
  for(const w of real){

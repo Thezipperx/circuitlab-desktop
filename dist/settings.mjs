@@ -3,6 +3,7 @@ import {settingValue} from './setting-inputs.mjs';
 import {normalizeSignal,signalChoice,choiceSignal} from './net-ui.mjs';
 import {terminalQuantity} from './scope.mjs';
 import {LONGEST} from './sampling.mjs';
+import {normalizeDecoder} from './protocols.mjs';
 // One schema for imports, presets and every visible instrument control.
 const volts=[1e-6,2e-6,5e-6,1e-5,2e-5,5e-5,.0001,.0002,.0005,.001,.002,.005,.01,.02,.05,.1,.2,.5,1,2,2.5,5,10,20,50,100];
 const time=Array.from({length:10},(_,i)=>[1,2,5].map(n=>n*10**(i-9))).flat().filter(n=>n<=1);
@@ -36,7 +37,7 @@ export function normalizeSimulation(input={}){
   else out[key]=Number.isFinite(v)&&Math.abs(v)<=1e12?v:fallback;
  }
  if(!(out.duration>0&&out.duration<=LONGEST))out.duration=.02;if(!Number.isInteger(out.steps)||out.steps<2||out.steps>2000)out.steps=400;
- const actions=normalizeActions(input.actions);if(actions.length)out.actions=actions;
+ const actions=normalizeActions(input.actions);if(actions.length)out.actions=actions;const decoder=normalizeDecoder(input.decoder);if(decoder)out.decoder=decoder;
  // One that is too long to be worked out stays as it was written: cut, it would be another formula.
  out.mathExpression=typeof input.mathExpression==='string'&&input.mathExpression?input.mathExpression.slice(0,4000):'A*B';
  if(!(out.triggerPosition>=0&&out.triggerPosition<=100))out.triggerPosition=10;

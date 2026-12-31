@@ -3,6 +3,7 @@
 import {topology,checkCircuit} from './engine.mjs';
 import {idealWires} from './cables.mjs';
 import {byType,pins} from './catalog.mjs';
+import {withBlocks,outerId} from './blocks.mjs';
 
 const idealSources=new Set(['dc','battery','ac','funcgen','pulse','clock','logic']);
 const capacitive=new Set(['capacitor','electrolytic']);
@@ -12,7 +13,7 @@ function dcNeighbours(project,top){
  // Nets joined by something that conducts direct current.
  const graph=new Map(),link=(a,b)=>{if(!graph.has(a))graph.set(a,new Set());if(!graph.has(b))graph.set(b,new Set());graph.get(a).add(b);graph.get(b).add(a);};
  for(const c of project.components){
-  if(capacitive.has(c.type)||['ground','netlabel','probe','voltmeter'].includes(c.type))continue;
+  if(capacitive.has(c.type)||['ground','netlabel','probe','voltmeter','block'].includes(c.type))continue;
   const ns=top.cp[c.id];
   for(let i=1;i<ns.length;i++)link(ns[0],ns[i]);
  }
@@ -29,7 +30,8 @@ export function designReview(project,{automaticReference=true,readings=null}={})
  if(!project.components.length)return issues;
  let top;
  try{top=topology(idealWires(project),{automaticReference});}catch{return issues;}
- const cs=project.components,add=(level,message,...parts)=>issues.push({level,message,components:parts.map(c=>c.id)});
+ // The parts inside of a block are looked at like any other, and what is found there is shown on the block.
+ project=withBlocks(project);const cs=project.components.filter(c=>c.type!=='block'),add=(level,message,...parts)=>issues.push({level,message,components:[...new Set(parts.map(c=>outerId(c.id)))]});
 
  for(const c of cs){
   const ns=top.cp[c.id];
@@ -58,7 +60,7 @@ export function designReview(project,{automaticReference=true,readings=null}={})
  }
 
  const counts=new Map();
- for(const c of cs)if(c.type==='netlabel'){const name=c.net||c.ref;counts.set(name,[...(counts.get(name)||[]),c]);}
+ for(const c of cs)if(c.type==='netlabel'&&!c.within){const name=c.net||c.ref;counts.set(name,[...(counts.get(name)||[]),c]);}
  for(const [name,group]of counts)if(group.length===1&&!cs.some(c=>c.type!=='netlabel'&&top.cp[c.id].includes(top.cp[group[0].id][0])))add('warning','La etiqueta '+name+' no se conecta a nada.',group[0]);
 
  const symbolOnly=cs.filter(c=>byType[c.type]?.model==='symbol');

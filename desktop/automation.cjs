@@ -21,8 +21,15 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
   let queue = Promise.resolve();
   const activity = { command: null, since: 0, waiting: 0, done: 0, last: null };
   const page = () => { const web = window()?.webContents; if (!web || web.isDestroyed()) throw Error('La ventana de CircuitLab Studio no está abierta.'); return web; };
+  const pageReady = () => typeof ready === 'function' ? ready() : ready;
+  // A page that fails never answers: whoever waits for it has to be told.
+  const ask = code => new Promise((resolve, reject) => {
+    const web = page(), gone = () => reject(Error('La ventana falló mientras se hacía. Se vuelve a abrir con el circuito: repetí el pedido.'));
+    web.once?.('render-process-gone', gone);
+    web.executeJavaScript(code, true).then(resolve, reject).finally(() => web.removeListener?.('render-process-gone', gone));
+  });
   const renderer = async (command, args) => {
-    const reply = await page().executeJavaScript(`globalThis.circuitlab.run(${JSON.stringify(String(command))},${JSON.stringify(args ?? {})})`, true);
+    const reply = await ask(`globalThis.circuitlab.run(${JSON.stringify(String(command))},${JSON.stringify(args ?? {})})`);
     if (!reply || !reply.ok) throw Error(reply?.error || 'El comando falló.');
     return reply.result;
   };
@@ -47,7 +54,7 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
   /** The window takes a file as its own: its name goes to the title and Guardar writes there. With the ticket of what was written, it is that
    * of the circuit that was handed over, which may not be on screen any more. */
   const adopt = async (file, ticket) => {
-    const shown = await page().executeJavaScript(`globalThis.circuitlab.adopt?.(${JSON.stringify({ path: file, name: path.basename(file) })}${ticket === undefined ? '' : ',' + Number(ticket)})`, true);
+    const shown = await ask(`globalThis.circuitlab.adopt?.(${JSON.stringify({ path: file, name: path.basename(file) })}${ticket === undefined ? '' : ',' + Number(ticket)})`);
     // Opening a circuit makes the window forget the file of the previous one; this comes after that.
     await renderer('view.refresh', {});
     if (shown !== false) currentFile.set(file);
@@ -75,7 +82,7 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
       return { png: image.toPNG().toString('base64'), ...image.getSize() };
     } finally { clearTimeout(late); }
   };
-  const AREAS = { ventana: null, esquema: 'esquema', osciloscopio: 'osciloscopio', analisis: 'analisis', componentes: 'componentes', mediciones: 'mediciones', problemas: 'problemas' };
+  const AREAS = { ventana: null, esquema: 'esquema', osciloscopio: 'osciloscopio', analisis: 'analisis', componentes: 'componentes', mediciones: 'mediciones', problemas: 'problemas', protocolo: 'protocolo' };
   // Commands that also touch files, so they live here and not in the page.
   const host = {
     'file.open': {
@@ -111,7 +118,7 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
         const own = currentFile.get();
         if (value === undefined && !own) throw Error('Este circuito todavía no tiene un archivo: falta path.');
         const file = value === undefined ? own : filePath(PROJECT.test(value) || path.extname(String(value)) ? value : value + '.circuitlab', PROJECT, 'una ruta terminada en .circuitlab o .json');
-        const handed = await page().executeJavaScript('globalThis.circuitlab.hand()', true), content = await checkProject(JSON.stringify(handed.document, null, 2));
+        const handed = await ask('globalThis.circuitlab.hand()'), content = await checkProject(JSON.stringify(handed.document, null, 2));
         await write(file, content, { overwrite, own: file === own });
         await adopt(file, handed.ticket);
         return { file, bytes: Buffer.byteLength(content) };
@@ -179,6 +186,8 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
       activity.waiting--;
       if (signal?.aborted) return { ok: false, error: 'Se canceló antes de empezar.' };
       Object.assign(activity, { command, since: Date.now() }); onActivity(state());
+      // If the window failed before, it is being opened again.
+      await pageReady();
       // Only a simulation can be stopped halfway: the rest ends in an instant.
       const stop = () => void execute('simulation.cancel', {});
       signal?.addEventListener('abort', stop, { once: true });
@@ -208,7 +217,7 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
   function shown() { hidden = false; clearTimeout(idle); }
   async function serve(port = 0, options = {}) {
     hidden = !!options.hidden;
-    await ready;
+    await pageReady();
     const token = crypto.randomBytes(24).toString('hex'), expected = Buffer.from('Bearer ' + token), file = path.join(profileRoot, 'automation.json');
     const authorized = header => { const given = Buffer.from(String(header || '')); return given.length === expected.length && crypto.timingSafeEqual(given, expected); };
     const wake = () => { if (!hidden) return; clearTimeout(idle); idle = setTimeout(() => activity.command ? wake() : quit(), IDLE_LIMIT); idle.unref?.(); };
@@ -279,7 +288,7 @@ function createAutomation({ app, window, ready, readKicadBundle, readFile, check
   }
 
   async function script(file, out) {
-    await ready;
+    await pageReady();
     const source = JSON.parse(await fs.readFile(path.resolve(file), 'utf8'));
     const steps = Array.isArray(source) ? source : source?.commands;
     if (!Array.isArray(steps)) throw Error('El guion debe ser una lista de {command, args} o un objeto {commands:[…]}.');

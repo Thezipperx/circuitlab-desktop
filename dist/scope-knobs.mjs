@@ -1,5 +1,6 @@
 // The front panel of the oscilloscope, at the right of its screen: the knobs that a real one has. Each one turns
 // with the wheel over it, dragging it up or down, or with the arrows, and goes back to where it starts with a double click.
+import {icon} from './icons.mjs';
 const parts=[
  ['volts','V/div','Escala vertical'],['height','Posición','Posición vertical'],['level','Nivel','Nivel de disparo'],
  ['time','s/div','Escala de tiempo'],['delay','Posición','Posición horizontal'],
@@ -32,6 +33,6 @@ export class ScopeKnobs{
    e.querySelector('.knob-hand').setAttribute('d',`M${point(angle,4)}L${point(angle,11)}`);const value=e.querySelector('b');if(value.textContent!==d.text)value.textContent=d.text;e.classList.toggle('automatic',!!d.auto);if(d.color)e.style.setProperty('--trace',d.color);
    const hint=!d.on?id==='level'?'Elegí un flanco en Disparo para usarla':'En pausa recorre la captura; con disparo, lo corre en la pantalla':`${e.getAttribute('aria-label')}: ${d.auto?'Auto · ':''}${d.text}. Rueda o arrastrar para girarla; doble clic: ${{volts:'automática',time:'automática',level:'a la mitad de la onda'}[id]||'al inicio'}.`;if(e.title!==hint)e.title=hint;
   }
-  const [run,single]=element.querySelectorAll('.knobs-run button'),said=running?'❙❙ Pausa':'▶ Marcha';if(run.textContent!==said)run.textContent=said;run.classList.toggle('on',running);single.setAttribute('aria-pressed',String(waiting));
+  const [run,single]=element.querySelectorAll('.knobs-run button'),said=running?'Pausa':'Marcha';if(run.dataset.said!==said){run.dataset.said=said;run.innerHTML=icon(running?'pause':'play')+`<span>${said}</span>`;}run.classList.toggle('on',running);single.setAttribute('aria-pressed',String(waiting));
  }
 }

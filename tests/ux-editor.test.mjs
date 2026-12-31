@@ -1,3 +1,4 @@
+import {liveContext} from './live-context.mjs';
 import {valueChanged} from '../dist/parts.mjs';
 import {firmwareButton} from '../dist/firmware-ui.mjs';
 import {modelDefinitions} from '../dist/model-definitions.mjs';
@@ -64,7 +65,7 @@ function editor(extra={}){
   const el=get(id);el.value=String(fallback);el.checked=fallback===true;el.options=(allowed||[]).map(value=>({value:String(value)}));
  }
  const p=fixture();
- ctx=vm.createContext({valueChanged,firmwareButton,firmwareEditor:{open(){},refresh(){}},$:get,document,project:p,selected:p.components[1].id,fieldEdits:new FieldEdits(),numericSettings,settingValue,validateSettingInput,
+ ctx=vm.createContext({...liveContext(),valueChanged,firmwareButton,firmwareEditor:{open(){},refresh(){}},$:get,document,project:p,selected:p.components[1].id,fieldEdits:new FieldEdits(),numericSettings,settingValue,validateSettingInput,
   catalog,byType,makeComponent,pins,format,parseValue,validateProject,validateProperty,validateRating,settingFields,captureSimulation,restoreSimulation,temperatureOf,
   ratingsOf,ratingLabels,snapPoint,magneticPosition,relocateWires,duplicate,control,controlFraction,controlValue,componentBounds,localBounds,symbol,turnClass,modelStatus,modelSummary,modelDefinitions,
   structuredClone,crypto,performance:{now:()=>1000},Math,Number,JSON,esc:escapeHTML,
