@@ -10,6 +10,7 @@ import {setFields} from './circuit-builder.mjs';
 import {readDeck,isNumber,plainFormula} from './spice-deck.mjs';
 import {readSource,sourceParts,timesWave} from './spice-waves.mjs';
 import {OPAMP} from './spice-export.mjs';
+import {variableName,valueOf,MOST_VARIABLES} from './variables.mjs';
 import {BOLTZMANN_OVER_CHARGE,channelAt,gainAt,junctionAt,saturationAt,thermalVoltage} from './semiconductors.mjs';
 export {spiceNumber} from './spice-deck.mjs';
 
@@ -195,7 +196,30 @@ export function importNetlist(text,name='Netlist importada'){
  const drawn=drawParts(items,{terminalName:(c,i)=>terminalNames(c)[i]}),components=[...items.map(i=>i.c),...drawn.components];
  if(!components.some(c=>c.type==='ground')){const c=makeComponent('ground',-100,100,components);components.push(c);}
  const project={version:1,id:crypto.randomUUID(),name,description:'Importado de una netlist SPICE.',components,wires:drawn.wires.map(({points})=>({id:crypto.randomUUID(),points})),simulation};
+ const variables=variablesFrom(text,deck,items);if(variables.length)project.variables=variables;
  return {project,skipped,notes,labels:drawn.components.filter(c=>c.type==='netlabel').length};
+}
+const VALUED={R:['resistor',['r','resistance']],C:['capacitor',['c','capacitance']],L:['inductor',['l','inductance']],V:['dc',['dc']],I:['current',['dc']]};
+/** The .param of the netlist as variables of the project, and the parts that took their value from them following them. What
+ * would not be worth the same here, as in a part with a multiplier, keeps its number. */
+function variablesFrom(text,deck,items){
+ const list=[],values={},shown=new Map(),near=(a,b)=>Math.abs(a-b)<=1e-9*Math.max(Math.abs(a),Math.abs(b)),named=formula=>formula.replace(/(?<![\w.])[a-z_]\w*/g,word=>shown.get(word)??word);
+ for(const {name}of deck.params){const written=new RegExp(`\\b(${name})\\s*=`,'i').exec(text)?.[1]??name;try{shown.set(name,variableName(written,[...shown.values()]));}catch{}}
+ // They may be in any order: each one is written with the others when that gives the same number.
+ for(const {name,worth}of deck.params)if(shown.has(name))try{values[shown.get(name)]=worth();}catch{shown.delete(name);}
+ for(const {name,said}of deck.params){
+  if(!shown.has(name)||list.length>=MOST_VARIABLES)continue;const own=shown.get(name),value=values[own],bare=said.trim().replace(/^[{'"](.*)[}'"]$/s,'$1');
+  const formula=[bare,named(plainFormula(said))].find(t=>{try{return t.length<=300&&near(valueOf(t,values),value);}catch{return false;}});list.push({name:own,text:formula??String(value)});
+ }
+ const known=new Set(list.map(v=>v.name));if(!known.size)return [];
+ for(const e of deck.elements){
+  const [type,keys]=VALUED[e.kind]||[],c=type&&e.key===e.ref.toLowerCase()&&items.find(i=>i.c.ref===e.ref&&i.c.type===type)?.c;if(!c)continue;
+  for(const word of [...keys.map(k=>e.pairs.get(k)),...e.plain.slice(2)]){
+   if(word===undefined||!/^[{'"]/.test(word)&&!shown.has(word.toLowerCase()))continue;const formula=named(plainFormula(word));if(![...formula.matchAll(/[A-Za-z_]\w*/g)].some(m=>known.has(m[0])))continue;
+   try{if(near(valueOf(formula,values),c.value)){c.formulas={value:formula};c.value=valueOf(formula,values);break;}}catch{}
+  }
+ }
+ return list;
 }
 /** The analysis that the netlist asks for is the one that the circuit opens with. */
 export function timesOf(commands,deck,note){

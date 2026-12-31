@@ -15,7 +15,7 @@ function annotationLines(c,r){
  const lines=[c.ref,c.type==='ground'?'GND':['npn','pnp'].includes(c.type)?'β = '+format(c.value):['switch','button'].includes(c.type)?c.value?'Cerrado':'Abierto':format(c.value,c.unit)];
  if(['opamp','opampsupply','comparator','inamp'].includes(c.type))lines[1]='A = '+format(c.value);
  if(c.type==='netlabel')lines[1]=c.net||'';
- if(c.part)lines[1]=c.part;
+ if(c.part)lines[1]=c.part;else if(c.formulas?.value!==undefined&&lines[1])lines[1]=(c.formulas.value.length>14?c.formulas.value.slice(0,13)+'…':c.formulas.value)+' = '+lines[1].replace(/^[βA] = /,'');
  if(c.type==='bsource')lines[1]=String(c.expression).slice(0,18);
  if(c.type==='pwl')lines[1]='PWL';
  if(c.type==='rgbstrip')lines[1]=`${c.ledCount??12} LED · ${Number(((c.ledCount??12)/60).toFixed(3))} m`;

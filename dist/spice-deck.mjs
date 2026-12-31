@@ -162,5 +162,5 @@ export function readDeck(text,{whole=[]}={}){
   for(const [node,value,at=scope]of [...scope.block.starts,...inside])try{starts.push({name:prefix+node,key:net(node),volts:number(value,at)});}catch(error){note(`No se pudo leer con qué empieza V(${prefix+node}): ${error.message}`);}
  }
  const top=scopeOf(main,null);open(top,'','',new Map(),0);
- return {title,elements,skipped,notes,commands,starts,library:[...main.subckts.keys()],netText:key=>shown.get(key)??key,inside:key=>within.has(key),number:word=>number(word,top)};
+ return {title,elements,skipped,notes,commands,starts,library:[...main.subckts.keys()],netText:key=>shown.get(key)??key,inside:key=>within.has(key),number:word=>number(word,top),params:[...main.params].map(([name,said])=>({name,said,worth:()=>param(top,name)}))};
 }

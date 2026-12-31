@@ -205,6 +205,16 @@ html:root body .scope-main .instrument-tabs #scope-tab,html:root body .scope-mai
 html:root body .workbench[data-dock=analysis].scope-open .instruments.scope-window:not(.scope-floating){height:max(var(--scope-height),410px)}
 html:root body .workbench .inspector .field input,html:root body .workbench .inspector .field select{height:28px!important;min-height:0;padding-top:0;padding-bottom:0}
 html:root body .inspector .field-equivalent{font-size:10px;margin-top:1px}
+html:root body .variables{margin-top:14px;padding-top:12px;border-top:1px solid var(--ui-border)}
+html:root body .variables h3{margin:0 0 4px;font-size:12px;font-weight:600}
+html:root body .variables>p{font-size:11px;line-height:1.4;margin:0 0 10px}
+html:root body .variables code{font:11px var(--mono);white-space:nowrap}
+html:root body .variable{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr) 26px;gap:2px 6px;margin-bottom:8px}
+html:root body .variable input{min-width:0;height:28px;padding:0 8px;border:1px solid var(--ui-border-strong);border-radius:5px;background:var(--ui-surface);color:var(--ui-ink);font:12px var(--mono)}
+html:root body .variable button{height:28px;padding:0;border:1px solid var(--ui-border);border-radius:5px;background:transparent;color:var(--ui-sub);font-size:15px;line-height:1}
+html:root body .variable button:hover{background:var(--ui-field);color:var(--ui-ink)}
+html:root body .variable-worth{grid-column:1/-1;font-size:11px;color:var(--ui-muted);overflow-wrap:anywhere}
+html:root body .variable-worth:empty{display:none}
 html:root body .model-context{font-size:11px;padding:6px 8px;margin-top:8px}
 html:root body .model-context p{font-size:11px;line-height:1.35;margin:3px 0 5px}
 html:root body .model-example,html:root body .inspector-measure button{height:26px;font-size:11px}

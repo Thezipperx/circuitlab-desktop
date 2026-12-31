@@ -12,7 +12,7 @@ import {strength,lowest,LIMITS} from './emission.mjs';
 import {adviseCircuit} from './part-advice.mjs';
 import {samplingPlan,LONGEST} from './sampling.mjs';
 import {calculateTimed,TimedTrace,actionProblem,changeable,marksOf,movedParts,wholeCapture,MOST_ACTIONS} from './timed-run.mjs';
-import {sweepTargets,stimulusSources,runAnalysis,realTopology} from './analysis.mjs';
+import {TEMPERATURE_TARGET,sweepTargets,stimulusSources,runAnalysis,realTopology} from './analysis.mjs';
 import {validateProject} from './project.mjs';
 import {normalizeSimulation} from './settings.mjs';
 import {parseValue} from './catalog.mjs';
@@ -23,7 +23,7 @@ import {clockOf,compileProgram,imageOf,languageOf,languageOfFile,languages,langu
 import {writeHex} from './avr/hex.mjs';
 import {listing} from './avr/disassembler.mjs';
 import {chipOf} from './avr/chips.mjs';
-import {buildProject,describeParts,addParts,connectPins,disconnectPins,removeParts,movePart,renamePart,setFields,editable,defaults,describeType,searchTypes,netNames,netLabels,longPrograms} from './circuit-builder.mjs';
+import {buildProject,describeParts,addParts,connectPins,disconnectPins,removeParts,movePart,renamePart,setFields,setVariables,editable,defaults,describeType,searchTypes,netNames,netLabels,longPrograms} from './circuit-builder.mjs';
 import {lawInputs} from './parts.mjs';
 import {fidelityLevels,levelOf} from './fidelity.mjs';
 const FIDELITY=['accuracy','heating','typical','cables'];
@@ -32,6 +32,7 @@ import {findSignals,listSignals,valueAt,report,tidy} from './signal-report.mjs';
 import {materialGroups,materialsCSV} from './materials.mjs';
 import {PROTOCOLS,LINES,DECODER,normalizeDecoder,decode,decodedRows,textOfLane} from './protocols.mjs';
 import {findBuses} from './bus-finder.mjs';
+import {VARIABLE_TARGET,solveVariables,variablesOf,usedBy} from './variables.mjs';
 import {choiceSignal,signalValues} from './net-ui.mjs';
 
 export const AUTOMATION_VERSION=3;
@@ -63,8 +64,8 @@ define('app.info',{summary:'Estado: proyecto abierto, cantidad de partes, últim
 define('project.new',{summary:'Empieza un circuito vacío. El que estaba abierto queda en Proyectos.',ui:'Archivo → Nuevo circuito',params:{name:'nombre · opcional'},
  run:({name}={})=>{page().load(validateProject({version:1,id:crypto.randomUUID(),name:String(name||'Circuito sin título').slice(0,100),description:'',components:[],wires:[]}));return {project:current().name};}});
 define('project.build',{summary:'Arma y dibuja un circuito a partir de sus partes y de la red de cada terminal. Ubica las partes y traza los cables solo.',ui:null,gap:'La interfaz arma el circuito a mano, pieza por pieza.',
- params:{name:'nombre',parts:'[{ref, type, value, pins, part?, sheet?, …}]. pins: la red de cada terminal, como lista en orden (["IN","OUT"]) o por nombre ({"B":"X","C":"VCC"}). GND es la tierra; una red que empieza con _ no lleva etiqueta. value acepta 4700 o "4k7". part pone un modelo comercial y sheet reparte en hojas. elements y terminals, como los da project.describe, arman una pieza con sus propios elementos internos, por ejemplo un shunt de cuatro terminales. Los tipos y sus terminales están en library.search',description:'texto · opcional',simulation:'{duration, steps, …} · opcional'},
- run:({name,parts,description,simulation}={})=>{const {project,byName}=buildProject({name,parts,description,simulation});page().load(project);return built(byName);}});
+ params:{name:'nombre',parts:'[{ref, type, value, pins, part?, sheet?, …}]. pins: la red de cada terminal, como lista en orden (["IN","OUT"]) o por nombre ({"B":"X","C":"VCC"}). GND es la tierra; una red que empieza con _ no lleva etiqueta. value acepta 4700 o "4k7". part pone un modelo comercial y sheet reparte en hojas. elements y terminals, como los da project.describe, arman una pieza con sus propios elementos internos, por ejemplo un shunt de cuatro terminales. Los tipos y sus terminales están en library.search',description:'texto · opcional',simulation:'{duration, steps, …} · opcional',variables:'{nombre: valor} · opcional, como en project.variables. En las partes se usan entre llaves: value:"{2*Rload}"'},
+ run:({name,parts,description,simulation,variables}={})=>{const {project,byName}=buildProject({name,parts,description,simulation,variables});page().load(project);return built(byName);}});
 /** What was drawn, and what a person would see in the Problems tab. */
 function built(byName=[]){
  const p=current(),nets=listSignals(p).nets.filter(n=>!n.includes('.')),issues=checkCircuit(p).filter(i=>i.level!=='info').map(i=>i.message);
@@ -76,7 +77,7 @@ define('project.describe',{summary:'El circuito abierto en palabras: cada parte 
   flag(programs,'programs');const p=current(),all=partsOf(p),within=s=>all.filter(c=>c.x>=s.x&&c.x<=s.x+s.w&&c.y>=s.y&&c.y<=s.y+s.h),page=sheet===undefined?null:p.pages[sheetAt(p,sheet)],entire=!list(refs,'refs')&&!page;if(refs)for(const r of refs)byRef(p,r);
   const wanted=refs||page&&within(page).map(c=>c.ref),cables=p.wires.filter(w=>w.cable).length,sheets=entire&&p.pages?.length>1?p.pages.map(s=>({name:s.name,parts:within(s).length})):null,skip=sheets&&all.length>LONG;
   const long=programs||skip?[]:longPrograms(p).filter(b=>!wanted||wanted.includes(b.ref));
-  return {name:p.name,...(p.description&&entire?{description:p.description}:{}),...(cables?{realCables:cables}:{}),...(page?{sheet:page.name}:{}),...(sheets?{sheets}:{}),...(skip?{note:`Son ${all.length} partes: pedí una hoja con sheet, o partes con refs.`}:{parts:describeParts(p,wanted||undefined,{programs}),...(long.length?{note:`No va el programa de ${long.map(b=>`${b.ref} (${b.lines} ${b.lines===1?'línea':'líneas'})`).join(', ')}, por largo: pedilo con programs:true o con firmware.get.`}:{})})};
+  return {name:p.name,...(p.description&&entire?{description:p.description}:{}),...(p.variables?.length&&entire?{variables:Object.fromEntries(p.variables.map(v=>[v.name,v.text]))}:{}),...(cables?{realCables:cables}:{}),...(page?{sheet:page.name}:{}),...(sheets?{sheets}:{}),...(skip?{note:`Son ${all.length} partes: pedí una hoja con sheet, o partes con refs.`}:{parts:describeParts(p,wanted||undefined,{programs}),...(long.length?{note:`No va el programa de ${long.map(b=>`${b.ref} (${b.lines} ${b.lines===1?'línea':'líneas'})`).join(', ')}, por largo: pedilo con programs:true o con firmware.get.`}:{})})};
  }});
 define('project.get',{summary:'Devuelve el circuito abierto en el formato JSON de CircuitLab Studio, con el dibujo. Es largo: para leer el circuito conviene project.describe.',ui:'Exportar → Archivo',run:()=>JSON.parse(JSON.stringify(page().document?.()??current()))});
 define('project.load',{summary:'Abre un circuito en el formato JSON de CircuitLab Studio, por ejemplo uno armado por un programa.',ui:'Archivo → Abrir',params:{project:'{version:1, id, name, components, wires}'},
@@ -107,13 +108,18 @@ define('schematic.parts',{summary:'Partes del esquema con su tipo, su valor y si
   return {total:parts.length,parts:parts.slice(0,whole(limit,'limit',{min:1})).map(c=>({ref:c.ref,type:c.type,value:tidy(c.value),...(c.name?{name:c.name}:{}),...(c.part?{part:c.part}:{}),simulated:c.type!=='kicadpart'}))};
  }});
 define('schematic.properties',{summary:'Propiedades de una parte que se pueden cambiar con schematic.set.',ui:'Panel Propiedades',params:{ref:'referencia'},
- run:({ref}={})=>{const c=byRef(current(),ref);return {ref:c.ref,type:c.type,terminals:terminalNames(c),values:Object.fromEntries(editable(c).filter(k=>c[k]!==undefined||!(lawInputs[c.type]||[]).some(([law])=>law===k)).map(k=>[k,c[k]??defaults(c)[k]??0])),...(c.part?{part:c.part}:{}),...(c.ratings?{ratings:c.ratings}:{})};}});
+ run:({ref}={})=>{const c=byRef(current(),ref);return {ref:c.ref,type:c.type,terminals:terminalNames(c),values:Object.fromEntries(editable(c).filter(k=>c[k]!==undefined||!(lawInputs[c.type]||[]).some(([law])=>law===k)).map(k=>[k,c[k]??defaults(c)[k]??0])),...(c.formulas?{formulas:c.formulas}:{}),...(c.part?{part:c.part}:{}),...(c.ratings?{ratings:c.ratings}:{})};}});
+define('project.variables',{summary:'Variables del proyecto: un nombre para un valor que comparten varias partes. En una parte se usan entre llaves, como value:"{2*Rload}", y se pueden barrer por su nombre. Sin set, las lista. Se puede deshacer.',ui:'Panel Propiedades, sin nada seleccionado',params:{set:'{nombre: valor}: agrega o cambia; el valor es un número o una cuenta con otras, como "2*Rload", y null elimina · opcional'},
+ run:({set}={})=>{
+  if(set!==undefined){const next=setVariables(current(),set);page().replace(next,{});}
+  const p=current(),{values,errors}=solveVariables(p.variables);return {variables:(p.variables||[]).map(v=>({name:v.name,text:v.text,...(errors[v.name]?{error:errors[v.name]}:{value:values[v.name]}),usedBy:usedBy(p,v.name).map(c=>c.ref)}))};
+ }});
 /** What a command changes in its place is tried on a copy first: it never leaves a circuit that could not be saved. */
 function edit(change){const trial=structuredClone(current());change(trial);validateProject(trial);page().edit(()=>change(current()));}
 define('schematic.set',{summary:'Cambia valores de una parte, su pieza comercial (part) o sus límites (ratings). Con parts, los de varias a la vez. Se puede deshacer.',ui:'Panel Propiedades',params:{ref:'referencia',values:'{propiedad: valor}, por ejemplo {"value":"4k7"} o {"part":"2N3904"}',parts:'{referencia: {propiedad: valor}, …} · en lugar de ref y values'},
  run:({ref,values,parts}={})=>{
   const project=current(),wanted=parts??{[ref]:values};if(!wanted||typeof wanted!=='object'||!Object.keys(wanted).length)fail('Hace falta ref y values, o parts.');
-  const next=new Map();for(const [r,v]of Object.entries(wanted)){const c=byRef(project,r);if(!v||typeof v!=='object'||!Object.keys(v).length)fail('values debe traer al menos una propiedad.');try{next.set(c.id,setFields(c,v));}catch(error){fail(`${r} ${error.message}`);}}
+  const next=new Map();for(const [r,v]of Object.entries(wanted)){const c=byRef(project,r);if(!v||typeof v!=='object'||!Object.keys(v).length)fail('values debe traer al menos una propiedad.');try{next.set(c.id,setFields(c,v,variablesOf(project)));}catch(error){fail(`${r} ${error.message}`);}}
   edit(p=>{for(const [id,c]of next){const target=p.components.find(o=>o.id===id);for(const key of Object.keys(target))if(!(key in c))delete target[key];Object.assign(target,c);}});
   const said=(r,v)=>Object.fromEntries(Object.keys(v).map(k=>[k,k==='firmware'?'cargado':k==='language'?languageOf(next.get(byRef(current(),r).id)):next.get(byRef(current(),r).id)[k]]));
   return parts?{changed:Object.fromEntries(Object.entries(parts).map(([r,v])=>[r,said(r,v)]))}:{ref,values:said(ref,values)};
@@ -153,7 +159,7 @@ define('schematic.cable',{summary:'Convierte cables del dibujo en cables reales 
  }});
 define('schematic.check',{summary:'Revisa el circuito: terminales sueltos, falta de GND y partes sin modelo.',ui:'Pestaña Problemas',run:()=>checkCircuit(current())});
 define('schematic.signals',{summary:'Señales que se pueden medir, fuentes que sirven de estímulo y parámetros que se pueden barrer.',ui:'Análisis → Señales',
- run:()=>{const p=current(),refOf=id=>p.components.find(c=>c.id===id)?.ref,{nets,parts}=listSignals(p);return {signals:nets.map(n=>`V(${n})`),parts,note:'De cada parte: V(R1), I(R1) y P(R1). De cualquier terminal: V(U1.OUT). Entre dos puntos: V(A,B).',sources:stimulusSources(p).map(c=>c.ref),targets:sweepTargets(p).map(t=>refOf(t.component)?`${refOf(t.component)}.${t.property}`:'temperatura')};}});
+ run:()=>{const p=current(),refOf=id=>p.components.find(c=>c.id===id)?.ref,{nets,parts}=listSignals(p);return {signals:nets.map(n=>`V(${n})`),parts,note:'De cada parte: V(R1), I(R1) y P(R1). De cualquier terminal: V(U1.OUT). Entre dos puntos: V(A,B).',sources:stimulusSources(p).map(c=>c.ref),targets:sweepTargets(p).map(t=>refOf(t.component)?`${refOf(t.component)}.${t.property}`:t.component===VARIABLE_TARGET?t.property:'temperatura')};}});
 define('schematic.materials',{summary:'Lista de materiales: piezas iguales juntas, con su valor y sus referencias.',ui:'Lista de materiales',params:{format:'lista | csv · por defecto lista'},
  run:({format='lista'}={})=>format==='csv'?{text:materialsCSV(current())}:{materials:materialGroups(current()).map(({name,value,refs})=>({name,value,refs,quantity:refs.length}))}});
 define('schematic.spice',{summary:'Devuelve el circuito como netlist SPICE.',ui:'Exportar → Netlist SPICE',run:()=>{const missing=leftOut(current());return {text:netlist(current()),...(missing.length?{notExported:missing}:{})};}});
@@ -313,7 +319,7 @@ define('simulation.parts',{summary:'Recomienda piezas reales: simula el circuito
   return {circuit:a.blocks.map(b=>b.text),missing:a.tips.map(t=>t.text),parts:a.items.filter(i=>!refs||i.refs.some(r=>refs.includes(r))).map(i=>({refs:i.refs,does:i.role,measured:Object.fromEntries(i.seen),needs:i.needs.map(n=>n.text),options:i.parts.map(o=>o.part?{part:o.part,data:o.text}:{idea:o.text}),notes:i.notes,...(i.verdict?{current:i.verdict}:{})}))};
  }});
 define('simulation.analyze',{summary:'Corre un análisis y lo muestra en su pestaña: punto de operación, AC, barrido DC, ruido, Fourier, sensibilidad, barrido de parámetro, Monte Carlo o Thévenin.',ui:'Análisis (Ctrl+Shift+A)',
- params:{type:'op | ac | dc | noise | fourier | sensitivity | parameter | montecarlo | thevenin',source:'referencia de la fuente de estímulo (ac, noise)',start:'inicio',stop:'fin',points:'puntos · por defecto 60',signals:'señales a medir, V(OUT), V(R1) o I(R1)',target:'parámetro a barrer, como R1.value (dc, parameter)',second:'otro parámetro, para una familia de curvas: {target, start, stop, points} · opcional (dc)',values:'lista de valores (parameter)',analysis:'análisis interno {type, …} (parameter, montecarlo)',fundamental:'Hz (fourier)',runs:'corridas (montecarlo)',positive:'red (thevenin)',negative:'red · opcional (thevenin)',exclude:'referencia de la carga a quitar · opcional (thevenin)'},
+ params:{type:'op | ac | dc | noise | fourier | sensitivity | parameter | montecarlo | thevenin',source:'referencia de la fuente de estímulo (ac, noise)',start:'inicio',stop:'fin',points:'puntos · por defecto 60',signals:'señales a medir, V(OUT), V(R1) o I(R1)',target:'parámetro a barrer, como R1.value, o el nombre de una variable del proyecto (dc, parameter)',second:'otro parámetro, para una familia de curvas: {target, start, stop, points} · opcional (dc)',values:'lista de valores (parameter)',analysis:'análisis interno {type, …} (parameter, montecarlo)',fundamental:'Hz (fourier)',runs:'corridas (montecarlo)',positive:'red (thevenin)',negative:'red · opcional (thevenin)',exclude:'referencia de la carga a quitar · opcional (thevenin)'},
  run:async(args={})=>{const p=current(),wanted=request(p,args);return shorten(compact(page().analyze?await page().analyze(wanted):runAnalysis(p,wanted)),wanted.points??args.points??60);}});
 /** The curves of an analysis without what repeats or nobody reads: the axis that they share, once, and no more points
  * than those asked for. What the missing ones would show stays in the limits of each curve. */
@@ -333,7 +339,7 @@ function request(p,args,inner=false){
  if(['ac','noise','dc'].includes(args.type)&&!inner)out.points??=60;
  if(source!==undefined)out.source=byRef(p,source).id;
  else if(['ac','noise'].includes(args.type)||args.measure==='ac')out.source=(stimulusSources(p).find(c=>['ac','funcgen'].includes(c.type))||stimulusSources(p)[0]||fail('El circuito no tiene una fuente que sirva de estímulo.')).id;
- const swept=target=>{const m=/^([^.]+)\.(\w+)$/.exec(target),found=sweepTargets(p).find(t=>m?p.components.find(c=>c.id===t.component)?.ref===m[1]&&t.property===m[2]:target==='temperatura'&&!p.components.some(c=>c.id===t.component));return found?{component:found.component,property:found.property}:fail(`No se puede barrer ${target}. Usá schematic.signals para ver la lista.`);};
+ const swept=target=>{const m=/^([^.]+)\.(\w+)$/.exec(target),found=sweepTargets(p).find(t=>m?p.components.find(c=>c.id===t.component)?.ref===m[1]&&t.property===m[2]:t.component===VARIABLE_TARGET?t.property===target:target==='temperatura'&&t.component===TEMPERATURE_TARGET);return found?{component:found.component,property:found.property}:fail(`No se puede barrer ${target}. Usá schematic.signals para ver la lista.`);};
  if(target!==undefined)out.target=swept(target);
  if(out.second){const {target:other,start,stop,points}=out.second;out.second={...swept(other??fail('Falta second.target.')),start:num(start,'second.start'),stop:num(stop,'second.stop'),points:points===undefined?5:whole(points,'second.points',{min:2,max:50})};}
  if(analysis!==undefined)out.analysis=request(p,analysis,true);if(inner)return out;

@@ -4,6 +4,8 @@
 // draw all of them and the result can cross the worker boundary unchanged:
 //   {type, x:{label,unit,scale}, panels:[{label,unit,traces:[{name,x,y}]}], metrics, warnings}
 
+import {VARIABLE_TARGET,applyVariables,variablesOf} from './variables.mjs';
+import {validateProperty} from './project.mjs';
 import {simulate,topology} from './engine.mjs';
 import {withCables} from './cables.mjs';
 import {withFidelity} from './fidelity.mjs';
@@ -27,7 +29,7 @@ const notSweepable=new Set(['ground','probe','netlabel','note','wattmeter','bsou
 
 // Numeric properties of the circuit that a sweep can drive.
 export function sweepTargets(project){
- const targets=[{component:TEMPERATURE_TARGET,property:'temperature',label:'Temperatura del circuito',value:27,unit:'°C'}];
+ const values=variablesOf(project),targets=[{component:TEMPERATURE_TARGET,property:'temperature',label:'Temperatura del circuito',value:27,unit:'°C'},...(project.variables||[]).filter(v=>Object.hasOwn(values,v.name)).map(v=>({component:VARIABLE_TARGET,property:v.name,label:'Variable '+v.name,value:values[v.name],unit:''}))];
  for(const c of project.components){
   if(notSweepable.has(c.type))continue;
   for(const [property,label] of Object.entries(sweepProperties))if(Number.isFinite(c[property])&&!(property==='value'&&byType[c.type]?.model==='symbol'))targets.push({component:c.id,property,label:c.ref+' · '+label,value:c[property],unit:property==='value'?String(c.unit||'').split(' ')[0]:property==='frequency'?'Hz':''});
@@ -73,6 +75,7 @@ export function availableOutputs(project,simulation={}){
 export const TEMPERATURE_TARGET='__temperature';
 function withValue(project,component,property,value){
  if(component===TEMPERATURE_TARGET)return {...project,sweepTemperature:value};
+ if(component===VARIABLE_TARGET){const {project:next,problems}=applyVariables(project,{overrides:{[property]:value},check:(c,key,v)=>validateProperty(c,key,v)});if(problems.length)throw Error(`Con ${property} = ${value}, ${problems[0]}`);return next;}
  return {...project,components:project.components.map(c=>c.id===component?{...c,[property]:value}:c)};
 }
 export function sweepValues(start,stop,points,scale='linear'){

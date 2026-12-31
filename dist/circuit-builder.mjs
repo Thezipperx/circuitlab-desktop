@@ -8,6 +8,7 @@ import {ratingDefaults} from './ratings.mjs';
 import {modelDefinitions,percentOf} from './model-definitions.mjs';
 import {partsFor,findPart,valueChanged,realInputs,lawInputs} from './parts.mjs';
 import {realParts,realPart} from './part-data.mjs';
+import {formulaIn,formulaShown,formulaValue,putFormula,withVariables,variablesOf,variableName} from './variables.mjs';
 import {useAdvice} from './part-advice.mjs';
 import {ownElements,validateElements} from './array-devices.mjs';
 import {boxArt} from './art.mjs';
@@ -72,19 +73,31 @@ export function partType(text){
 export const commercial=type=>[...new Set([...partsFor(type).map(p=>p.part),...(realParts[type]||[]).map(p=>p.part)])];
 const fits=(type,part)=>!!findPart(type,part)||(realParts[type]||[]).some(p=>p.part===realPart(part)?.part);
 const number=(key,value,sample,percent=null)=>typeof value==='string'&&typeof sample==='number'?Number(parseValue(value,{percent}).toPrecision(15)):typeof value==='boolean'?Number(value):value;
-/** Sets values of a component, its commercial model, its limits or its program; it is checked before it changes. */
-export function setFields(c,fields){
+/** The variables of a project as they are asked for, {Rload:"100"}: those that say null go away. */
+export function setVariables(project,wanted){
+ if(!wanted||typeof wanted!=='object'||Array.isArray(wanted))throw Error('Las variables van como {nombre: valor}, por ejemplo {"Rload":"100"}.');
+ const list=(project.variables||[]).map(v=>({...v}));
+ for(const [name,raw]of Object.entries(wanted)){
+  const at=list.findIndex(v=>v.name===name);if(raw===null){if(at<0)throw Error(`No hay una variable ${name}.`);list.splice(at,1);continue;}
+  if(typeof raw!=='string'&&!Number.isFinite(raw)||String(raw).trim()===''||String(raw).length>300)throw Error(`${name}: el valor es un número o una cuenta con otras variables, como "2*Rload".`);
+  const text=String(raw).trim();if(at<0){variableName(name,list.map(v=>v.name));list.push({name,text});}else list[at].text=text;
+ }
+ if(list.length>100)throw Error('Un proyecto admite hasta 100 variables.');return withVariables(project,list,{check:(c,key,v)=>validateProperty(c,key,v)});
+}
+/** Sets values of a component, its commercial model, its limits or its program; it is checked before it changes. A value may be
+ * a formula with the variables of the project, as "{2*Rload}". */
+export function setFields(c,fields,variables={}){
  const next={...c},{part,ratings,firmware,language,serialInput,libraries,...values}=fields;
  if(part!==undefined){
   if(part===null||part===''){delete next.part;}
-  else{if(!fits(c.type,part))throw Error(`no hay un ${part} de tipo ${c.type}.${commercial(c.type).length?' Hay: '+commercial(c.type).join(', ')+'.':' Ese tipo no tiene modelos comerciales.'}`);Object.assign(next,useAdvice(next,{part}));}
+  else{if(!fits(c.type,part))throw Error(`no hay un ${part} de tipo ${c.type}.${commercial(c.type).length?' Hay: '+commercial(c.type).join(', ')+'.':' Ese tipo no tiene modelos comerciales.'}`);Object.assign(next,useAdvice(next,{part}));for(const key of Object.keys(next.formulas||{}))if(next[key]!==c[key])putFormula(next,key,null);}
  }
  if(!byType[c.type])throw Error('no se puede cambiar.');
  const allowed=editable(next),sample=defaults(c);
  const checks=[];for(const [key,raw]of Object.entries(values).sort(([a],[b])=>(b==='value')-(a==='value'))){
   if(!allowed.includes(key))throw Error(`no tiene la propiedad ${key}. Tiene: ${[...allowed,...(commercial(c.type).length?['part']:[]),...(boardSpecs[c.type]?['firmware','language']:[]),'ratings'].join(', ')}.`);
-  let value;try{value=number(key,raw,sample[key]??next[key]??(TEXTS.has(key)?undefined:0),percentOf(next.type,key));}catch(error){throw Error(`${key}: ${error.message}`);}
-  const changed=key==='value'&&value!==next.value;next[key]=value;if(changed)valueChanged(next);checks.push(key);
+  let value;const formula=typeof raw==='string'&&!['contents','text'].includes(key)?formulaIn(key,raw):null;if(formula!==null)try{value=formulaValue(key,formula,variables);}catch(error){throw Error(`${key}: ${error.message}`);}else try{value=number(key,raw,sample[key]??next[key]??(TEXTS.has(key)?undefined:0),percentOf(next.type,key));}catch(error){throw Error(`${key}: ${error.message}`);}
+  const changed=key==='value'&&value!==next.value;next[key]=value;if(changed)valueChanged(next);putFormula(next,key,formula);checks.push(key);
  }
  // Some values have to agree with others: they are looked at when all of them are in their place, in whatever order they came.
  for(const key of checks)try{validateProperty(next,key,next[key]);}catch(error){throw Error(`${key}: ${error.message}`);}
@@ -112,11 +125,11 @@ function setElements(c,elements,terminals){
  return {...c,elements:elements.map(e=>e.slice()),padList:names.slice(),art:boxArt(names)};
 }
 /** A part as it is asked for, {ref, type, value, pins, …}, with the net of each terminal. */
-export function makePart(spec,existing=[]){
+export function makePart(spec,existing=[],variables={}){
  if(!spec||typeof spec!=='object')throw Error('cada parte es un objeto {ref, type, value, pins}.');
  const {ref,type,pins:asked=spec.nets,nets:_nets,at,x=at?.[0],y=at?.[1],rotation,mirror,sheet,marked,elements,terminals,...fields}=spec,c=makeComponent(partType(type),0,0,existing);
  if(ref!==undefined){validateProperty(c,'ref',ref);if(existing.some(o=>o.ref===ref))throw Error('esa referencia ya está en uso.');c.ref=ref;}
- const set=setFields(c,fields),made=elements===undefined&&terminals===undefined?set:setElements(set,elements,terminals),names=terminalNames(made),nets=names.map(()=>'');
+ const set=setFields(c,fields,variables),made=elements===undefined&&terminals===undefined?set:setElements(set,elements,terminals),names=terminalNames(made),nets=names.map(()=>'');
  if(marked!==undefined)made.part=String(marked).slice(0,40);
  if(mirror!==undefined&&typeof mirror!=='boolean')throw Error('mirror debe ser true o false.');
  if(asked!==undefined&&(asked===null||typeof asked!=='object'))throw Error('pins debe ser una lista de redes, como ["IN","GND"], o un objeto {terminal: red}.');
@@ -129,9 +142,9 @@ export function makePart(spec,existing=[]){
  return {c:made,nets,fixed:place,turned:rotation!==undefined,sheet:sheet===undefined?'':String(sheet)};
 }
 /** Several parts at once: every mistake is told together, so that they are mended in one go. */
-function makeParts(list,existing){
+function makeParts(list,existing,variables){
  if(!Array.isArray(list)||!list.length)throw Error('parts debe ser una lista de partes {ref, type, value, pins}.');if(list.length>600)throw Error('Se pueden pedir hasta 600 partes por vez.');
- const items=[],taken=[...existing],wrong=[];list.forEach((spec,i)=>{try{const item=makePart(spec,taken);taken.push(item.c);items.push(item);}catch(error){const own=spec?.ref&&error.message.startsWith(spec.ref+' (')?spec.ref.length+1:0;wrong.push(`${spec?.ref||'parte '+(i+1)}: ${error.message.slice(own)}`);}});
+ const items=[],taken=[...existing],wrong=[];list.forEach((spec,i)=>{try{const item=makePart(spec,taken,variables);taken.push(item.c);items.push(item);}catch(error){const own=spec?.ref&&error.message.startsWith(spec.ref+' (')?spec.ref.length+1:0;wrong.push(`${spec?.ref||'parte '+(i+1)}: ${error.message.slice(own)}`);}});
  if(wrong.length)throw Error((wrong.length>1?wrong.length+' partes con problemas. ':'')+wrong.slice(0,12).join(' | ')+(wrong.length>12?` | y ${wrong.length-12} más.`:''));return items;
 }
 
@@ -149,8 +162,8 @@ function mixed(items,project){
  return node.has('GND')&&(node.get('GND')!==-1||top.reference?.automatic)?'GND queda sin su símbolo':null;
 }
 /** Draws a circuit from its parts. The parts may be shared out among several sheets. */
-export function buildProject({name=title,description='',parts,simulation}={}){
- const items=makeParts(parts,[]),sheets=[...new Set(items.map(i=>i.sheet))],components=[],wires=[],pages=[],byName=[];
+export function buildProject({name=title,description='',parts,simulation,variables}={}){
+ const {variables:own=[]}=variables===undefined?{}:setVariables({components:[]},variables),items=makeParts(parts,[],variablesOf({variables:own})),sheets=[...new Set(items.map(i=>i.sheet))],components=[],wires=[],pages=[],byName=[];
  const places=new Map();for(const item of items)for(const net of item.nets)if(net){if(!places.has(net))places.set(net,new Set());places.get(net).add(item.sheet);}
  let x=0,y=0,tall=0;
  sheets.forEach((sheet,index)=>{
@@ -164,7 +177,7 @@ export function buildProject({name=title,description='',parts,simulation}={}){
   for(const c of own)if(drawing.has(c.type)&&c.type!=='note'){let n=1;while(components.some(o=>o.ref===byType[c.type].prefix+n))n++;c.ref=byType[c.type].prefix+n;components.push(c);}else components.push(c);
   wires.push(...lines);
  });
- const project=validateProject({version:1,id:newId(),name:String(name).slice(0,100),description:String(description),components:tidyOrder(components),wires:wired(wires),...(simulation?{simulation}:{}),...(pages.length?{pages}:{})});
+ const project=validateProject({version:1,id:newId(),name:String(name).slice(0,100),description:String(description),components:tidyOrder(components),wires:wired(wires),...(simulation?{simulation}:{}),...(pages.length?{pages}:{}),...(own.length?{variables:own}:{})});
  const wrong=items.some(i=>i.c.type!=='note')&&mixed(items,project);if(wrong)throw Error(`No se pudo dibujar el circuito sin mezclar redes: ${wrong}. ${items.some(i=>i.fixed)?'Separá las partes, o no fijes su lugar.':'Probá con menos partes por hoja.'}`);
  return {project,byName:[...new Set(byName)]};
 }
@@ -183,10 +196,10 @@ export function describeParts(project,refs,{programs=false}={}){
  const ground=top.reference?.automatic?null:-1,named=new Set(project.components.filter(c=>c.type==='netlabel').map(c=>top.cp[c.id][0]));
  return project.components.filter(c=>!drawing.has(c.type)&&(!refs||refs.includes(c.ref))).map(c=>{
   const own=terminalNames(c),nets=top.cp[c.id].map(n=>n!==ground&&alone.get(n)<2&&!named.has(n)?'':names.get(n)),sample=startOf(c),out={ref:c.ref,type:c.type};
-  if(byType[c.type]?.model!=='symbol'&&(sample.value||c.value)){const short=Number(c.value.toPrecision(12));out.value=Math.abs(short-c.value)<=4e-16*Math.abs(c.value)?short:c.value;}// What is written on a part that is not of the library, as the values of a drawing from KiCad, is only a mark.
+  if(byType[c.type]?.model!=='symbol'&&(sample.value||c.value)){const short=Number(c.value.toPrecision(12));out.value=Math.abs(short-c.value)<=4e-16*Math.abs(c.value)?short:c.value;if(c.formulas?.value)out.value=formulaShown('value',c.formulas.value);}// What is written on a part that is not of the library, as the values of a drawing from KiCad, is only a mark.
   if(c.part)out[c.type==='kicadpart'||fits(c.type,c.part)?'part':'marked']=c.part;
   if(c.type!=='kicadpart'){
-   for(const key of new Set([...editable(sample),...editable(c)]))if(key!=='value'){const now=c[key]??defaults(c)[key];if(now!==undefined&&now!==(sample[key]??defaults(c)[key]))out[key]=now;}
+   for(const key of new Set([...editable(sample),...editable(c)]))if(key!=='value'){const now=c[key]??defaults(c)[key];if(now!==undefined&&now!==(sample[key]??defaults(c)[key])||c.formulas?.[key])out[key]=c.formulas?.[key]?formulaShown(key,c.formulas[key]):now;}
    const usual={...ratingDefaults(c.type),...sample.ratings},own=Object.entries({...ratingDefaults(c.type),...c.ratings}).filter(([k,v])=>k in usual&&v!==usual[k]);if(own.length)out.ratings=Object.fromEntries(own);
   }
   if(c.elements&&ownElements.has(c.type)){out.elements=c.elements.map(e=>e.slice());if(c.padList?.length)out.terminals=c.padList.slice();}
@@ -241,7 +254,7 @@ export function addParts(before,specs){
  // On an empty sheet there is nothing to go next to: it is drawn as a new circuit.
  if(!before.components.some(c=>c.type!=='note')){const {project}=buildProject({name:before.name,description:before.description,parts:specs}),refs=project.components.filter(c=>!drawing.has(c.type)||c.type==='note').map(c=>c.ref);return {project:validateProject({...before,...project,id:before.id,components:[...before.components,...project.components]}),refs};}
  const wanted=Array.isArray(specs)?[...new Set(specs.map(s=>s?.sheet===undefined?'':String(s.sheet)))]:[''];if(wanted.some(Boolean))return addOnSheets(before,specs,wanted);
- const project=copy(before),names=netNames(project,topology(project)),news=makeParts(specs,project.components),top=topology(project),known=new Set(names.values());
+ const project=copy(before),names=netNames(project,topology(project)),news=makeParts(specs,project.components,variablesOf(project)),top=topology(project),known=new Set(names.values());
  for(const item of news)item.nets=item.nets.map(net=>net?resolveNet(project,names,net):'');
  const ends=news.flatMap(item=>item.nets.flatMap((net,index)=>net?[{c:item.c,index,net}]:[])),links=new Map();for(const e of ends){if(!links.has(e.net))links.set(e.net,[]);links.get(e.net).push(e);}
  const next=join(project,{news,links}),checked=next&&validateProject(next);
@@ -256,7 +269,7 @@ function addOnSheets(before,specs,wanted){
  const pages=before.pages||[];if(!pages.length)throw Error('El circuito tiene una sola hoja: sacá sheet, o armalo en varias con project.build.');
  const pageOf=name=>pages.find((p,i)=>p.name===name||String(i+1)===name)||(()=>{throw Error(`No existe la hoja ${name}. Hay: ${pages.map(p=>p.name).join(', ')}.`);})();wanted.filter(Boolean).forEach(pageOf);
  // All of them have their reference before any is drawn: the next free one is that of the whole circuit.
- const made=makeParts(specs,before.components),refs=made.map(i=>i.c.ref);let project=before;
+ const made=makeParts(specs,before.components,variablesOf(before)),refs=made.map(i=>i.c.ref);let project=before;
  for(const name of wanted){
   const own=specs.map((s,i)=>({...s,ref:refs[i]})).filter(s=>(s.sheet===undefined?'':String(s.sheet))===name).map(({sheet,...s})=>s);if(!name){project=addParts(project,own).project;continue;}
   const page=pageOf(name),on=p=>p.x>=page.x&&p.x<=page.x+page.w&&p.y>=page.y&&p.y<=page.y+page.h,top=topology(project),names=netNames(project,top),labelled=new Set(netLabels(project,top).values()),here={...project,components:project.components.filter(on),wires:project.wires.filter(w=>on(w.points[0]))},mine=new Set(here.components.flatMap(c=>top.cp[c.id]));

@@ -61,6 +61,7 @@ export const spiceNodes=project=>{const whole=calculated(project),top=topology(w
 export function netlist(drawn){
  const settings=normalizeSimulation(drawn.simulation),celsius=settings.temperature,project=calculated(drawn,settings),top=topology(project),{ids,names,order:sorted}=identifiers(project.components),{node,names:nodes}=nodeNames(project,top),sim=settings,time=sim.duration;
  const lines=['* '+project.name.replace(/[\r\n]/g,' '),'* CircuitLab Studio'],models=new Names(),written=new Map(),missing=[],has=types=>project.components.some(c=>types.includes(c.type));
+ for(const v of project.variables||[])lines.push(`* ${v.name} = ${v.text}`.replace(/\s+/g,' '));
  if(settings.semiconductors==='ideal'&&has(CURVED))lines.push('* El simulador los calcula como ideales, y acá los semiconductores van con sus curvas');
  if(settings.heating&&has(CURVED))lines.push(`* Lo que se calientan los semiconductores no se exporta: van todos a ${celsius} °C`);
  if(celsius!==27&&has(['nmos','pmos']))lines.push(`* El umbral y la transconductancia de cada MOSFET son los de ${celsius} °C, y TEMP=27 evita que se corrijan otra vez`);
