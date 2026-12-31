@@ -1,6 +1,6 @@
 > CircuitLab Studio 0.38.0, Windows x64, Node 24.19, ngspice 47 y KiCad
 > node --test tests/*.test.mjs. Total: 1686 pruebas, 1683 pasan, 0 fallan, 3 omitidas (de permisos y procesos de Linux).
-> En Linux x64 (Ubuntu 24.04), Node 24.24 y ngspice 42: 1685 pruebas, 1664 pasan, 0 fallan, 21 omitidas (20 de KiCad, que se corrieron en Windows); es de antes de cambiar los títulos de la ayuda, que solo se corrió en Windows.
+> En Linux x64 (Ubuntu 24.04), Node 24.22 y ngspice 42, en GitHub: 1686 pruebas, 1665 pasan, 0 fallan, 21 omitidas (20 de KiCad, que se corrieron en Windows).
 > node qa/azar/eficiencia-ejemplos.mjs: 392 circuitos, 0 fallas; el más lento, 65 s, y el de más memoria, 282 MB.
 > node qa/automation/asistente.mjs, con el programa empaquetado: sin fallas en Windows y en Linux.
 > node qa/interfaz/primera-guia.mjs: la primera guía, hecha con el mouse y el teclado, en castellano a 1440×900 y en inglés a 1040×680. qa/idioma/ventana.mjs: las cinco guías y los 22 temas, con el programa empaquetado.
