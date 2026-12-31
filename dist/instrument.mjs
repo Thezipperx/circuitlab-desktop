@@ -4,6 +4,7 @@ import {format,parseValue,byType} from './catalog.mjs';
 import {scopeTraces,scopeChannels,channelNames,traceRanges,selectedTrace,digitalTrace} from './scope.mjs';
 import {channelRange,niceDivision,DIVISIONS} from './sampling.mjs';
 import {decode,frameTexts,normalizeDecoder} from './protocols.mjs';
+import {followed} from './trail.mjs';
 import {cursorReadings,interpolate,statistics,spectrum,pulseMetrics,harmonicDistortion} from './measurements.mjs';
 const $=id=>document.getElementById(id), clamp=v=>Math.max(0,Math.min(1,v)),tidy=(v,span)=>Math.abs(v)<span*1e-9?0:v;
 const text=(x,y,s,color='#c0c3ca',anchor='start',size=10)=>`<text x="${x}" y="${y}" fill="${color}" font-size="${size}" text-anchor="${anchor}">${s}</text>`;
@@ -206,10 +207,13 @@ export class InstrumentView {
   * stretch that is being looked at, which has them all, is the one that is read. */
  decoded(){
   const {project,result,record}=this.context||{},settings=normalizeDecoder(project?.simulation?.decoder);if(!settings||!result||result.mode==='dc'||this.context.blank)return null;
-  const partial=!!(result.protocol?.captureLimited||result.whole&&result.unedged),series=partial&&this.view?this.series:(record||result).series,key=JSON.stringify(settings)+this.signalsKey(),kept=this.read?.series===series&&this.read.key===key?this.read:null;if(kept)return kept.data;
+  // The lines of a bus are followed apart, whole. Live, or with others chosen later, there is what the capture has.
+  const used=Object.values(settings.lines),ids=scopeChannels($).filter(c=>used.includes(c.name)),all=!record||record===result?followed(result,ids.map(c=>c.id)):null;
+  const partial=!all&&!!(result.protocol?.captureLimited||result.crowded||result.whole&&result.unedged),series=partial&&this.view?this.series:(record||result).series,key=JSON.stringify(settings)+this.signalsKey(),kept=this.read?.series===series&&this.read.key===key?this.read:null;if(kept)return kept.data;
+  if(all){const data=decode(settings,all.times,Object.fromEntries(ids.map((c,k)=>[c.name,all.values[k]])));data.format=settings.format;this.read={series,key,data};return data;}
   const rows=series.filter(s=>!s.synthetic),{traces}=series.length?scopeTraces(series,scopeChannels($),'none',{project,result}):{traces:[]},real=series.flatMap((s,i)=>s.synthetic?[]:[i]);
   const data=decode(settings,rows.map(s=>s.time),Object.fromEntries(traces.filter(t=>t.available!==false).map(t=>[t.name,real.map(i=>t.values[i])])));
-  if(partial)data.notes.push(this.view?'La captura no guardó todos los pulsos: se lee solo el tramo que estás viendo.':'La captura no guardó todos los pulsos y puede faltar algo: acercate, o acortá la duración.');
+  if(partial)data.notes.push(this.view?'La captura no guardó todos los pulsos: se lee solo el tramo que estás viendo.':'La captura no guardó todos los pulsos y puede faltar algo: volvé a simular, y se guardan enteras las líneas que se leen.');
   data.format=settings.format;this.read={series,key,data};return data;
  }
  /** The bytes over the waves, one lane for each line. A byte that is too narrow for its value is only a mark. */

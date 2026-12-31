@@ -666,7 +666,8 @@ const powerPlan=(project,request)=>efficiencyPlan(project,{...request,put:(p,t,v
 const plans={efficiency:powerPlan,dc:dcPlan,parameter:parameterPlan,montecarlo:monteCarloPlan,sensitivity:sensitivityPlan};
 /** The analysis in pieces, or nothing when it is a single calculation. */
 export const planAnalysis=(project,request)=>Object.hasOwn(plans,request.type)?plans[request.type](project,request):null;
-export function runAnalysis(project,request){
+/** `onProgress` hears how far it is, in seconds of the circuit: only an efficiency, which follows it for long, says it. */
+export function runAnalysis(project,request,{onProgress=null}={}){
  switch(request.type){
   case 'noise':return noiseAnalysis(project,request);
   case 'fourier':return fourierAnalysis(project,request);
@@ -677,7 +678,7 @@ export function runAnalysis(project,request){
   case 'montecarlo':return monteCarlo(project,request);
   case 'thevenin':return thevenin(project,request);
   case 'op':return operatingPoint(project,request);
-  case 'efficiency':return inOrder(powerPlan(project,request));
+  case 'efficiency':return inOrder(powerPlan(project,{...request,onProgress}));
   default:throw Error('Análisis desconocido');
  }
 }

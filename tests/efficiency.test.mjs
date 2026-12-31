@@ -1,12 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {buildProject} from '../dist/circuit-builder.mjs';
 import {runAnalysis,planAnalysis,sweepTargets} from '../dist/analysis.mjs';
 import {loadExample} from '../dist/examples.mjs';
-import {balance,rolesOf,withLoads,rowsOf,cycleOf,percent} from '../dist/efficiency.mjs';
+import {measurePower,balance,rolesOf,withLoads,rowsOf,cycleOf,percent} from '../dist/efficiency.mjs';
+import {validateProject} from '../dist/project.mjs';
+import {AnalysisPool} from '../dist/parallel.mjs';
 import {withBlocks} from '../dist/blocks.mjs';
 import {makeBlock} from '../dist/block-edits.mjs';
-const near=(a,b,e)=>assert.ok(Math.abs(a-b)<=e*Math.abs(b),`${a} ≠ ${b}`),physical={semiconductors:'physical',integration:'gear2',initialConditions:'zero'},of=(r,ref)=>r.parts.find(p=>p.ref===ref),ask=(p,simulation={},more={})=>runAnalysis(p,{type:'efficiency',simulation,...more});
+const near=(a,b,e)=>assert.ok(Math.abs(a-b)<=e*Math.abs(b),`${a} ≠ ${b}`),physical={semiconductors:'physical',integration:'gear2',initialConditions:'zero'},of=(r,ref)=>r.parts.find(p=>p.ref===ref),// With time to spare: how fast the computer is does not change what comes out.
+ ask=(p,simulation={},more={})=>runAnalysis(p,{type:'efficiency',patience:600,simulation,...more});
 const boost=[{ref:'V1',type:'dc',value:12,pins:['IN','GND']},{ref:'L1',type:'inductor',value:'100u',windingResistance:.05,pins:['IN','SW']},{ref:'M1',type:'nmos',part:'IRF540N',pins:{D:'SW',G:'G',S:'GND'}},{ref:'VG',type:'pulse',value:10,frequency:100000,duty:.5,pins:['P','GND']},{ref:'RG',type:'resistor',value:10,pins:['P','G']},{ref:'D1',type:'schottky',pins:{A:'SW',K:'OUT'}},{ref:'C1',type:'capacitor',value:'47u',esr:.05,pins:['OUT','GND']},{ref:'R1',type:'resistor',value:48,pins:['OUT','GND']}];
 
 test('un elevador con MOSFET pierde en cada parte lo mismo que en ngspice',()=>{
@@ -45,4 +49,34 @@ test('un circuito sin fuentes, o que no se estabiliza, lo dice',()=>{
  const p=buildProject({parts:[{ref:'R1',type:'resistor',value:100,pins:['A','GND']}]}).project;assert.match(ask(p).warnings.join(),/Ninguna fuente/);
  const slow=buildProject({parts:[{ref:'V1',type:'ac',value:5,offset:5,frequency:1000,pins:['A','GND']},{ref:'R1',type:'resistor',value:'100k',pins:['A','B']},{ref:'C1',type:'capacitor',value:'1000u',pins:['B','GND']}]}).project,r=ask(slow,{},{longest:.05});assert.ok(!r.measured.settled);assert.match(r.warnings.join(),/todavía no se había estabilizado a los 5\d ms/);
  const b=balance([{id:'x',power:-1},{id:'y',power:2}],new Map([['x','source'],['y','load']]));assert.equal(b.efficiency,1);
+});
+const large=id=>validateProject(JSON.parse(readFileSync(new URL('../dist/circuitos/'+id+'.circuitlab',import.meta.url),'utf8')));
+test('un conversor junto a algo mucho más lento reparte sus pérdidas igual que solo',()=>{
+ // With 500 Hz beside it, a cycle is 200 of the converter: it is looked at closely only here and there.
+ const slow=[{ref:'V2',type:'ac',value:10,frequency:500,pins:['M','GND']},{ref:'R2',type:'resistor',value:1000,pins:['M','GND']}],alone=ask(buildProject({parts:boost}).project,physical),r=ask(buildProject({parts:[...boost,...slow]}).project,physical);
+ for(const [ref,e]of [['V1',.01],['R1',.005],['D1',.01],['M1',.05],['RG',.05],['L1',.05],['C1',.1]])near(of(r,ref).power,of(alone,ref).power,e);near(of(r,'R2').power,.05,.01);
+ near(of(r,'D1').conduction,of(alone,'D1').conduction,.02);const share=m=>m.switching/m.power;assert.ok(Math.abs(share(of(r,'M1'))-share(of(alone,'M1')))<.1,share(of(r,'M1'))+' contra '+share(of(alone,'M1')));
+});
+test('un circuito grande se corta a tiempo aunque no termine un ciclo, y lo dice',()=>{
+ const p=large('fuente-conmutada-240w'),before=process.memoryUsage.rss(),began=performance.now(),heard=[],m=measurePower(p,{simulation:physical,patience:1,most:3,onProgress:time=>heard.push(time)});
+ assert.ok(performance.now()-began<60000);assert.ok(process.memoryUsage.rss()-before<6e8);assert.ok(m.cycles>0&&m.cycles<1&&!m.settled&&m.time<.02,String(m.cycles));assert.ok(m.parts.every(q=>Number.isFinite(q.power)));assert.ok(m.parts.find(q=>q.ref==='V1').power<0);
+ assert.ok(heard.length&&heard.every((t,i)=>!i||t>heard[i-1]));assert.match(withLoads({parts:m.parts,measured:m},null).warnings.join(),/menos que un ciclo entero, de 20 ms/);
+});
+test('si no converge con pasos largos, sigue con otros más cortos',()=>{
+ // With the steps of the beginning it stops at 14.9 ms, where a thyristor fires.
+ assert.throws(()=>measurePower(large('control-de-potencia-ca'),{simulation:physical,onProgress:time=>{if(time>.016)throw Error('pasó');}}),/^Error: pasó$/);
+});
+test('un programa, que no repite exactamente lo mismo, también se estabiliza',()=>{
+ const r=ask(loadExample('component-stepper6'));assert.ok(r.measured.settled&&r.measured.time<5,String(r.measured.time));near(of(r,'M1').power,.5691,.01);near(of(r,'V1').power,-.7933,.01);
+});
+test('un control que mueve sus flancos, un contador, que tarda varios ciclos en repetirse, y un servo quieto dan lo mismo que calculados de corrido con pasos muy cortos',()=>{
+ // Four seconds of the counter in steps of 20 µs and 5 ms of the converter in steps of 20 ns, after they had settled.
+ for(const [id,known]of [['component-uc3842',{V1:-9.939,M1:.3292,D1:.4249,U1:.1347,R7:8.985}],['component-hc160',{V1:-.00403,R1:.001238,R2:.0009901}],['component-servo',{V1:-.05,U1:.05}]]){
+  const p=loadExample(id),{semiconductors,integration,initialConditions}=p.simulation,r=ask(p,{semiconductors,integration,initialConditions});assert.ok(r.measured.settled,id);for(const [ref,W]of Object.entries(known))near(of(r,ref).power,W,id==='component-hc160'?.04:.01);
+ }
+});
+test('el tiempo de cálculo se elige, y uno solo dice hasta dónde va',async()=>{
+ const p=buildProject({parts:boost}).project;for(const patience of [0,4000,NaN])assert.throws(()=>planAnalysis(p,{type:'efficiency',patience,simulation:{}}),/entre 1 y 3600/);
+ const thread={terminate(){},postMessage({id}){queueMicrotask(()=>{this.onmessage({data:{id,progress:0,time:.002}});this.onmessage({data:{id,result:{ok:1}}});});}},heard=[],pool=new AnalysisPool({create:()=>thread});
+ assert.deepEqual(await pool.run(p,{type:'efficiency',simulation:{}},{onProgress:s=>heard.push(s)}),{ok:1});assert.deepEqual(heard,[{time:.002}]);pool.close();
 });

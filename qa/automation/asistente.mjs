@@ -56,9 +56,12 @@ const base=path.join(out,'amplificador');check('guardar',await run('file.save',{
 for(const [kind,args]of [['png'],['svg'],['pdf'],['cir'],['csv',{what:'materiales'}]])check('exportar .'+kind,await run('file.export',{path:`${base}.${kind}`,overwrite:true,...args}),r=>r.value.bytes>100);
 check('abrir la netlist SPICE',await run('file.open',{path:base+'.cir'}),r=>r.value.parts>=9);check('abrir lo guardado',await run('file.open',{path:base+'.circuitlab'}),r=>r.value.components>11);
 check('no pisar un archivo ajeno',(fs.writeFileSync(path.join(out,'ajeno.circuitlab'),'{}'),await run('file.save',{path:path.join(out,'ajeno.circuitlab')})),r=>/Ya existe/.test(r.error));
-await run('project.example',{id:'component-arduino'});check('un programa con un error',await run('firmware.set',{ref:'U1',source:'void setup(){ int x = ; }\nvoid loop(){}'}),r=>/[Ll]ínea/.test(r.error));
+await run('project.example',{id:'component-arduino'});check('un programa con un error',await run('firmware.set',{ref:'U1',source:'void setup(){ int x = ; }\nvoid loop(){}'}),r=>/[Ll]ínea|line \d/.test(r.error)); // The compiler speaks the language of the window.
 check('programar la placa',await run('firmware.set',{ref:'U1',source:'void setup(){ Serial.begin(9600); pinMode(13,OUTPUT); }\nvoid loop(){ digitalWrite(13,!digitalRead(13)); Serial.println(millis()); delay(10); }'}));
 check('simularla',await call('circuitlab_simulate',{duration:'100m',signals:['V(U1.D13)']}),r=>near(r.value.signals[0].frequency,50,.05));check('leer el puerto serie',await run('firmware.serial',{ref:'U1'}),r=>/\d+\r?\n\d+/.test(r.value.output));
+// Its wave, byte by byte: with nothing on the terminal there is none, and it says what to do.
+check('un puerto al aire no tiene onda',await run('simulation.decode',{protocol:'uart'}),r=>/10 kΩ/.test(r.error));
+await run('schematic.add',{parts:[{ref:'R90',type:'resistor',value:'10k',pins:['U1.TX','GND']}]});await call('circuitlab_simulate',{duration:'100m',signals:['V(U1.TX)']});check('leer sus bytes en el cable',await run('simulation.decode',{protocol:'uart'}),r=>r.value.baud===9600&&!r.value.errors&&/\d+\r?\n\d+/.test(r.value.text.tx));
 // The chip itself: C with registers, assembler with its .hex, and ESP-IDF.
 check('programarla en C',await run('firmware.set',{ref:'U1',language:'c',source:'#include <avr/io.h>\n#include <util/delay.h>\nint main(void)\n{\n  DDRB = 1 << PB5;\n  for (;;) { PORTB ^= 1 << PB5; _delay_ms(2); }\n}\n'}),r=>r.value.language==='c');check('simularla con sus ciclos',await call('circuitlab_simulate',{duration:'40m',signals:['V(U1.D13)']}),r=>near(r.value.signals[0].frequency,250,.005));check('mirar el procesador',await run('firmware.processor',{ref:'U1'}),r=>r.value.cycles>6e5&&r.value.line===6);
 check('programarla en ensamblador',await run('firmware.set',{ref:'U1',language:'asm'}),r=>r.value.size===34);check('ver sus instrucciones',await run('firmware.listing',{ref:'U1',lines:3}),r=>/rjmp/.test(r.value.text));
@@ -66,6 +69,17 @@ await run('project.example',{id:'fw-esp-tasks'});check('un ESP32 con ESP-IDF',aw
 check('abrir un circuito grande',await run('project.example',{id:'fuente-conmutada-240w'}),r=>r.value.parts===134);
 check('simularlo con avance',await call('circuitlab_simulate',{duration:'5m',signals:['V(BULK)','V(VOUT)'],wait:200},{progressToken:'p'}),r=>r.value.signals.length===2&&notes.some(n=>n.params?.progressToken==='p'));await look('ver una hoja','hoja',{area:'esquema',sheet:'4'},20000);
 check('un cálculo largo contesta antes de terminar',await call('circuitlab_simulate',{duration:'5m',wait:1}),r=>r.value.running&&r.ms<6000);check('cortarlo',await run('simulation.cancel'),r=>r.value.cancelled);check('seguir trabajando',await run('schematic.parts',{limit:1}),r=>r.value.total===134);
+
+await run('project.example',{id:'anillo-de-seis-placas'});await call('circuitlab_simulate',{duration:'90m',signals:['V(R6)'],wait:600});check('leer un bus entre miles de flancos',await run('simulation.decode',{protocol:'uart'}),r=>r.value.count>60&&!r.value.errors&&!r.value.notes&&/vuelta completa/.test(r.value.text.tx));
+
+// What a circuit shares: a variable for two resistors, a block made from them and what reaches the load.
+check('armar con una variable',await run('project.build',{name:'Con variable',variables:{R:'9'},parts:[{ref:'V1',type:'dc',value:'10',pins:['IN','GND']},{ref:'R1',type:'resistor',value:'{R/9}',pins:['IN','OUT']},{ref:'R2',type:'resistor',value:'{R}',pins:['OUT','GND']}]}),r=>r.value.parts===3&&!r.value.problems.length);
+check('medir la eficiencia',await run('simulation.analyze',{type:'efficiency'}),r=>near(r.value.efficiency,.9,1e-6)&&near(r.value.loss,1,1e-6));
+check('cambiar la variable',await run('project.variables',{set:{R:18}}),r=>r.value.variables[0].value===18&&r.value.variables[0].usedBy.join()==='R1,R2');
+check('la eficiencia según la variable',await run('simulation.analyze',{type:'efficiency',target:'R',values:[9,18,36]}),r=>r.value.panels[0].traces[0].y.every(v=>near(v,90,1e-6)));
+check('hacer un bloque',await run('blocks.make',{refs:['R1','R2'],name:'Divisor'}),r=>r.value.ref==='X1'&&r.value.terminals.join()==='IN,OUT');
+check('el bloque mide lo mismo',await run('simulation.analyze',{type:'efficiency'}),r=>near(r.value.efficiency,.9,1e-6));check('desarmarlo',await run('blocks.apart',{ref:'X1'}),r=>!r.error);check('quedan sus partes',await run('schematic.parts',{}),r=>r.value.parts.map(p=>p.ref).sort().join()==='R1,R2,V1');
+await run('project.example',{id:'fuente-conmutada-240w'});check('un cálculo que no cabe se corta y lo dice',await run('simulation.analyze',{type:'efficiency',patience:1}),r=>r.value.measured.settled===false&&r.value.warnings.length>0&&r.ms<100000);check('la ventana sigue ahí',await run('schematic.parts',{limit:1}),r=>r.value.total===134);
 
 // ---- the farewell -------------------------------------------------------------------------------------------
 const window_=(()=>{try{return JSON.parse(fs.readFileSync(path.join(profile,'automation.json'),'utf8')).pid;}catch{return 0;}})(),stateOf=()=>{try{return fs.readFileSync(`/proc/${window_}/stat`,'utf8').replace(/^.*\) /,'')[0];}catch{return '';}},

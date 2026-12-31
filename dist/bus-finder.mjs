@@ -1,5 +1,5 @@
 // Where the serial buses of a circuit are, so that nobody has to look for the clock with a probe in the hand.
-import {netView,signalChoice} from './net-ui.mjs';
+import {netView,signalChoice,linesToFollow} from './net-ui.mjs';
 import {terminalNames} from './terminals.mjs';
 import {boardSpecs,boardPins} from './mcu-board.mjs';
 // A line over the name of a terminal, as in the CS of a memory, is a mark apart from its letters.
@@ -31,3 +31,6 @@ export function findBuses(project){
  }
  return found;
 }
+const MOST=16;
+/** The lines of the buses of a circuit, after those that somebody chose, for the engine to follow them step by step. */
+export const busLines=(project,chosen=[])=>linesToFollow(project,[...chosen,...findBuses(project).flatMap(b=>Object.values(b.lines))]).slice(0,MOST);

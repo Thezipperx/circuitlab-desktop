@@ -39,6 +39,13 @@ export function normalizeAnchor(anchor){if(!anchor||typeof anchor!=='object')thr
 export function normalizeSignal(signal){if(signal?.kind!=='voltage')throw Error('Señal inválida');return {kind:'voltage',positive:normalizeAnchor(signal.positive),negative:normalizeAnchor(signal.negative)};}
 export function signalChoice(signal){return 'signal:'+JSON.stringify(normalizeSignal(signal));}
 export function choiceSignal(choice){if(!choice.startsWith('signal:'))return null;return normalizeSignal(JSON.parse(choice.slice(7)));}
+/** The voltages that a capture has to follow step by step, for whoever reads them as a bus: by terminals, which every way of calculating the
+ * circuit knows. A line that has none stays out. */
+export function linesToFollow(project,choices){
+ const view=netView(project),at=node=>{for(const [id,nodes]of Object.entries(view.top.cp)){const i=nodes.indexOf(node);if(i>=0)return [id,i];}return undefined;};if(!view)return [];
+ const end=anchor=>{const node=anchorNode(anchor,view);return node===null?undefined:anchor.kind==='terminal'?[anchor.componentId,anchor.terminal]:node<0?null:at(node);};
+ return [...new Set(choices)].flatMap(key=>{const signal=key&&choiceSignal(key);if(!signal)return [];const a=end(signal.positive),b=end(signal.negative);return a===undefined||b===undefined?[]:[{key,at:a,from:b}];});
+}
 export function anchorLabel(anchor,project){if(anchor.kind==='reference')return project.components.some(c=>c.type==='ground')?'GND':'REF';if(anchor.kind==='wire'){const n=project.wires.findIndex(w=>w.id===anchor.wireId);return n<0?'Cable eliminado':'Cable '+(n+1);}const c=project.components.find(c=>c.id===anchor.componentId);return c?c.type==='netlabel'?c.net||c.ref:`${c.ref}.${pinLabel(c,anchor.terminal)}`:'Terminal eliminado';}
 // The terminals of an integrated circuit or a board go by their names; those of a small part, by their numbers.
 function pinLabel(c,i){const names=terminalNames(c);return names.length>3&&names[i]?names[i]:i+1;}

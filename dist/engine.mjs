@@ -16,6 +16,7 @@ import {supplySampled,opampDamping} from './supply-devices.mjs';
 import {logicChips,logicSequential,seedLogic} from './logic-devices.mjs';
 import {switchingTypes,switchingFrequency,switchingEdges} from './power-devices.mjs';
 import {controllerTiming,controllerSwitching,edgeOscillators} from './converter-control.mjs';
+import {Trail} from './trail.mjs';
 import {crossingMargins,changedOutput,delayedTypes,hastyTypes,triggered} from './crossings.mjs';
 import {busTypes,nextBusEvent} from './bus-devices.mjs';
 import {panelEventTypes,nextPanelEvent} from './panel-devices.mjs';
@@ -194,7 +195,7 @@ export function cableReport(project,rows,readings,graph){
  return {wireEffects,overloads,warnings:overloads.map(o=>overloadText(project,o))};
 }
 export const overloadText=(project,{id,rms,limit},when='')=>`Cable ${project.wires.findIndex(w=>w.id===id)+1}${when}: ${format(Number(rms.toPrecision(3)),'A')} eficaces superan los ${format(Number(limit.toPrecision(2)),'A')} que admite su sección.`;
-export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=null,faults=true,automaticReference=true,captureEvents=false,compactCapture=false,resolutionWarning=null,integration='gear2',semiconductors='ideal',initialConditions='zero',temperature=27,initialGuess=null,linearize=false,own=[],timestep='fixed',accuracy='normal',heating=false,typical=false,cables:wiring='drawn',packed=false,kept=false,onProgress=null,long=false,jumped=false,pieceSteps=0,onPiece=null,lastResort=true}={}){
+export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=null,faults=true,automaticReference=true,captureEvents=false,compactCapture=false,resolutionWarning=null,integration='gear2',semiconductors='ideal',initialConditions='zero',temperature=27,initialGuess=null,linearize=false,own=[],timestep='fixed',accuracy='normal',heating=false,typical=false,cables:wiring='drawn',packed=false,kept=false,onProgress=null,long=false,jumped=false,pieceSteps=0,onPiece=null,lastResort=true,follow=null}={}){
  project=withFidelity(project,{typical,cables:wiring},kept);if(!Object.hasOwn(ACCURACY,accuracy))throw Error('Precisión desconocida');const finer=ACCURACY[accuracy];
  if(!['fixed','adaptive'].includes(timestep))throw Error('Paso temporal desconocido');if(!Number.isFinite(temperature)||temperature<-55||temperature>175)throw Error('Usá una temperatura entre −55 y 175 °C.');if(!['gear2','trapezoidal','euler'].includes(integration))throw Error('Método de integración desconocido');if(!['ideal','physical'].includes(semiconductors))throw Error('Nivel de semiconductores desconocido');if(!['zero','op'].includes(initialConditions))throw Error('Condición inicial desconocida');if(!['dc','transient'].includes(mode))throw Error('Análisis desconocido');if(!Number.isFinite(duration)||duration<=0||duration>(long?LONGEST:10))throw Error(`La duración debe estar entre 0 y ${long?LONGEST:10} segundos.`);if(!Number.isInteger(steps)||steps<2||steps>maximumCaptureSteps)throw Error('Usá entre 2 y 64 000 muestras de captura.');
  const setup=setupOf(project,automaticReference,kept),{whole,top,expand,active,size,limits,stateKey,wires,moments}=setup,N=top.nodes.length;
@@ -396,6 +397,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  // output rows. Every accepted interval advances storage and thermal state by
  // its physical duration, never by a repeated visible-sample duration.
  const eventCaptureLimit=long?Math.min(32000,Math.max(1000,steps)):compactCapture?Math.min(32000,Math.max(1000,Math.floor(300000/Math.max(1,cs.length,N))-steps)):32000;
+ const trail=follow?.length&&mode==='transient'?new Trail(follow,whole.cp,active):null;if(trail&&resume)trail.add(startTime,previous);
  let capturedEvents=0,captureLimited=false;
  const captureEvent=()=>{if(!captureEvents)return;if(captureLimited)return;if(capturedEvents>=eventCaptureLimit){captureLimited=true;if(long)recorder?.drop(EVENT,EDGE);return;}capturedEvents++;record(EVENT);};
  // A spark or an edge from outside lasts less than a sample: the steps that follow it are kept too.
@@ -482,7 +484,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
     cut=Infinity;
     if(/singular/i.test(error.message))throw error;if(taken<span/4096||taken<1e-12){if(!lastResort||lastChance)throw error;lastChance=RESCUED;shorter=taken;continue;}shorter=taken/4;continue;
    }
-   if(lastChance)lastChance--;flat.warm(taken);protocolTime=next;shorter=shorter*2<span?shorter*2:Infinity;
+   if(lastChance)lastChance--;flat.warm(taken);protocolTime=next;trail?.add(next,previous);shorter=shorter*2<span?shorter*2:Infinity;
    if(paced){if(charges.error>1)pace=Math.max(span/finest,Math.min(pace,taken)/2);else if(charges.error<.15&&taken>pace*.99)pace=Math.min(span,pace*2);}if(locating){if(crossed)pace=Math.min(pace,span/8);settleEdge(next,next>=target,reset);}if(noises.length&&strike(next-taken,next,next>=target)&&paced)pace=Math.min(pace,Math.max(2e-6,span/4096));
    if(next>=mcuSettlement-tolerance)mcuSettlement=Infinity;if(Math.abs(next-mcuEvent)<=tolerance||Math.abs(next-busEvent)<=tolerance||next===struckEdge)mcuSettlement=next+1e-9;if(next<target&&next>=event-1e-9-tolerance)captureEvent();
   }
@@ -506,7 +508,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  let subdivisions=jumped&&adaptive?cautious:resume&&initialState.subdivisions?initialState.subdivisions:adaptive||mode==='transient'&&cs.some(c=>switchingTypes.has(c.type))?16:1,lastAdvance=startTime,substeps=0;const substepBudget=finer<1?1000000:250000;
  const sloping=(time,span)=>{let step=Infinity;for(const c of lines)step=Math.min(step,slopeStep(c,time+span*1e-6));return step;};
  const advance=target=>{
-  if(!adaptive&&!switchers.length&&!noises.length){lastChance=1;run(target,false);flat.warm(outputDt);return;}
+  if(!adaptive&&!switchers.length&&!noises.length){lastChance=1;run(target,false);flat.warm(outputDt);trail?.add(target,previous);return;}
   let time=lastAdvance,cut=Infinity;if(long)substeps=0;const span=target-time,tiny=span*1e-9;if(locating)newSpan(time,target);
   while(target-time>tiny){
    let next=Math.min(target,time+Math.min(span/subdivisions,longestStep,sloping(time,span)));const guard=Math.min(span*1e-6,longestStep*1e-4),edge=nextEdge(time,next,guard),edgeHit=edge<Infinity;if(edgeHit)next=edge;else if(target-next<=tiny)next=target;
@@ -524,7 +526,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
    const last=target-next<=tiny;if(locating){if(crossed)subdivisions=Math.max(subdivisions,8);settleEdge(next,last,reset);}
    // What a jump leaves dies out in a time that is not known yet: it starts with short steps, that grow by themselves.
    if(noises.length&&strike(time,next,last)&&span>2e-6)subdivisions=Math.max(subdivisions,2**Math.min(12,Math.ceil(Math.log2(span/2e-6))));
-   flat.warm(next-time);time=next;
+   flat.warm(next-time);time=next;trail?.add(next,previous);
   }
   lastAdvance=target;
  };
@@ -571,7 +573,7 @@ export function simulate(project,{mode='dc',duration=.02,steps=400,initialState=
  // The small-signal current of a part: the row of its first node, or of the second when that one is the reference.
  const rows=linearize?Object.fromEntries(own.map(id=>{const part=partById.get(id),[a=-1,b=-1]=part?.ns||[],node=a>=0?a:b;return [id,part&&node>=0?{node,sign:a>=0?1:-1,row:flat.alone(part,previous)[node]}:null];})):null;
  return {series:captured,readings,wireEffects,topology:whole,warnings:[...notices(),...hot],mode,duration,steps,startTime,integration,semiconductors,solverStats:{factorizations:linear.factorizations,reuses:linear.reuses,substeps},...(floatingNodes.size?{floatingNodes:[...floatingNodes]}:{}),...(linearize?{linearization:{matrix,...(islands?{islands}:{}),...(own.length?{own:rows}:{}),size,nodes:N,cp:top.cp,solution:solution.slice(),sources:vs.map(c=>c.id),physical,temperature,shunt:gshunt}}:{}),...(compactCapture?{historyPointLimit:Math.max(2000,Math.min(96000,Math.floor(450000/Math.max(1,cs.length,N))))}:{}),...(resolutionWarning?{resolutionWarning}:{}),...(protocolMode?{protocol:{internalSteps:protocolSteps,capturedEvents,captureLimited,limit:protocolLimit,reactiveStep:protocolReactive?50e-9:null}}:{}),
-  state:ending,...(long?{notices:notices(),overloads,unevents:captureLimited,unedged:edges>edgeLimit}:{})};
+  state:ending,...(trail?{followed:trail.finish()}:{}),...(long?{notices:notices(),overloads,unevents:captureLimited,unedged:edges>edgeLimit}:compactCapture&&edges>edgeLimit?{crowded:true}:{})};
 }
 /** What a check finds inside of a block. Its reference comes from outside, and its terminals are joined there. */
 const insideIssues=c=>checkCircuit({components:c.inside.components,wires:c.inside.wires}).filter(i=>!/^Sin GND|vacío/.test(i.message));

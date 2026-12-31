@@ -5,6 +5,7 @@
 // one before ended. Without changes there is a single stretch, and it gives the same as any other capture.
 import {simulate,topology,cableReport,overloadText} from './engine.mjs';
 import {withFidelity} from './fidelity.mjs';
+import {joinTrails} from './trail.mjs';
 import {byType,format,parseValue} from './catalog.mjs';
 import {control} from './controls.mjs';
 import {interferencePresets} from './interference.mjs';
@@ -122,16 +123,16 @@ const spare=({series,topology,...result})=>{const {index,...top}=topology;return
  * result without its samples. */
 export function calculateTimed(project,run,{onPiece=()=>{},onProgress=()=>{}}={}){
  const {duration,options,start=0,end=duration}=run,stages=stagesOf(project,run),total=stages.reduce((n,s)=>n+s.steps,0),every=Math.max(1,Math.ceil(total/PIECES));
- let state=run.state||null,circuit=project,done=0,sent=0,waiting=[],unevents=false,unedged=false,result=null;const warnings=new Set(),overloads=[];
+ let state=run.state||null,circuit=project,done=0,sent=0,waiting=[],unevents=false,unedged=false,result=null;const warnings=new Set(),overloads=[],trails=[];
  const hand=(from,force=false)=>{for(const w of from.notices||from.warnings)warnings.add(w);unevents||=!!from.unevents;unedged||=!!from.unedged;waiting.push(from.series);if(!force&&done-sent<every)return;sent=done;onPiece({pieces:waiting,state:from.state,warnings:[...warnings],overloads:[...overloads],unevents,unedged});waiting=[];};
  for(const stage of stages){
   circuit=moved(circuit,stage.changes);const before=done,from=state?state.time:stage.from,captureEvents=options.captureEvents!==false&&!unevents;
   result=simulate(circuit,{...options,mode:'transient',captureEvents,compactCapture:true,packed:true,kept:true,long:true,jumped:stage.jumped,initialState:state,duration:stage.to-from,steps:stage.steps,pieceSteps:every,
    onPiece:piece=>{done=before+Math.round(stage.steps*(piece.state.time-from)/(stage.to-from));hand(piece,true);},onProgress:(_,time)=>onProgress((from+time-start)/(end-start),from+time,end)});
   // The next stretch goes on from the lists of this state, and changes them: what is handed over is a copy.
-  done=before+stage.steps;state=result.state;for(const o of result.overloads)overloads.push({...o,from:stage.from,to:stage.to});hand(result,stage===stages.at(-1));
+  done=before+stage.steps;state=result.state;trails.push(result.followed);for(const o of result.overloads)overloads.push({...o,from:stage.from,to:stage.to});hand(result,stage===stages.at(-1));
  }
- return {...spare(result),warnings:[...warnings],overloads,duration:end-start,startTime:start,steps:total,unevents,unedged};
+ return {...spare(result),warnings:[...warnings],overloads,duration:end-start,startTime:start,steps:total,unevents,unedged,...(trails.some(Boolean)?{followed:joinTrails(trails)}:{})};
 }
 /** The same for a worker: what it hands over goes by `post`, that takes a message and the lists that go with it. */
 export function answerTimed({id,project,run},post,progress){
