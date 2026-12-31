@@ -75,7 +75,7 @@ En las mediciones de la primera edición de escritorio, el motor fue **1,17–1,
 
 Versión 0.38.0:
 
-- **Pruebas:** 1677 en total. En Windows x64, con Node.js 24.19, ngspice 47 y KiCad 10, pasan 1674 y ninguna falla. En Linux x64, con Node.js 24.24 y ngspice 42, pasan 1656 y ninguna falla. Las demás se omiten: son de cosas que solo tiene el otro sistema, o necesitan KiCad. Resultado: [qa/VALIDACION-0.38.0.txt](qa/VALIDACION-0.38.0.txt).
+- **Pruebas:** 1685 en total. En Windows x64, con Node.js 24.19, ngspice 47 y KiCad 10, pasan 1682 y ninguna falla. En Linux x64, con Node.js 24.24 y ngspice 42, pasan 1664 y ninguna falla. Las demás se omiten: son de cosas que solo tiene el otro sistema, o necesitan KiCad. Resultado: [qa/VALIDACION-0.38.0.txt](qa/VALIDACION-0.38.0.txt).
 - **Comparación del motor con la 0.37.2:** 1117 de 1128 comparaciones exactas en los 376 ejemplos, con DC, transitorio y continuación. Las otras once son las correcciones de esta versión. La copia en inglés da los mismos números en las 1128. Resultado: [qa/COMPARACION-0.38.0.txt](qa/COMPARACION-0.38.0.txt).
 - **Al azar:** programas de C, sketches y bloques hechos al azar, contra gcc, avr-g++ y la simulación sin el bloque, y las pérdidas de tres fuentes contra ngspice. Se repiten con los guiones de `qa/azar/`.
 
