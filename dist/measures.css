@@ -241,3 +241,7 @@ html:root body .part-field{gap:4px;margin:0 0 6px;font:500 11.5px/15px var(--fon
 html:root body .dock-row{border-radius:0}html:root body .issue:last-child{border-bottom:0}
 html:root body .update-notice .update-close{display:grid;place-items:center;width:28px;height:28px}html:root body .update-notice span:empty{display:none}
 @media(max-width:1280px){html:root body .header .header-actions #palette-btn{justify-content:center;padding:0 8px}}
+/* ───────── Barra de estado ───────── */
+/* Con un asistente y poco ancho, la cantidad de piezas deja su lugar a lo que cambia mientras se trabaja. */
+html:root body .statusbar{gap:12px}html:root body .statusbar>*{flex:0 1 auto;white-space:nowrap}
+@media(max-width:1180px){#assistant-chip:not([hidden])~#counts{display:none}}
