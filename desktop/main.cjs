@@ -71,9 +71,12 @@ let closePending = false;
 let closeDialog = false;
 let allowClose = false;
 let dialogBusy = false;
+let crashes = [], recovered = null, waiting = null;
 let boundsTimer;
-let readyResolve;
-const rendererReady = new Promise(resolve => { readyResolve = resolve; });
+// The page says when it is ready, and says it again if it had to be opened again.
+let readyResolve, rendererReady;
+const awaitPage = () => { rendererReady = new Promise(resolve => { readyResolve = resolve; }); };
+awaitPage();
 const smokeErrors = [];
 let shownBy = null;
 const projectValidation = import(pathToFileURL(path.join(distRoot, 'project.mjs')).href);
@@ -198,6 +201,8 @@ function updateTitle() {
 function installIPC() {
   handle('circuitlab:get-info', () => ({ name: 'CircuitLab Studio', version: app.getVersion(), platform: process.platform, packaged: app.isPackaged }));
   handle('circuitlab:ready', () => { ready = true; readyResolve(); tellAssistant(); return true; });
+  // What was on screen when the window failed: its file and whether it had changes. It is told once.
+  handle('circuitlab:recovered', () => { const value = recovered; recovered = null; return value; });
   handle('circuitlab:set-document', value => {
     if (!value || typeof value !== 'object' || typeof value.name !== 'string' || value.name.length > 200 || typeof value.dirty !== 'boolean') throw Error('Estado de proyecto inválido.');
     documentState = { name: value.name.replace(/[\x00-\x1f]/g, ' ').trim() || 'Circuito sin título', dirty: value.dirty };
@@ -377,6 +382,44 @@ async function confirmClose(event) {
   } finally { closeDialog = false; }
 }
 
+// ---- a window that fails ----
+/** The process of the page ended by itself: there is nothing on screen and nobody to answer. The page keeps a copy of the circuit
+ * at every change, so opening it again brings it back, with the file that it had. If it fails again right away, the
+ * circuit may be the reason: then it can start with an empty one, and the other is left in Proyectos. */
+async function windowFailed(details) {
+  if (details.reason === 'clean-exit' || allowClose || !mainWindow || mainWindow.isDestroyed()) return;
+  ready = false; closePending = false; waiting?.abort();
+  awaitPage();
+  recovered ??= { name: documentState.name, dirty: documentState.dirty, file: activePath ? { path: activePath, name: path.basename(activePath) } : null };
+  const now = Date.now(), again = crashes.some(time => now - time < 60000);
+  crashes = [...crashes.filter(time => now - time < 600000), now];
+  console.error('La ventana falló: ' + details.reason + (details.exitCode ? ' (' + details.exitCode + ')' : ''));
+  // With nobody in front of it, it opens again on its own, but not forever.
+  const alone = !mainWindow.isVisible() || automationScript;
+  if (alone && crashes.length > 5) { allowClose = true; app.exit(3); return; }
+  const buttons = again ? ['Volver a abrir el circuito', 'Abrir un circuito vacío', 'Cerrar'] : ['Recuperar el circuito', 'Cerrar'];
+  closeDialog = true;
+  let response = 0;
+  try {
+    if (!alone) ({ response } = await dialog.showMessageBox(mainWindow, { type: 'error', title: 'CircuitLab Studio', message: again ? 'La ventana volvió a fallar.' : 'La ventana dejó de funcionar.', detail: again ? '«' + recovered.name + '» puede ser el motivo. Si abrís un circuito vacío, queda guardado en Proyectos.' : 'Hay una copia de «' + recovered.name + '» de hace un momento, con los cambios sin guardar.', buttons, defaultId: 0, cancelId: buttons.length - 1, noLink: true }));
+  } finally { closeDialog = false; }
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (response === buttons.length - 1) { allowClose = true; mainWindow.close(); return; }
+  const empty = again && response === 1;
+  if (empty) { recovered = { ...recovered, dirty: false, file: null, set: 'aside' }; turn++; activePath = null; }
+  await mainWindow.loadURL(APP_URL + (empty ? '?inicio=vacio' : '')).catch(error => console.error('No se pudo volver a abrir la ventana: ' + error.message));
+}
+
+/** The page has been busy for a while. It may finish; whoever does not want to wait can open it again. */
+async function windowStuck() {
+  if (waiting || smokePath || automationScript || closeDialog || !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) return;
+  waiting = new AbortController();
+  try {
+    const { response } = await dialog.showMessageBox(mainWindow, { type: 'warning', title: 'CircuitLab Studio', message: 'La ventana no responde.', detail: 'Puede estar terminando algo largo. Si la reiniciás, el circuito vuelve con sus últimos cambios.', buttons: ['Esperar', 'Reiniciar la ventana'], defaultId: 0, cancelId: 0, noLink: true, signal: waiting.signal });
+    if (response === 1 && !waiting.signal.aborted && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.forcefullyCrashRenderer();
+  } finally { waiting = null; }
+}
+
 function protectWindow(window) {
   const web = window.webContents;
   const openExternal = url => { if (isAllowedExternalURL(url)) void shell.openExternal(url).catch(() => {}); };
@@ -385,7 +428,9 @@ function protectWindow(window) {
   web.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
   web.on('will-attach-webview', event => event.preventDefault());
   web.on('page-title-updated', event => { event.preventDefault(); updateTitle(); });
-  web.on('render-process-gone', (_event, details) => { if (smokePath) smokeErrors.push('Renderer: ' + details.reason); });
+  web.on('render-process-gone', (_event, details) => { if (smokePath) smokeErrors.push('Renderer: ' + details.reason); else void windowFailed(details); });
+  window.on('unresponsive', () => { void windowStuck(); });
+  window.on('responsive', () => waiting?.abort());
   web.on('console-message', (_event, detail, legacyMessage) => {
     const level = typeof detail === 'object' ? detail.level : detail;
     const message = typeof detail === 'object' ? detail.message : legacyMessage;
@@ -446,7 +491,7 @@ async function start() {
   if (automationScript || automationServer) void startAutomation();
 }
 
-const newAutomation = () => createAutomation({ app, window: () => mainWindow, ready: rendererReady, readKicadBundle, readFile: readProjectFile, checkProject: validateProjectContent, atomicWrite, profileRoot,
+const newAutomation = () => createAutomation({ app, window: () => mainWindow, ready: () => rendererReady, readKicadBundle, readFile: readProjectFile, checkProject: validateProjectContent, atomicWrite, profileRoot,
   currentFile: { get: () => activePath, set: useFile }, quit: () => { allowClose = true; app.quit(); },
   onActivity: () => { assistantSeen = true; tellAssistant(); } });
 

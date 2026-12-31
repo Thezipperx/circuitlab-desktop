@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('circuitlabDesktop', Object.freeze({
   openBoard: () => ipcRenderer.invoke('circuitlab:open-board'),
   setDocument: (value) => ipcRenderer.invoke('circuitlab:set-document', value),
   signalReady: () => ipcRenderer.invoke('circuitlab:ready'),
+  recovered: () => ipcRenderer.invoke('circuitlab:recovered'),
   assistantSetup: () => ipcRenderer.invoke('circuitlab:assistant-setup'),
   allowAssistant: (value) => ipcRenderer.invoke('circuitlab:assistant-allow', value === true),
   hardwareAcceleration: (value) => ipcRenderer.invoke('circuitlab:hardware-acceleration', typeof value === 'boolean' ? value : null),

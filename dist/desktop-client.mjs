@@ -1,8 +1,8 @@
 // Keep file state independent from the circuit editor and the simulation worker.
 export class DesktopSession {
  /** `project` is the circuit on screen and `board` the one of its board, which travels beside it; `document` gives both, as they go to a file. */
- constructor({api,project,document:fullDocument,board=()=>null,prepare,load,notify,status,backup,confirmReplace,actions={}}){
-  Object.assign(this,{api,project,board,fullDocument:fullDocument||project,prepare,load,notify,status,backup,confirmReplace,actions});
+ constructor({api,project,document:fullDocument,board=()=>null,prepare,load,notify,status,backup,keep=()=>{},confirmReplace,actions={}}){
+  Object.assign(this,{api,project,board,fullDocument:fullDocument||project,prepare,load,notify,status,backup,keep,confirmReplace,actions});
   // The file of a circuit and what it holds go together. Another circuit has a record of its own, so that whatever ends later still
   // knows whose file it was.
   this.record={file:null,baseline:this.mark()};this.handed=null;this.dirty=false;this.opening=false;this.busy=false;
@@ -28,6 +28,11 @@ export class DesktopSession {
  }
  /** The history went back to a circuit that had its own file, or none: Save has to write there again, or ask. */
  resume(record){this.record=record||{file:null,baseline:null};this.dirty=!this.saved();this.update(this.file?.path?{path:this.file.path}:{resetPath:true});}
+ /** The window failed and was opened again: the circuit is the one that was on screen, and its file too. */
+ recover({name,file=null,dirty=true,set}){
+  if(set==='aside'){this.notify(`«${name}» quedó guardado en Proyectos.`);return;}
+  this.record={file,baseline:dirty?null:this.mark()};this.dirty=dirty;this.update(file?.path?{path:file.path}:{});this.notify(`Se recuperó «${this.project().name}» con sus últimos cambios.`);
+ }
  /** The whole document, for whoever writes the file by another way, and a ticket for `wrote`: what is edited in the meantime is not in the
   * file, and the circuit that takes its place has nothing to do with it. Only to look at the document, there is no need for this. */
  hand(){this.handed={ticket:(this.handed?.ticket||0)+1,record:this.record,mark:this.mark()};return {document:this.fullDocument(),ticket:this.handed.ticket};}
@@ -45,7 +50,7 @@ export class DesktopSession {
    const result=await this.api.saveProject({content,suggestedName:name+'.circuitlab',saveAs});
    if(!result)return false;
    // Another circuit may have taken its place while it was being written: that one is still without its file, or with its own.
-   Object.assign(record,{file:result,baseline:mark});if(record!==this.record){this.notify(`«${name}» se guardó en ${result.name}.`);return true;}
+   Object.assign(record,{file:result,baseline:mark});this.keep(JSON.parse(content),result.name);if(record!==this.record){this.notify(`«${name}» se guardó en ${result.name}.`);return true;}
    // While it was being written the history may have gone to another circuit and come back, and with it the file that this one had: the
    // window has to be told again which is its own.
    this.dirty=!this.saved();this.update(result.path?{path:result.path}:{});this.notify('Proyecto guardado en '+result.name);return true;

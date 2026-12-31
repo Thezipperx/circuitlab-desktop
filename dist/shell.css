@@ -165,6 +165,15 @@ html:root body .example-card:hover{border-color:var(--ui-accent);box-shadow:var(
 html:root body .project-card{align-items:center;gap:14px}
 .project-card .example-picture{flex:none;width:120px;height:74px;padding:5px;border:1px solid var(--ui-border);border-radius:7px}
 .project-card>div{flex:1;min-width:0}
+.project-actions{display:flex;flex-wrap:wrap;gap:10px}
+.project-versions{margin-top:6px;font-size:12px;color:var(--ui-sub)}
+.project-versions summary{cursor:pointer;width:max-content;color:var(--ui-accent)}
+.project-versions ul{list-style:none;margin:6px 0 0;padding:0}
+.project-versions li{display:flex;align-items:center;gap:8px;padding:3px 0;border-top:1px solid var(--ui-border)}
+.project-versions li span{flex:1;min-width:0}
+html:root body .project-versions li button{padding:3px 8px;font-size:12px}
+html:root body .project-removed{align-items:center;border-style:dashed}
+.project-removed>div{flex:1;min-width:0}
 .export-buttons{display:flex;gap:6px;flex:none}
 
 /* ───────── Detalles ───────── */
