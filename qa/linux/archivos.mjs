@@ -1,9 +1,11 @@
 // What the desktop and the person do with files on Linux: a double click hands the program an address with spaces, a
 // second one goes to the window that is open, and the dialog to save gives back the name as it was typed.
-//   node qa/linux/archivos.mjs <carpeta> [--portal] -- <programa> [argumentos]
+//   node qa/linux/archivos.mjs <carpeta> [--portal] [--idioma=es|en] -- <programa> [argumentos]
 //
 // With --portal the dialogs are those of the desktop, as in almost every distribution: they ask on their own before a file
 // is replaced. Without a portal Electron draws them, and it is the program who has to ask.
+//
+// The dialogs are found by their title, so the language is chosen here: a new installation takes that of the system.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,8 +13,9 @@ import {spawn,spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import {loadExample} from '../../dist/examples.mjs';
 
-const at=process.argv.indexOf('--'),portal=process.argv.slice(2,at).includes('--portal'),out=path.resolve(process.argv[2]),[program,...args]=process.argv.slice(at+1),profile=fs.mkdtempSync(path.join(os.tmpdir(),'clab-archivos-')),folder=fs.mkdtempSync(path.join(os.tmpdir(),'mis circuitos ñ '));
-fs.mkdirSync(out,{recursive:true});let bad=0;const wait=ms=>new Promise(r=>setTimeout(r,ms)),check=(what,ok,more='')=>{if(!ok)bad++;console.log(`${ok?'✔':'✖'} ${what}${ok?'':' · '+more}`);};
+const at=process.argv.indexOf('--'),options=process.argv.slice(2,at),portal=options.includes('--portal'),language=options.find(o=>o.startsWith('--idioma='))?.slice(9)??'es',out=path.resolve(process.argv[2]),[program,...args]=process.argv.slice(at+1),profile=fs.mkdtempSync(path.join(os.tmpdir(),'clab-archivos-')),folder=fs.mkdtempSync(path.join(os.tmpdir(),'mis circuitos ñ '));
+const words=language==='es'?{}:JSON.parse(fs.readFileSync(new URL(`../../desktop/languages/${language}.json`,import.meta.url),'utf8')).texts,title=text=>language==='es'?text:words[text]??(()=>{throw Error(`«${text}» no está en ${language}.json`);})();
+fs.mkdirSync(out,{recursive:true});fs.writeFileSync(path.join(profile,'preferences.json'),JSON.stringify({language}));let bad=0;const wait=ms=>new Promise(r=>setTimeout(r,ms)),check=(what,ok,more='')=>{if(!ok)bad++;console.log(`${ok?'✔':'✖'} ${what}${ok?'':' · '+more}`);};
 const file=(name,id)=>{const f=path.join(folder,name);fs.writeFileSync(f,JSON.stringify({...loadExample(id),name:id}));return f;},one=file('mi primer circuito.circuitlab','rc'),two=file('otro.circuitlab','led');
 const start=(...more)=>spawn(program,[...args,'--user-data-dir='+profile,...more],{stdio:'ignore'}),app=start('--automation',pathToFileURL(one).href);let closed=null;app.on('exit',code=>{closed=code;});
 const info=()=>{try{return JSON.parse(fs.readFileSync(path.join(profile,'automation.json'),'utf8'));}catch{return null;}},ask=async(command,given={})=>{const {url,token}=info(),r=await fetch(url+'/run',{method:'POST',headers:{authorization:'Bearer '+token},body:JSON.stringify({command,args:given})});return r.json();};
@@ -24,7 +27,7 @@ try{
  if(has('xdotool')&&process.env.DISPLAY){
   const window_=x('search','--onlyvisible','--name','CircuitLab Studio').split('\n').at(-1);x('windowactivate','--sync',window_);await wait(500);
   x('key','alt+a');await wait(700);shot('2-menu');x('key','Escape');x('key','Escape');await wait(300);
-  const named=name=>(x('search','--onlyvisible','--name',name)||'').split('\n').filter(Boolean).at(-1),target=path.join(folder,'sin extension.circuitlab'),stored=()=>JSON.parse(fs.readFileSync(target,'utf8')).components.find(c=>c.ref==='R1').value;
+  const named=name=>(x('search','--onlyvisible','--name',title(name))||'').split('\n').filter(Boolean).at(-1),target=path.join(folder,'sin extension.circuitlab'),stored=()=>JSON.parse(fs.readFileSync(target,'utf8')).components.find(c=>c.ref==='R1').value;
   // The dialog opens in the folder of the circuit: only the name is missing, and then its button is pressed.
   const saveAs=async(value,picture,name='sin extension')=>{
    await ask('schematic.set',{ref:'R1',values:{value}});x('windowactivate','--sync',window_);x('key','ctrl+shift+s');await wait(2500);shot(picture);
