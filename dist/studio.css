@@ -18,8 +18,6 @@ html:root body .card-actions{position:absolute;top:50%;right:4px;transform:trans
 html:root body .library-item:hover .card-actions,html:root body .library-item:focus-within .card-actions,html:root body .card-actions button[aria-pressed=true]{opacity:1}
 html:root body .card-actions button{height:24px;min-width:24px;padding:0 5px;border-radius:5px}
 html:root body .card-actions button:hover{background:var(--ui-field)}
-html:root body .card-actions [data-model-info]{font-size:0;width:24px}
-html:root body .card-actions [data-model-info]::before{content:'ⓘ';font-size:13px}
 body.dragging-part,body.dragging-part *{cursor:grabbing!important;user-select:none}
 
 /* ───────── Barra y controles nuevos ───────── */

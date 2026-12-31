@@ -197,6 +197,30 @@ html:root body .advice-run{display:inline-flex;align-items:center;justify-conten
 html:root body .advice-blocks{margin:0 0 4px}html:root body .advice-blocks button{display:inline;text-box:normal}
 :is(.timed-empty,.protocol-empty,.analysis-empty,.advice-idle){text-wrap:balance}
 
+/* ───────── Huecos que faltaban ───────── */
+html:root body .component-card:not(#\0){padding-right:8px}html:root body .library-item:is(:hover,:focus-within) .component-card:not(#\0){padding-right:58px}html:root body .library-item:has([data-favorite][aria-pressed=true]) .component-card:not(#\0){padding-right:34px}html:root body .library-item:has([data-favorite][aria-pressed=true]):is(:hover,:focus-within) .component-card:not(#\0){padding-right:58px}
+html:root body .card-actions button{display:grid;place-items:center;width:24px;padding:0}html:root body .card-actions button svg{width:15px;height:15px}
+html:root body .library .empty{display:grid;justify-items:center;gap:12px;padding:28px 10px;line-height:1.5}
+html:root body .value-tuning input[type=range]{flex:1;width:auto}
+html:root body .align-grid{gap:4px}html:root body .align-grid button{display:grid;place-items:center;height:var(--control)}html:root body .align-grid button svg{width:16px;height:16px}
+html:root body .group-actions{grid-template-columns:repeat(2,minmax(0,1fr))}html:root body .group-actions .wide{grid-column:1/-1}
+html:root body .model-context{margin-bottom:0}html:root body .model-context+.inspector-measure{margin:8px 0 14px}
+html:root body .network-card p{margin:4px 0 6px}html:root body .network-card .inspector-measure{margin:10px 0 0;font-family:var(--font)}html:root body .network-card button{margin:0}
+html:root body .app-settings .cable-check{align-items:center;margin:0 0 6px}html:root body .app-settings .cable-check input{margin:0}html:root body .app-settings .cable-check+p{margin:0}
+html:root body .scope-main .scope-body{gap:4px}
+html:root body .dock-empty{margin:0;padding-top:32px}html:root body .dock-pane[data-pane=log]:empty::before{padding-top:32px}
+
+/* ───────── Bloques ───────── */
+html:root body #dialog[data-kind=block]{width:min(500px,calc(100vw - 32px))}html:root body .block-form{max-width:none}
+html:root body .block-form :is(input:not([type=checkbox]),select){height:32px;min-height:0}html:root body .block-ports{padding:0}html:root body .block-form .check{margin:14px 0 0}html:root body .block-form .check input{margin:0}
+html:root body .block-trail svg{flex:none;width:13px;height:13px;color:var(--ui-muted)}html:root body .block-trail{gap:5px}html:root body .block-bar{height:44px;padding:0 7px 0 14px}html:root body .block-bar[hidden]{display:none}
+html:root body.block-open #toast{margin-top:54px}
+
+/* ───────── Osciloscopio en su ventana ───────── */
+html:root body .instruments.scope-window.scope-floating{border-color:var(--ui-border-strong);box-shadow:0 14px 40px #0006}
+html:root body .instruments.scope-window.scope-floating .instrument-heading{border-radius:10px 10px 0 0}html:root body .instruments.scope-window.scope-floating.scope-minimized .instrument-heading{border-radius:10px;border-bottom:0}
+html:root body .scope-window.scope-floating .dock-pane{border-radius:0 0 10px 10px}
+
 /* ───────── Hojas del esquema ───────── */
 html:root body .page-tabs{padding:3px}
 html:root body .page-tabs button{display:block;max-width:190px;text-align:center}
@@ -214,3 +238,5 @@ html:root body .measure-hud strong{font-weight:600}
 html:root body .scope-foot .scope-quick label>span{text-box:trim-both cap alphabetic}
 html:root body .inspector>*{flex:none}
 html:root body .part-field{gap:4px;margin:0 0 6px;font:500 11.5px/15px var(--font);color:var(--ui-sub)}html:root body .part-field select{border-radius:6px;border-color:var(--ui-border-strong)}
+html:root body .dock-row{border-radius:0}html:root body .issue:last-child{border-bottom:0}
+html:root body .update-notice .update-close{display:grid;place-items:center;width:28px;height:28px}html:root body .update-notice span:empty{display:none}

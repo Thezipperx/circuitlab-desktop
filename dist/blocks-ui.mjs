@@ -1,6 +1,7 @@
 // The blocks in the window: how one is made, the shelf where they are kept from one project to another, and the bar that says that what is
 // on screen is the inside of one.
 import {symbol} from './symbols.mjs';
+import {icon} from './icons.mjs';
 import {localBounds} from './labels.mjs';
 import {format,makeComponent} from './catalog.mjs';
 import {SIDES,argumentsOf,blocksIn,dressed,isBlock} from './blocks.mjs';
@@ -36,7 +37,7 @@ export class BlocksUI{
  make(){
   const $=id=>this.document.getElementById(id),form=this.document.querySelector('.block-form'),ports=this.plan.ports.map((p,i)=>({name:form.querySelector(`[data-block-port="${i}"]`).value,side:Number(form.querySelector(`[data-block-side="${i}"]`).value)}));
   try{
-   const {project,id,inside}=makeBlock(this.api.project(),this.plan.ids,{name:$('block-name').value,ports}),keep=$('block-keep').checked;this.api.close();if(keep)this.store(inside,true);this.api.put(project,id);this.api.toast(`Bloque ${inside.name} creado. Doble clic para abrirlo.`);
+   const {project,id,inside}=makeBlock(this.api.project(),this.plan.ids,{name:$('block-name').value,ports}),keep=$('block-keep').checked;this.api.close();if(keep)this.store(inside,true);this.api.put(project,id);this.api.toast(`«${inside.name}» creado. Doble clic para abrirlo.`);
   }catch(error){$('block-error').textContent=error.message;}
  }
  store(inside,quiet=false){try{this.shelf.keep(inside);this.gone=null;this.api.refreshLibrary();if(!quiet)this.api.toast(`«${inside.name}» quedó en Mis bloques.`);}catch{this.api.toast('No hay lugar para guardar más bloques en esta computadora.');}}
@@ -77,7 +78,7 @@ export class BlocksUI{
  refresh(){
   const project=this.api.project(),bar=this.bar??=this.document.getElementById('block-bar');if(!bar)return;bar.hidden=!project.host;if(!project.host){this.shown='';return;}
   const trail=trailOf(project),copies=this.copiesOutside(project),at=project.host.project.components.find(c=>c.id===project.host.block),given=at?argumentsOf(at).filter(a=>at[a.key]!==undefined).map(a=>`${a.name} = ${format(a.value)}`):[],text=trail.join('\u0000')+copies+given;if(this.shown===text)return;this.shown=text;
-  bar.innerHTML=`<span class="block-trail">${trail.map((name,i)=>`<span translate="no" class="${i===trail.length-1?'now':''}">${esc(name)}</span>`).join('<i>›</i>')}</span><small>${copies>1?`Por dentro. Lo que cambies vale para sus ${copies} copias.`:'Por dentro.'} Sus terminales son las etiquetas de red que lo digan en Propiedades.${given.length?` Lo que se mide es lo de <span translate="no">${esc(at.ref)}, con ${esc(given.slice(0,4).join(', '))}</span>.`:''}</small><button class="dialog-action primary" data-block-leave>Volver al circuito</button>`;
+  bar.innerHTML=`<span class="block-trail">${trail.map((name,i)=>`<span translate="no" class="${i===trail.length-1?'now':''}">${esc(name)}</span>`).join(icon('next'))}</span><small>${copies>1?`Por dentro. Lo que cambies vale para sus ${copies} copias.`:'Por dentro.'} Sus terminales son las etiquetas de red que lo digan en Propiedades.${given.length?` Lo que se mide es lo de <span translate="no">${esc(at.ref)}, con ${esc(given.slice(0,4).join(', '))}</span>.`:''}</small><button class="dialog-action primary" data-block-leave>Volver al circuito</button>`;
  }
  copiesOutside(project){let n=0;const count=list=>{for(const q of list)if(isBlock(q)){if(q.inside.id===project.host.inside)n++;count(q.inside.components);}};count(wholeOf(project).components);return n;}
  // ---- events ----

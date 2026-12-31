@@ -179,7 +179,7 @@ html:root body .project-removed{align-items:center;border-style:dashed}
 /* ───────── Detalles ───────── */
 /* Un cable que pasa por detrás de una etiqueta se sigue viendo. */
 html:root body .component-label rect{fill-opacity:.8}
-.dock-pane[data-pane=log]:empty::before{content:"Acá quedan anotados cada simulación y sus avisos.";display:block;padding:36px;text-align:center;color:var(--ui-muted)}
+.dock-pane[data-pane=log]:empty::before{content:"Acá quedan anotados cada simulación y sus avisos.";display:block;padding:18px;font-size:12px;text-align:center;color:var(--ui-muted)}
 
 /* ───────── Componentes reales: qué comprar para armar el circuito ───────── */
 .instruments[data-pane=advice] .dock-pane[data-pane=advice]{display:block;overflow:auto}
@@ -327,7 +327,7 @@ html:root body .scope-knobs button{height:22px;padding:0 4px;border:1px solid va
 @container scope-window (max-width:640px){.with-knobs .scope-knobs{display:none}html:root body .scope-main .scope-window-toolbar #quick-knobs{display:none}}
 /* With little room the unit already says which scale it is. */
 @container scope-window (max-width:780px){
- html:root body .scope-foot .scope-quick label>span{display:none}html:root body .scope-foot .scope-quick{gap:10px}
+ html:root body .scope-foot .scope-quick label>span:not(.said){display:none}html:root body .scope-foot .scope-quick{gap:10px}
 }
 @container scope-window (max-width:600px){
  .scope-chip :is(small,em){display:none}.scope-foot{flex-wrap:wrap;padding-block:2px 4px}html:root body .scope-foot .scope-quick{flex:1 1 100%;flex-wrap:wrap;gap:2px 9px}html:root body .scope-foot .cursor-reading{flex:1 1 100%;min-height:15px;text-align:left}

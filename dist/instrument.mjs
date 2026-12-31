@@ -154,6 +154,8 @@ export class InstrumentView {
   this.anchor={x:at.x,time,result:this.context.result};return time;
  }
  option(value){return [...$('time-div').options].find(o=>Math.abs(Number(o.value)-value)<=value*1e-9)?.value||'auto';}
+ /** A few words in the middle of the screen, over its axes. */
+ notice(words){const g=this.geom,x=g.left+g.width/2,y=g.top+g.height/2,w=words.length*6.2+26;return `<g class="scope-notice"><rect x="${x-w/2}" y="${y-13}" width="${w}" height="26" rx="6" fill="#16181c" stroke="#33363d"/>${text(x,y+4,words,'#b3b7bf','middle',11)}</g>`;}
  /** Cursors that were left out of the screen come back to it. */
  recoverCursors(){for(const [key,back]of [['time',[.25,.75]],['level',[.35,.65]]])if(this.positions[key].some(p=>!(p>=0&&p<=1)))this.positions[key]=back;}
  draw(context){context=this.steady(context);this.context=context;this.marks=null;const {result,project,liveMode}=context;if(this.view&&(liveMode||this.view.result!==result||$('scope-view').value!=='time'))this.view=null;const svg=$('scope'),W=Math.max(240,svg.clientWidth||720),H=Math.max(70,svg.clientHeight||160);
@@ -162,7 +164,7 @@ export class InstrumentView {
   const mode=$('scope-view').value;$('scope-view').closest('.instrument-tabs').querySelector('.scope-menu').classList.toggle('fft-active',mode==='fft');$('cursor-mode').disabled=$('cursor-active').disabled=mode!=='time';
   svg.setAttribute('aria-label',mode==='xy'?'Gráfico XY de Lissajous':mode==='fft'?'Espectro de amplitud FFT':'Osciloscopio temporal con cursores');
   this.aside='';let out='',reading='';try{({out,reading}=mode==='xy'?this.xy():mode==='fft'?this.fft():this.time());}catch(err){out=text(W/2,H/2,err.message,'#e7ba66','middle');reading='';}
-  if(!result)out+=text(W/2,H/2-10,'Ejecutá la simulación','#989ca5','middle');
+  if(!result)out+=this.notice('Ejecutá la simulación');
   if(!data.compatible&&$('scope-math').value!=='none'){const missing=['A','B'].filter(name=>!data.traces.some(t=>t.name===name&&t.available!==false));reading=data.incompatibility==='expression'?'Expresión: '+data.expressionError[0].toLowerCase()+data.expressionError.slice(1):data.incompatibility==='unavailable'?`Operación no disponible: ${missing.length===1?'la señal '+missing[0]+' no está disponible':'las señales '+missing.join(' y ')+' no están disponibles'}.`:'Operación no disponible: A y B tienen unidades distintas.';}
   svg.innerHTML=out;const holes=data.traces.find(t=>t.missing)?.missing,note=(holes?`ƒ sin valor en ${holes} de ${this.realIndices().length} muestras`:'')||result?.resolutionWarning&&(liveMode&&this.context.chips?'Pocos puntos por ciclo: elegí un s/div menor.':result.resolutionWarning)||(result?.historyPartial?'Historial parcial: se conservan muestras consecutivas recientes sin alterar su frecuencia.':'')||(result?.protocol?.captureLimited||result?.whole&&result.unedged?(result.whole?'Acercate para ver todos los pulsos.':'Captura parcial: reducí s/div para ver todos los pulsos.'):'');const line=[reading,note].filter(Boolean).join(' · '),place=$('cursor-reading');place.textContent=line;place.title=[line,this.aside].filter(Boolean).join(' · '); // whole, when it does not fit
   // Beside many controls there is no room for the values under the pointer: then they go inside the screen.
