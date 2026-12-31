@@ -48,6 +48,8 @@ Object.assign(modelDefinitions,knownDefinitions,stripDefinitions,industrialDefin
 // The function generator only borrows the parameter schema: it is a basic source. The noise from outside has
 // no terminals to solve either: the engine adds what it injects.
 export const extendedTypes=Object.keys(modelDefinitions).filter(type=>!['funcgen','pwl','emi'].includes(type));
+/** What a percentage is worth in a property: 'share' where 50 % is written 0.5, 'points' where 5 % is written 5, or null where it makes no sense. */
+export const percentOf=(type,key)=>key==='tolerance'?'points':['position','duty'].includes(key)||modelDefinitions[type]?.fields?.[key]?.max<=1&&!modelDefinitions[type].fields[key].options?'share':null;
 export function modelDefaults(type){return Object.fromEntries(Object.entries(modelDefinitions[type]?.fields||{}).map(([key,f])=>[key,f.value]));}
 // A gain, a threshold or a position can be zero or negative.
 const signed=new Set(['jfet','dip','ohmmeter','limitswitch','dpdt','nmosdep','isource','vcvs','vccs','ccvs','cccs','vswitch','encoder']);

@@ -5,7 +5,7 @@ import {topology as solved,segmentIndex} from './engine.mjs';
 import {idealWires} from './cables.mjs';
 import {validateProject,validateProperty,validateRating} from './project.mjs';
 import {ratingDefaults} from './ratings.mjs';
-import {modelDefinitions} from './model-definitions.mjs';
+import {modelDefinitions,percentOf} from './model-definitions.mjs';
 import {partsFor,findPart,valueChanged,realInputs,lawInputs} from './parts.mjs';
 import {realParts,realPart} from './part-data.mjs';
 import {useAdvice} from './part-advice.mjs';
@@ -71,7 +71,7 @@ export function partType(text){
 /** The commercial parts that can take the place of a component, by name. */
 export const commercial=type=>[...new Set([...partsFor(type).map(p=>p.part),...(realParts[type]||[]).map(p=>p.part)])];
 const fits=(type,part)=>!!findPart(type,part)||(realParts[type]||[]).some(p=>p.part===realPart(part)?.part);
-const number=(key,value,sample)=>typeof value==='string'&&typeof sample==='number'?Number(parseValue(value).toPrecision(15)):typeof value==='boolean'?Number(value):value;
+const number=(key,value,sample,percent=null)=>typeof value==='string'&&typeof sample==='number'?Number(parseValue(value,{percent}).toPrecision(15)):typeof value==='boolean'?Number(value):value;
 /** Sets values of a component, its commercial model, its limits or its program; it is checked before it changes. */
 export function setFields(c,fields){
  const next={...c},{part,ratings,firmware,language,serialInput,libraries,...values}=fields;
@@ -83,7 +83,7 @@ export function setFields(c,fields){
  const allowed=editable(next),sample=defaults(c);
  const checks=[];for(const [key,raw]of Object.entries(values).sort(([a],[b])=>(b==='value')-(a==='value'))){
   if(!allowed.includes(key))throw Error(`no tiene la propiedad ${key}. Tiene: ${[...allowed,...(commercial(c.type).length?['part']:[]),...(boardSpecs[c.type]?['firmware','language']:[]),'ratings'].join(', ')}.`);
-  let value;try{value=number(key,raw,sample[key]??next[key]??(TEXTS.has(key)?undefined:0));}catch(error){throw Error(`${key}: ${error.message}`);}
+  let value;try{value=number(key,raw,sample[key]??next[key]??(TEXTS.has(key)?undefined:0),percentOf(next.type,key));}catch(error){throw Error(`${key}: ${error.message}`);}
   const changed=key==='value'&&value!==next.value;next[key]=value;if(changed)valueChanged(next);checks.push(key);
  }
  // Some values have to agree with others: they are looked at when all of them are in their place, in whatever order they came.
