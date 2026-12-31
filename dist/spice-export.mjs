@@ -8,7 +8,7 @@ import {withFidelity} from './fidelity.mjs';
 import {normalizeSimulation} from './settings.mjs';
 import {ratingsOf} from './ratings.mjs';
 import {share} from './flat-circuit.mjs';
-import {diodeFamilies,gainAt,breakdownSlope,junctionAt,forwardLaw,channelLaw} from './semiconductors.mjs';
+import {diodeFamilies,gainAt,breakdownSlope,junctionAt,forwardLaw,channelLaw,hasBody,BODY} from './semiconductors.mjs';
 import {parseExpression} from './expression.mjs';
 import {writeSource} from './spice-waves.mjs';
 
@@ -90,9 +90,11 @@ export function netlist(drawn){
   // XTB moves both gains with the temperature, and in the simulator the one of the other way round stays at 1.
   Q:(c,id,[col,base,emitter])=>[`${id} ${col} ${base} ${emitter} ${model('Q_'+(c.part||c.type+'_'+c.value),`${c.type.toUpperCase()}(BF=${c.value}${celsius===27?'':' BR='+num(1/gainAt(1,celsius))} XTB=1.5 IS=${c.saturationCurrent??1e-14} VAF=${c.earlyVoltage??100}${c.cje?' CJE='+c.cje:''}${c.cjc?' CJC='+c.cjc:''}${c.transitTime?' TF='+c.transitTime:''}${c.reverseTransitTime?' TR='+c.reverseTransitTime:''})`)}`],
   // The capacitances of the gate are for the whole transistor: in SPICE they are for each metre of its width.
-  M(c,id,[drain,gate,from]){
-   const {threshold,transconductance}=channelLaw(c,celsius);
-   return [`${id} ${drain} ${gate} ${from} ${from} ${model('M_'+(c.part||c.type+'_'+c.value),`${c.type.toUpperCase()}(LEVEL=1 VTO=${num(c.type==='pmos'?-threshold:threshold)} KP=${num(transconductance)} LAMBDA=${c.lambda??.01}${c.cgs?' CGSO='+c.cgs:''}${c.cgd?' CGDO='+c.cgd:''})`)} W=1 L=1${celsius===27?'':' TEMP=27'}`];
+  // SPICE puts the body diode in the transistor itself, and only knows its saturation current. One with more data, or at another
+  // temperature than that of the TEMP=27 of its line, goes apart.
+  M(c,id,[drain,gate,from],s){
+   const {threshold,transconductance}=channelLaw(c,celsius),body=hasBody(c),apart=body&&(celsius!==27||c.bodyIdeality>0||c.bodyResistance>0||c.bodyTransit>0),is=c.bodySaturation>0?c.bodySaturation:BODY.saturation,p=c.type==='pmos';
+   return [...(apart?[`${s.element('D','_BODY')} ${p?drain:from} ${p?from:drain} ${model('DB_'+(c.part||c.type+'_'+c.value),`D(IS=${num(is)} N=${c.bodyIdeality>0?c.bodyIdeality:BODY.ideality} RS=${c.bodyResistance>0?c.bodyResistance:BODY.resistance}${c.bodyTransit>0?' TT='+c.bodyTransit:''})`)}`]:[]),`${id} ${drain} ${gate} ${from} ${from} ${model('M_'+(c.part||c.type+'_'+c.value),`${c.type.toUpperCase()}(LEVEL=1 VTO=${num(c.type==='pmos'?-threshold:threshold)} KP=${num(transconductance)} LAMBDA=${c.lambda??.01}${c.cgs?' CGSO='+c.cgs:''}${c.cgd?' CGDO='+c.cgd:''}${!body||apart?' IS=0':c.bodySaturation>0?' IS='+num(c.bodySaturation):''})`)} W=1 L=1${celsius===27?'':' TEMP=27'}`];
   },
   J(c,id,[drain,gate,from]){const cut=c.type==='jfet'?c.value:-c.value;return [`${id} ${drain} ${gate} ${from} ${model('J_'+(c.part||c.type+'_'+c.value),`${c.type==='jfet'?'NJF':'PJF'}(VTO=${cut} BETA=${num((c.idss??.005)/(cut*cut))})`)}`];},
   E:(c,id,[cp,cn,p,n])=>[`${id} ${p} ${n} ${cp} ${cn} ${c.value}`],

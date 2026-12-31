@@ -14,7 +14,7 @@ import {format,byType,pins} from './catalog.mjs';
 import {modelDefaults} from './model-definitions.mjs';
 import {share} from './flat-circuit.mjs';
 import {BUCK_GAIN} from './panel-devices.mjs';
-import {saturatedCurrent,fluxOf,forwardLaw,bipolarLaw,channelLaw,bjtEvaluate,GMIN} from './semiconductors.mjs';
+import {saturatedCurrent,fluxOf,forwardLaw,bipolarLaw,channelLaw,bodyLaw,hasBody,diodeEvaluate,bjtEvaluate,GMIN} from './semiconductors.mjs';
 
 const BOLTZMANN=1.380649e-23,CHARGE=1.602176634e-19;
 
@@ -116,6 +116,11 @@ const heatOf=(readings,c,temperature)=>[...DIODES,...BIPOLARS,...CHANNELS].inclu
 function junctionAround(c,reading,celsius){
  const {saturation,nvt,rs}=forwardLaw(c,ratingsOf(c).onResistance||.5,celsius),{current=0,voltage=0}=reading||{};return {rs,g:Math.max(0,(current-GMIN*voltage+saturation)/nvt),transit:c.transitTime||0};
 }
+/** The body diode of a MOSFET, the same way. Its voltage goes from the source to the drain. */
+function bodyAround(c,reading,celsius){
+ const s=c.type==='pmos'?-1:1,[vd=0,,vs=0]=reading?.pinVoltages||[],v=s*(vs-vd);if(!hasBody(c)||!(v>0))return null;
+ const law=bodyLaw(c,celsius),{current}=diodeEvaluate(v,law);return {rs:law.rs,g:(current-GMIN*v+law.saturation)/law.nvt,transit:c.bodyTransit||0,current};
+}
 /** What it lets through at a frequency. Its charge is behind the resistance: however fast it goes, that one stays. */
 const throughJunction=({rs,g,transit},w)=>{const b=g*w*transit,[dr,di]=reciprocal(1+rs*g,rs*b);return product(g,b,dr,di);};
 // The coils of a part between its pins, each one with a resistance and an inductance: at rest only the first is there.
@@ -142,6 +147,10 @@ function reactivePatches(project,top,size,readings={},temperature=27,physical=tr
    add((re,im,w)=>{stampAdmittance(re,im,size,ns[1],ns[2],0,w*cbe);stampAdmittance(re,im,size,ns[1],ns[0],0,w*cbc);});
   }
   if(physical&&CHANNELS.includes(c.type)&&(c.cgs>0||c.cgd>0))add((re,im,w)=>{stampAdmittance(re,im,size,ns[1],ns[2],0,w*(c.cgs||0));stampAdmittance(re,im,size,ns[1],ns[0],0,w*(c.cgd||0));});
+  if(physical&&CHANNELS.includes(c.type)&&c.bodyTransit>0){
+   const body=bodyAround(c,readings[c.id],heatOf(readings,c,temperature));
+   if(body){const still=body.g/(1+body.rs*body.g);add((re,im,w)=>{const [yr,yi]=throughJunction(body,w);stampAdmittance(re,im,size,ns[2],ns[0],yr-still,yi);});}
+  }
   if(['capacitor','electrolytic'].includes(c.type))add(c.esr>0?(re,im,w)=>{const [yr,yi]=reciprocal(c.esr,-1/(w*c.value));stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);}:(re,im,w)=>stampAdmittance(re,im,size,ns[0],ns[1],0,w*c.value));
   else if(c.type==='inductor'){const slope=c.coreSaturation>0?saturatedCurrent(fluxOf(readings[c.id]?.current||0,c.coreSaturation),c.coreSaturation).slope:1,wire=c.windingResistance>0?c.windingResistance:0;add((re,im,w)=>{stampAdmittance(re,im,size,ns[0],ns[1],-(wire?1/wire:1e6),0);const [yr,yi]=wire?reciprocal(wire,w*c.value/slope):[0,-slope/(w*c.value)];stampAdmittance(re,im,size,ns[0],ns[1],yr,yi);});}
   else if(c.type==='ferrite')add((re,im,w)=>{const dc=c.dcResistance??.1,x=w*c.value/(TWO_PI*(c.cornerFrequency??3e7)),norm=c.value**2+x*x,[yr,yi]=reciprocal(dc+c.value*x*x/norm,c.value**2*x/norm);stampAdmittance(re,im,size,ns[0],ns[1],yr-1/dc,yi);});
@@ -530,7 +539,11 @@ function noiseSources(project,top,readings,temperature,physical=true){
   }
   else if(DIODES.includes(c.type))sources.push({name:c.ref+' disparo',p:ns[0],n:ns[1],density:2*CHARGE*Math.abs(r?.current||0)});
   else if(['npn','pnp'].includes(c.type)){const [ic,ib]=r?.terminalCurrents||[0,0];sources.push({name:c.ref+' colector',p:ns[0],n:ns[2],density:2*CHARGE*Math.abs(ic)},{name:c.ref+' base',p:ns[1],n:ns[2],density:2*CHARGE*Math.abs(ib)});}
-  else if(['nmos','pmos'].includes(c.type)){const id=Math.abs(r?.terminalCurrents?.[0]||0),gm=2*Math.sqrt(Math.max(0,id*channelLaw(c,kelvin-273.15).transconductance/2));sources.push({name:c.ref+' canal',p:ns[0],n:ns[2],density:(8/3)*BOLTZMANN*kelvin*gm});}
+  else if(['nmos','pmos'].includes(c.type)){
+   // What goes through its body diode is not in the channel, and has the noise of any junction.
+   const body=physical?bodyAround(c,r,kelvin-273.15):null,through=body?(c.type==='pmos'?-1:1)*body.current:0,id=Math.abs((r?.terminalCurrents?.[0]||0)+through),gm=2*Math.sqrt(Math.max(0,id*channelLaw(c,kelvin-273.15).transconductance/2));sources.push({name:c.ref+' canal',p:ns[0],n:ns[2],density:(8/3)*BOLTZMANN*kelvin*gm});
+   if(through&&body.current>1e-12)sources.push({name:c.ref+' diodo de cuerpo',p:ns[2],n:ns[0],density:w=>2*CHARGE*body.current/size(1+body.rs*body.g,body.rs*body.g*w*body.transit)});
+  }
   else if(FIELD_EFFECT.includes(c.type)){
    // The noise of the whole channel. When it saturates this is 8/3·kT·gm, and with no voltage across it, that of its resistance.
    const s=c.type==='pjfet'?-1:1,[vd,vg,vs]=(r?.pinVoltages||[0,0,0]).map(v=>s*v),cut=Math.abs(c.value),open=vg-Math.min(vd,vs)+cut,far=Math.max(0,1-Math.abs(vd-vs)/open),{idss}={...modelDefaults(c.type),...c};

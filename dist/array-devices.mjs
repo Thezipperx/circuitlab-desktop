@@ -20,7 +20,7 @@ export const arrayDefinitions={
  dpdt:{summary:'Llave doble inversora: valor 0 une COM con NC, y valor 1 une COM con NO. En llaves con más posiciones el valor elige la posición.',fields:contact},
  npnbias:{summary:'Transistor NPN con sus resistencias de base incluidas (DTC114, MUN52xx). Se maneja directamente desde una salida lógica. Valor: R1, en serie con la base.',fields:{baseEmitterResistance:field('R2, entre base y emisor',10000,'Ω'),gain:field('β',100)}},
  pnpbias:{summary:'Transistor PNP con sus resistencias de base incluidas (DTA114, MUN51xx). Conduce cuando la entrada baja respecto del emisor. Valor: R1.',fields:{baseEmitterResistance:field('R2, entre base y emisor',10000,'Ω'),gain:field('β',100)}},
- nmosdep:{summary:'MOSFET de canal N de empobrecimiento: conduce con VGS = 0 y se corta con la tensión negativa indicada. La puerta no consume corriente.',fields:{idss:field('Corriente con VGS = 0',.15,'A')}},
+ nmosdep:{summary:'MOSFET de canal N de empobrecimiento: conduce con VGS = 0 y se corta con la tensión negativa indicada. La puerta no consume corriente.',fields:{idss:field('Corriente con VGS = 0',.15,'A'),bodyDiode:field('Diodo de cuerpo, de la fuente al drenador',0,'',0,1,true,['Con diodo de cuerpo, como todo MOSFET suelto','Sin diodo de cuerpo'])}},
  triode:{summary:'Triodo de vacío con el modelo de Koren, con corriente de grilla cuando es positiva. Valor: factor de amplificación μ. El filamento se considera caliente. Elegí un modelo comercial para ECC81, ECC82, ECC83 o ECC88.',fields:{exponent:field('Exponente',1.4,'',1,2),kg1:field('Kg1',1060),kp:field('Kp',600),kvb:field('Kvb',300,'V²')}},
  pentode:{summary:'Pentodo o tetrodo de haces con el modelo de Koren: la corriente depende de la grilla 1 y la pantalla, y poco de la placa. Valor: μ entre grilla y pantalla. Unir G2 con la placa da la conexión en triodo.',fields:{exponent:field('Exponente',1.35,'',1,2),kg1:field('Kg1',650),kg2:field('Kg2',4200),kp:field('Kp',60),kvb:field('Kvb',24,'V')}},
  tubediode:{summary:'Diodo de vacío: corriente proporcional a V^1,5, sin tensión de umbral ni recuperación. Valor: corriente a 10 V.',fields:{}},
@@ -194,7 +194,7 @@ export function buildArray(component,context){
  }
  case 'nmosdep':{
   const forward=d.diff(0,2)>=0,p=forward?0:2,n=forward?2:0,cut=Math.abs(c.value),beta=2*c.idss/(cut*cut),vds=d.diff(p,n),a=d.diff(1,n)+cut,linear=vds<a,current=(a>0?linear?beta*(a*vds-vds*vds/2):beta*a*a/2:0)+1e-10*vds,gd=(a>0&&linear?beta*(a-vds):0)+1e-10,gm=a>0?beta*(linear?vds:a):0;
-  d.input(1,2,1e12);d.branch(p,n,gd);d.coupled(p,n,1,n,gm);d.current(p,n,current-gd*vds-gm*d.diff(1,n));
+  d.input(1,2,1e12);d.branch(p,n,gd);d.coupled(p,n,1,n,gm);d.current(p,n,current-gd*vds-gm*d.diff(1,n));if(c.bodyDiode!==1)d.diode(2,0,.7,.05);
   d.voltage={p:0,n:2};d.meta={region:a<=0?'cutoff':linear?'ohmic':'saturation',drainCurrent:forward?current:-current};break;
  }
  case 'triode':{

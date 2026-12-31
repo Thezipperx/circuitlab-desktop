@@ -16,7 +16,7 @@ export {spiceNumber} from './spice-deck.mjs';
 // What each model gives to a part, and what it says that has an effect and is not calculated here.
 const DIODE={is:'saturationCurrent',n:'ideality',rs:'seriesResistance',cjo:'junctionCapacitance',cj0:'junctionCapacitance',cj:'junctionCapacitance',tt:'transitTime'};
 const BIPOLAR={bf:'value',is:'saturationCurrent',vaf:'earlyVoltage',va:'earlyVoltage',cje:'cje',cjc:'cjc',tf:'transitTime',tr:'reverseTransitTime'};
-const ASIDE={D:['ikf','isr','nbv'],Q:['rb','rc','re','ikf','ise','nf','nr','isc','ikr','itf'],M:['rd','rs','rg','gamma','theta','cbd','cbs','tox','vmax','rds','cjo','is'],J:['rd','rs','cgs','cgd','lambda','b']};
+const ASIDE={D:['ikf','isr','nbv'],Q:['rb','rc','re','ikf','ise','nf','nr','isc','ikr','itf'],M:['rd','rs','rg','gamma','theta','cbd','cbs','tox','vmax','rds','cjo'],J:['rd','rs','cgs','cgd','lambda','b']};
 const NAMED={D:['diode','schottky','zener'],Q:['npn','pnp','darlington'],M:['nmos','pmos'],J:['jfet','pjfet']};
 // How SPICE takes the threshold and the transconductance of a MOSFET from the temperature of its data to its own.
 const gapAt=k=>1.16-7.02e-4*k*k/(k+1108),bendAt=k=>gapAt(k)-1.1150877*k/300.15-3*BOLTZMANN_OVER_CHARGE*k*Math.log(k/300.15);
@@ -121,6 +121,13 @@ export function importNetlist(text,name='Netlist importada'){
  }
  const switched=(e,model,control,out)=>{const {params,kind}=model,both=params.von!==undefined&&params.voff!==undefined,middle=both?(params.von+params.voff)/2:params.vt??params.it??0,half=both?(params.von-params.voff)/2:params.vh??params.ih??0;if(both&&half<0)throw Error('se cierra al bajar la tensión, y eso no se puede importar.');if(!/^(V?SW|I?CSW|ISWITCH)/.test(kind))throw Error(`su modelo ${model.name} no es de un interruptor.`);add(e.ref,'vswitch',[...control,...out],{value:middle,hysteresis:2*Math.abs(half),onResistance:Math.max(1e-6,params.ron??1),offResistance:Math.min(1e12,params.roff??1e12)});};
 
+ /** The diode between the body and the drain of a MOSFET. With the body on another net it does not join the source to the drain, and
+  * without a saturation current it is not there. */
+ const bodyOf=(e,p,power,many)=>{
+  const at=e.plain.findIndex((w,i)=>i>=3&&e.model(w)),away=at>3&&e.net(e.plain[3])!==e.net(e.plain[2]);if(away||p.is===0)return {bodyDiode:1};
+  const n=power&&p.n>0?p.n:1,is=cold(p.is??1e-14,p,n)*many;return {...(Math.abs(is/1e-14-1)>1e-9?{bodySaturation:tidy(is)}:{}),...(n!==1?{bodyIdeality:n}:{}),...(power&&p.rb>0?{bodyResistance:tidy(p.rb/many)}:{}),...(power&&p.tt>0?{bodyTransit:p.tt}:{})};
+ };
+
  const readers={
   R(e){const value=sized(e,'r','resistance')*scale(e)/times(e);if(value===0){add(e.ref,'resistor',ends(e,2),{value:1e-6});return;}if(value<0)throw Error('una resistencia negativa no se puede importar.');apart(e);add(e.ref,'resistor',ends(e,2),resistorOf(e,value));},
   C(e){const value=settled(e,sized(e,'c','capacitance')*scale(e)*times(e),/^(C|CAP)$/);if(!(value>0))throw Error('su capacidad es cero.');const esr=extra(e,'rser'),ic=extra(e,'ic');add(e.ref,'capacitor',ends(e,2),{value,...(ic?{ic}:{}),...(esr>0?{esr}:{})}).charged=e.pairs.has('ic');},
@@ -140,7 +147,7 @@ export function importNetlist(text,name='Netlist importada'){
     const channel=power?p.pchan?'pmos':'nmos':kind.toLowerCase(),size=key=>e.pairs.has(key)?e.number(e.pairs.get(key)):p[key]||1e-4,w=power?1:size('w'),l=power?1:size('l'),cgs=power?p.cgs:p.cgso*w,cgd=power?p.cgdmax??p.cgdmin:p.cgdo*w;
     // One at the temperature of its data does not change with that of the circuit: what it has is what it has to have there.
     const from=nominal(p),here=ownHeat(e),still=Math.abs(here-from)<.5,moved=channelAt({threshold:1,transconductance:1},celsius),given={vto:p.vto??p.vt0??0,kp:p.kp??(power?1:2e-5)},want=channelOf({...given,phi:p.phi,power},channel==='nmos'?1:-1,still?from:here,from);if(!still){apart(e);if(given.vto)fitted(e,given.vto,want.vto/moved.threshold);}
-    return {type:channel,fields:{value:tidy(want.vto/moved.threshold),transconductance:tidy(want.kp*w/l*many/moved.transconductance),lambda:p.lambda??0,...(cgs>0?{cgs:cgs*many}:{}),...(cgd>0?{cgd:cgd*many}:{})}};
+    return {type:channel,fields:{value:tidy(want.vto/moved.threshold),transconductance:tidy(want.kp*w/l*many/moved.transconductance),lambda:p.lambda??0,...(cgs>0?{cgs:cgs*many}:{}),...(cgd>0?{cgd:cgd*many}:{}),...bodyOf(e,p,power,many)}};
    });
   },
   J(e){semiconductor(e,3,(p,kind,many)=>{if(!/^[NP]JF$/.test(kind))throw Error('su modelo no es de un JFET.');const cut=p.vto??p.vt0??-2;if(!cut)throw Error('su tensión de corte es cero.');apart(e);return {type:kind==='NJF'?'jfet':'pjfet',fields:{value:kind==='NJF'?cut:-cut,idss:(p.beta??1e-4)*cut*cut*many}};});},
